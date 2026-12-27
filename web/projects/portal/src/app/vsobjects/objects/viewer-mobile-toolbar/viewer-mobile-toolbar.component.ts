@@ -36,7 +36,12 @@ export class ViewerMobileToolbarComponent {
    /** Up to this many visible actions all stay in the row. */
    private static readonly ROW_LIMIT = 4;
    private static readonly PRIMARY =
-      /(^| )(open-max-mode|close-max-mode|clear-brush|clear-zoom)$/;
+      /(^| )(open-max-mode|close-max-mode|export|clear-brush|clear-zoom)$/;
+   /**
+    * These lead the row in this order, so what a selection adds comes after them and never moves
+    * them.
+    */
+   private static readonly LEADING = [/(^| )(open|close)-max-mode$/, /(^| )export$/];
    private static readonly EXIT_MAX_MODE = /close-max-mode$/;
 
    _actions: AbstractVSActions<any>;
@@ -122,6 +127,11 @@ export class ViewerMobileToolbarComponent {
       }
    }
 
+   private rowRank(action: AssemblyAction): number {
+      const rank = ViewerMobileToolbarComponent.LEADING.findIndex(r => r.test(action.id()));
+      return rank < 0 ? ViewerMobileToolbarComponent.LEADING.length : rank;
+   }
+
    allowedActionsNum(): number {
       let defaultButtons = 1;
 
@@ -133,7 +143,9 @@ export class ViewerMobileToolbarComponent {
          defaultButtons;
       const groups = this.rowActions();
 
-      if(groups === this.actions?.toolbarActions) {
+      if(groups[0].actions.filter(a => a.visible()).length <=
+         ViewerMobileToolbarComponent.ROW_LIMIT)
+      {
          return byWidth;
       }
 
@@ -145,17 +157,17 @@ export class ViewerMobileToolbarComponent {
    }
 
    /**
-    * A few actions all stay in the row. A long list is put in one group with the enlarge button and
-    * the clear brush / clear zoom buttons first, so only those stay in the row while they apply and
-    * the rest go in the "..." text menu: no icon has to be recognised to be found.
+    * The row's actions as one group, the leading ones first. A few all stay in the row. Of a long
+    * list only the primary ones do, while they apply, and the rest go in the "..." text menu: no
+    * icon has to be recognised to be found.
     */
    private rowActions(): AssemblyActionGroup[] {
-      const all = this.actions?.toolbarActions;
-      const visible = ToolbarActionsHandler.getVisibleToolbarActions(all)
-         .reduce((list, group) => list.concat(group.actions), []);
+      const visible = ToolbarActionsHandler.getVisibleToolbarActions(this.actions?.toolbarActions)
+         .reduce((list, group) => list.concat(group.actions), [] as AssemblyAction[])
+         .sort((a, b) => this.rowRank(a) - this.rowRank(b));
 
       if(visible.length <= ViewerMobileToolbarComponent.ROW_LIMIT) {
-         return all;
+         return [new AssemblyActionGroup(visible)];
       }
 
       const primary = visible.filter(a => this.isPrimary(a));

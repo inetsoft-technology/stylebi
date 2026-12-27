@@ -461,6 +461,23 @@ describe("ViewerMobileToolbarComponent — close button while enlarged", () => {
       expect(close).toBeNull();
    });
 
+   it("leads with enlarge and export, whatever a selection adds", async () => {
+      const row = async (...ids: string[]) => {
+         const { comp } = await renderComp(toolbarOf(...ids));
+         const shown = comp.showingActions.reduce(
+            (list, g) => list.concat(g.actions.map(a => a.id())), [] as string[]);
+         TestBed.resetTestingModule();
+
+         return shown;
+      };
+
+      expect(await row("table show-details", "table open-max-mode", "table export"))
+         .toEqual(["table open-max-mode", "table export", "table show-details"]);
+      // a long list keeps the same two in the row
+      expect((await row("chart a", "chart b", "chart c", "chart export", "chart open-max-mode"))
+         .slice(0, 2)).toEqual(["chart open-max-mode", "chart export"]);
+   });
+
    it("keeps the multi-select toggle in the row only while the mode is on", async () => {
       const ids = ["chart a", "chart b", "chart c", "chart d", "chart multi-select"];
       const row = async (multiSelect: boolean) => {

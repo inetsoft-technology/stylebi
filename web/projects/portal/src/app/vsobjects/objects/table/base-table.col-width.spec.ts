@@ -40,3 +40,29 @@ describe("BaseTable last column in an enlarged table", () => {
       expect(widths(615, 1200)).toEqual([100, 515]);
    });
 });
+
+describe("BaseTable cell selection around the enlarged view", () => {
+   const run = (method: string, mobileDevice: boolean) => {
+      const table: any = {
+         mobileDevice,
+         clearSelection: vi.fn(),
+         clearSelectionOnPhone: (BaseTable.prototype as any).clearSelectionOnPhone,
+         // stop at the next step; only what comes before it is under test
+         resetScroll: () => { throw new Error("stop"); }
+      };
+
+      expect(() => (BaseTable.prototype as any)[method].call(table)).toThrow("stop");
+
+      return table.clearSelection;
+   };
+
+   it("is dropped on a phone, entering and leaving", () => {
+      expect(run("openMaxMode", true)).toHaveBeenCalled();
+      expect(run("closeMaxMode", true)).toHaveBeenCalled();
+   });
+
+   it("is kept elsewhere", () => {
+      expect(run("openMaxMode", false)).not.toHaveBeenCalled();
+      expect(run("closeMaxMode", false)).not.toHaveBeenCalled();
+   });
+});
