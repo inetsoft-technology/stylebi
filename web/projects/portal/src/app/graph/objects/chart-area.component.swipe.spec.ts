@@ -62,8 +62,12 @@ describe("ChartArea one finger swipe on a phone", () => {
 
    it("leaves a legend and a selection box drag alone", () => {
       const comp = setup(true);
+      // the classes the template gives a legend, and the empty layer behind the legends
+      const host = document.createElement("div");
+      host.innerHTML = '<div class="chart-legends-container"></div>' +
+         '<div class="chart-legend-container"><span></span></div>';
       const onLegend = touch(300, 300);
-      onLegend.target = {closest: () => ({})};
+      onLegend.target = host.querySelector("span");
       comp.touchStart(onLegend);
       comp.touchMove(touch(180, 300));
       expect(comp.scrollLeft).toBe(0);

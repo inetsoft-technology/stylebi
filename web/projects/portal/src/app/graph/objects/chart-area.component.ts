@@ -1879,7 +1879,7 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
       this.swipe = null;
       // a legend scrolls itself, and while the plot's touch selection box is on (multi-select, or
       // just after a tap) the drag draws that box
-      const onLegend = !!(<Element> event.target)?.closest?.(".chart-legends-container");
+      const onLegend = !!(<Element> event.target)?.closest?.(".chart-legend-container");
       const selecting = !!this.chartPlotArea?.selectionBoxWithTouch ||
          !!this.vsChartModel?.multiSelect;
 
