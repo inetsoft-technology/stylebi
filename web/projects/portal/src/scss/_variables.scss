@@ -749,9 +749,6 @@ $themed: ":where(:root.custom-theme *)";
   --inet-focus-ring-width: 2px;
   --inet-focus-ring-color: rgba(217, 122, 26, 0.28);
   --inet-focus-ring: 0 0 0 var(--inet-focus-ring-width) var(--inet-focus-ring-color);
-  // the chart canvas's selection fill (.viz-modern .chart-object-canvas): a translucent wash, kept apart
-  // from the ring token so a solid ring never paints an opaque block over a selected region (Bug #81984)
-  --inet-focus-ring-canvas-color: rgba(217, 122, 26, 0.28);
   --inet-focus-ring-outline: none;
   // the surface a filled button's ring is set off from it by; a surface container re-declares it
   --inet-focus-ring-gap-color: var(--inet-shell-surface-default);

@@ -2004,7 +2004,7 @@ public class IdentityService {
          OrganizationManager.runInOrgScope(nOID, () -> {
             RepletRegistry oldRegistry = repletRegistryManager.getRegistry(oOID);
             RepletRegistry newRegistry = repletRegistryManager.getRegistry(nOID);
-            String[] oldFolders = oldRegistry.getAllFolders();
+            String[] oldFolders = oldRegistry.getFoldersToCopy();
 
             for(String oldFolder : oldFolders) {
                if(!Tool.MY_DASHBOARD.equals(oldFolder)) {

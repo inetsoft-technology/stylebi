@@ -21,7 +21,6 @@ import inetsoft.graph.aesthetic.VisualFrame;
 import inetsoft.report.StyleConstants;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
-import inetsoft.report.internal.Util;
 import inetsoft.report.io.viewsheet.CoordinateHelper;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.*;
@@ -157,7 +156,8 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       this.addActionListener(listener);
       dimensionColors = new HashMap<>();
       sharedPalettes = new HashMap<>();
-      sharedFrames = new HashMap<>();
+      // the graphs of different charts are built at the same time (Bug #85335)
+      sharedFrames = new ConcurrentHashMap<>();
    }
 
    /**
@@ -1781,7 +1781,7 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
             // deep clone sharedFrames
             Field field = Viewsheet.class.getDeclaredField("sharedFrames");
             field.setAccessible(true);
-            Map<SharedFrameParameters, VisualFrame> clonedSharedFrames = new HashMap<>();
+            Map<SharedFrameParameters, VisualFrame> clonedSharedFrames = new ConcurrentHashMap<>();
 
             for(Map.Entry<SharedFrameParameters, VisualFrame> entry : this.sharedFrames.entrySet()) {
                SharedFrameParameters key = entry.getKey();
@@ -2238,11 +2238,11 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       info.renameDepended(oname, nname, getViewsheet());
 
       if(vinfo.getOnInit() != null) {
-         vinfo.setOnInit(Util.renameScriptDepended(oname, nname, vinfo.getOnInit()));
+         vinfo.setOnInit(ComponentScriptRenamer.rename(oname, nname, vinfo.getOnInit(), this));
       }
 
       if(vinfo.getOnLoad() != null) {
-         vinfo.setOnLoad(Util.renameScriptDepended(oname, nname, vinfo.getOnLoad()));
+         vinfo.setOnLoad(ComponentScriptRenamer.rename(oname, nname, vinfo.getOnLoad(), this));
       }
    }
 

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { EMBED_THEME_CLASSIC_WARNING } from "../embed/embed-theme";
-import { NgIf, NgFor } from "@angular/common";
+import { NgIf, NgTemplateOutlet, NgFor } from "@angular/common";
 import { NgbDropdown, NgbDropdownMenu, NgbDropdownToggle } from "@ng-bootstrap/ng-bootstrap";
 import { HttpClient, HttpParams } from "@angular/common/http";
 import {
@@ -110,6 +110,7 @@ import { DropdownOptions } from "../widget/fixed-dropdown/dropdown-options";
 import { DropdownRef } from "../widget/fixed-dropdown/fixed-dropdown-ref";
 import { FixedDropdownDirective } from "../widget/fixed-dropdown/fixed-dropdown.directive";
 import { FixedDropdownService } from "../widget/fixed-dropdown/fixed-dropdown.service";
+import { DropdownStackService } from "../widget/fixed-dropdown/dropdown-stack.service";
 import { PreviousSnapshotType } from "../widget/hyperlink/previous-snapshot";
 import { NotificationsComponent } from "../widget/notifications/notifications.component";
 import { DebounceService } from "../widget/services/debounce.service";
@@ -125,6 +126,7 @@ import {
 import { SlideOutOptions } from "../widget/slide-out/slide-out-options";
 import { SlideOutService } from "../widget/slide-out/slide-out.service";
 import { AbstractVSActions } from "./action/abstract-vs-actions";
+import { applyFollowPageDark } from "./follow-page-dark";
 import { AssemblyActionFactory } from "./action/assembly-action-factory.service";
 import { AddVSObjectCommand } from "./command/add-vs-object-command";
 import { SetDataFreshnessCommand } from "./command/set-data-freshness-command";
@@ -372,7 +374,7 @@ export interface EmbedShellState {
         ViewDataService,
         FirstDayOfWeekService,
     ],
-    imports: [NgIf, PagingControlComponent, OutOfZoneDirective, VsToolbarButtonDirective, FixedDropdownDirective, DefaultFocusDirective, EnterClickDirective, NgFor, BlockMouseDirective, ViewerMobileToolbarComponent, VsBookmarkPaneComponent, InteractContainerDirective, ViewerFormatPane, VSObjectContainer, StatusBar, VSLoadingDisplay, ExportDialog, EmailDialog, ScheduleDialog, BookmarkPropertyDialog, VariableInputDialog, ShareEmailDialogComponent, ShareGoogleChatDialog, ShareSlackDialog, ShareLinkDialog, RemoveBookmarksDialog, NotificationsComponent, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, ConnectToClaudeComponent]
+    imports: [NgIf, NgTemplateOutlet, PagingControlComponent, OutOfZoneDirective, VsToolbarButtonDirective, FixedDropdownDirective, DefaultFocusDirective, EnterClickDirective, NgFor, BlockMouseDirective, ViewerMobileToolbarComponent, VsBookmarkPaneComponent, InteractContainerDirective, ViewerFormatPane, VSObjectContainer, StatusBar, VSLoadingDisplay, ExportDialog, EmailDialog, ScheduleDialog, BookmarkPropertyDialog, VariableInputDialog, ShareEmailDialogComponent, ShareGoogleChatDialog, ShareSlackDialog, ShareLinkDialog, RemoveBookmarksDialog, NotificationsComponent, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, ConnectToClaudeComponent]
 })
 export class ViewerAppComponent extends CommandProcessor implements OnInit, AfterViewInit,
    AfterViewChecked, AfterContentInit, OnDestroy
@@ -498,6 +500,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    private observedToolbar: Element | null = null;
    vizDensity: string = "dense";
    darkMode: boolean = false;
+   // the dashboard follows the portal appearance; darkMode is then its effective theme
+   private vizFollow: boolean = false;
+   private orgDarkMode: boolean = false;
+   // the page-level dark class currently shows a Follow dashboard's theme, not the org's
+   private followPageDarkApplied: boolean = false;
    exportTypes: { label: string, value: string }[] = [];
    viewsheetLoading: boolean = false;
    preparingData: boolean = false;
@@ -648,6 +655,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
                private modalService: NgbModal,
                private dialogService: DialogService,
                private dropdownService: FixedDropdownService,
+               private dropdownStackService: DropdownStackService,
                private ngbDatepickerConfig: NgbDatepickerConfig,
                private downloadService: DownloadService,
                private actionFactory: AssemblyActionFactory,
@@ -932,6 +940,12 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    ngOnDestroy(): void {
       this._destroyed = true;
 
+      if(this.followPageDarkApplied) {
+         applyFollowPageDark(this.document.body, !!this.modernVisualization, false,
+                             this.darkMode, this.orgDarkMode);
+         this.followPageDarkApplied = false;
+      }
+
       // Park right away. The client may delay its own destroy (shared filters), and returning to
       // the tab inside that window must still find the runtime.
       this.parkRuntime();
@@ -1017,11 +1031,22 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       return this._active;
    }
 
+   /**
+    * The selected component's toolbar replaces the viewer toolbar only while it has something to
+    * offer. A text, image or shape often has nothing, and its bar would be empty with no way to
+    * close it.
+    */
    get mobileToolbarVisible(): boolean {
-      return this.touchDevice && this.selectedActions != null &&
+      return this.touchDevice && this.hasMobileActions(this.selectedActions) &&
          (this.selectedPopComponent == null && this.selectedDataTipView == null ||
          this.popComponentService.isPopComponentShow(this.selectedPopComponent) ||
          this.dataTipService.isDataTipShow(this.selectedDataTipView));
+   }
+
+   private hasMobileActions(actions: AbstractVSActions<any>): boolean {
+      return !!actions &&
+         (!!actions.toolbarActions?.some(group => group.visible) ||
+          !!actions.menuActions?.some(group => group.visible));
    }
 
    @HostListener("window:pointerup", ["$event"])
@@ -1886,7 +1911,9 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          return;
       }
 
-      const scale = this.clampZoom(Number(fit.toFixed(2)));
+      // round down: rounding to the nearest 0.01 can leave the fitted content up to 0.005 of its
+      // width too wide (about 9px on a 1740px dashboard), so a phone can pan sideways past the edge
+      const scale = this.clampZoom(Math.floor(fit * 100 + 1e-9) / 100);
 
       if(scale !== this.scale) {
          this.scale = scale;
@@ -2948,6 +2975,15 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
             this.resyncSelectedActions();
 
+            // Bug #84226, the server sends LoadTableDataCommand (new column widths) before this
+            // refresh, and the table applies it in a setTimeout(0) onto the model it holds then.
+            // The refresh replaces the model and copies the old column widths into the new one, so
+            // the new model must be attached before that timer fires. The portal gets a change
+            // detection from the zone in between, the zoneless embed viewer does not.
+            if(this.embedViewer) {
+               this.changeDetectorRef.detectChanges();
+            }
+
             break;
          }
       }
@@ -3451,6 +3487,9 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.modernVisualization = command.info["modernVisualization"];
       this.vizDensity = command.info["vizDensity"] ?? "dense";
       this.darkMode = !!command.info["darkMode"];
+      this.vizFollow = !!command.info["vizFollow"];
+      this.orgDarkMode = command.info["orgDarkMode"] == null ?
+         this.darkMode : !!command.info["orgDarkMode"];
       this.fitToWidth = command.info["fitToWidth"];
       this.balancePadding = command.info["balancePadding"];
       this.virtualScroll = command.info["virtualScroll"];
@@ -3506,6 +3545,13 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          }
 
          body.classList.toggle("viz-shell-dark", modern && this.darkMode);
+      }
+      else if(this.vizFollow || this.followPageDarkApplied) {
+         // the portal shell set the org's class; a Follow dashboard shows its own theme over it,
+         // and the org value comes back when another dashboard is shown or this one is left
+         applyFollowPageDark(this.document.body, !!this.modernVisualization, this.vizFollow,
+                             this.darkMode, this.orgDarkMode);
+         this.followPageDarkApplied = this.vizFollow;
       }
 
       this.pageTabService.updateTabLabel(this.assetId, this.name);
@@ -4397,6 +4443,15 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.shareService.shareViewsheetOnTwitter(this.assetId, this.viewsheetName);
    }
 
+   /** A choice in the Share or Zoom menu closes the menu it was opened from too. */
+   closeMenus(event: Event): void {
+      const item = (event.target as Element).closest(".dropdown-item");
+
+      if(item && !item.classList.contains("disabled")) {
+         this.dropdownStackService.closeAll();
+      }
+   }
+
    shareLink(): void {
       if(this.isShareLinkDisabled()) {
          return;
@@ -4467,6 +4522,13 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          $event.maxMode && obj.objectType === "VSViewsheet" &&
          $event.assembly.startsWith(obj.absoluteName + ".")
          ? $event.maxMode : false);
+
+      // on a phone, leaving the enlarged view goes all the way back to the dashboard. A component
+      // left selected keeps its own toolbar, whose Close looks like the dashboard's and isn't.
+      // Done after the flags above, so a selection list is not toggled a second time.
+      if(this.mobileDevice && wasMaxMode && !this.maxMode) {
+         this.clearSelectedAssemblies(null, true);
+      }
    }
 
    toggleDoubleCalendar(isDouble: boolean) {
@@ -4990,6 +5052,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       return this.preview ? "calc(100% - 70px)" : null;
    }
 
+   /** The actions kept in the phone toolbar row, in order. Everything else goes in the "..." menu. */
+   private static readonly MOBILE_PRIMARY_ACTIONS = [
+      "mobile previous page)", "mobile clear all", "mobile next page", "mobile refresh viewsheet"
+   ];
+
    setMobileToolbarActions(): void {
       if(!this.mobileDevice) {
          return;
@@ -5130,7 +5197,16 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          width = Math.min(viewerRect.width, this.screenSize.width);
       }
 
-      return Math.floor(width / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) - defaultButtons;
+      const byWidth = Math.floor(width / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) - defaultButtons;
+
+      // On a phone the row holds only the primary actions that are visible now, and the "..." text
+      // menu holds the rest, so the row looks the same at every width and no icon has to be
+      // recognised to be found. One more slot is the "..." button itself.
+      const primary = this.mobileToolbarActions
+         .reduce((n, g) => n + g.actions.filter(a => a.visible() &&
+            ViewerAppComponent.MOBILE_PRIMARY_ACTIONS.includes(a.id())).length, 0);
+
+      return Math.min(byWidth, primary + 1);
    }
 
    isPageControlVisible(): boolean {

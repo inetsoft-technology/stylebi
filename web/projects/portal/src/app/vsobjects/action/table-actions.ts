@@ -220,7 +220,7 @@ export class TableActions extends BaseTableActions<VSTableModel> {
             label: () => "_#(js:composer.vs.action.helperText.menuAction.table)",
             icon: () => "edit-icon",
             enabled: () => false,
-            visible: () => this.menuActionHelperTextVisible && !this.model.vizModern,
+            visible: () => !this.mobileDevice && this.menuActionHelperTextVisible && !this.model.vizModern,
             classes: () => "helper-text"
          }
       ]));
@@ -309,7 +309,7 @@ export class TableActions extends BaseTableActions<VSTableModel> {
             : "_#(js:Change to Multi-select)",
          icon: () => this.model.multiSelect ? "select-multi-icon" : "select-single-icon",
          enabled: () => true,
-         visible: () => this.mobileDevice &&
+         visible: () => this.mobileDevice && this.multiSelectUseful &&
             this.isActionVisibleInViewer("Change to Single-select") &&
             this.isActionVisibleInViewer("Change to Multi-select")
       };
@@ -378,6 +378,14 @@ export class TableActions extends BaseTableActions<VSTableModel> {
          (!this.binding && this.model.maxMode &&
          this.isActionVisibleInViewer("Close Max Mode") && !this.isDataTip() &&
          !this.isPopComponent()) && this.isActionVisibleInViewer("Show Actual Size");
+   }
+
+   /**
+    * Selected cells feed only Show Details (a summary table that is not a form) and flyovers.
+    * Without either, selecting several cells leads nowhere.
+    */
+   private get multiSelectUseful(): boolean {
+      return this.model.summary && !this.model.form || this.model.hasFlyover;
    }
 
    private get showDetailsVisible(): boolean {

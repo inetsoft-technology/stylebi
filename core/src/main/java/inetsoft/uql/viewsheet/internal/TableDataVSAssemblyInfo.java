@@ -2139,6 +2139,26 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
       }
    }
 
+   /**
+    * Undo what a light, dark, light move leaves on the object text of a table with no style: the
+    * dark seed marks the default text value as defined and the light seed writes the starting
+    * black back as defined, where a table that was never darkened has the same value undefined.
+    * Called on the copy written for a Follow dashboard, so the file equals a never-stamped one.
+    */
+   void restoreStartingForeground() {
+      VSCompositeFormat objFormat = getFormat();
+
+      if(objFormat == null) {
+         return;
+      }
+
+      VSFormat def = objFormat.getDefaultFormat();
+
+      if(BLACK_TEXT_VALUE.equals(def.getForegroundValue()) && def.isForegroundValueDefined()) {
+         def.setForegroundValue(BLACK_TEXT_VALUE, false);
+      }
+   }
+
    // the object text every table starts with
    private static final String BLACK_TEXT_VALUE = "0";
 

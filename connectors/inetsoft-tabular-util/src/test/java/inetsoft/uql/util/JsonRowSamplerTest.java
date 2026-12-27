@@ -138,6 +138,77 @@ public class JsonRowSamplerTest {
    }
 
    @Test
+   public void samplesRecordsOneLevelBelowAWrapperObject() {
+      // A search response as Pipedrive returns it, selected at "$".
+      Object envelope = parse("{\"success\":true,\"data\":{\"items\":["
+         + "{\"result_score\":0.9,\"item\":{\"id\":4,\"name\":\"Contoso\"}}]},"
+         + "\"additional_data\":{\"pagination\":[{\"start\":0}]}}");
+      JsonRowSampler.Result result = JsonRowSampler.sample(envelope, 20);
+
+      assertEquals(1, result.getRows().size());
+      Map<?, ?> item = assertInstanceOf(Map.class, row(result.getRows(), 0).get("item"));
+      assertEquals("Contoso", item.get("name"));
+      assertFalse(result.isTruncated());
+   }
+
+   @Test
+   public void matchesTheWrapperNameIgnoringCase() {
+      Map<String, Object> envelope = map("Result", map("records", List.of(map("x", 1))));
+
+      assertEquals(1, JsonRowSampler.sample(envelope, 20).getRows().size());
+   }
+
+   @Test
+   public void severalRecordArraysUnderAWrapperSamplesTheFirstAndReportsTruncation() {
+      Map<String, Object> envelope = map(
+         "data", map("a", List.of(map("x", 1)), "b", List.of(map("y", 2))));
+      JsonRowSampler.Result result = JsonRowSampler.sample(envelope, 20);
+
+      assertEquals(1, row(result.getRows(), 0).get("x"));
+      assertTrue(result.isTruncated());
+   }
+
+   @Test
+   public void directRecordArrayWinsOverAWrappedOne() {
+      Map<String, Object> envelope = map(
+         "data", map("items", List.of(map("x", 1))), "errors", List.of(map("y", 2)));
+      JsonRowSampler.Result result = JsonRowSampler.sample(envelope, 20);
+
+      assertEquals(2, row(result.getRows(), 0).get("y"));
+      assertFalse(result.isTruncated());
+   }
+
+   @Test
+   public void doesNotTakeTheSubListOfASingleRecordForRows() {
+      Map<String, Object> envelope = map(
+         "data", map("id", 4, "emails", List.of(map("value", "a@b.com"))));
+
+      assertTrue(JsonRowSampler.sample(envelope, 20).getRows().isEmpty());
+   }
+
+   @Test
+   public void doesNotDescendIntoAFieldThatIsNotAWrapper() {
+      Map<String, Object> envelope = map("includes", map("users", List.of(map("id", 1))));
+
+      assertTrue(JsonRowSampler.sample(envelope, 20).getRows().isEmpty());
+   }
+
+   @Test
+   public void descendsOnlyOneLevel() {
+      Map<String, Object> envelope = map(
+         "data", map("result", map("items", List.of(map("id", 1)))));
+
+      assertTrue(JsonRowSampler.sample(envelope, 20).getRows().isEmpty());
+   }
+
+   @Test
+   public void leavesWrappedRecordsAloneWhenUnwrappingIsOff() {
+      Map<String, Object> envelope = map("data", map("items", List.of(map("id", 1))));
+
+      assertTrue(JsonRowSampler.sample(envelope, 20, false).getRows().isEmpty());
+   }
+
+   @Test
    public void keepsScalarRows() {
       // A bare array of scalars is a legitimate response, and skipping non-object elements would
       // silently make "20 rows" mean fewer than 20.

@@ -78,6 +78,24 @@ export class DropdownStackService {
       }
    }
 
+   /**
+    * Close every open dropdown, from the top down. For a choice made in a submenu, which by itself
+    * closes only the submenu and leaves its parent menu over whatever the choice opened.
+    */
+   public closeAll(): void {
+      let top = this.current();
+
+      while(top) {
+         top.onClose.emit();
+
+         if(this.current() === top) {
+            break;
+         }
+
+         top = this.current();
+      }
+   }
+
    public isDropdownOpened(): boolean {
       return this.dropdowns.length > 0;
    }

@@ -249,9 +249,9 @@ describe("themed pages: ring and danger hover derived from the theme (Bug #81984
       const dark = section(themeable, ".viz-dark .chart-object-canvas {");
 
       expect(light).toMatch(/border-color:\s*var\(--inet-viz-assembly-outline\);/);
-      expect(light).toMatch(/outline-color:\s*#fff;/);
+      expect(light).toMatch(/--inet-viz-selection-halo:\s*#fff;/);
       expect(dark).toMatch(/border-color:\s*var\(--inet-viz-assembly-outline\);/);
-      expect(dark).toMatch(/outline-color:\s*var\(--inet-viz-surface-dark\);/);
+      expect(dark).toMatch(/--inet-viz-selection-halo:\s*var\(--inet-viz-surface-dark\);/);
       // the selection has no fill: no `color` declaration is read as one
       expect(light).not.toMatch(/(^|[\s{;])color:/);
       expect(dark).not.toMatch(/(^|[\s{;])color:/);

@@ -143,6 +143,16 @@ public class PropertiesController {
          }
       }
 
+      // Checked against the submitted value: a blank one keeps the stored value, even an
+      // invalid one stored earlier.
+      String problem = PropertyValueValidator.findProblem(propertyName, value, user);
+
+      if(problem != null) {
+         throw new MessageException(problem, LogLevel.INFO, false);
+      }
+
+      value = PropertyValueValidator.canonicalize(propertyName, value);
+
       if("".equals(value)) {
          value = SreeEnv.getProperty(propertyName);
          value = value == null ? "" : value;

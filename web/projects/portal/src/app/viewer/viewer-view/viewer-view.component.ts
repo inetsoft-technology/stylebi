@@ -277,6 +277,7 @@ export class ViewerViewComponent implements OnInit, OnDestroy, CanComponentDeact
    public onViewsheetClosed(): void {
       if(this.inPortal) {
          this.tabs.splice(0, this.tabs.length);
+         this.pageTabService.onViewerClosed.next();
       }
    }
 

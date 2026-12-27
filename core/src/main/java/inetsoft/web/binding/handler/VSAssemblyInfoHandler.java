@@ -231,6 +231,8 @@ public class VSAssemblyInfoHandler {
 
                   if(updateCalculate != null) {
                      updateCalculate.accept(cross.getVSCrosstabInfo());
+                     // the update may change percentage by, which renames percent measures
+                     validateTopN(cross.getVSCrosstabInfo());
                   }
 
                   cleanHighlight(highlight, ncinfo);
@@ -1088,17 +1090,19 @@ public class VSAssemblyInfoHandler {
       validateTopN(rows, aggregates);
    }
 
-   private void validateTopN(DataRef[] groups, DataRef[] aggregates) {
+   static void validateTopN(DataRef[] groups, DataRef[] aggregates) {
       for(DataRef group : groups) {
          VSDimensionRef dim = (VSDimensionRef) group;
+         renameSortByCol(dim, aggregates);
 
          if(dim.getRankingOption() == XCondition.NONE) {
             continue;
          }
 
          String nval = dim.getRankingNValue();
+         boolean literalN = nval != null && !nval.startsWith("=") && !nval.startsWith("$");
 
-         if(nval != null && !nval.startsWith("=") && !nval.startsWith("$")) {
+         if(literalN) {
             int n = -1;
 
             try {
@@ -1112,35 +1116,116 @@ public class VSAssemblyInfoHandler {
                dim.setRankingOptionValue(XCondition.NONE + "");
                dim.setRankingNValue("3");
             }
+         }
 
-            if(aggregates != null) {
-               String rankingColValue = dim.getRankingColValue();
+         String rankingColValue = dim.getRankingColValue();
 
-               boolean exist = Arrays.stream(aggregates)
-                  .anyMatch(agg -> {
-                     if(!(agg instanceof VSAggregateRef)) {
-                        return false;
-                     }
+         if(aggregates == null || hasAggregate(aggregates, rankingColValue)) {
+            continue;
+         }
 
-                     VSAggregateRef aggregateRef = (VSAggregateRef) agg;
-                     boolean calcSupportSort = aggregateRef.getCalculator() != null &&
-                        aggregateRef.getCalculator().supportSortByValue();
+         // a renamed measure is followed whatever N is
+         VSAggregateRef renamed = findRenamedAggregate(aggregates, rankingColValue);
 
-                     return  aggregateRef.getFullName(calcSupportSort) != null
-                        && aggregateRef.getFullName(calcSupportSort).equals(rankingColValue) ||
-                        (aggregateRef.isVariable() &&
-                        StringUtils.equals(aggregateRef.getFullNameByDVariable(), rankingColValue));
-                  });
-
-               if(!exist && aggregates.length > 0 && aggregates[0] instanceof VSAggregateRef) {
-                  VSAggregateRef aggregateRef = (VSAggregateRef) aggregates[0];
-                  boolean calcSupportSort = aggregateRef.getCalculator() != null &&
-                     aggregateRef.getCalculator().supportSortByValue();
-                  dim.setRankingCol(aggregateRef.getFullName(calcSupportSort));
-               }
-            }
+         if(renamed != null) {
+            // the same measure under a new full name, keep the ranking and store the name
+            dim.setRankingColValue(getRankingName(renamed));
+         }
+         else if(literalN && aggregates.length > 0 && aggregates[0] instanceof VSAggregateRef) {
+            dim.setRankingCol(getRankingName((VSAggregateRef) aggregates[0]));
          }
       }
+   }
+
+   /**
+    * Keep a sort by value on its measure after the measure's full name changed.
+    */
+   private static void renameSortByCol(VSDimensionRef dim, DataRef[] aggregates) {
+      String sortByCol = dim.getSortByColValue();
+
+      if(aggregates == null || sortByCol == null || hasAggregate(aggregates, sortByCol)) {
+         return;
+      }
+
+      VSAggregateRef renamed = findRenamedAggregate(aggregates, sortByCol);
+
+      if(renamed != null) {
+         dim.setSortByColValue(getRankingName(renamed));
+      }
+   }
+
+   private static boolean hasAggregate(DataRef[] aggregates, String col) {
+      return Arrays.stream(aggregates)
+         .anyMatch(agg -> {
+            if(!(agg instanceof VSAggregateRef)) {
+               return false;
+            }
+
+            VSAggregateRef aggregateRef = (VSAggregateRef) agg;
+            String name = getRankingName(aggregateRef);
+
+            return name != null && name.equals(col) ||
+               (aggregateRef.isVariable() &&
+               StringUtils.equals(aggregateRef.getFullNameByDVariable(), col));
+         });
+   }
+
+   /**
+    * Get the name by which a ranking or a sort by value refers to an aggregate.
+    */
+   private static String getRankingName(VSAggregateRef aggregate) {
+      return aggregate.getFullName(isSortByCalculator(aggregate));
+   }
+
+   private static boolean isSortByCalculator(VSAggregateRef aggregate) {
+      return aggregate.getCalculator() != null && aggregate.getCalculator().supportSortByValue();
+   }
+
+   /**
+    * Find the aggregate a ranking or sort by value still refers to after its full name changed: a percent
+    * calculator was added, removed or changed direction, or the name differs only by case.
+    * Returns null for a dynamic ranking column and when no aggregate has the same base measure.
+    */
+   private static VSAggregateRef findRenamedAggregate(DataRef[] aggregates, String rankingCol) {
+      if(rankingCol == null || rankingCol.startsWith("=") || VSUtil.isVariableValue(rankingCol)) {
+         return null;
+      }
+
+      String base = Calculator.stripPercentPrefix(rankingCol);
+      boolean prefixed = !base.equals(rankingCol);
+      VSAggregateRef best = null;
+      int bestScore = -1;
+
+      for(DataRef ref : aggregates) {
+         if(!(ref instanceof VSAggregateRef aggregate)) {
+            continue;
+         }
+
+         String name = aggregate.getFullName(false);
+
+         if(name == null || !name.equalsIgnoreCase(base)) {
+            continue;
+         }
+
+         // prefer the same spelling, then the same calculator apart from its direction, then
+         // a calculator where the ranking named one
+         int score = (name.equals(base) ? 4 : 0) +
+            (withoutDirection(getRankingName(aggregate))
+               .equalsIgnoreCase(withoutDirection(rankingCol)) ? 2 : 0) +
+            (isSortByCalculator(aggregate) == prefixed ? 1 : 0);
+
+         if(score > bestScore) {
+            best = aggregate;
+            bestScore = score;
+         }
+      }
+
+      return best;
+   }
+
+   private static String withoutDirection(String name) {
+      return name.replaceFirst(
+         " (" + AbstractCalc.ROW_INNER_LABEL + "|" + AbstractCalc.COLUMN_INNER_LABEL + "): ", ": ");
    }
 
    /**

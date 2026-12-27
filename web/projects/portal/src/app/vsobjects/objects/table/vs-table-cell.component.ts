@@ -19,6 +19,7 @@ import {
    ChangeDetectionStrategy,
    ChangeDetectorRef,
    Component,
+   AfterViewChecked,
    ElementRef,
    EventEmitter,
    HostBinding,
@@ -91,6 +92,25 @@ export const NARROW_HEADER_ICON_WIDTH = 100;
 export const CAPSULE_ROOM_ONE = 28;
 export const CAPSULE_ROOM_TWO = 50;
 
+/**
+ * Where the icon capsule starts when it follows the label, from the row's left edge, or null when
+ * it does not fit and stays at the right edge. The rects are on screen, so a zoomed viewer's scale
+ * is taken out with the row's own width.
+ */
+export function capsuleLeft(text: {right: number, width: number},
+                            row: {left: number, width: number},
+                            rowWidth: number, capsuleWidth: number): number | null
+{
+   if(!text.width || !rowWidth) {
+      return null;
+   }
+
+   const scale = row.width / rowWidth || 1;
+   const left = Math.round((text.right - row.left) / scale) + 4;
+
+   return left < rowWidth - capsuleWidth - 2 ? left : null;
+}
+
 @Component({
     selector: "vs-table-cell,[vs-table-cell]",
     templateUrl: "vs-table-cell.component.html",
@@ -100,7 +120,7 @@ export const CAPSULE_ROOM_TWO = 50;
     imports: [OutOfZoneDirective, FormsModule, DefaultFocusDirective, VSHiddenAnnotation, NgClass]
 })
 /* eslint-enable */
-export class VSTableCell implements OnInit, OnChanges, OnDestroy {
+export class VSTableCell implements OnInit, OnChanges, AfterViewChecked, OnDestroy {
    @Input() cell: BaseTableCellModel;
    @Input() table: BaseTableModel;
    @Input() viewsheet: Viewsheet;
@@ -227,6 +247,40 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
 
    @HostBinding("class.sel-edge-l") get selEdgeLeft(): boolean {
       return !!this.selectionEdges()?.left;
+   }
+
+   ngAfterViewChecked(): void {
+      this.placeCapsule();
+   }
+
+   /**
+    * Put the modern crosstab's sort and drill buttons right after a left or center aligned label.
+    * They stay at the cell's right edge for a right aligned one, or when there is no room. A cell
+    * without the capsule (classic, a table, a data cell) is left alone.
+    */
+   private placeCapsule(): void {
+      const icons: HTMLElement =
+         this.elementRef?.nativeElement?.querySelector?.(".table-cell__icons");
+
+      // no width: the icons are not drawn as a capsule here
+      if(!icons?.firstElementChild || !icons.offsetWidth) {
+         return;
+      }
+
+      const label: HTMLElement = this.staticHeaderContent?.nativeElement;
+      let left: number = null;
+
+      if(label && this.cell?.vsFormatModel?.hAlign !== "right") {
+         // the text itself; the label's block is as wide as the cell
+         const range = document.createRange();
+         range.selectNodeContents(label);
+         const row = icons.parentElement;
+         left = capsuleLeft(range.getBoundingClientRect(), row.getBoundingClientRect(),
+                            row.offsetWidth, icons.offsetWidth);
+      }
+
+      icons.style.left = left == null ? "" : left + "px";
+      icons.style.right = left == null ? "" : "auto";
    }
 
    constructor(private renderer: Renderer2,
@@ -502,7 +556,44 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
       });
    }
 
+   // A finger that lands on a cell may be starting a scroll, so a touch selects the cell only
+   // when it ends as a short press that has hardly moved.
+   private static readonly TAP_MAX_MOVE = 10;
+   private static readonly TAP_MAX_MS = 500;
+   private touchStartInfo: {event: TouchEvent, x: number, y: number, time: number} = null;
+
    @HostListener("touchstart", ["$event"])
+   onTouchStart(event: TouchEvent): void {
+      const touch = event.touches?.[0];
+      this.touchStartInfo = touch
+         ? {event, x: touch.clientX, y: touch.clientY, time: Date.now()} : null;
+
+      if(!touch) {
+         this.onDown(event);
+      }
+   }
+
+   // Not a HostListener of its own: Angular keeps only one handler per event name, and
+   // turnOnEditMode below already owns "touchend", so it hands the touch events over to here.
+   onTouchEnd(event: TouchEvent): void {
+      const start = this.touchStartInfo;
+      this.touchStartInfo = null;
+      const touch = event.changedTouches?.[0];
+
+      if(start && touch &&
+         Math.hypot(touch.clientX - start.x, touch.clientY - start.y) <=
+            VSTableCell.TAP_MAX_MOVE &&
+         Date.now() - start.time <= VSTableCell.TAP_MAX_MS)
+      {
+         this.onDown(start.event);
+      }
+   }
+
+   @HostListener("touchcancel")
+   onTouchCancel(): void {
+      this.touchStartInfo = null;
+   }
+
    @HostListener("click", ["$event"])
    onDown(event: MouseEvent|TouchEvent): void {
       if(!(this.drillIcon && event.target === this.drillIcon.nativeElement
@@ -546,7 +637,11 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
 
    @HostListener("dblclick", ["$event"])
    @HostListener("touchend", ["$event"])
-   turnOnEditMode(event: MouseEvent): void {
+   turnOnEditMode(event: MouseEvent|TouchEvent): void {
+      if(event.type === "touchend") {
+         this.onTouchEnd(event as TouchEvent);
+      }
+
       this.editing = this.table.editing = this.nameable;
       this.updateCellType();
    }

@@ -31,6 +31,8 @@ x-shared-config: &sharedenv
   INETSOFTCONFIG_CLUSTER_TCPENABLED: "false"
   # flag indicating that the cluster is not running as a single node
   INETSOFTCONFIG_CLUSTER_SINGLENODE: "false"
+  # test setup only: run the cluster without TLS (production requires the CA settings)
+  INETSOFTCONFIG_CLUSTER_TLSDISABLED: "true"
   # the directory used for local plugin storage
   INETSOFTCONFIG_PLUGINDIRECTORY: "/var/lib/inetsoft/plugins"
   # disables FIPS compliance mode

@@ -1762,7 +1762,8 @@ public class JDBCHandler extends XHandler {
                            tmsg = "Query timeout: " + vsobj;
                         }
 
-                        Exception e = new MessageException(tmsg, ex);
+                        Exception e = new MessageException(
+                           tmsg, new QueryTimeLimitException(ex, timeout));
 
                         /**
                          * Older versions of MySQL ( < v5.6) do not properly optimize

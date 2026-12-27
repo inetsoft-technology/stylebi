@@ -77,7 +77,7 @@ class OpenViewsheetControllerSheetExtensionTest {
          .thenReturn(COPY);
       AtomicReference<String> opened = new AtomicReference<>();
       when(vsLifecycleService.openViewsheet(same(event), same(principal), same(dispatcher),
-                                            same(runtimeViewsheetRef), isNull(), eq("/app/")))
+                                            same(runtimeViewsheetRef), isNull(), eq("/app/"), eq(true)))
          .thenAnswer(invocation -> {
             opened.set(event.getEntryId());
             return "rt-1";
@@ -88,7 +88,7 @@ class OpenViewsheetControllerSheetExtensionTest {
       assertEquals(COPY.toIdentifier(), opened.get());
       InOrder order = inOrder(support, vsLifecycleService);
       order.verify(support).beforeOpen(event.getExtensionAttributes(), REQUESTED, principal);
-      order.verify(vsLifecycleService).openViewsheet(any(), any(), any(), any(), any(), any());
+      order.verify(vsLifecycleService).openViewsheet(any(), any(), any(), any(), any(), any(), eq(true));
       order.verify(support).afterOpen(event.getExtensionAttributes(), COPY.toIdentifier(),
                                       principal);
       verify(support, never()).discardOpenCopy(any(), any());
@@ -97,7 +97,7 @@ class OpenViewsheetControllerSheetExtensionTest {
    @Test
    void withoutACopyTheRequestedViewsheetIsOpened() throws Exception {
       OpenViewsheetEvent event = event();
-      when(vsLifecycleService.openViewsheet(any(), any(), any(), any(), any(), any()))
+      when(vsLifecycleService.openViewsheet(any(), any(), any(), any(), any(), any(), eq(true)))
          .thenReturn("rt-1");
 
       controller.openViewsheet(event, principal, dispatcher, "/app/");
@@ -112,7 +112,7 @@ class OpenViewsheetControllerSheetExtensionTest {
       OpenViewsheetEvent event = event();
       when(support.beforeOpen(any(), any(), any())).thenReturn(COPY);
       IOException failure = new IOException("open failed");
-      when(vsLifecycleService.openViewsheet(any(), any(), any(), any(), any(), any()))
+      when(vsLifecycleService.openViewsheet(any(), any(), any(), any(), any(), any(), eq(true)))
          .thenThrow(failure);
 
       assertSame(failure, assertThrows(IOException.class,
@@ -126,7 +126,7 @@ class OpenViewsheetControllerSheetExtensionTest {
    void nothingIsDiscardedWithoutACopy() throws Exception {
       OpenViewsheetEvent event = event();
       IOException failure = new IOException("open failed");
-      when(vsLifecycleService.openViewsheet(any(), any(), any(), any(), any(), any()))
+      when(vsLifecycleService.openViewsheet(any(), any(), any(), any(), any(), any(), eq(true)))
          .thenThrow(failure);
 
       assertThrows(IOException.class,

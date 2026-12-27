@@ -24,7 +24,9 @@
       @let label = action.label();
       @let enabled = action.enabled();
       @if (action.visible()) {
-        <a class="dropdown-item" [class.disable-link]="!enabled" (click)="action.action()">{{label}}</a>
+        <a class="dropdown-item" [class.disable-link]="!enabled"
+          [attr.aria-disabled]="!enabled ? 'true' : null"
+          (click)="action.enabled() && action.action()">{{label}}</a>
       }
     }
   }

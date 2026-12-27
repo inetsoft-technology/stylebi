@@ -21,6 +21,7 @@ import inetsoft.report.StyleConstants;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.ComboBoxVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.ListInputVSAssemblyInfo;
 import inetsoft.util.Tool;
 
 import java.awt.*;
@@ -40,18 +41,9 @@ public class VSComboBox extends VSFloatable {
    }
 
    /**
-    * Paint the components in compound component.
+    * Get the label painted for the selected object.
     */
-   @Override
-   public void paintComponent(Graphics2D g) {
-      ComboBoxVSAssemblyInfo info = (ComboBoxVSAssemblyInfo) getAssemblyInfo();
-      VSCompositeFormat format = info.getFormat();
-      int w = getContentWidth();
-      int h = getContentHeight();
-
-      Graphics2D g2 = (Graphics2D) g.create(getContentX(), getContentY(),
-                                            w + 1, h + 1);
-
+   static String getDisplayLabel(ComboBoxVSAssemblyInfo info) {
       String[] labels = info.getLabels();
       Object[] values = info.getValues();
       // @by stephenwebster, fix bug1395864966703
@@ -63,7 +55,8 @@ public class VSComboBox extends VSFloatable {
          String type = info.getDataType();
 
          for(int i = 0; i < values.length; i++) {
-            Object obj = Tool.getData(type, values[i]);
+            // bug #85402: not Tool.getData(), which rounds a big number to a Double
+            Object obj = ListInputVSAssemblyInfo.getInputData(type, values[i]);
 
             if(Tool.equals(data, obj) && labels.length > i) {
                label = Tool.localize(labels[i]);
@@ -84,9 +77,23 @@ public class VSComboBox extends VSFloatable {
       // If the label was not set, the list values of the combobox may need
       // to be rebound. That will ensure that the datatype of the combobox
       // is properly set from its updated source.
-      if(label == null) {
-         label = "";
-      }
+      return label == null ? "" : label;
+   }
+
+   /**
+    * Paint the components in compound component.
+    */
+   @Override
+   public void paintComponent(Graphics2D g) {
+      ComboBoxVSAssemblyInfo info = (ComboBoxVSAssemblyInfo) getAssemblyInfo();
+      VSCompositeFormat format = info.getFormat();
+      int w = getContentWidth();
+      int h = getContentHeight();
+
+      Graphics2D g2 = (Graphics2D) g.create(getContentX(), getContentY(),
+                                            w + 1, h + 1);
+
+      String label = getDisplayLabel(info);
 
       //Image img = getTheme().getImage("s|ComboBox", "upSkin", w, h);
       //g2.drawImage(img, 0, 0, null);

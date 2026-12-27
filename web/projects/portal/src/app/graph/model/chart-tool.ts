@@ -965,10 +965,8 @@ export namespace ChartTool {
             }
 
             if(!strokeOnly) {
-               // the halo colour rides on the canvas rule's outline-color (the card surface); an
-               // outline-color that is just the text colour means no rule set it
-               haloStyle = canvasCssStyle.outlineColor && canvasCssStyle.outlineColor != canvasCssStyle.color
-                  ? canvasCssStyle.outlineColor : "#ffffff";
+               // the halo is the card surface, set by the canvas rule's token
+               haloStyle = canvasCssStyle.getPropertyValue("--inet-viz-selection-halo").trim() || "#ffffff";
             }
          }
 

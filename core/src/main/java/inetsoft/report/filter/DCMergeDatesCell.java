@@ -433,6 +433,12 @@ public class DCMergeDatesCell implements DCMergeCell, Cloneable, CategoricalScal
 
       @Override
       public String getText() {
+         // resolving the short label format sets onlyShowMostRecentDateAsLabel, so do it before
+         // the flag is read. Otherwise the first read of a cell differs from the later ones.
+         if(DCMergeDatesCell.this.dates != null) {
+            DCMergeDatesCell.this.getFormat();
+         }
+
          return DCMergeDatesCell.this.toString("\n", onlyShowMostRecentDateAsLabel);
       }
 

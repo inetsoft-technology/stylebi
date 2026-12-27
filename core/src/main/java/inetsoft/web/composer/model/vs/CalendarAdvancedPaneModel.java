@@ -20,6 +20,8 @@ package inetsoft.web.composer.model.vs;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import java.io.Serializable;
+import java.util.List;
+import java.util.Map;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class CalendarAdvancedPaneModel implements Serializable {
@@ -87,6 +89,110 @@ public class CalendarAdvancedPaneModel implements Serializable {
       this.max = max;
    }
 
+   /**
+    * The control kind, "field" (Date field) or "classic" (Classic calendar); absent from an
+    * older client means leave the stored kind as it is.
+    */
+   public String getDateControl() {
+      return dateControl;
+   }
+
+   public void setDateControl(String dateControl) {
+      this.dateControl = dateControl;
+   }
+
+   /**
+    * The built-in quick range ids that are switched on, in display order. Empty means Quick
+    * ranges is off. On load the effective list is sent (the eight original ones when none is
+    * stored); on save a list holding just those is stored as absent, and null leaves the
+    * stored list as it is.
+    */
+   public List<String> getQuickRangeBuiltIns() {
+      return quickRangeBuiltIns;
+   }
+
+   public void setQuickRangeBuiltIns(List<String> quickRangeBuiltIns) {
+      this.quickRangeBuiltIns = quickRangeBuiltIns;
+   }
+
+   /**
+    * The fiscal year start month, 1 to 12. Null on save leaves the stored value.
+    */
+   public Integer getFiscalYearStartMonth() {
+      return fiscalYearStartMonth;
+   }
+
+   public void setFiscalYearStartMonth(Integer fiscalYearStartMonth) {
+      this.fiscalYearStartMonth = fiscalYearStartMonth;
+   }
+
+   /**
+    * The fiscal year start day. Null on save leaves the stored value.
+    */
+   public Integer getFiscalYearStartDay() {
+      return fiscalYearStartDay;
+   }
+
+   public void setFiscalYearStartDay(Integer fiscalYearStartDay) {
+      this.fiscalYearStartDay = fiscalYearStartDay;
+   }
+
+   /**
+    * The designer quick ranges as {label, from, to} maps. Null on save leaves the stored
+    * entries.
+    */
+   public List<Map<String, Object>> getQuickRangeEntries() {
+      return quickRangeEntries;
+   }
+
+   public void setQuickRangeEntries(List<Map<String, Object>> quickRangeEntries) {
+      this.quickRangeEntries = quickRangeEntries;
+   }
+
+   /**
+    * The server's today (ISO), for the dialog's check of an entry's From and To. Read only.
+    */
+   public String getToday() {
+      return today;
+   }
+
+   public void setToday(String today) {
+      this.today = today;
+   }
+
+   /**
+    * The first day of the week, 0 (Sunday) to 6. Read only.
+    */
+   public int getFirstDayOfWeek() {
+      return firstDayOfWeek;
+   }
+
+   public void setFirstDayOfWeek(int firstDayOfWeek) {
+      this.firstDayOfWeek = firstDayOfWeek;
+   }
+
+   /**
+    * The Default quick range: a built-in id or entry label, or null/empty for none. On save the server stores
+    * the token together with the dates it resolves to; none, or a built-in that is switched
+    * off, clears the stored token and the calendar starts empty. All three Date field values
+    * are ignored when {@link #getDateControl()} is null (an older client).
+    */
+   public String getDefaultQuickRange() {
+      return defaultQuickRange;
+   }
+
+   public void setDefaultQuickRange(String defaultQuickRange) {
+      this.defaultQuickRange = defaultQuickRange;
+   }
+
+   private String dateControl;
+   private List<String> quickRangeBuiltIns;
+   private String defaultQuickRange;
+   private Integer fiscalYearStartMonth;
+   private Integer fiscalYearStartDay;
+   private List<Map<String, Object>> quickRangeEntries;
+   private String today;
+   private int firstDayOfWeek;
    private int showType;
    private int viewMode;
    private boolean yearView;

@@ -121,6 +121,8 @@ export class ViewsheetOptionsPane implements OnInit, OnDestroy {
    vizModernChanged(): void {
       if(!this.model.vizModern) {
          this.model.vizDark = false;
+         // a classic dashboard has no theme; turning Modern on again starts at Always light
+         this.model.vizTheme = "light";
       }
    }
 

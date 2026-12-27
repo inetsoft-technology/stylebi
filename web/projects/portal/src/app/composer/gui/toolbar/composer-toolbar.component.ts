@@ -440,8 +440,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
     * Only called for Agile purposes.
     */
    openWorksheetWizard(wsWizard: boolean, showWSWizardVisible: boolean,
-                       baseDataSource?: string, baseDataSourceType?: number,
-                       successCallback?: (model?: any) => void, cancelCallback?: () => void): void
+                       baseDataSource?: string, baseDataSourceType?: number): void
    {
       this.wsWizard = wsWizard;
       this.showWSWizardVisible = showWSWizardVisible;
@@ -459,7 +458,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
                      this.createObject({
                         objectType: baseDataSourceType,
                         tabularType: tabular
-                     }, true, successCallback, cancelCallback);
+                     }, true);
                   }
                });
             }
@@ -470,7 +469,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
                         objectType: baseDataSourceType,
                         dataSource: database.name,
                         showMashUp: true
-                     }, true, successCallback, cancelCallback);
+                     }, true);
                   }
                });
             }

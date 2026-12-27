@@ -228,7 +228,6 @@
                  (onSaveWorksheet)="onSaveWorksheet($event)"
                  (onTransformFinished)="onTransformFinished($event)"
                  (onSheetReload)="onSheetReload($event, true)"
-                 (onSaveWorksheetFinish)="onSaveWorksheetFinish($event)"
                  (onSheetModified)="onSheetModified($event)">
                </ws-pane>
                <viewsheet-pane
@@ -265,7 +264,7 @@
                  (onOpenSheet)="openSheet($event)"
                  (onOpenScript)="openScript($event)"
                  (onGrayedOutFields)="setGrayedOutFields($event)"
-                 (onOpenFormatPane)="openFormatPane($event)" (onOpenVSOnPortal)="openVSOnPortal($event)">
+                 (onOpenFormatPane)="openFormatPane($event)">
                </viewsheet-pane>
                <viewer-app
                  *ngIf="_tab.type === 'viewsheet' && (asViewsheet(_tab).preview || asViewsheet(_tab).linkview)"

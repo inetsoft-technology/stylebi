@@ -125,6 +125,8 @@
         </div>
       </div>
       <div class="table-wrapper"
+        touchScroll (vScroll)="touchVScroll($event)" (hScroll)="touchHScroll($event)"
+        [touchScrollEnabled]="selected"
         #tableWrapper
         [style.top.px]="tableWrapperTop"
         [style.width.px]="contentWidth"
@@ -241,8 +243,6 @@
         </div>
         <div class="lower-table"
           #rightBottomTable
-          touchScroll (vScroll)="touchVScroll($event)" (hScroll)="touchHScroll($event)"
-          [touchScrollEnabled]="selected"
           [style.width.px]="isFullHorizontalWrapper ? rbTableWidth + scrollX : rbTableWidth"
           [style.top.px]="rtTableHeight" [style.left.px]="-rbTableX - scrollX">
           <table #lowerTable>
@@ -348,8 +348,6 @@
         </div>
         <div class="left-bottom-table"
           #leftBottomDiv
-          touchScroll (vScroll)="touchVScroll($event)" (hScroll)="touchHScroll($event)"
-          [touchScrollEnabled]="selected"
           [style.top.px]="rtTableHeight"
           [style.left.px]="isFullHorizontalWrapper ? -scrollX : null"
           [style.height.px]="getLBTableHeight(contentHeight)"

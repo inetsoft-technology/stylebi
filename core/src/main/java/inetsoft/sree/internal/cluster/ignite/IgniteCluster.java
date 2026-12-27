@@ -76,7 +76,77 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
     * Creates a new instance of <tt>Cluster</tt>.
     */
    public IgniteCluster() {
-      this(getDefaultConfig(null));
+      this(getStartupConfig(null));
+   }
+
+   /**
+    * Gets the configuration that a production node starts with, refusing one that would start
+    * without TLS when TLS is required.
+    */
+   static IgniteConfiguration getStartupConfig(Path workDir) {
+      ClusterConfig clusterConfig = InetsoftConfig.getInstance().getCluster();
+      checkTlsPolicy(clusterConfig);
+      IgniteConfiguration config = getDefaultConfig(workDir);
+
+      // the settings can be present but unusable (wrong password, bad PEM, unreadable file, key
+      // store that cannot be written), which only shows when the SSL context factory is built
+      if(!clusterConfig.isSingleNode() && !clusterConfig.isTlsDisabled() &&
+         config.getSslContextFactory() == null)
+      {
+         throw new IllegalStateException(
+            "Cluster mode requires TLS, but TLS could not be set up from the configured CA " +
+            "settings; see the errors logged above. Check cluster.caKeyPassword, " +
+            "cluster.caCertificate or cluster.caCertificateFile, cluster.caKey or " +
+            "cluster.caKeyFile, and that the home directory is writable.");
+      }
+
+      return config;
+   }
+
+   /**
+    * Checks that a node that is not in single node mode has the cluster TLS settings, or that TLS
+    * has been turned off on purpose with {@code cluster.tlsDisabled}. Without TLS nothing
+    * authenticates a node that joins the cluster.
+    *
+    * @throws IllegalStateException if TLS is required but not completely configured.
+    */
+   static void checkTlsPolicy(ClusterConfig clusterConfig) {
+      if(clusterConfig.isSingleNode()) {
+         return;
+      }
+
+      if(clusterConfig.isTlsDisabled()) {
+         LOG.warn("Cluster TLS is turned off by cluster.tlsDisabled. Nothing authenticates the " +
+                  "nodes that join the cluster: any node that can reach the discovery port " +
+                  "can join it. If the CA settings are not complete, the thin-client port " +
+                  "(10800 and up) is also unauthenticated, so anyone who can reach it can read " +
+                  "cluster data and node attributes. Configure cluster.caCertificate, " +
+                  "cluster.caKey and cluster.caKeyPassword and remove cluster.tlsDisabled to " +
+                  "secure the cluster.");
+         return;
+      }
+
+      List<String> missing = new ArrayList<>();
+
+      if(clusterConfig.getCaCertificate() == null && clusterConfig.getCaCertificateFile() == null) {
+         missing.add("cluster.caCertificate or cluster.caCertificateFile");
+      }
+
+      if(clusterConfig.getCaKey() == null && clusterConfig.getCaKeyFile() == null) {
+         missing.add("cluster.caKey or cluster.caKeyFile");
+      }
+
+      if(clusterConfig.getCaKeyPassword() == null) {
+         missing.add("cluster.caKeyPassword");
+      }
+
+      if(!missing.isEmpty()) {
+         throw new IllegalStateException(
+            "Cluster mode requires TLS, but these settings are missing: " +
+            String.join(", ", missing) + ". Configure them, or set cluster.singleNode to true " +
+            "for a single node, or set cluster.tlsDisabled to true to run the cluster without " +
+            "TLS (any node that can reach the discovery port can then join).");
+      }
    }
 
    IgniteCluster(IgniteConfiguration config) {
@@ -106,27 +176,26 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
          }
       }
 
-      if(!config.isClientMode()) {
-         // Bug #84539: tell installs on one host apart when singleNode discovery would merge them
-         String home = null;
+      boolean singleNode = InetsoftConfig.getInstance().getCluster().isSingleNode();
 
-         try {
-            home = ConfigurationContext.getContext().getHome();
-         }
-         catch(Exception e) {
-            LOG.debug("The install home is not available, skipping the singleNode isolation", e);
-         }
-
-         SingleNodeIsolation.apply(
-            config, InetsoftConfig.getInstance().getCluster().isSingleNode(), home);
+      if(singleNode) {
+         // Bug #85232: a node of this install carries the install proof and only admits nodes that
+         // carry it too; the secret is in the install home
+         String home = ConfigurationContext.getContext().getHome();
+         SingleNodeIsolation.apply(config, true, home);
       }
 
-      Object installAttr = config.getUserAttributes() == null ?
-         null : config.getUserAttributes().get(SingleNodeIsolation.INSTALL_ATTR);
-      singleNodeInstallId = installAttr instanceof String &&
-         InetsoftConfig.getInstance().getCluster().isSingleNode() ? (String) installAttr : null;
+      Object proofAttr = config.getUserAttributes() == null ?
+         null : config.getUserAttributes().get(SingleNodeIsolation.PROOF_ATTR);
+      String singleNodeProof = singleNode && proofAttr instanceof String ?
+         (String) proofAttr : null;
 
       ignite = createIgniteInstance(config);
+
+      if(singleNodeProof != null) {
+         checkSingleNodeMembers(ignite, singleNodeProof);
+      }
+
       ignite.message().localListen(MESSAGE_TOPIC, new MessageDispatcher());
       ignite.message().localListen(AFFINITY_TOPIC, new AffinityCallProcessor());
       ignite.message().localListen(ServiceTaskExecutorImpl.RESULT_TOPIC, new ServiceTaskResultListener());
@@ -136,7 +205,9 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
       InetAddress fileTransferAddress;
 
       try {
-         fileTransferAddress = InetAddress.getByName(localIp);
+         // the only peers of a single node install are on this host
+         fileTransferAddress = singleNode ?
+            InetAddress.getLoopbackAddress() : InetAddress.getByName(localIp);
       }
       catch(Exception e) {
          throw new RuntimeException("Failed to resolve local cluster IP: " + localIp, e);
@@ -237,6 +308,12 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
 
    public static IgniteConfiguration getDefaultConfig(Path workDir) {
       ClusterConfig clusterConfig = InetsoftConfig.getInstance().getCluster();
+
+      if(clusterConfig.isSingleNode()) {
+         SingleNodeIsolation.validateConfig(
+            clusterConfig, InetsoftConfig.getInstance().getCloudRunner() != null);
+      }
+
       IgniteConfiguration config = new IgniteConfiguration();
       DataStorageConfiguration storageCfg = new DataStorageConfiguration();
       DataRegionConfiguration defaultRegion = storageCfg.getDefaultDataRegionConfiguration();
@@ -270,6 +347,11 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
 
       boolean clientMode = clusterConfig.isClientMode();
       config.setClientMode(clientMode);
+      // Bug #85236: node attributes are sent to every peer and thin client, so they must not
+      // hold the environment variables and system properties
+      config.setIncludeProperties(new String[0]);
+      // the binary REST protocol is not used
+      config.setConnectorConfiguration(null);
 
       if(workDir == null) {
          String workDirProp = System.getProperty("inetsoftClusterDir");
@@ -308,15 +390,20 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
          }
 
          if(sslContextFactory != null) {
-            ClientConnectorConfiguration clientConnectorConfig = new ClientConnectorConfiguration();
-            clientConnectorConfig.setSslEnabled(true);
-            clientConnectorConfig.setUseIgniteSslContextFactory(false);
-            clientConnectorConfig.setSslContextFactory(sslContextFactory);
+            // a client node joins the discovery ring and talks to the servers, so it needs the
+            // node certificate on its own Ignite configuration like a server node does
+            config.setSslContextFactory(sslContextFactory);
          }
 
          TcpCommunicationSpi communicationSpi = new TcpCommunicationSpi();
          communicationSpi.setForceClientToServerConnections(true);
          config.setCommunicationSpi(communicationSpi);
+         // no thin client connects to a client node
+         config.setClientConnectorConfiguration(null);
+         // member names are built from this, and system properties are not node attributes
+         Map<String, Object> attributes = new HashMap<>();
+         attributes.put("local.ip.addr", Tool.getIP());
+         config.setUserAttributes(attributes);
       }
       else {
          int[] includedEvents = new int[]{
@@ -338,7 +425,9 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
          setLocalNodeAttributes(config);
 
          String localIP = Tool.getIP();
-         AddressResolver addressResolver = getAddressResolver(localIP, clusterConfig);
+         // single-node mode listens on loopback only, where there is nothing to resolve
+         AddressResolver addressResolver =
+            clusterConfig.isSingleNode() ? null : getAddressResolver(localIP, clusterConfig);
          config.setAddressResolver(addressResolver);
 
          TcpDiscoverySpi discoverySpi = new TcpDiscoverySpi();
@@ -350,7 +439,9 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
 
          TcpCommunicationSpi tcpCommunicationSpi = new TcpCommunicationSpi();
          tcpCommunicationSpi.setAddressResolver(addressResolver);
-         tcpCommunicationSpi.setLocalAddress(localIP);
+         // the address of a communication SPI cannot be changed once it is set
+         tcpCommunicationSpi.setLocalAddress(
+            clusterConfig.isSingleNode() ? SINGLE_NODE_HOST : localIP);
 
          if(clusterConfig.getOutboundPortNumber() != 0) {
             tcpCommunicationSpi.setLocalPort(clusterConfig.getOutboundPortNumber());
@@ -358,12 +449,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
 
          config.setCommunicationSpi(tcpCommunicationSpi);
 
-         if(clusterConfig.getK8s() != null &&
-            clusterConfig.getK8s().getLabelName() != null &&
-            !clusterConfig.getK8s().getLabelName().isEmpty() &&
-            clusterConfig.getK8s().getLabelValue() != null &&
-            !clusterConfig.getK8s().getLabelValue().isEmpty())
-         {
+         if(isK8sDiscovery(clusterConfig)) {
             discoverySpi.setIpFinder(getIpFinder("kubernetes"));
          }
          else {
@@ -371,13 +457,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
                discoverySpi.setIpFinder(getIpFinder(clusterConfig.getIpFinder().getType()));
             }
             else if(clusterConfig.isSingleNode()) {
-               discoverySpi = new TcpDiscoverySpi();
-               TcpDiscoveryVmIpFinder ipFinder = new TcpDiscoveryVmIpFinder();
-               ipFinder.setAddresses(clusterConfig.getTcpMembers() == null ?
-                                        Collections.emptyList() :
-                                        Arrays.asList(clusterConfig.getTcpMembers()));
-               discoverySpi.setIpFinder(ipFinder);
-               config.setDiscoverySpi(discoverySpi);
+               configureSingleNode(config);
             }
             else if(clusterConfig.isMulticastEnabled()) {
                TcpDiscoveryMulticastIpFinder ipFinder = new TcpDiscoveryMulticastIpFinder();
@@ -396,6 +476,14 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
 
          if(sslContextFactory != null) {
             config.setSslContextFactory(sslContextFactory);
+
+            // the thin-client connector does not follow the node's TLS settings by itself
+            if(!clusterConfig.isSingleNode()) {
+               config.setClientConnectorConfiguration(new ClientConnectorConfiguration()
+                  .setSslEnabled(true)
+                  .setUseIgniteSslContextFactory(true)
+                  .setSslClientAuth(true));
+            }
          }
 
 //         config.setMetricExporterSpi(new LogExporterSpi());
@@ -414,6 +502,62 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
       IgniteUtils.configBinaryTypes(config);
 
       return config;
+   }
+
+   static boolean isK8sDiscovery(ClusterConfig clusterConfig) {
+      return clusterConfig.getK8s() != null &&
+         clusterConfig.getK8s().getLabelName() != null &&
+         !clusterConfig.getK8s().getLabelName().isEmpty() &&
+         clusterConfig.getK8s().getLabelValue() != null &&
+         !clusterConfig.getK8s().getLabelValue().isEmpty();
+   }
+
+   /**
+    * Binds the node to the loopback address (Bug #85232). Nothing outside the host can reach the
+    * discovery or communication port, and the thin-client and binary REST connectors, which
+    * would hand the node attributes (the install proof) to any local process, are off. The members
+    * are the loopback range, whatever {@code cluster.tcpMembers} lists (it is validated to hold
+    * only loopback addresses). {@code cluster.portNumber} has always been ignored in this mode.
+    */
+   private static void configureSingleNode(IgniteConfiguration config) {
+      TcpDiscoverySpi discoverySpi = new TcpDiscoverySpi();
+      TcpDiscoveryVmIpFinder ipFinder = new TcpDiscoveryVmIpFinder();
+      ipFinder.setAddresses(Collections.singletonList(
+         SINGLE_NODE_HOST + ":" + SINGLE_NODE_PORT + ".." +
+         (SINGLE_NODE_PORT + SINGLE_NODE_PORT_RANGE)));
+      discoverySpi.setIpFinder(ipFinder);
+      discoverySpi.setLocalAddress(SINGLE_NODE_HOST);
+      discoverySpi.setLocalPort(SINGLE_NODE_PORT);
+      discoverySpi.setLocalPortRange(SINGLE_NODE_PORT_RANGE);
+      config.setDiscoverySpi(discoverySpi);
+
+      config.setLocalHost(SINGLE_NODE_HOST);
+      config.setClientConnectorConfiguration(null);
+      config.setConnectorConfiguration(null);
+   }
+
+   /**
+    * Stops this node if a member of the topology does not carry the install proof. A coordinator
+    * that predates the join check admits such a node. This detects the case and does not prevent
+    * it: the topology has already exchanged data with the member when this runs.
+    */
+   private void checkSingleNodeMembers(Ignite ignite, String proof) {
+      ClusterNode member = SingleNodeIsolation.findMemberWithoutProof(
+         ignite.cluster().forRemotes().nodes(), proof);
+
+      if(member != null) {
+         LOG.error("Node {} {} in the cluster does not carry the single-node credential of " +
+                   "this install, stopping this node", member.id(), member.addresses());
+
+         try {
+            ignite.close();
+         }
+         catch(Exception e) {
+            LOG.warn("Failed to stop the node after the single-node check failed", e);
+         }
+
+         throw new IllegalStateException(SingleNodeIsolation.refusalMessage());
+      }
    }
 
    private static String getIgniteExecutePoolName(int level) {
@@ -453,7 +597,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
          .getAbsoluteFile();
 
       if(privateKey != null && certificate != null &&
-         (!keyStoreFile.exists() || !trustStoreFile.exists()))
+         (!isKeyStore(keyStoreFile) || !isKeyStore(trustStoreFile)))
       {
          char[] password = clusterConfig.getCaKeyPassword().toCharArray();
          SSLCertificateHelper.CertificateAndKey nodeCertificate = null;
@@ -474,6 +618,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
             }
             catch(Exception e) {
                LOG.error("Failed to save node key store", e);
+               deletePartialStore(keyStoreFile);
             }
 
             try {
@@ -481,12 +626,13 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
             }
             catch(Exception e) {
                LOG.error("Failed to save trust store", e);
+               deletePartialStore(trustStoreFile);
             }
          }
       }
 
       if(privateKey != null && certificate != null &&
-         keyStoreFile.exists() && trustStoreFile.exists())
+         isKeyStore(keyStoreFile) && isKeyStore(trustStoreFile))
       {
          SslContextFactory factory = new SslContextFactory();
          char[] password = clusterConfig.getCaKeyPassword().toCharArray();
@@ -499,6 +645,23 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
       }
 
       return null;
+   }
+
+   /**
+    * An empty file is left behind by a failed save and is not a key store.
+    */
+   private static boolean isKeyStore(File file) {
+      return file.isFile() && file.length() > 0;
+   }
+
+   /**
+    * Deletes a key store that could not be written completely, so that it is not taken for a
+    * usable one now or on the next start.
+    */
+   private static void deletePartialStore(File file) {
+      if(file.isFile() && !file.delete()) {
+         LOG.error("Failed to delete the incomplete key store {}", file);
+      }
    }
 
    private static PrivateKey getCAPrivateKey(ClusterConfig clusterConfig,
@@ -633,11 +796,17 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
    }
 
    /**
-    * Fails fast if this node's minReplicas-derived cache mode disagrees with a node already
-    * running in the cluster, rather than letting a later cache creation throw a cache mode
-    * mismatch exception. This can happen if minReplicas is changed and applied as a rolling
-    * update instead of restarting the entire cluster, since the cache mode is decided locally
-    * by each node at startup and is never renegotiated once the cluster is running.
+    * Fails fast if this node's minReplicas-derived cache mode or backup count disagrees with the
+    * cluster it just joined, rather than letting a later cache, queue or set creation throw a
+    * cache mode or backups mismatch exception. This can happen if minReplicas is changed and
+    * applied as a rolling update instead of restarting the entire cluster, since both values are
+    * decided locally by each node at startup and are never renegotiated once the cluster is
+    * running.
+    * <p>
+    * The backup count is compared with the oldest server node only. That node is the established
+    * member, while any other one may be a mismatched node that has joined discovery and has not
+    * failed this check yet. A node that does not publish a backup count (an older version) is
+    * not compared.
     */
    private void checkCacheModeConsistency() {
       CacheMode localCacheMode = getDefaultCacheMode();
@@ -651,14 +820,31 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
          String remoteCacheMode = node.attribute(CACHE_MODE_ATTR);
 
          if(remoteCacheMode != null && !remoteCacheMode.equals(localCacheMode.name())) {
-            throw new IllegalStateException(
-               "This node computed Ignite cache mode " + localCacheMode + " from the " +
-               "configured minReplicas, but node " + getNodeName(node) + " in the cluster is " +
-               "already running with cache mode " + remoteCacheMode + ". minReplicas was " +
-               "changed across a threshold that alters the cluster cache mode; applying that " +
-               "change requires restarting every node in the cluster, not a rolling update.");
+            throw createClusterMismatchException(
+               "cache mode", localCacheMode, node, remoteCacheMode);
          }
       }
+
+      int localBackupCount = getDefaultBackupCount();
+      ClusterNode oldest = ignite.cluster().forServers().forOldest().node();
+      Integer remoteBackupCount = oldest.attribute(BACKUP_COUNT_ATTR);
+
+      if(remoteBackupCount != null && remoteBackupCount != localBackupCount) {
+         throw createClusterMismatchException(
+            "backup count", localBackupCount, oldest, remoteBackupCount);
+      }
+   }
+
+   private IllegalStateException createClusterMismatchException(String setting, Object localValue,
+                                                                ClusterNode node,
+                                                                Object remoteValue)
+   {
+      return new IllegalStateException(
+         "This node computed Ignite " + setting + " " + localValue + " from the configured " +
+         "minReplicas, but node " + getNodeName(node) + " in the cluster is already running " +
+         "with " + setting + " " + remoteValue + ". minReplicas was changed across a threshold " +
+         "that alters the cluster cache mode or backup count; applying that change requires " +
+         "restarting every node in the cluster, not a rolling update.");
    }
 
    private void initLockTimer() {
@@ -698,6 +884,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
       attrMap.put("inetsoft.host.port", System.getProperty("inetsoft.host.port"));
       attrMap.put("inetsoft.host.outbound.port", System.getProperty("inetsoft.host.outbound.port"));
       attrMap.put(CACHE_MODE_ATTR, getDefaultCacheMode().name());
+      attrMap.put(BACKUP_COUNT_ATTR, getDefaultBackupCount());
       attrMap.put(START_TIME_ATTR, System.currentTimeMillis());
       config.setUserAttributes(attrMap);
    }
@@ -2524,7 +2711,6 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
    }
 
    private final Ignite ignite;
-   private final String singleNodeInstallId;
    private volatile boolean closed;
    private final Set<inetsoft.sree.internal.cluster.MessageListener> messageListeners = new CopyOnWriteArraySet<>();
    private final ConcurrentHashMap<String, CopyOnWriteArrayList<inetsoft.sree.internal.cluster.MessageListener>> exchangeListeners = new ConcurrentHashMap<>();
@@ -2556,6 +2742,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
    private static final String AFFINITY_TOPIC = IgniteCluster.class.getName() + ".affinityTopic";
    private static final String RW_MAP_NAME = IgniteCluster.class.getName() + ".rwMap";
    private static final String CACHE_MODE_ATTR = "inetsoft.cluster.cacheMode";
+   private static final String BACKUP_COUNT_ATTR = "inetsoft.cluster.backupCount";
    static final String START_TIME_ATTR = "inetsoft.cluster.startTime";
    private static final IgnitePredicate<ClusterNode> SCHEDULE_SELECTOR = node -> {
       // select any node when config has cloud runner, because the separate scheduler server do not exist.
@@ -2572,6 +2759,9 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
    private static final IgnitePredicate<ClusterNode> SPRING_PROXY_NODE_FILTER = new SpringProxyNodeFilter();
    private static final ThreadLocal<Integer> TASK_EXECUTE_LEVEL = new ThreadLocal<>();
    private static final String IGNITE_EXECUTE_POOL = "IGNITE_EXECUTE_POOL";
+   private static final String SINGLE_NODE_HOST = "127.0.0.1";
+   private static final int SINGLE_NODE_PORT = 47500;
+   private static final int SINGLE_NODE_PORT_RANGE = 9;
    private static final int IGNITE_EXECUTE_POOL_COUNT = 2;
    private static final long SERVICE_TASK_TIMEOUT_MINUTES = 5;
    private static final Logger LOG = LoggerFactory.getLogger(IgniteCluster.class);
@@ -2853,35 +3043,12 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
       }
    }
 
-   /**
-    * Bug #84539: a coordinator without the join check (older version) can still admit a server
-    * of another install on this host; say so, since the two now share replicated data.
-    */
-   private void warnIfForeignInstall(ClusterNode joined) {
-      try {
-         if(singleNodeInstallId != null &&
-            SingleNodeIsolation.isForeignInstallOnSameHost(
-               singleNodeInstallId, ignite.cluster().localNode(), joined))
-         {
-            LOG.warn("A node of another StyleBI install (id {}) on this host joined this " +
-                     "install's cluster because cluster.singleNode discovery uses the shared " +
-                     "default port range. The two installs now share cluster data. Set a " +
-                     "distinct cluster.portNumber and an explicit cluster.tcpMembers for each.",
-                     (Object) joined.attribute(SingleNodeIsolation.INSTALL_ATTR));
-         }
-      }
-      catch(Exception e) {
-         LOG.debug("Failed to check the joined node's install", e);
-      }
-   }
-
    private final class MembershipDispatcher implements IgnitePredicate<Event> {
       @Override
       public boolean apply(Event event) {
          ExecutorService executor = listenerExecutor;
 
          if(event.type() == EventType.EVT_NODE_JOINED) {
-            warnIfForeignInstall(event.node());
             MembershipEvent membershipEvent = new MembershipEvent(
                IgniteCluster.this, getNodeName(event.node()), event.node().isClient());
 

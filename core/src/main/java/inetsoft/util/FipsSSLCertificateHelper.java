@@ -141,6 +141,7 @@ public class FipsSSLCertificateHelper implements SSLCertificateHelper {
    {
       try(OutputStream out = Files.newOutputStream(Paths.get(filePath))) {
          KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType());
+         ks.load(null, new char[0]); // required to initialize empty key store
          String alias = getAlias(certificate);
          ks.setCertificateEntry(alias, certificate);
          ks.setKeyEntry(
@@ -155,6 +156,7 @@ public class FipsSSLCertificateHelper implements SSLCertificateHelper {
    {
       try(OutputStream out = Files.newOutputStream(Paths.get(filePath))) {
          KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType());
+         ks.load(null, new char[0]); // required to initialize empty key store
          String alias = getAlias(certificate);
          ks.setCertificateEntry(alias, certificate);
          ks.store(out, password);

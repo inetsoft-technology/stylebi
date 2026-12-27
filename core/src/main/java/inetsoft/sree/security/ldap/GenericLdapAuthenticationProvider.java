@@ -205,7 +205,10 @@ public class GenericLdapAuthenticationProvider extends LdapAuthenticationProvide
          return name;
       }
 
-      return getUserCommonName(name);
+      // searching the directory for the common name is needed before every role lookup, so the
+      // answer is cached; the login name stands in for a search that failed
+      String commonName = getCache().getCommonName(name, this::searchUserCommonName);
+      return commonName == null ? name : commonName;
    }
 
    public void setUserAttribute(String userAttribute) {
@@ -303,7 +306,11 @@ public class GenericLdapAuthenticationProvider extends LdapAuthenticationProvide
       return super.testContext(context);
    }
 
-   private String getUserCommonName(String name) {
+   /**
+    * @return the common name of the user, the name itself if the directory has no entry for it,
+    *         or null if the directory could not be searched.
+    */
+   String searchUserCommonName(String name) {
       try {
          LdapContext context = borrowContext();
 
@@ -318,14 +325,16 @@ public class GenericLdapAuthenticationProvider extends LdapAuthenticationProvide
             return getUserCommonName0(name, userBases[0], filter, controls, context);
          }
          catch(Exception e) {
-            return name;
+            LOG.debug("Failed to search the common name of user {}", name, e);
+            return null;
          }
          finally {
             returnContext(context);
          }
       }
       catch(Exception ex) {
-         return name;
+         LOG.debug("Failed to search the common name of user {}", name, ex);
+         return null;
       }
    }
 

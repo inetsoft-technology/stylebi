@@ -150,6 +150,18 @@ public class ComposerObjectService {
          Dimension originalSize = new Dimension(info.getLayoutSize() != null ?
                                                    info.getLayoutSize() : viewsheet.getPixelSize(info));
 
+         // a Date field is never resized below its closed field height or the minimum width
+         // (Bug #85437); a size that is already smaller is only refused when it is changed
+         if(info instanceof CalendarVSAssemblyInfo calendarInfo && calendarInfo.isDateField()) {
+            if(size.height != originalSize.height) {
+               size.height = Math.max(size.height, VSDensityDefaults.dateFieldHeight(info));
+            }
+
+            if(size.width != originalSize.width) {
+               size.width = Math.max(size.width, CalendarVSAssemblyInfo.DATE_FIELD_MIN_WIDTH);
+            }
+         }
+
          if(info.getLayoutSize() != null) {
             info.setLayoutSize(size);
          }

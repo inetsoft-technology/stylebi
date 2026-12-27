@@ -2337,7 +2337,9 @@ public class Condition extends AbstractCondition {
    public void writeContents(PrintWriter writer) {
       for(int j = 0; j < getValueCount(); j++) {
          Object val = getValue(j);
-         writeConditionValue(writer, val);
+         // getValue() truncates a fractional string on an integral column (Bug #84665)
+         Double fractional = getFractionalIntegralValue(getType(), values.get(j));
+         writeConditionValue(writer, fractional != null && val instanceof Number ? fractional : val);
       }
    }
 
@@ -2525,6 +2527,13 @@ public class Condition extends AbstractCondition {
 
       if(exact != null) {
          return exact;
+      }
+
+      // getObject() truncates a fraction on an integral column (Bug #84665)
+      Double fractional = getFractionalIntegralValue(getType(), val);
+
+      if(fractional != null) {
+         return fractional;
       }
 
       return getObject(getType(), (val == null ? "" : val));

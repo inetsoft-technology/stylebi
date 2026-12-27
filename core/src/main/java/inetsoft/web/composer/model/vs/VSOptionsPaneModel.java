@@ -78,6 +78,18 @@ public class VSOptionsPaneModel implements Serializable {
    }
 
    /**
+    * The dashboard's theme choice: "follow" (the viewer's portal appearance), "light" or "dark".
+    * Null from a client that does not send it, which reads as the old vizDark switch.
+    */
+   public String getVizTheme() {
+      return vizTheme;
+   }
+
+   public void setVizTheme(String vizTheme) {
+      this.vizTheme = vizTheme;
+   }
+
+   /**
     * The dashboard's own density, or empty to follow the org.
     */
    public String getVizDensity() {
@@ -217,6 +229,7 @@ public class VSOptionsPaneModel implements Serializable {
    private int snapGrid = 20;
    private boolean vizModern;
    private boolean vizDark;
+   private String vizTheme;
    private String vizDensity = "";
    private boolean autoRefreshEnabled;
    private boolean maxRowsWarning;

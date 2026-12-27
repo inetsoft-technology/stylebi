@@ -96,6 +96,7 @@ import java.util.List;
 import java.util.*;
 import java.util.concurrent.CancellationException;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
@@ -336,7 +337,10 @@ public abstract class AbstractVSExporter implements VSExporter {
             VSAssembly assembly = (VSAssembly) assemblies[i];
 
             if(needExport(assembly)) {
-               if(assembly instanceof TableDataVSAssembly || assembly instanceof ChartVSAssembly) {
+               // fitCharts: a chart keeps its assembly size (Bug #84880)
+               if(assembly instanceof TableDataVSAssembly ||
+                  assembly instanceof ChartVSAssembly && !fitCharts)
+               {
                   expandable.add(assembly);
                }
                else if(isExpandSelections() &&
@@ -362,7 +366,9 @@ public abstract class AbstractVSExporter implements VSExporter {
 
             VGraphPair pair = getPreparedGraphPair(box, assembly);
 
-            if(ExportUtil.needExpandChart(pair)) {
+            // fitCharts: a chart is never expanded, even when it needs expanding to be readable
+            // (Bug #84880)
+            if(!fitCharts && ExportUtil.needExpandChart(pair)) {
                expandChart((ChartVSAssembly) assembly, box, true);
                expandChart((ChartVSAssembly) assembly, box, false);
             }
@@ -587,7 +593,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                      boolean vscrollable =
                         GraphUtil.isVScrollable(pair.getRealSizeVGraph(), info.getVSChartInfo());
 
-                     if(isMatchLayout() && !ExportUtil.needExpandChart(pair) &&
+                     if((fitCharts || isMatchLayout() && !ExportUtil.needExpandChart(pair)) &&
                         (hscrollable || vscrollable))
                      {
                         AnnotationVSUtil.adjustAnnotationPosition(box.getViewsheet(), ainfo, pair);
@@ -941,6 +947,24 @@ public abstract class AbstractVSExporter implements VSExporter {
          pixelsize = new Dimension(pixelsize.width, info.getPixelSize().height);
          obj.setPixelSize(pixelsize);
       }
+   }
+
+   /**
+    * Set whether a chart is fitted into its assembly region (all the rows/columns of a chart that
+    * scrolls on the page are squeezed into the region, like the print layout export) instead of
+    * being expanded to its full content size. Off by default. It applies with and without match
+    * layout, so a chart is not expanded when the export is forced to match layout either.
+    * @param fitCharts <tt>true</tt> to fit the charts into their assemblies.
+    */
+   public void setFitCharts(boolean fitCharts) {
+      this.fitCharts = fitCharts;
+   }
+
+   /**
+    * Check if the charts are fitted into their assembly regions.
+    */
+   public boolean isFitCharts() {
+      return fitCharts;
    }
 
    /**
@@ -1478,11 +1502,12 @@ public abstract class AbstractVSExporter implements VSExporter {
       synchronized(getExportLock()) {
          // a failing component script is skipped, not fatal, anywhere in the export (Bug #81796)
          try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
-            if(light) {
+            Consumer<Viewsheet> look = getExportLook(box);
+
+            if(look != null) {
                // drawn from a private view of the sandbox, which nobody else reads or changes. The
                // colours go in before CSS and scripts run, which then win over them
-               export0(box.createExportView(VizModernizeUtil::applyLightForExport), box, sheet, index,
-                       helper, false);
+               export0(box.createExportView(look), box, sheet, index, helper, false);
             }
             else {
                export0(box, box, sheet, index, helper, cloneVs);
@@ -1533,7 +1558,8 @@ public abstract class AbstractVSExporter implements VSExporter {
          }
 
          if(rvs != null && viewsheet.getAssemblies() != null) {
-            if(light) {
+            if(box != source) {
+               // a private view of the sandbox, see getExportLook
                refreshLightAnnotations(box, source);
             }
             else {
@@ -1848,7 +1874,9 @@ public abstract class AbstractVSExporter implements VSExporter {
                         }
                      }
 
-                     VGraphPair pair = box.getVGraphPair(name, true, null, true, 1);
+                     // fitCharts: no expanded graph is needed, the real size graph is written
+                     // (Bug #84880)
+                     VGraphPair pair = box.getVGraphPair(name, true, null, true, 1, fitCharts);
 
                      // the title takes its series colours from the plot just built
                      if(titleObj != null) {
@@ -2077,6 +2105,39 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
+    * The change that a private copy of the sheet needs before this export draws it, or null when
+    * the export draws the sheet as it is. It lightens dark content when the option asks for it
+    * (PDF), and brings a Follow dashboard that shows its viewer's dark look back to the canonical
+    * light state, as a scheduled run draws it, in every format that has a look. Always dark and
+    * Always light dashboards keep what they show.
+    */
+   protected final Consumer<Viewsheet> getExportLook(ViewsheetSandbox box) {
+      boolean follow = drawsLook() && box != null && FollowPortal.needsCanonicalLight(box.getViewsheet());
+
+      if(!light && !follow) {
+         return null;
+      }
+
+      return copy -> {
+         if(follow) {
+            FollowPortal.toCanonicalLight(copy);
+         }
+
+         if(light) {
+            VizModernizeUtil.applyLightForExport(copy);
+         }
+      };
+   }
+
+   /**
+    * Whether this format draws the colours of a dashboard. A data only format has no look to
+    * bring back to the canonical light state.
+    */
+   protected boolean drawsLook() {
+      return true;
+   }
+
+   /**
     * Whether this format can export dark content light.
     */
    protected boolean supportsLightExport() {
@@ -2101,7 +2162,9 @@ public abstract class AbstractVSExporter implements VSExporter {
       // if the expanded size is capped, the real size graph would squeeze all the
       // rows/columns into the capped size, write the expanded graph (clipped) at its
       // natural size instead. (77978)
-      return isMatchLayout() ||
+      // fitCharts: the real size graph is laid out at the assembly size, all the rows/columns
+      // squeezed into the region, same as the print layout export (Bug #84880)
+      return fitCharts || isMatchLayout() ||
          expandedCharts.contains(name) && !cappedCharts.contains(name);
    }
 
@@ -3616,6 +3679,31 @@ public abstract class AbstractVSExporter implements VSExporter {
 
       Insets inset = getTableCardInset(tinfo);
       return expandedWidth + inset.left + inset.right;
+   }
+
+   /**
+    * Check if the calendar is exported as the Date field's text (Bug #85437). A Date field is
+    * never written as a picture, whatever its stored Show as value is.
+    */
+   protected boolean isDateFieldText(CalendarVSAssembly assembly) {
+      return ((CalendarVSAssemblyInfo) assembly.getVSAssemblyInfo()).rendersAsDateField();
+   }
+
+   /**
+    * Get the text a Date field is exported as: the resolved dates in the control's own date
+    * format, "start - end" joined with an en dash for a range, the one date alone for Single
+    * date or a begin-only range. Never only the quick range token. When nothing is selected
+    * the title is written (as the dropdown calendar does) when it is visible, else nothing.
+    */
+   protected String getDateFieldText(CalendarVSAssemblyInfo info) {
+      String text = info.getSelectedText();
+
+      if(text != null && !text.isEmpty()) {
+         return text;
+      }
+
+      String title = info.isTitleVisible() ? info.getTitle() : null;
+      return title == null ? "" : title;
    }
 
    /**
@@ -5572,6 +5660,8 @@ public abstract class AbstractVSExporter implements VSExporter {
    protected int index;
    protected int maxRows = 0;
    protected boolean onlyDataComponents;
+   // fit the charts into their assembly regions instead of expanding them
+   private boolean fitCharts;
    // charts expanded to the full chart size in the current sheet
    private final Set<String> expandedCharts = new HashSet<>();
    // expanded charts whose expanded size is capped (10000px) in the current sheet

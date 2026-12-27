@@ -105,6 +105,57 @@ class DelimitedFileReaderQuotedRecordTest {
       assertTrue(rows.get(1).endsWith("|3"), rows.get(1));
    }
 
+   /** A line break inside a quoted comma value stays a line feed, it is not the text {@code \n}. */
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void commaQuotedLineBreakStaysALineFeed(boolean removeQuote) throws Exception {
+      List<String> rows =
+         read(file(",", "id~c~n", "M-1~\"two", "lines\"~1"), ",", removeQuote);
+      String quote = removeQuote ? "" : "\"";
+
+      assertEquals(List.of("M-1|" + quote + "two\nlines" + quote + "|1"), rows);
+   }
+
+   /** Only the real line break becomes a line feed, a typed {@code \n} or {@code \\n} is kept. */
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void commaQuotedValueKeepsTypedEscapesBesideALineBreak(boolean removeQuote) throws Exception {
+      List<String> rows =
+         read(file(",", "id~c~n", "M-1~\"a", "b\\nc\\\\nd\"~1"), ",", removeQuote);
+      String quote = removeQuote ? "" : "\"";
+
+      assertEquals(List.of("M-1|" + quote + "a\nb\\nc\\\\nd" + quote + "|1"), rows);
+   }
+
+   /** Controls: a comma record without a line break reads its escapes as before. */
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void commaRecordWithoutLineBreakKeepsEscapes(boolean removeQuote) throws Exception {
+      List<String> rows = read(
+         file(",", "id~c~n", "M-1~\"C:\\new\"~1", "M-2~\"v\"\\n~2", "M-3~C:\\new~3"),
+         ",", removeQuote);
+      String quote = removeQuote ? "" : "\"";
+
+      // an unquoted value loses the \n, which is not changed by the handling of quoted values
+      assertEquals(List.of("M-1|" + quote + "C:\\new" + quote + "|1",
+                           "M-2|" + quote + "v" + quote + "|2",
+                           "M-3|C:ew|3"), rows);
+   }
+
+   /** A quoted comma header cell keeps its line break too. */
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void commaQuotedHeaderLineBreakStaysALineFeed(boolean removeQuote) throws Exception {
+      TextOutput output = new TextOutput();
+      XTableNode table = new DelimitedFileReader().read(
+         new ByteArrayInputStream(file(",", "id~\"my", "col\"~n", "M-1~x~1")
+                                     .getBytes(StandardCharsets.UTF_8)),
+         "UTF8", null, output, -1, 3, true, ",", removeQuote);
+      String quote = removeQuote ? "" : "\"";
+
+      assertEquals(quote + "my\ncol" + quote, table.getName(1));
+   }
+
    /** Control: a quote inside an unquoted value does not open a quoted value. */
    @ParameterizedTest
    @ValueSource(strings = { "\t", ";" })

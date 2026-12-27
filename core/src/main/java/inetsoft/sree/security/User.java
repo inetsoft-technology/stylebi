@@ -67,6 +67,9 @@ public class User extends AbstractIdentity {
       this.organizationID = userIdentity == null ? null : userIdentity.orgID;
       this.roles = roles;
       this.password = password;
+      // users are active unless the caller explicitly says otherwise, e.g. LDAP and database
+      // providers have no disabled flag
+      this.active = true;
    }
 
    /**

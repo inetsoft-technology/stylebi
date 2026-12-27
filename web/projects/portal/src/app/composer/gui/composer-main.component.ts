@@ -93,11 +93,6 @@ import { FullScreenService } from "../../common/services/full-screen.service";
 import { VSUtil } from "../../vsobjects/util/vs-util";
 import { AssetTreeService } from "../../widget/asset-tree/asset-tree.service";
 import {
-   GettingStartedService,
-   GettingStartedStep,
-   StepIndex
-} from "../../widget/dialog/getting-started-dialog/service/getting-started.service";
-import {
    loadingScriptTreeModel,
    ScriptPaneTreeModel
 } from "../../widget/dialog/script-pane/script-pane-tree-model";
@@ -452,7 +447,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       private changeDetectorRef: ChangeDetectorRef,
       private http: HttpClient,
       private zone: NgZone,
-      private gettingStartedService: GettingStartedService,
       private router: Router,
       private scriptService: ScriptService,
       private fontService: FontService,
@@ -542,9 +536,9 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             this.openSheet(event);
          }));
       this.subscriptions.add(this.datasourcesManagerService.newWorksheetRequests
-         .subscribe(folder => this.openNewWorksheet(undefined, folder)));
+         .subscribe(folder => this.openNewWorksheet(folder)));
       this.subscriptions.add(this.datasourcesManagerService.newViewsheetRequests
-         .subscribe(folder => this.newViewsheet(undefined, folder)));
+         .subscribe(folder => this.newViewsheet(folder)));
       // the Library page: the same editors the tree opens
       this.subscriptions.add(this.datasourcesManagerService.openLibraryAssetRequests
          .subscribe(event => {
@@ -589,27 +583,14 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             this.openViewsheet(this.initialSheet, false, this.runtimeId);
          }
          else if(asset.type == AssetType.WORKSHEET) {
-            this.openWorksheet(this.initialSheet,
-               this.gettingStartedService.isEditWs());
+            this.openWorksheet(this.initialSheet);
          }
       }
       else if(this.wsWizard && this.worksheetPermission) {
-         const gettingStarted = this.gettingStartedService.isEditWs();
-
-         if(gettingStarted && this.gettingStartedService.isStartFromScratch()) {
-            this.openNewWorksheet(gettingStarted);
-         }
-         else {
-            this.openNewWsWithWizard(gettingStarted);
-         }
+         this.openNewWsWithWizard();
       }
       else if(this.vsWizard && this.viewsheetPermission) {
-         if(this.gettingStartedService.isCreateDashboard()) {
-            this.gettingStartedCreateDashboard(this.baseWS);
-         }
-         else {
-            this.newViewsheet();
-         }
+         this.newViewsheet();
       }
       else if(this.wizComposer) {
          this.openNewViewsheet(null);
@@ -625,8 +606,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       if(!this.deployed) {
          this.initComposerClient();
       }
-
-      this.listenGettingStartedEvent();
 
       window.addEventListener("storage", (event) => {
          if(event.key.endsWith("composer_recently_viewed_" + this.principal)) {
@@ -1275,16 +1254,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       else {
          this.closeSheet(sheet);
 
-         if(sheet.type == "worksheet" && sheet.gettingStarted) {
-            this.gettingStartedService.continue(StepIndex.CREATE_DASHBOARD);
-         }
-         else if(sheet.type == "viewsheet" && sheet.gettingStarted) {
-            if(sheet.label.startsWith("Untitled-")) {
-               this.gettingStartedService.continue(StepIndex.CREATE_DASHBOARD);
-            }
-         }
-         // return to portal
-         else if(this.sheets.length == 0) {
+         if(this.sheets.length == 0) {
             if(this.closeOnComplete) {
                this.closed.emit(sheet.id);
             }
@@ -1436,11 +1406,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                      break;
                   case "no":
                      this.closeSheet(sheet, true);
-
-                     if(sheet.type == "worksheet" && sheet.gettingStarted) {
-                        this.gettingStartedService.continue(
-                           this.gettingStartedService.getWorksheetId() ? StepIndex.CREATE_DASHBOARD : null);
-                     }
 
                      if(thenHome) {
                         this.goHome();
@@ -2187,13 +2152,12 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
     * Open a new worksheet. `folder` is the folder a root page showed: the first Save As proposes
     * it while it exists.
     */
-   openNewWorksheet(gettingStarted?: boolean, folder?: AssetEntry): void {
+   openNewWorksheet(folder?: AssetEntry): void {
       const ws: Worksheet = new Worksheet();
 
       ws.localId = sheetCounter++;
       ws.newSheet = true;
       ws.saveFolder = folder ?? null;
-      ws.gettingStarted = gettingStarted;
       const index = this.sheets.push(ws) - 1;
       this.openedTabs.push(new ComposerTabModel(ws.type, ws));
       this.navigateToExisting(index);
@@ -2269,39 +2233,14 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.getScriptTreePane();
    }
 
-   openNewWsWithWizard(gettingStarted?: boolean): void {
-      this.openNewWorksheet(gettingStarted);
+   openNewWsWithWizard(): void {
+      this.openNewWorksheet();
 
       if(!!this.focusedSheetAsWorksheet) {
          this.focusedSheetAsWorksheet.callBackFun = () => {
-            if(gettingStarted && this.gettingStartedService.isProcessing() &&
-               (this.gettingStartedService.isUploadFile() || this.gettingStartedService.isCreateQuery())) {
-               this.createQueryOrUploadTable();
-            }
-            else {
-               this.toolbar.openWorksheetWizard(this.wsWizard, !this.saveToFolderId,
-                  this.baseDataSource, this.baseDataSourceType);
-            }
+            this.toolbar.openWorksheetWizard(this.wsWizard, !this.saveToFolderId,
+               this.baseDataSource, this.baseDataSourceType);
          };
-      }
-   }
-
-   private createQueryOrUploadTable(): void {
-      const newQuery = this.baseDataSourceType == WSObjectType.TABULAR ||
-         this.baseDataSourceType == WSObjectType.DATABASE_QUERY;
-
-      if(newQuery) {
-         this.toolbar.openWorksheetWizard(this.wsWizard, !this.saveToFolderId,
-            this.baseDataSource, this.baseDataSourceType,
-            (model) => {
-               if(!model?.mashUpData) {
-                  this.toolbar.save(true);
-               }
-            },
-            () => this.closeTestDriveWorksheet(this.toolbar.sheet));
-      }
-      else {
-         this.newUploadTable();
       }
    }
 
@@ -2322,23 +2261,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                exists: true
             }
          }, false);
-      }
-   }
-
-   // open upload dialog when ready
-   private newUploadTable() {
-      if(this.focusedSheet && this.focusedSheet.runtimeId) {
-         setTimeout(() => {
-            this.toolbar.newUploadTable(true, (model) => {
-               if(!model?.mashUpData) {
-                  this.toolbar.save(true);
-               }
-            },
-               () => this.closeTestDriveWorksheet(this.toolbar.sheet));
-         });
-      }
-      else {
-         setTimeout(() => this.newUploadTable(), 100);
       }
    }
 
@@ -2380,8 +2302,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
    }
 
-   openNewViewsheet(baseEntry: AssetEntry, gettingStarted?: boolean, isWiz?: boolean,
-                    folder?: AssetEntry): void
+   openNewViewsheet(baseEntry: AssetEntry, isWiz?: boolean, folder?: AssetEntry): void
    {
       if(baseEntry && baseEntry.folder && baseEntry.type === AssetType.FOLDER) {
          baseEntry = null;
@@ -2395,21 +2316,19 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       vs.label = "";
       vs.id = "";
       vs.baseEntry = baseEntry;
-      vs.gettingStarted = gettingStarted;
 
       const index: number = this.sheets.push(vs) - 1;
       this.openedTabs.push(new ComposerTabModel(vs.type, vs));
       this.navigateToExisting(index);
    }
 
-   public openWorksheet(assetId: string, gettingStarted?: boolean, runtimeId: string = null) {
-      this.openSheet({ type: "worksheet", assetId}, false,
-         runtimeId, false, gettingStarted);
+   public openWorksheet(assetId: string, runtimeId: string = null) {
+      this.openSheet({ type: "worksheet", assetId}, false, runtimeId);
    }
 
    public openViewsheet(assetId: string, embedded: boolean = false,
-      runtimeId: string = null, newSheet = false, gettingStarted?: boolean) {
-      this.openSheet({ type: "viewsheet", assetId }, embedded, runtimeId, newSheet, gettingStarted);
+      runtimeId: string = null, newSheet = false) {
+      this.openSheet({ type: "viewsheet", assetId }, embedded, runtimeId, newSheet);
    }
 
    /**
@@ -2419,13 +2338,12 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
     * say so.
     */
    private attachAgentWorksheetRuntime(event: OpenSheetEvent, sheet: Worksheet,
-                                       runtimeId: string, newSheet: boolean,
-                                       gettingStarted: boolean): void
+                                       runtimeId: string, newSheet: boolean): void
    {
       const stillStale = () => this.sheets.indexOf(sheet) >= 0 && sheet.runtimeId !== runtimeId;
       const replace = () => {
          this.closeSheet(sheet);
-         this.openSheet(event, false, runtimeId, newSheet, gettingStarted);
+         this.openSheet(event, false, runtimeId, newSheet);
          const command = this.pendingAgentCommands.get(runtimeId);
          this.pendingAgentCommands.delete(runtimeId);
 
@@ -2466,7 +2384,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    public openSheet(event: OpenSheetEvent, embedded: boolean = false,
-      runtimeId: string = null, newSheet = false, gettingStarted?: boolean): void {
+      runtimeId: string = null, newSheet = false): void {
       const type = event.type;
       const id = event.assetId;
       let index = this.sheets.findIndex((sheet) =>
@@ -2477,7 +2395,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          this.sheets[index].runtimeId !== runtimeId)
       {
          this.attachAgentWorksheetRuntime(event, <Worksheet> this.sheets[index], runtimeId,
-                                          newSheet, gettingStarted);
+                                          newSheet);
          return;
       }
 
@@ -2492,28 +2410,12 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                ws.id = id;
                ws.localId = sheetCounter++;
                ws.newSheet = newSheet;
-               ws.gettingStarted = gettingStarted;
                ws.runtimeId = runtimeId;
                ws.closeOnServer = !runtimeId;
                ws.vsId = event.vsId;
 
                index = this.sheets.push(ws) - 1;
                this.openedTabs.push(new ComposerTabModel(ws.type, ws));
-
-               if(gettingStarted && this.gettingStartedService.isEditWs() &&
-                  !this.gettingStartedService.isCustomizeData()) {
-                  ws.callBackFun = () => {
-                     if(!ws.gettingStarted || !this.gettingStartedService.isEditWs()) {
-                        return;
-                     }
-
-                     if(!this.gettingStartedService.isCustomizeData() &&
-                        !this.gettingStartedService.isStartFromScratch() &&
-                        (!this.gettingStartedService.isCreateQuery() || !ws.singleQuery)) {
-                        this.createQueryOrUploadTable();
-                     }
-                  };
-               }
                break;
             case "viewsheet": {
                const vs = new Viewsheet(this.fontService);
@@ -2527,7 +2429,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                // if opening an embedded vs from parent, need runtime id of the
                // parent(current focused vs)
                vs.embeddedId = embedded && this.focusedSheet ? this.focusedSheet.runtimeId : null;
-               vs.gettingStarted = gettingStarted;
                index = this.sheets.push(vs) - 1;
                this.regionsDisabled = true;
                this.openedTabs.push(new ComposerTabModel(vs.type, vs));
@@ -2960,12 +2861,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                   },
                      () => {
                         this.newSheetFolder = null;
-                        this.closeTestDriveWorksheet(worksheet);
                      });
             });
-         }
-         else {
-            this.closeTestDriveWorksheet(worksheet);
          }
       });
    }
@@ -2999,23 +2896,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.lastWS = this.createWorksheetIdentifier(dialogModel.assetRepositoryPaneModel);
    }
 
-   private closeTestDriveWorksheet(worksheet: Sheet) {
-      let gettingStartedEdit = worksheet.type == "worksheet" && (<Worksheet>worksheet).gettingStarted &&
-         this.gettingStartedService.isEditWs();
-
-      if(gettingStartedEdit) {
-         this.closeSheet(worksheet);
-
-         if(this.sheets.length == 0) {
-            this.closed.emit(null);
-         }
-
-         if(gettingStartedEdit) {
-            this.gettingStartedService.continue();
-         }
-      }
-   }
-
    toggleImportDialog(opened: boolean) {
       this.importDialogOpen = opened;
    }
@@ -3041,8 +2921,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       const modelUri: string = SAVE_VIEWSHEET_DIALOG_REST_URI + Tool.byteEncode(sheet.runtimeId);
 
       if(close == null) {
-         close = this.closeOnComplete ||
-            sheet.gettingStarted && this.gettingStartedService.isCreateDashboard();
+         close = this.closeOnComplete;
       }
 
       const entry = createAssetEntry(sheet.id);
@@ -3057,10 +2936,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                (result: SaveViewsheetDialogModel) => {
                   this.newSheetFolder = null;
                   result.updateDepend = updataDep;
-
-                  if(sheet.gettingStarted) {
-                     this.gettingStartedService.finish();
-                  }
 
                   sheet.saving = true;
                   this.designSaved = true;
@@ -3287,7 +3162,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
     */
    get defaultSaveToFolder(): AssetEntry {
       // the folder a new sheet was opened from wins over the sticky folder of the Portal link
-      // and the getting-started flow, which stay as they were for every other sheet
+      // which stays as it was for every other sheet
       return this.newSheetFolder ??
          (this.saveToFolderId ? createAssetEntry(this.saveToFolderId) : this.defaultFolder);
    }
@@ -3862,7 +3737,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             else {
                this.composerRecentService.addRecentlyViewed(createAssetEntry(command.assetId));
                this.pendingAgentCommands.set(command.runtimeId, command);
-               this.openWorksheet(command.assetId, false, command.runtimeId);
+               this.openWorksheet(command.assetId, command.runtimeId);
                this.applyCloseRuntimeOnTabClose(command);
 
                // a tab that was not created in this tick (modified-tab Discard dialog) applies
@@ -3893,78 +3768,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
    }
 
-   private listenGettingStartedEvent() {
-      this.subscriptions.add(
-         this.gettingStartedService.editSheet.subscribe(event => {
-            this.saveToFolderId = event.folder;
-
-            if(event.op == GettingStartedStep.CREATE_DASHBOARD) {
-               this.gettingStartedCreateDashboard(event.baseWs );
-            }
-            else if(event.newSheet) {
-               if(event.op == GettingStartedStep.START_FROM_SCRATCH ||
-                  !event.baseDataSource && event.op != GettingStartedStep.UPLOAD) {
-                  this.openNewWorksheet(true);
-               }
-               else {
-                  this.wsWizard = true;
-                  this.baseDataSource = event.baseDataSource;
-                  this.baseDataSourceType = event.baseDataSourceType;
-                  this.openNewWsWithWizard(true);
-               }
-            }
-            else {
-               this.composerRecentService.addRecentlyViewed(createAssetEntry(event.sheetId));
-
-               if(event.op == GettingStartedStep.START_FROM_SCRATCH) {
-                  this.wsWizard = false;
-                  this.baseDataSource = null;
-                  this.baseDataSourceType = null;
-               }
-               else if(event.op == GettingStartedStep.UPLOAD) {
-                  this.baseDataSource = null;
-                  this.baseDataSourceType = null;
-               }
-               else {
-                  this.wsWizard = true;
-                  this.baseDataSource = event.baseDataSource;
-                  this.baseDataSourceType = event.baseDataSourceType;
-               }
-
-               this.openWorksheet(event.sheetId, true);
-            }
-         })
-      );
-   }
-
-   private gettingStartedCreateDashboard(baseEntry: string) {
-      if(!baseEntry) {
-         this.vsWizard = true;
-         this.newViewsheet(true);
-      }
-      else {
-         let entry: AssetEntry = createAssetEntry(baseEntry);
-
-         this.wizardModel = {
-            entry: entry,
-            componentWizardEnable: !!entry,
-            editMode: VsWizardEditModes.WIZARD_DASHBOARD,
-            temporarySheet: true,
-            gettingStarted: true,
-            oinfo: {
-               runtimeId: null,
-               editMode: VsWizardEditModes.WIZARD_DASHBOARD
-            }
-         };
-         this.wizardEditMode = true;
-      }
-   }
-
    closeComposer(result: any): void {
-      if(this.gettingStartedService.isProcessing()) {
-         this.gettingStartedService.continue();
-      }
-      else if(this.closeOnComplete) {
+      if(this.closeOnComplete) {
          const pane = result.assetRepositoryPaneModel;
          const identifier = pane ? this.createWorksheetIdentifier(pane) : null;
          this.closed.emit(identifier);
@@ -3995,11 +3800,11 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
     * The new-dashboard dialog. `folder` is the folder a root page showed: it goes to the new
     * sheet (the first Save As proposes it); cancelling the dialog opens nothing.
     */
-   newViewsheet(gettingStarted?: boolean, folder?: AssetEntry): void {
+   newViewsheet(folder?: AssetEntry): void {
       if(this.wizComposer) {
          this.scriptDisabled = true;
          this.regionsDisabled = true;
-         this.openNewViewsheet(null, undefined, undefined, folder);
+         this.openNewViewsheet(null, undefined, folder);
          return;
       }
 
@@ -4011,7 +3816,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                this.scriptDisabled = true;
                this.regionsDisabled = true;
                // open vs pane
-               this.openNewViewsheet(model.baseEntry, gettingStarted, undefined, folder);
+               this.openNewViewsheet(model.baseEntry, undefined, folder);
                this.wizardFolder = null;
 
                if(this.vsWizard && this.setPrincipalCommand.autoSaveFiles != null &&
@@ -4026,18 +3831,12 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                   componentWizardEnable: !!model.baseEntry,
                   editMode: VsWizardEditModes.WIZARD_DASHBOARD,
                   temporarySheet: true,
-                  gettingStarted: gettingStarted,
                   oinfo: {
                      runtimeId: null,
                      editMode: VsWizardEditModes.WIZARD_DASHBOARD
                   }
                };
                this.wizardEditMode = true;
-            }
-         }, {}, () => {
-            // close composer if getting started and canceled
-            if(gettingStarted) {
-               this.closeComposer(null);
             }
          });
    }
@@ -4051,10 +3850,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       // cancel to create vs by wizard.
       if(!evt) {
          this.wizardFolder = null;
-         if(this.gettingStartedService.isCreateDashboard()) {
-            this.gettingStartedService.continue();
-         }
-
          return;
       }
 
@@ -4063,7 +3858,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.wizardFolder = null;
 
       if(evt.save && evt.model.editMode == VsWizardEditModes.WIZARD_DASHBOARD) {
-         this.openViewsheet(evt.model.assetId, false, evt.model.runtimeId, true, evt?.model?.gettingStarted);
+         this.openViewsheet(evt.model.assetId, false, evt.model.runtimeId, true);
 
          // the sheet is created here when the wizard ends with Done: it keeps the folder of the
          // new-dashboard dialog for its first Save As
@@ -4244,19 +4039,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       return tab.asset as TableStyleModel;
    }
 
-   openVSOnPortal(vsId: string) {
-      if(this.gettingStartedService.finished) {
-         this.gettingStartedService.openVsOnPortal(vsId);
-      }
-   }
-
-   onSaveWorksheetFinish(ws: Worksheet) {
-      if((this.gettingStartedService.isUploadFile() || this.gettingStartedService.isCreateQuery() ||
-         this.gettingStartedService.isStartFromScratch()) && this.worksheetPermission) {
-         this.gettingStartedService.setWorksheetId(ws.id);
-      }
-   }
-
    refreshAiAssistantContext(): void {
       this.aiAssistantService.resetContextMap();
       const contextType = this.focusedSheet ? this.focusedSheet.type : "";
@@ -4282,7 +4064,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    createNewWiz(): void {
-      this.openNewViewsheet(null, false, true);
+      this.openNewViewsheet(null, true);
    }
 
    createNewVisualization() {

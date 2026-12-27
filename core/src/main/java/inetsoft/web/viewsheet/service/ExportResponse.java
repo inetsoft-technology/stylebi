@@ -97,7 +97,22 @@ public class ExportResponse {
       this.auditExport = auditExport;
    }
 
+   /**
+    * Whether a chart that scrolls on the page is fitted into its assembly region instead of being
+    * expanded to its full content size (Bug #84880). Off by default, so a viewer or scheduler
+    * export keeps the "Expand Components" behavior. Honored by the exporters that extend
+    * AbstractVSExporter.
+    */
+   public boolean isFitCharts() {
+      return fitCharts;
+   }
+
+   public void setFitCharts(boolean fitCharts) {
+      this.fitCharts = fitCharts;
+   }
+
    private BiConsumer<String, TableLens> tableObserver;
+   private boolean fitCharts;
    private boolean auditExport = true;
    private final OutputStream output;
    private final HttpServletResponse response;

@@ -78,6 +78,23 @@ public class ViewsheetPropertyDialogService {
       return vs.getVSAssemblyInfo().getVizMark() == VizMark.MODERN_DARK;
    }
 
+   static final String THEME_FOLLOW = "follow";
+   static final String THEME_LIGHT = "light";
+   static final String THEME_DARK = "dark";
+
+   /**
+    * The theme choice shown in the dialog. Read from the stored setting, not from the mark alone:
+    * a Follow dashboard's runtime copy is stamped for the author's shell, so its mark says nothing
+    * about the choice.
+    */
+   static String themeOf(Viewsheet vs) {
+      if(vs.getViewsheetInfo().isVizThemeFollow()) {
+         return THEME_FOLLOW;
+      }
+
+      return isVizDark(vs) ? THEME_DARK : THEME_LIGHT;
+   }
+
    /** Dark is a modifier of modern, so it cannot be set on its own. */
    static VizMark targetMark(boolean modern, boolean dark) {
       if(!modern) {
@@ -148,6 +165,7 @@ public class ViewsheetPropertyDialogService {
       vsOptionsPaneModel.setSnapGrid(info.getSnapGrid());
       vsOptionsPaneModel.setVizModern(isVizModern(viewsheet));
       vsOptionsPaneModel.setVizDark(isVizDark(viewsheet));
+      vsOptionsPaneModel.setVizTheme(themeOf(viewsheet));
       vsOptionsPaneModel.setVizDensity(
          info.getVizDensity() == null ? "" : info.getVizDensity());
       vsOptionsPaneModel.setListOnPortalTree(info.isOnReport());
@@ -376,12 +394,18 @@ public class ViewsheetPropertyDialogService {
       info.setSnapGrid(vsOptionsPaneModel.getSnapGrid());
       info.setOnReport(vsOptionsPaneModel.isListOnPortalTree());
 
-      VizMark targetMark =
-         targetMark(vsOptionsPaneModel.isVizModern(), vsOptionsPaneModel.isVizDark());
+      String theme = vsOptionsPaneModel.getVizTheme();
+      boolean follow = vsOptionsPaneModel.isVizModern() && THEME_FOLLOW.equals(theme);
+      // a client that sends no theme still drives the dashboard with the dark switch
+      boolean dark = theme == null ? vsOptionsPaneModel.isVizDark() : THEME_DARK.equals(theme);
+      // Follow keeps the author's own appearance on the runtime copy; the stored state is light
+      VizMark targetMark = follow ? FollowPortal.effectiveMark(principal) :
+         targetMark(vsOptionsPaneModel.isVizModern(), dark);
       boolean densityChanged =
          vizDensityChanged(info.getVizDensity(), vsOptionsPaneModel.getVizDensity());
 
       info.setVizDensity(normalizeVizDensity(vsOptionsPaneModel.getVizDensity()));
+      info.setVizTheme(follow ? ViewsheetInfo.VIZ_THEME_FOLLOW : null);
 
       if(targetMark != viewsheet.getVSAssemblyInfo().getVizMark()) {
          VizModernizeUtil.applyMark(viewsheet, targetMark);

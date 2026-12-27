@@ -20,6 +20,9 @@ package inetsoft.storage;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.internal.cluster.DistributedLong;
 
+import org.slf4j.LoggerFactory;
+
+import java.io.FileNotFoundException;
 import java.io.Serializable;
 import java.util.Map;
 import java.util.Set;
@@ -38,6 +41,28 @@ public abstract class BlobTask<T extends Serializable> extends KeyValueTask<Blob
     */
    public BlobTask(String id) {
       super(id);
+   }
+
+   /**
+    * Creates the exception for a blob that the key-value engine of this node does not have. When
+    * the distributed map still has an entry for the path, the engine is not the one that backs the
+    * map, so the message says so and the situation is logged.
+    *
+    * @param path      the path of the blob.
+    * @param operation the failed operation, such as "rename".
+    *
+    * @return the exception to throw.
+    */
+   protected FileNotFoundException blobMissing(String path, String operation) {
+      if(!getMap().containsKey(path)) {
+         return new FileNotFoundException(path);
+      }
+
+      String message = path + ": cannot " + operation + " the blob, it is in the distributed map " +
+         "of blob store '" + getId() + "' but not in the key-value engine of this node, which " +
+         "may not be this cluster's repository";
+      LoggerFactory.getLogger(getClass()).warn(message);
+      return new FileNotFoundException(message);
    }
 
    /**

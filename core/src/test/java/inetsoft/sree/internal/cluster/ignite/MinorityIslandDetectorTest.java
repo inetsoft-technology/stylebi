@@ -18,7 +18,9 @@
 package inetsoft.sree.internal.cluster.ignite;
 
 import inetsoft.sree.internal.cluster.ignite.MinorityIslandDetector.Island;
+import org.apache.ignite.Ignite;
 import org.apache.ignite.cluster.ClusterNode;
+import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.spi.discovery.tcp.TcpDiscoverySpi;
 import org.apache.ignite.spi.discovery.tcp.ipfinder.multicast.TcpDiscoveryMulticastIpFinder;
 import org.apache.ignite.spi.discovery.tcp.ipfinder.vm.TcpDiscoveryVmIpFinder;
@@ -104,6 +106,45 @@ class MinorityIslandDetectorTest {
             "EndpointSuffix=core.windows.net"));
       assertNull(MinorityIslandDetector.getAzureAccountName("UseDevelopmentStorage=true"));
       assertNull(MinorityIslandDetector.getAzureAccountName(null));
+   }
+
+   /**
+    * Bug #85232: single-node mode turns the thin client connector off. The detector then has
+    * nothing to probe: a round neither throws nor reports an island, and it opens no connection.
+    */
+   @Test
+   void checkWithoutClientConnectorProbesNothing() {
+      Ignite ignite = mock(Ignite.class);
+      ClusterNode local = node(id(1), 100L);
+      IgniteConfiguration config = new IgniteConfiguration();
+      TcpDiscoverySpi spi = new TcpDiscoverySpi();
+      TcpDiscoveryVmIpFinder ipFinder = new TcpDiscoveryVmIpFinder();
+      ipFinder.setAddresses(List.of("127.0.0.1:47500..47509"));
+      spi.setIpFinder(ipFinder);
+      config.setDiscoverySpi(spi);
+      config.setClientConnectorConfiguration(null);
+      config.setFailureDetectionTimeout(10_000L);
+
+      org.apache.ignite.IgniteCluster igniteCluster = mock(org.apache.ignite.IgniteCluster.class);
+      org.apache.ignite.cluster.ClusterGroup servers =
+         mock(org.apache.ignite.cluster.ClusterGroup.class);
+      when(ignite.configuration()).thenReturn(config);
+      when(ignite.cluster()).thenReturn(igniteCluster);
+      when(igniteCluster.forServers()).thenReturn(servers);
+      when(servers.nodes()).thenReturn(List.of(local));
+      when(igniteCluster.localNode()).thenReturn(local);
+      when(igniteCluster.nodes()).thenReturn(List.of(local));
+
+      MinorityIslandDetector detector = new MinorityIslandDetector(ignite, 1000L, 0L);
+
+      try {
+         assertDoesNotThrow(detector::check);
+         assertDoesNotThrow(detector::check);
+         assertNull(detector.getMinorityMessage());
+      }
+      finally {
+         detector.close();
+      }
    }
 
    private static String fingerprint(int port, String... members) {

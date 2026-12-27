@@ -388,7 +388,9 @@ public class HTMLVSExporter extends AbstractVSExporter {
     * Write a calendar.
     */
    protected void writeCalendar(CalendarVSAssembly assembly) {
-      if(assembly.getShowType() == CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE) {
+      if(isDateFieldText(assembly) ||
+         assembly.getShowType() == CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE)
+      {
          writeCalendarTitle(assembly);
          return;
       }
@@ -399,12 +401,14 @@ public class HTMLVSExporter extends AbstractVSExporter {
    private void writeCalendarTitle(CalendarVSAssembly assembly) {
       CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) assembly.getVSAssemblyInfo();
 
-      if(!info.isTitleVisible()) {
+      boolean dateField = info.rendersAsDateField();
+
+      if(!dateField && !info.isTitleVisible()) {
          return;
       }
 
       VSCompositeFormat format = getCalendarTitleFormat(info);
-      String txt = info.getDisplayValue();
+      String txt = dateField ? getDateFieldText(info) : info.getDisplayValue();
       Rectangle2D bounds = helper.getBounds(info);
       // deliberately escaped although the viewer renders it as html: it is a computed
       // date range, i.e. a value, not an author-written title

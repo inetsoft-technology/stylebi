@@ -180,7 +180,7 @@ public class OpenViewsheetController {
          try(PermissionRequestScope.Handle scope = PermissionRequestScope.open()) {
             id = vsLifecycleService.openViewsheet(
                event, principal, commandDispatcher, runtimeViewsheetRef, runtimeViewsheetManager,
-               linkUri);
+               linkUri, true);
          }
          catch(Exception e) {
             // embed web component failed to load

@@ -25,6 +25,7 @@ export class PageTabService {
    private _tabs: TabInfoModel[];
    private _refreshPage = new Subject<TabInfoModel>();
    private _onTabAddedRemoved = new Subject<boolean>();
+   private _viewerClosed = new Subject<void>();
    private drillTabsTop$: Observable<boolean> | undefined;
    currentTab: TabInfoModel;
 
@@ -155,6 +156,11 @@ export class PageTabService {
    }
 
    public refreshVSPage: (tab: TabInfoModel) => any = (tab: TabInfoModel) => this._refreshPage.next(tab);
+
+   /** Emits when the user closes the only open viewsheet of the portal viewer. */
+   public get onViewerClosed(): Subject<void> {
+      return this._viewerClosed;
+   }
 
    public get onTabAddedRemoved(): Subject<boolean> {
       return this._onTabAddedRemoved;

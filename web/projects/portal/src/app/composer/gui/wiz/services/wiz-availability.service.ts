@@ -40,9 +40,17 @@ export class WizAvailabilityService {
    static readonly PROPERTY = "wizAvailable";
    private readonly availableSubject = new BehaviorSubject<boolean>(false);
 
+   /** Whether `wiz.agent.pairing.enabled` is on, as answered to {@link WizService}. */
+   pairingEnabled = false;
+
    /** Whether the server said it has the wiz service. */
    get available(): boolean {
       return this.availableSubject.value;
+   }
+
+   /** Whether to offer Connect to Claude: false until the server has said pairing is on. */
+   get pairingOffered(): boolean {
+      return this.available && this.pairingEnabled;
    }
 
    /** {@link available}, now and on every change (it only ever changes to true, once). */

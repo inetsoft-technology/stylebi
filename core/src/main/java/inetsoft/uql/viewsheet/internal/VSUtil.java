@@ -263,7 +263,7 @@ public final class VSUtil {
       }
       else if(isScriptValue(val)) {
          String script = val.substring(1);
-         dval.setDValue("=" + Util.renameScriptDepended(oname, nname, script));
+         dval.setDValue("=" + ComponentScriptRenamer.rename(oname, nname, script, vs));
       }
    }
 
@@ -367,7 +367,9 @@ public final class VSUtil {
    /**
     * Rename the highlight dependeds.
     */
-   public static void renameHighlightDependeds(String oname, String nname, HighlightGroup group) {
+   public static void renameHighlightDependeds(String oname, String nname, HighlightGroup group,
+                                               Viewsheet vs)
+   {
       if(group == null) {
          return;
       }
@@ -386,7 +388,7 @@ public final class VSUtil {
             XCondition condition = list.getXCondition(j);
 
             if(condition instanceof Condition) {
-               renameConditionDependeds(oname, nname, (Condition) condition);
+               renameConditionDependeds(oname, nname, (Condition) condition, vs);
             }
          }
       }
@@ -449,7 +451,9 @@ public final class VSUtil {
    /**
     * Get the condition dependeds.
     */
-   public static void renameConditionDependeds(String oname, String nname, Condition cond) {
+   public static void renameConditionDependeds(String oname, String nname, Condition cond,
+                                               Viewsheet vs)
+   {
       for(int i = 0; i < cond.getValueCount(); i++) {
          Object val = cond.getValue(i);
          String name = null;
@@ -475,7 +479,7 @@ public final class VSUtil {
          else if(val instanceof ExpressionValue) {
             ExpressionValue expVal = (ExpressionValue) val;
             String expression = expVal.getExpression();
-            expVal.setExpression(Util.renameScriptDepended(oname, nname, expression));
+            expVal.setExpression(ComponentScriptRenamer.rename(oname, nname, expression, vs));
          }
       }
    }
@@ -6743,13 +6747,17 @@ public final class VSUtil {
    }
 
    /**
-    * Get the viewsheet to serialize into a design asset or an auto-save file. A script set
+    * Get the viewsheet to serialize into a design asset or an auto-save file. A Follow dashboard
+    * (vizTheme = follow) is brought back to the canonical MODERN_LIGHT state first. A script set
     * Tab.bottomTabs runtime value is written to the file by Tab state serialization, and would
     * be restored as the design value on the next open (Bug #82256). Returns the argument itself
     * when no tab carries such an override, otherwise a clone with the runtime values dropped,
     * so the live design viewsheet is not modified.
     */
    public static Viewsheet forDesignPersist(Viewsheet vs) {
+      // a Follow dashboard is always written in its canonical light state, whatever the author's
+      // shell stamped on the live copy
+      vs = FollowPortal.canonical(vs);
       boolean needed = false;
 
       for(Assembly assembly : vs.getAssemblies(true, false)) {

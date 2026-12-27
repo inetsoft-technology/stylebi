@@ -42,6 +42,11 @@ public class CSVVSExporter extends AbstractVSExporter implements EncryptedCompre
    public CSVVSExporter() {
    }
 
+   @Override
+   protected boolean drawsLook() {
+      return false;
+   }
+
    public CSVVSExporter(OutputStream stream, Object extraConfig) {
       if(extraConfig instanceof CSVConfig) {
          CSVConfig config = (CSVConfig) extraConfig;

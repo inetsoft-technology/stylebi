@@ -72,8 +72,16 @@ Property | Description | Required | Default Value
 `caKeyPassword` | The password for the root CA private key. If this property is specifed using an environment variable, it will be encrypted using the master password PBKDF2 key if saved to disk. | No | None
 `caCertificateFile` | The path to the root CA certificate file. This is used to generate SSL certificates for the cluster nodes and clients. | No | None
 `caCertificate` | The contents of the root CA certificate file. This may be used instead of the `caKeyFile` property. | No | None
+`singleNode` | Run a single node that listens only on the loopback address, so no TLS is needed. All services must run on the same host and share the installation. | No | `false`
+`tlsDisabled` | Run a cluster without TLS. Nothing then authenticates the nodes that join, so any node that can reach the discovery port can join, and without CA settings the thin-client port is unauthenticated too. A warning is logged on every start. This removes the requirement only: if the CA settings are complete, TLS is still used. | No | `false`
 
-To enable SSL in the Ignite cluster, the root CA private key, private key password, and certificate must be supplied to all containers. If not specified, SSL will not be used.
+A cluster (`singleNode` is `false`) requires TLS. The root CA private key, private key password, and certificate must be supplied to all containers. A node does not start if they are missing or cannot be used, unless `tlsDisabled` is `true`.
+
+Each server node also listens on the Ignite thin-client port (`10800` or the next free port up to `10900`). The other nodes of the cluster use it to detect a split cluster. This port should not be exposed. When the cluster uses TLS, a client of this port must present a certificate signed by the cluster CA. Without CA settings (`tlsDisabled` is `true`) the port is unauthenticated: anyone who can reach it can read cluster data and node attributes. Nodes that only run scheduled cloud tasks (client mode) do not open it, and no node opens the Ignite binary REST port (`11211`).
+
+Node attributes, which every node and thin client of the cluster can read, do not contain environment variables or Java system properties. They do contain the JVM arguments of the node, and this cannot be turned off. Do not put passwords or other secrets in JVM arguments, whether they are passed with `-D`, `JAVA_OPTS`, `JAVA_TOOL_OPTIONS`, the `schedule.java.opts` property or `-DinetsoftConfig.*` overrides.
+
+**Upgrading:** an existing installation with more than one node, or with a default `inetsoft.yaml` (which is cluster mode), and no CA settings no longer starts. Before upgrading, configure the CA settings, set `singleNode` to `true` for a single node, or set `tlsDisabled` to `true` (environment variable `INETSOFTCONFIG_CLUSTER_TLSDISABLED`). Nodes with TLS and nodes without it cannot join the same cluster, so stop all nodes when turning TLS on.
 
 #### Key-Value Store Properties
 

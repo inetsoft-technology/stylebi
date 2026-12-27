@@ -83,7 +83,9 @@ public class SVGVSExporter extends AbstractVSExporter {
 
    @Override
    protected void writeCalendar(CalendarVSAssembly assembly) {
-      if(assembly.getShowType() == CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE) {
+      if(isDateFieldText(assembly) ||
+         assembly.getShowType() == CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE)
+      {
          writeCalendarTitle(assembly);
          return;
       }
@@ -96,7 +98,7 @@ public class SVGVSExporter extends AbstractVSExporter {
          CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo)
             assembly.getVSAssemblyInfo();
          VSCompositeFormat format = getCalendarTitleFormat(info);
-         String txt = info.getDisplayValue();
+         String txt = info.rendersAsDateField() ? getDateFieldText(info) : info.getDisplayValue();
          Dimension size = info.getPixelSize();
 
          // calculate the area the String will cover

@@ -55,11 +55,11 @@ class WorksheetEventServiceTest {
    void attachesToTheSuppliedRuntimeInsteadOfOpeningASecondOne() throws Exception {
       Fixture f = new Fixture();
 
-      f.service.openWorksheet(f.user, f.entry, false, false, "ws-server-1", null, f.dispatcher);
+      f.service.openWorksheet(f.user, f.entry, false, "ws-server-1", null, f.dispatcher);
 
       verify(f.engine, never()).openWorksheet(any(AssetEntry.class), any(Principal.class));
       verify(f.proxy).openWorksheet(eq("ws-server-1"), eq(f.user), eq(f.entry), eq(false),
-                                    eq(false), eq((String) null), eq(f.dispatcher));
+                                    eq((String) null), eq(f.dispatcher));
    }
 
    /**
@@ -71,11 +71,11 @@ class WorksheetEventServiceTest {
       Fixture f = new Fixture();
       when(f.engine.openWorksheet(f.entry, f.user)).thenReturn("ws-fresh-1");
 
-      f.service.openWorksheet(f.user, f.entry, false, false, null, null, f.dispatcher);
+      f.service.openWorksheet(f.user, f.entry, false, null, null, f.dispatcher);
 
       verify(f.engine).openWorksheet(f.entry, f.user);
       verify(f.proxy).openWorksheet(eq("ws-fresh-1"), eq(f.user), eq(f.entry), eq(false),
-                                    eq(false), eq((String) null), eq(f.dispatcher));
+                                    eq((String) null), eq(f.dispatcher));
    }
 
    /**
@@ -88,12 +88,12 @@ class WorksheetEventServiceTest {
    void attachesToSuppliedRuntimeAndLinksVsIdSimultaneously() throws Exception {
       Fixture f = new Fixture();
 
-      f.service.openWorksheet(f.user, f.entry, false, false, "ws-server-1", "vs-origin-1",
+      f.service.openWorksheet(f.user, f.entry, false, "ws-server-1", "vs-origin-1",
                               f.dispatcher);
 
       verify(f.engine, never()).openWorksheet(any(AssetEntry.class), any(Principal.class));
       verify(f.proxy).openWorksheet(eq("ws-server-1"), eq(f.user), eq(f.entry), eq(false),
-                                    eq(false), eq("vs-origin-1"), eq(f.dispatcher));
+                                    eq("vs-origin-1"), eq(f.dispatcher));
    }
 
    @SuppressWarnings("unchecked")

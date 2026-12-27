@@ -27,7 +27,7 @@
  *   Group 4  [Risk 2] — processWSInitCommand (command): sets composerToolbarService flags
  *   Group 5  [Risk 2] — processCloseSheetCommand: emits onSheetClose with current worksheet
  *   Group 6  [Risk 2] — processSaveSheetCommand: updates worksheet metadata; shows success
- *                        notification; emits onSaveWorksheetFinish
+ *                        notification
  *   Group 7  [Risk 2] — processSetWorksheetInfoCommand: updates worksheet.label
  *   Group 8  [Risk 2] — processForceNotCloseWorksheetCommand: sets worksheet.closeProhibited
  *   Group 9  [Risk 2] — processWSFinishPasteWithCutCommand: emits onPasteWithCutFinish
@@ -41,10 +41,7 @@
  * Confirmed bugs: none
  *
  * Suspected bugs (header only):
- *   Suspicion A — processSaveSheetCommand resets worksheet.saving=false only via
- *     onSaveWorksheetFinish subscriber; if no parent subscribes, saving remains true
- *     and the toolbar stays disabled indefinitely. No guard in the component itself.
- *   Suspicion B — addVariable/addGrouping search by name but use array index to replace;
+ *   Suspicion A — addVariable/addGrouping search by name but use array index to replace;
  *     if an earlier entry was spliced while iterating, the index could be off by one.
  *     No reproduction path identified with current code, but worth monitoring.
  *
@@ -286,15 +283,6 @@ describe("WSPaneComponent — processSaveSheetCommand", () => {
       );
    });
 
-   it("should emit onSaveWorksheetFinish", async () => {
-      const { comp } = await renderComponent();
-      const spy = vi.fn();
-      comp.onSaveWorksheetFinish.subscribe(spy);
-
-      dispatchCommand("SaveSheetCommand", { savePoint: 1, id: "ws" });
-
-      expect(spy).toHaveBeenCalledWith(comp.worksheet);
-   });
 });
 
 // ---------------------------------------------------------------------------

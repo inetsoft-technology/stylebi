@@ -267,7 +267,7 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
             label: () => "_#(js:composer.vs.action.helperText.menuAction.table)",
             icon: () => "edit-icon",
             enabled: () => false,
-            visible: () => this.menuActionHelperTextVisible && !this.model.vizModern,
+            visible: () => !this.mobileDevice && this.menuActionHelperTextVisible && !this.model.vizModern,
             classes: () => "helper-text"
          }
       ]));
@@ -348,7 +348,7 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
             : "_#(js:Change to Multi-select)",
          icon: () => this.model.multiSelect ? "select-multi-icon" : "select-single-icon",
          enabled: () => true,
-         visible: () => this.mobileDevice &&
+         visible: () => this.mobileDevice && this.multiSelectUseful &&
             this.isActionVisibleInViewer("Change to Single-select") &&
             this.isActionVisibleInViewer("Change to Multi-select")
       };
@@ -396,6 +396,16 @@ export class CalcTableActions extends BaseTableActions<VSCalcTableModel> {
    private get showDetailsVisible(): boolean {
       return !this.binding && this.cellSelected && !this.isBindingTypeSelected(CellBindingInfo.BIND_TEXT)
          && this.isActionVisibleInViewer("Show Details");
+   }
+
+   /**
+    * Selected cells feed only flyovers and Show Details, which takes any cell but a text one. A
+    * freehand table's model doesn't say what its cells are until one is selected, so the toggle
+    * appears with a selection that can be used, and stays while the mode is on.
+    */
+   private get multiSelectUseful(): boolean {
+      return this.model.hasFlyover || this.model.multiSelect ||
+         this.cellSelected && !this.isBindingTypeSelected(CellBindingInfo.BIND_TEXT);
    }
 
    private get selectedCellBindingType(): number {

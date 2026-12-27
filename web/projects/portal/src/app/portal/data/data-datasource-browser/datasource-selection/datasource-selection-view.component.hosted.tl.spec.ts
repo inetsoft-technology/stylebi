@@ -25,7 +25,6 @@ import { convertToParamMap, NavigationExtras, ParamMap } from "@angular/router";
 import { render } from "@testing-library/angular";
 import { Observable, of } from "rxjs";
 import { vi } from "vitest";
-import { GettingStartedService } from "../../../../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { DatasourceType } from "../datasource-type";
 import { DatasourceEditorHost } from "../datasource-editor-host";
 import { MOCK_MODEL } from "./datasource-selection-view.component.test-helpers";
@@ -49,9 +48,7 @@ async function renderHosted(type: DatasourceType = DatasourceType.JDBC) {
    const { fixture } = await render(DatasourceSelectionViewComponent, {
       schemas: [NO_ERRORS_SCHEMA],
       providers: [
-         { provide: DatasourceEditorHost, useValue: host },
-         { provide: GettingStartedService,
-           useValue: { isConnectTo: vi.fn().mockReturnValue(false), continue: vi.fn() } }
+         { provide: DatasourceEditorHost, useValue: host }
       ],
       componentProviders: [{
          provide: DatasourceSelectionService,

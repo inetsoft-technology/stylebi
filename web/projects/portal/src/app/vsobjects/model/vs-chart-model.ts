@@ -51,6 +51,8 @@ export interface VSChartModel extends VSObjectModel, ChartModel {
    titleSelected: boolean;
    multiSelect?: boolean;
    editedByWizard: boolean;
+   // the chart areas may be loaded together with those of other charts
+   parallelLoad?: boolean;
    // the label room inside padding.top (a hidden title); not part of the card inset
    topLabelOverhang?: number;
    axisFields: string[];

@@ -98,7 +98,7 @@ class CopyOrganizationRenameCurrentOrgTest {
       RecordingOrganizationManager orgManager = new RecordingOrganizationManager(fromOrgId, events);
       List<String> scopes = new ArrayList<>();
       RepletRegistry registry = mock(RepletRegistry.class);
-      when(registry.getAllFolders()).thenReturn(new String[0]);
+      when(registry.getFoldersToCopy()).thenReturn(new String[0]);
       RepletRegistryManager registryManager = mock(RepletRegistryManager.class);
       when(registryManager.getRegistry(any(String.class))).thenAnswer(inv -> {
          scopes.add(OrganizationContextHolder.getCurrentOrgId());

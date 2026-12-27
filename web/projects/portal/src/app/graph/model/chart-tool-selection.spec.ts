@@ -154,6 +154,17 @@ describe("drawRegions chrome selection outline", () => {
       expect(ctx.strokes[1].style).toBe(TOKEN);
    });
 
+   it("takes the halo colour from the halo token, and falls back to white without it", () => {
+      const withToken = fakeContext(tokenCanvas());
+      withToken.canvas.parentElement.style.setProperty("--inet-viz-selection-halo", "#252428");
+      ChartTool.drawRegions(withToken, [region], 0, 0, 1, undefined, undefined, false, "plot_area", true);
+      expect(withToken.strokes[0].style).toBe("#252428");
+
+      const without = fakeContext(tokenCanvas());
+      ChartTool.drawRegions(without, [region], 0, 0, 1, undefined, undefined, false, "plot_area", true);
+      expect(without.strokes[0].style).toBe("#ffffff");
+   });
+
    it("keeps the legacy data selection, one stroke, off the token when the gate is off", () => {
       const ctx = fakeContext(tokenCanvas());
       ChartTool.drawRegions(ctx, [region], 0, 0, 1, undefined, undefined, false, "plot_area", false);

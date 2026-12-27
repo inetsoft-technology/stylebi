@@ -47,12 +47,6 @@
           (onWorksheetCancel)="worksheetCancel()">
         </ws-composite-table-focus-pane>
       }
-      @if (showGettingStartedMessage) {
-        <div class="message-indicator" (mousemove)="showGettingStartedMessage = false">
-          <span>_#(worksheet.startup.hint1)</span>
-          <span>_#(worksheet.startup.hint2)</span>
-        </div>
-      }
     </div>
     <div class="ws-details-pane-container">
       @if (worksheet.runtimeId) {

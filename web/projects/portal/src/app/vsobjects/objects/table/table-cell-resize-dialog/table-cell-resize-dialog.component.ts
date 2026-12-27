@@ -25,6 +25,7 @@ import { ModalHeaderComponent } from "../../../../widget/modal-header/modal-head
 
 import { NumberStepperComponent } from "../../../../widget/number-stepper/number-stepper.component";
 import { GuiTool } from "../../../../common/util/gui-tool";
+import { Tool } from "../../../../../../../shared/util/tool";
 export interface TableCellResizeDialogResult {
    width: number;
    height: number;
@@ -47,10 +48,22 @@ export class TableCellResizeDialogComponent implements OnInit {
    @Input() height: number;
    // the cell height's follow-the-default-density box; null hides it
    @Input() followsDensity: boolean | null = null;
+   // the shortest the row can be drawn right now (an enlarged table on a phone); null is no limit
+   @Input() minHeight: number | null = null;
    @Output() onCommit: EventEmitter<TableCellResizeDialogResult> = new EventEmitter<TableCellResizeDialogResult>();
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();
    public form: UntypedFormGroup;
    subscriptions: Subscription = new Subscription();
+
+   get belowMinHeight(): boolean {
+      const value = this.form.get("cellHeight").value;
+      return this.minHeight != null && value != null && value < this.minHeight;
+   }
+
+   get minHeightMessage(): string {
+      return Tool.formatCatalogString("_#(js:composer.vs.table.cellSize.enlargedMin)",
+         [this.minHeight]);
+   }
 
    ngOnInit(): void {
       this.initForm();

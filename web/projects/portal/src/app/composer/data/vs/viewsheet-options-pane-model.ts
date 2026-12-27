@@ -39,5 +39,7 @@ export interface ViewsheetOptionsPaneModel {
    hideNotifications?: boolean;
    vizModern: boolean;
    vizDark: boolean;
+   // "follow" (the viewer's portal appearance), "light" or "dark"; replaces the Dark Mode switch
+   vizTheme?: "follow" | "light" | "dark";
    vizDensity: string;
 }
