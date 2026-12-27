@@ -20,21 +20,21 @@ import { densityMetrics, layoutByRoom, monthBodyHeight, columnBodyHeight, panelW
    from "./date-field-layout";
 
 describe("date field layout by room (C2, C3, C17, F6)", () => {
-   it("C2 panel widths at compact: 356 with one month, 595 with two", () => {
-      expect(panelWidth(30, 1, true)).toBe(356);
-      expect(panelWidth(30, 2, true)).toBe(595);
+   it("C2 panel widths at compact: 380 with one month, 619 with two", () => {
+      expect(panelWidth(30, 1, true)).toBe(380);
+      expect(panelWidth(30, 2, true)).toBe(619);
    });
 
-   it("C2 comfortable 384 and 651, dense 342 and 567", () => {
-      expect(panelWidth(34, 1, true)).toBe(384);
-      expect(panelWidth(34, 2, true)).toBe(651);
-      expect(panelWidth(28, 1, true)).toBe(342);
-      expect(panelWidth(28, 2, true)).toBe(567);
+   it("C2 comfortable 408 and 675, dense 366 and 591", () => {
+      expect(panelWidth(34, 1, true)).toBe(408);
+      expect(panelWidth(34, 2, true)).toBe(675);
+      expect(panelWidth(28, 1, true)).toBe(366);
+      expect(panelWidth(28, 2, true)).toBe(591);
    });
 
-   it("F6 a coarse pointer (cell 40): 426 and 735", () => {
-      expect(panelWidth(40, 1, true)).toBe(426);
-      expect(panelWidth(40, 2, true)).toBe(735);
+   it("F6 a coarse pointer (cell 40): 450 and 759", () => {
+      expect(panelWidth(40, 1, true)).toBe(450);
+      expect(panelWidth(40, 2, true)).toBe(759);
    });
 
    it("D3 with no quick-ranges column: 228 and 467 at compact", () => {
@@ -54,14 +54,14 @@ describe("date field layout by room (C2, C3, C17, F6)", () => {
    });
 
    it("C2 two months when the two-month width fits the viewport minus 16px", () => {
-      expect(layoutByRoom({viewportWidth: 611, range: true, column: true}).layout).toBe("two");
-      expect(layoutByRoom({viewportWidth: 610, range: true, column: true}).layout).toBe("one");
-      expect(layoutByRoom({viewportWidth: 610, range: true, column: true}).width).toBe(356);
+      expect(layoutByRoom({viewportWidth: 635, range: true, column: true}).layout).toBe("two");
+      expect(layoutByRoom({viewportWidth: 634, range: true, column: true}).layout).toBe("one");
+      expect(layoutByRoom({viewportWidth: 634, range: true, column: true}).width).toBe(380);
    });
 
    it("C2 one month when only that fits, narrow chips otherwise", () => {
-      expect(layoutByRoom({viewportWidth: 372, range: true, column: true}).layout).toBe("one");
-      const narrow = layoutByRoom({viewportWidth: 371, range: true, column: true});
+      expect(layoutByRoom({viewportWidth: 396, range: true, column: true}).layout).toBe("one");
+      const narrow = layoutByRoom({viewportWidth: 395, range: true, column: true});
       expect(narrow.layout).toBe("narrow");
       expect(narrow.chips).toBe(true);
       expect(narrow.months).toBe(1);
@@ -80,10 +80,12 @@ describe("date field layout by room (C2, C3, C17, F6)", () => {
       expect(layoutByRoom({viewportWidth: 483, range: true, column: false}).layout).toBe("two");
    });
 
-   it("C3 body heights: 56 + 9 rows, one month body 248 / 296 / 224", () => {
-      expect(columnBodyHeight(24)).toBe(272);
-      expect(columnBodyHeight(30)).toBe(326);
-      expect(columnBodyHeight(24)).toBe(272);
+   it("C3, #85489 J8 body heights: 56 + 8 rows, one month body 248 / 296 / 224", () => {
+      // #85489 J8: at most eight rows, then the column scrolls
+      expect(columnBodyHeight(24)).toBe(248);
+      expect(columnBodyHeight(30)).toBe(296);
+      expect(columnBodyHeight(24, 16)).toBe(248);
+      expect(columnBodyHeight(44)).toBe(408);
       expect(monthBodyHeight(32)).toBe(248);
       expect(monthBodyHeight(40)).toBe(296);
       expect(monthBodyHeight(28)).toBe(224);
@@ -96,8 +98,8 @@ describe("date field layout by room (C2, C3, C17, F6)", () => {
       expect(2 + 16 + monthBodyHeight(32) + footerHeight(false, false)).toBe(329);
       expect(2 + 16 + monthBodyHeight(40) + footerHeight(false, false)).toBe(377);
       expect(2 + 16 + monthBodyHeight(28) + footerHeight(false, false)).toBe(305);
-      // two months with the column, Submit on Change off: 2 + 16 + 272 + 63
-      expect(2 + 16 + columnBodyHeight(24) + footerHeight(false, false)).toBe(353);
+      // two months with the column, Submit on Change off: 2 + 16 + 248 + 63
+      expect(2 + 16 + columnBodyHeight(24) + footerHeight(false, false)).toBe(329);
    });
 
    it("B1 and F6 the box heights are 26 / 30 / 20 and keep them at a coarse pointer", () => {

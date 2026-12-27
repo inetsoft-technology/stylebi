@@ -17,7 +17,7 @@
 -->
 <div class="input-group">
   <button type="button" [class.input-group-btn]="inSlidOut()" class="btn btn-default" [disabled]="disabled"
-    (click)="onApply.emit(false)">
+    [attr.aria-describedby]="describedBy" (click)="onApply.emit(false)">
     _#(Apply)
   </button>
   @if (inSlidOut()) {

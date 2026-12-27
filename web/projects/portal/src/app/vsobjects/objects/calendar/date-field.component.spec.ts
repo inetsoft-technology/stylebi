@@ -20,7 +20,7 @@ import { ApplicationRef } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { VSCalendarModel } from "../../model/calendar/vs-calendar-model";
 import { DateFieldComponent } from "./date-field.component";
-import { DateFieldCommit } from "./date-field-panel.component";
+import { DateFieldCommit, DateFieldPanelComponent } from "./date-field-panel.component";
 
 // A spec sees the catalog markers raw: _#(Key) in a template and _#(js:Key) in a script.
 const T = (key: string) => "_#(" + key + ")";
@@ -531,12 +531,12 @@ describe("DateFieldComponent", () => {
       expect(panel().style.width).toBe("467px");
    });
 
-   it("C2 two months with the column are 595px wide at compact in a wide viewport", async () => {
+   it("C2 two months with the column are 619px wide at compact in a wide viewport", async () => {
       await create();
       click(box());
       await settle();
       expect(panel().querySelectorAll(".dfp-month").length).toBe(2);
-      expect(panel().style.width).toBe("595px");
+      expect(panel().style.width).toBe("619px");
    });
 
    it("C17 Single date: one month, no quick ranges, Today, one input, a pick commits and closes", async () => {
@@ -761,7 +761,7 @@ describe("DateFieldComponent", () => {
       click(box());
       await settle();
       expect(panel().querySelectorAll(".dfp-month").length).toBe(1);
-      expect(panel().style.width).toBe("356px");
+      expect(panel().style.width).toBe("380px");
       expect(q(".dfp-row--buttons .dfp-apply")).not.toBeNull();
    });
 
@@ -793,5 +793,166 @@ describe("DateFieldComponent", () => {
       expect(component.authorSurface).toBe("rgba(10,20,30,1)");
       component.model.objectFormat.background = null;
       expect(component.authorSurface).toBeNull();
+   });
+});
+
+describe("DateFieldComponent quick ranges (Bug #85489)", () => {
+   const BUILT_INS = ["today", "yesterday", "last7days", "last28days", "last30days", "thisMonth",
+      "lastMonth", "thisQuarter", "lastQuarter", "thisFiscalQuarter", "lastFiscalQuarter",
+      "thisYear", "thisFiscalYear", "lastFiscalYear", "allTime"];
+   const ENTRY = "Last 90 days";
+   let fixture: ComponentFixture<DateFieldComponent>;
+   let component: DateFieldComponent;
+
+   const settle = async () => {
+      await new Promise(r => setTimeout(r, 30));
+      TestBed.inject(ApplicationRef).tick();
+      fixture.detectChanges();
+   };
+
+   const create = async (over: any = {}) => {
+      const ranges = [...BUILT_INS, ENTRY].map(id => ({
+         id, label: id, from: "2024-09-01", to: "2024-09-17", live: id !== "allTime"
+      }));
+      fixture = TestBed.createComponent(DateFieldComponent);
+      component = fixture.componentInstance;
+      component.model = makeModel({
+         quickRangeBuiltIns: BUILT_INS, quickRanges: ranges,
+         objectFormat: {width: 500, height: 26, top: 0, left: 0}, ...over
+      });
+      fixture.detectChanges();
+      document.body.appendChild(fixture.nativeElement);
+      await settle();
+   };
+
+   const box = () => fixture.nativeElement.querySelector(".df-box") as HTMLElement;
+   const panel = () => document.querySelector("date-field-panel") as HTMLElement;
+   const open = async () => {
+      box().click();
+      await settle();
+   };
+   const rows = () => Array.from(panel().querySelectorAll(".dfp-qr-item")) as HTMLElement[];
+   const row = (key: string) => panel().querySelector("[data-quick=\"" + key + "\"]") as HTMLElement;
+
+   beforeEach(async () => {
+      await TestBed.configureTestingModule({imports: [DateFieldComponent]}).compileComponents();
+   });
+
+   afterEach(() => {
+      component?.closePanel();
+      fixture?.destroy();
+      document.querySelectorAll("date-field-panel, .fixed-dropdown").forEach(e => e.remove());
+   });
+
+   it("J1a K1a fifteen built-ins in order, then the designer entry, then Custom range", async () => {
+      await create();
+      await open();
+      const keys = rows().map(r => r.getAttribute("data-quick"));
+      expect(keys).toEqual([...BUILT_INS, "entry-0", "custom"]);
+      expect(row("entry-0").textContent.trim()).toBe(ENTRY);
+      expect(rows().some(r => r.getAttribute("aria-disabled") === "true")).toBe(false);
+   });
+
+   it("J8c Custom range is pinned outside the rows that scroll", async () => {
+      await create();
+      await open();
+      const scroll = panel().querySelector(".dfp-qr-scroll");
+      expect(scroll.querySelectorAll(".dfp-qr-item").length).toBe(16);
+      expect(scroll.contains(row("custom"))).toBe(false);
+      expect(panel().querySelector("[role=listbox]").contains(row("custom"))).toBe(true);
+   });
+
+   it("D3 End goes to Custom range and Home to the first row", async () => {
+      await create();
+      await open();
+      const list = panel().querySelector("[role=listbox]");
+      const press = (k: string) => list.dispatchEvent(
+         new KeyboardEvent("keydown", {key: k, bubbles: true, cancelable: true}));
+      press("End");
+      await settle();
+      expect(document.activeElement).toBe(row("custom"));
+      press("Home");
+      await settle();
+      expect(document.activeElement).toBe(row("today"));
+   });
+
+   it("J1a a pressed row is not scrolled on focus, a keyboard focused one is", async () => {
+      const scroll = vi.spyOn(DateFieldPanelComponent.prototype, "scrollRowIntoView");
+
+      try {
+         await create();
+         await open();
+         const press = (type: string, el: Element) =>
+            el.dispatchEvent(new MouseEvent(type, {bubbles: true}));
+         scroll.mockClear();
+
+         // the browser focuses the row between mousedown and mouseup; touch emits the same
+         press("mousedown", row("lastMonth"));
+         row("lastMonth").focus();
+         press("mouseup", row("lastMonth"));
+         expect(scroll).not.toHaveBeenCalled();
+
+         row("thisMonth").focus();
+         expect(scroll).toHaveBeenLastCalledWith("thisMonth");
+
+         // a press on the focused row brings no focus event and must not outlast the release
+         scroll.mockClear();
+         press("mousedown", row("thisMonth"));
+         press("mouseup", row("thisMonth"));
+         row("today").focus();
+         expect(scroll).toHaveBeenLastCalledWith("today");
+      }
+      finally {
+         scroll.mockRestore();
+      }
+   });
+
+   it("D4 a designer row has its full label as tooltip, a built-in row has none", async () => {
+      await create();
+      await open();
+      expect(row("entry-0").getAttribute("title")).toBe(ENTRY);
+      expect(row("today").getAttribute("title")).toBeNull();
+   });
+
+   it("J7a K4o All time and a fixed-day entry show no pill, description or note", async () => {
+      for(const token of ["allTime", "FY23"]) {
+         await create({
+            quickRangeToken: token, selectedStart: "2024-09-01", selectedEnd: "2024-09-17",
+            quickRanges: [{id: token, label: token, from: "2024-09-01", to: "2024-09-17",
+                           live: false}]
+         });
+         expect(box().querySelector(".df-pill")).toBeNull();
+         expect(box().getAttribute("aria-description")).toBeNull();
+         await open();
+         expect(panel().querySelector(".dfp-live-note")).toBeNull();
+         component.closePanel();
+         fixture.destroy();
+         document.querySelectorAll("date-field-panel, .fixed-dropdown").forEach(e => e.remove());
+      }
+   });
+
+   it("D1 a focused quick range row is above the fades and the thumb", async () => {
+      await create();
+      await open();
+      const css = Array.from(document.querySelectorAll("style")).map(s => s.textContent).join("");
+      // the z-index of every rule whose selector matches
+      const z = (selector: RegExp) => Array.from(css.matchAll(/([^{}]+)\{([^}]*)\}/g))
+         .filter(rule => rule[1].split(",").some(s => selector.test(s.trim())))
+         .map(rule => /z-index:\s*(\d+)/.exec(rule[2])?.[1])
+         .filter(value => value != null)
+         .map(Number);
+      const focused = z(/\.dfp-qr-item(\[[^\]]*\])?:focus-visible$/);
+
+      expect(focused.length).toBe(1);
+      expect(focused[0]).toBeGreaterThan(Math.max(...z(/\.dfp-qr-fade(\[[^\]]*\])?$/)));
+      expect(focused[0]).toBeGreaterThan(Math.max(...z(/\.dfp-qr-thumb(\[[^\]]*\])?$/)));
+   });
+
+   it("J7b K1c a relative designer entry is live", async () => {
+      await create({quickRangeToken: ENTRY, selectedStart: "2024-09-01",
+                    selectedEnd: "2024-09-17"});
+      expect(box().getAttribute("aria-description")).not.toBeNull();
+      await open();
+      expect(panel().querySelector(".dfp-live-note")).not.toBeNull();
    });
 });

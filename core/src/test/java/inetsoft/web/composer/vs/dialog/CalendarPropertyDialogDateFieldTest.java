@@ -25,6 +25,7 @@ import inetsoft.test.SreeHome;
 import inetsoft.uql.viewsheet.CalendarVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.CalendarQuickRange;
+import inetsoft.uql.viewsheet.internal.CalendarQuickRangeEntry;
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.model.vs.CalendarAdvancedPaneModel;
@@ -55,6 +56,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -177,11 +179,42 @@ class CalendarPropertyDialogDateFieldTest {
       assertEquals("last7days", loaded.getDefaultQuickRange());
    }
 
+   // Bug #85489 D16, J6, K: the dialog stores the fiscal start and the designer entries
+   @Test
+   void d16FiscalStartAndEntriesAreSavedAndLoaded() throws Exception {
+      CalendarPropertyDialogModel model = model();
+      CalendarAdvancedPaneModel pane = model.getCalendarAdvancedPaneModel();
+      pane.setDateControl("field");
+      pane.setViewMode(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      pane.setFiscalYearStartMonth(4);
+      pane.setFiscalYearStartDay(15);
+      pane.setQuickRangeEntries(List.of(Map.of(
+         "label", "Last 90 days",
+         "from", Map.of("anchor", "today", "offset", -90, "unit", "day"),
+         "to", Map.of("anchor", "today", "offset", -1, "unit", "day"))));
+      pane.setDefaultQuickRange("Last 90 days");
+      CalendarVSAssemblyInfo saved = save(model);
+
+      assertEquals(4, saved.getFiscalYearStartMonth());
+      assertEquals(15, saved.getFiscalYearStartDay());
+      assertEquals("Last 90 days", saved.getQuickRangeToken());
+      assertEquals("Last 90 days", saved.getQuickRangeEntries().get(0).label());
+
+      CalendarAdvancedPaneModel loaded =
+         service.getCalendarPropertyModel("rt", "Calendar1", null)
+            .getCalendarAdvancedPaneModel();
+      assertEquals(4, loaded.getFiscalYearStartMonth());
+      assertEquals(15, loaded.getFiscalYearStartDay());
+      assertEquals("Last 90 days", loaded.getQuickRangeEntries().get(0).get("label"));
+      assertEquals("Last 90 days", loaded.getDefaultQuickRange());
+   }
+
    @Test
    void a2AllEightBuiltInsAreStoredAsAbsentSoNothingNewIsWritten() throws Exception {
       CalendarPropertyDialogModel model = model();
       model.getCalendarAdvancedPaneModel().setDateControl("classic");
-      model.getCalendarAdvancedPaneModel().setQuickRangeBuiltIns(all());
+      model.getCalendarAdvancedPaneModel()
+         .setQuickRangeBuiltIns(new ArrayList<>(CalendarQuickRange.LEGACY_BUILT_INS));
       CalendarVSAssemblyInfo saved = save(model);
 
       assertNull(saved.getQuickRangeBuiltInsValue());
@@ -343,6 +376,51 @@ class CalendarPropertyDialogDateFieldTest {
 
       // compact: 26
       assertEquals(new Dimension(300, 26), saved.getPixelSize());
+   }
+
+   // Bug #85489 K3c: 17 Sep 2024 is a Tuesday, so start of week + 3 days is after today
+   private static final Map<String, Object> LATE_WEEK = Map.of(
+      "label", "Late week",
+      "from", Map.of("anchor", "startOfWeek", "offset", 3, "unit", "day"),
+      "to", Map.of("anchor", "today", "offset", 0, "unit", "day"));
+
+   private CalendarPropertyDialogModel lateWeekModel() {
+      CalendarPropertyDialogModel model = model();
+      CalendarAdvancedPaneModel pane = model.getCalendarAdvancedPaneModel();
+      pane.setDateControl("field");
+      pane.setViewMode(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      pane.setQuickRangeEntries(List.of(LATE_WEEK));
+      pane.setDefaultQuickRange("Late week");
+      return model;
+   }
+
+   @Test
+   void k3cADefaultThatIsReversedTodaySurvivesAnUnrelatedSave() throws Exception {
+      info.setDateControlValue("field");
+      info.setViewModeValue(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      info.setQuickRangeEntriesValue(
+         List.of(CalendarQuickRangeEntry.fromMap(LATE_WEEK)));
+      // stored on a day it was valid: the dates of that day
+      info.setDates(new String[] { "d2024-8-12", "d2024-8-13" }, true);
+      info.setQuickRangeToken("Late week");
+
+      CalendarVSAssemblyInfo saved = save(lateWeekModel());
+
+      assertEquals("Late week", saved.getQuickRangeToken());
+      assertArrayEquals(new String[] { "d2024-8-12", "d2024-8-13" }, saved.getDates());
+   }
+
+   @Test
+   void k3cAReversedEntryPickedAsDefaultIsStoredWithoutDates() throws Exception {
+      info.setDateControlValue("field");
+      info.setViewModeValue(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      info.setQuickRange("today", null);
+
+      CalendarVSAssemblyInfo saved = save(lateWeekModel());
+
+      assertEquals("Late week", saved.getQuickRangeToken());
+      assertEquals(0, saved.getDates().length);
+      assertNull(saved.getActiveQuickRange());
    }
 
    @Test

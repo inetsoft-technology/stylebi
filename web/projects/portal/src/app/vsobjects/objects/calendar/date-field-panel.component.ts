@@ -17,16 +17,17 @@
  */
 
 import {
-   AfterViewInit, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostBinding, Input,
-   OnChanges, OnDestroy, OnInit, Output, SimpleChanges
+   AfterViewChecked, AfterViewInit, ChangeDetectorRef, Component, ElementRef, EventEmitter,
+   HostBinding, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges
 } from "@angular/core";
+import { NgTemplateOutlet } from "@angular/common";
 import {
    addMonths, DayLimits, IsoDay, limitsFromRange, monthGrid, parseIso, startOfMonth, weekdayOf
 } from "./date-field-days";
 import {
    datePlaceholder, formatDay, formatFullDate, formatMessage, formatMonthHeading, invalidDateMessage,
-   isQuickRangeOutside, limitsNote, normalizeSelection, parseTypedDate, quickRangeLabel,
-   QuickRangeDef, weekdayNames
+   isQuickRangeOutside, limitsNote, normalizeSelection, parseTypedDate, QUICK_RANGE_IDS,
+   quickRangeLabel, QuickRangeDef, weekdayNames
 } from "./date-field-format";
 import {
    footerHeight, LayoutResult, normalizeDensity
@@ -67,7 +68,12 @@ export interface MonthView {
 }
 
 export interface QuickRangeItem {
+   /** unique in the list, and safe in a selector: a label of a designer entry is free text */
+   key: string;
+   /** the token: a built-in id or a designer entry's label */
    id: string;
+   custom: boolean;
+   title: string | null;
    label: string;
    disabled: boolean;
    selected: boolean;
@@ -75,6 +81,10 @@ export interface QuickRangeItem {
 }
 
 let nextId = 0;
+
+const CUSTOM_KEY = "custom";
+/** how close to a clipped edge a row may be before it is scrolled: the height of the fade */
+const FADE = 16;
 
 /**
  * The panel of the Date field (Bug #85437): quick ranges, one or two months, the footer with the
@@ -85,9 +95,12 @@ let nextId = 0;
    selector: "date-field-panel",
    templateUrl: "date-field-panel.component.html",
    styleUrls: ["date-field-panel.component.scss"],
-   standalone: true
+   standalone: true,
+   imports: [NgTemplateOutlet]
 })
-export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges, OnDestroy {
+export class DateFieldPanelComponent
+   implements OnInit, AfterViewInit, AfterViewChecked, OnChanges, OnDestroy
+{
    @Input() model: VSCalendarModel;
    @Input() layout: LayoutResult;
    @Input() committed: DateValue = EMPTY_VALUE;
@@ -121,6 +134,8 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
    monthAnnouncement = "";
    limits: DayLimits = {min: null, max: null};
    private timer: any;
+   /** A mouse or touch press on a quick range row is under way. */
+   rowPressed = false;
 
    constructor(private host: ElementRef<HTMLElement>, private cdr: ChangeDetectorRef) {
    }
@@ -171,7 +186,8 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
    }
 
    get showLiveNote(): boolean {
-      return !!this.pending.token && !this.singleDate;
+      const range = this.quickRanges.find(r => r.id === this.pending.token);
+      return !!this.pending.token && !this.singleDate && range?.live !== false;
    }
 
    get liveNote(): string {
@@ -248,6 +264,18 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
       this.timer = setTimeout(() => this.focusCell(this.focusDay), 0);
    }
 
+   ngAfterViewChecked(): void {
+      const selected = this.quickItems.find(i => i.selected)?.key ?? null;
+
+      // a newly selected row is scrolled into view
+      if(selected !== this.shownSelection) {
+         this.shownSelection = selected;
+         this.scrollRowIntoView(selected);
+      }
+
+      this.updateScrollCue();
+   }
+
    ngOnDestroy(): void {
       clearTimeout(this.timer);
    }
@@ -270,8 +298,24 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
    private quickItemsFocus(): string {
       const sel = selectedRow(this.pending);
       const items = this.quickRanges;
-      return sel && (sel === "custom" || items.some(r => r.id === sel)) ? sel :
-         (items.find(r => !this.rangeOutside(r)) || {id: "custom"}).id;
+      const selected = sel && items.findIndex(r => r.id === sel);
+
+      if(sel && !this.pending.token) {
+         return CUSTOM_KEY;
+      }
+
+      if(selected != null && selected >= 0) {
+         return this.keyOf(sel);
+      }
+
+      const first = items.find(r => !this.rangeOutside(r));
+      return first ? this.keyOf(first.id) : CUSTOM_KEY;
+   }
+
+   private keyOf(token: string): string {
+      return QUICK_RANGE_IDS.indexOf(token) >= 0 ? token :
+         "entry-" + this.quickRanges.filter(r => QUICK_RANGE_IDS.indexOf(r.id) < 0)
+            .findIndex(r => r.id === token);
    }
 
    rangeOutside(range: QuickRangeDef): boolean {
@@ -342,16 +386,111 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
          this.months.push({heading: formatMonthHeading(first, this.locale), weeks});
       }
 
-      const sel = selectedRow(this.pending);
-      this.quickItems = this.quickRanges.map(r => ({
-         id: r.id,
-         label: quickRangeLabel(r.id),
-         disabled: this.rangeOutside(r),
-         selected: sel === r.id,
-         focus: this.quickFocus === r.id
-      }));
-      this.quickItems.push({id: "custom", label: "_#(Custom range)", disabled: false,
-                            selected: sel === "custom", focus: this.quickFocus === "custom"});
+      this.quickItems = this.quickRanges.map(r => {
+         const key = this.keyOf(r.id);
+         const disabled = this.rangeOutside(r);
+         const label = quickRangeLabel(r.id);
+         return {
+            key, id: r.id, custom: false, label, disabled,
+            // a long designer label is cut with an ellipsis: the tooltip has all of it
+            title: disabled ? "_#(Outside the allowed dates)" :
+               key.startsWith("entry-") ? label : null,
+            selected: this.pending.token === r.id,
+            focus: this.quickFocus === key
+         };
+      });
+      this.quickItems.push({
+         key: CUSTOM_KEY, id: CUSTOM_KEY, custom: true, title: null, label: "_#(Custom range)",
+         disabled: false,
+         selected: !this.pending.token && !!(this.pending.start || this.pending.end),
+         focus: this.quickFocus === CUSTOM_KEY
+      });
+   }
+
+   /** The rows that scroll: all but the pinned Custom range. */
+   get scrollItems(): QuickRangeItem[] {
+      return this.quickItems.filter(i => !i.custom);
+   }
+
+   get customItems(): QuickRangeItem[] {
+      return this.quickItems.filter(i => i.custom);
+   }
+
+   private get scroller(): HTMLElement | null {
+      return this.layout?.chips ? null :
+         this.host.nativeElement.querySelector<HTMLElement>(".dfp-qr-scroll");
+   }
+
+   private quickElement(key: string): HTMLElement | null {
+      return this.host.nativeElement.querySelector<HTMLElement>("[data-quick=\"" + key + "\"]");
+   }
+
+   /**
+    * A row focused by the keyboard is scrolled clear. One focused by a mouse or touch press stays
+    * put: a list that moves before the release loses the click.
+    */
+   onRowFocus(key: string): void {
+      if(!this.rowPressed) {
+         this.scrollRowIntoView(key);
+      }
+
+      this.rowPressed = false;
+   }
+
+   /**
+    * Scrolls the column so that the row is clear of a clipped edge and its fade. The scroll box
+    * has 4px of padding around the rows for the focus ring.
+    */
+   scrollRowIntoView(key: string | null): void {
+      const box = this.scroller;
+      const row = key && this.quickElement(key);
+
+      if(!box || !row || !box.contains(row)) {
+         return;
+      }
+
+      const top = row.offsetTop - 4;
+      const bottom = top + row.offsetHeight;
+      const view = box.clientHeight - 8;
+
+      if(top - FADE < box.scrollTop) {
+         box.scrollTop = Math.max(0, top - FADE);
+      }
+      else if(bottom + FADE > box.scrollTop + view) {
+         box.scrollTop = Math.min(box.scrollHeight - box.clientHeight, bottom + FADE - view);
+      }
+
+      this.updateScrollCue();
+   }
+
+   /** The thumb and the fades of the clipped edges, drawn only when the rows do not fit. */
+   updateScrollCue(): void {
+      const box = this.scroller;
+
+      if(!box) {
+         return;
+      }
+
+      const root = this.host.nativeElement;
+      const thumb = root.querySelector<HTMLElement>(".dfp-qr-thumb");
+      const top = root.querySelector<HTMLElement>(".dfp-qr-fade--top");
+      const bottom = root.querySelector<HTMLElement>(".dfp-qr-fade--bottom");
+
+      if(!thumb || !top || !bottom) {
+         return;
+      }
+
+      const range = box.scrollHeight - box.clientHeight;
+      const view = box.clientHeight - 8;
+      thumb.hidden = range <= 0;
+      top.hidden = range <= 0 || box.scrollTop <= 0;
+      bottom.hidden = range <= 0 || box.scrollTop >= range - 0.5;
+
+      if(range > 0) {
+         const size = Math.max(16, view * box.clientHeight / box.scrollHeight);
+         thumb.style.height = size + "px";
+         thumb.style.top = box.scrollTop / range * (view - size) + "px";
+      }
    }
 
    get arrows(): {prevDisabled: boolean, nextDisabled: boolean} {
@@ -393,9 +532,9 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
 
       this.clearMessages();
       this.editToken = null;
-      this.quickFocus = item.id;
+      this.quickFocus = item.key;
 
-      if(item.id === "custom") {
+      if(item.custom) {
          // Custom range is the state of a hand-picked range: choosing it only marks it
          this.pending = {...this.pending, token: null};
          this.rebuild();
@@ -604,6 +743,8 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
       this.setInvalid(false, false);
    }
 
+   private shownSelection: string | null = null;
+
    /** The quick range token a text edit replaced with Custom range, until the edit ends. */
    private editToken: string | null = null;
 
@@ -650,7 +791,7 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
 
             if(this.editToken && !this.pending.token && !(other && this.inputDirty(other))) {
                this.pending = {...this.pending, token: this.editToken};
-               this.quickFocus = this.editToken;
+               this.quickFocus = this.keyOf(this.editToken);
             }
 
             this.editToken = null;
@@ -784,7 +925,7 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
          return;
       }
 
-      let index = items.findIndex(i => i.id === this.quickFocus);
+      let index = items.findIndex(i => i.key === this.quickFocus);
       const key = event.key;
       const nextKey = horizontal ? "ArrowRight" : "ArrowDown";
       const prevKey = horizontal ? "ArrowLeft" : "ArrowUp";
@@ -819,17 +960,16 @@ export class DateFieldPanelComponent implements OnInit, AfterViewInit, OnChanges
       }
 
       event.preventDefault();
-      this.quickFocus = items[Math.max(0, index)].id;
+      this.quickFocus = items[Math.max(0, index)].key;
       this.rebuild();
       this.cdr.detectChanges();
-      this.host.nativeElement.querySelector<HTMLElement>(
-         "[data-quick=\"" + this.quickFocus + "\"]")?.focus({preventScroll: true});
+      this.quickElement(this.quickFocus)?.focus({preventScroll: true});
+      this.scrollRowIntoView(this.quickFocus);
    }
 
    /** Up/Down in the chip row: the chip nearest above or below, by position. */
    private rowNeighbour(items: QuickRangeItem[], index: number, dir: number): number {
-      const els = items.map(i => this.host.nativeElement.querySelector<HTMLElement>(
-         "[data-quick=\"" + i.id + "\"]"));
+      const els = items.map(i => this.quickElement(i.key));
       const cur = els[Math.max(0, index)];
 
       if(!cur) {

@@ -36,6 +36,7 @@ import org.w3c.dom.NodeList;
 import java.awt.*;
 import java.awt.geom.Point2D;
 import java.io.PrintWriter;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.*;
@@ -152,6 +153,10 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
     * (Bug #85437).
     */
    public void applyDateFieldCreationDefaults() {
+      // every new calendar stores its list, so that all the built-ins are on if it is or
+      // becomes a Date field; only a calendar saved before has no list (Bug #85489)
+      setQuickRangeBuiltInsValue(CalendarQuickRange.BUILT_INS);
+
       if(getVizMark() == null) {
          return;
       }
@@ -525,6 +530,7 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       // dates as it is possible that a setRange can come after a setDate
       // operation in the context when shared filters are applied.
       this.dates = checkDates(this.dates);
+      applyAllTime();
       scriptValue = false;
    }
 
@@ -1082,6 +1088,14 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
          writer.print(" quickRangeToken=\"" + Tool.encodeHTMLAttribute(quickRangeToken) + "\"");
       }
 
+      if(fiscalMonthValue != null && fiscalMonthValue != 1) {
+         writer.print(" fiscalYearStartMonth=\"" + fiscalMonthValue + "\"");
+      }
+
+      if(fiscalDayValue != null && fiscalDayValue != 1) {
+         writer.print(" fiscalYearStartDay=\"" + fiscalDayValue + "\"");
+      }
+
       if(getSelectedDateFormat() != null) {
          writer.print(" selectedDateFormat=\"" + getSelectedDateFormat() + "\"");
       }
@@ -1129,6 +1143,52 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       setDateControlValue(Tool.getAttribute(elem, "dateControl"));
       String token = Tool.getAttribute(elem, "quickRangeToken");
       quickRangeToken = token == null || token.isEmpty() ? null : token;
+      parseFiscalStart(Tool.getAttribute(elem, "fiscalYearStartMonth"),
+                       Tool.getAttribute(elem, "fiscalYearStartDay"));
+   }
+
+   // a value outside the range loads as the default month, or the month's last day: the quick
+   // ranges never roll a day into the next month (Bug #85489)
+   private void parseFiscalStart(String month, String day) {
+      fiscalMonthValue = null;
+      fiscalDayValue = null;
+
+      if(month != null && !month.isEmpty()) {
+         Integer value = parseInt(month);
+
+         if(value == null || value < 1 || value > 12) {
+            LOG.warn("Fiscal year start month {} ignored.", month);
+         }
+         else {
+            fiscalMonthValue = value;
+         }
+      }
+
+      if(day != null && !day.isEmpty()) {
+         Integer value = parseInt(day);
+         int max = CalendarQuickRange.maxFiscalStartDay(
+            fiscalMonthValue == null ? 1 : fiscalMonthValue);
+
+         if(value == null || value < 1) {
+            LOG.warn("Fiscal year start day {} ignored.", day);
+         }
+         else if(value > max) {
+            LOG.warn("Fiscal year start day {} ignored.", day);
+            fiscalDayValue = max;
+         }
+         else {
+            fiscalDayValue = value;
+         }
+      }
+   }
+
+   private static Integer parseInt(String value) {
+      try {
+         return Integer.valueOf(value.trim());
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
    }
 
    /**
@@ -1186,7 +1246,21 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
 
       writer.println("</userDefinedRange>");
 
-      // absent means all eight built-ins are on, an empty element means Quick ranges is off
+      if(quickRangeEntriesValue != null && !quickRangeEntriesValue.isEmpty()) {
+         writer.print("<quickRangeEntries>");
+
+         for(CalendarQuickRangeEntry entry : quickRangeEntriesValue) {
+            writer.print("<entry label=\"" + Tool.encodeHTMLAttribute(entry.label()) + "\">");
+            writeBound(writer, "from", entry.from());
+            writeBound(writer, "to", entry.to());
+            writer.print("</entry>");
+         }
+
+         writer.println("</quickRangeEntries>");
+      }
+
+      // absent means the eight original built-ins are on, an empty element means Quick ranges
+      // is off
       List<String> builtIns = quickRangeBuiltInsOverride != null ?
          quickRangeBuiltInsOverride : quickRangeBuiltInsValue;
 
@@ -1202,6 +1276,42 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
 
       titleInfo.writeXML(writer, getFormatInfo().getFormat(TITLEPATH),
          getViewsheet(), getName());
+   }
+
+   private static void writeBound(PrintWriter writer, String tag,
+                                  CalendarQuickRangeEntry.Bound bound)
+   {
+      if(bound.isFixed()) {
+         writer.print("<" + tag + " date=\"" + bound.date() + "\"/>");
+      }
+      else {
+         writer.print("<" + tag + " anchor=\"" + Tool.encodeHTMLAttribute(bound.anchor()) +
+                      "\" offset=\"" + bound.offset() + "\" unit=\"" +
+                      Tool.encodeHTMLAttribute(bound.unit()) + "\"/>");
+      }
+   }
+
+   private static CalendarQuickRangeEntry.Bound parseBound(Element elem) {
+      if(elem == null) {
+         return null;
+      }
+
+      String anchor = Tool.getAttribute(elem, "anchor");
+
+      if(anchor != null) {
+         String offset = Tool.getAttribute(elem, "offset");
+         Integer value = offset == null ? Integer.valueOf(0) : parseInt(offset);
+         return value == null ? null : CalendarQuickRangeEntry.Bound.relative(
+            anchor, value, Tool.getAttribute(elem, "unit"));
+      }
+
+      try {
+         return CalendarQuickRangeEntry.Bound.fixed(
+            LocalDate.parse(Tool.getAttribute(elem, "date")));
+      }
+      catch(Exception ex) {
+         return null;
+      }
    }
 
    /**
@@ -1261,6 +1371,24 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
          }
 
          quickRangeBuiltInsValue = builtIns;
+      }
+
+      Element entriesNode = Tool.getChildNodeByTagName(elem, "quickRangeEntries");
+
+      if(entriesNode != null) {
+         List<CalendarQuickRangeEntry> entries = new ArrayList<>();
+         NodeList nodes = Tool.getChildNodesByTagName(entriesNode, "entry");
+
+         for(int i = 0; i < nodes.getLength(); i++) {
+            Element node = (Element) nodes.item(i);
+            entries.add(new CalendarQuickRangeEntry(
+               Tool.getAttribute(node, "label"),
+               parseBound(Tool.getChildNodeByTagName(node, "from")),
+               parseBound(Tool.getChildNodeByTagName(node, "to"))));
+         }
+
+         // English names only: a stored entry is not lost because of who opens the file
+         quickRangeEntriesValue = CalendarQuickRangeEntry.usable(entries, null);
       }
 
       titleInfo = new TitleInfo();
@@ -1329,6 +1457,9 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
                info.quickRangeBuiltInsOverride = new ArrayList<>(quickRangeBuiltInsOverride);
             }
 
+            info.quickRangeEntriesValue = copyList(quickRangeEntriesValue);
+            info.quickRangeEntriesOverride = copyList(quickRangeEntriesOverride);
+
             if(range != null) {
                info.range = (String[]) range.clone();
             }
@@ -1374,7 +1505,7 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       }
       // switching the built-in of the stored quick range off clears it and the dates
       else if(bchanged && quickRangeToken != null && isDateField() &&
-         !isQuickRangeEnabled(quickRangeToken))
+         !isQuickRangeConfigured(quickRangeToken))
       {
          setDates(null);
       }
@@ -1510,6 +1641,26 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       {
          quickRangeBuiltInsValue = copyList(sinfo.quickRangeBuiltInsValue);
          quickRangeBuiltInsOverride = copyList(sinfo.quickRangeBuiltInsOverride);
+         result = true;
+      }
+
+      if(!Tool.equals(fiscalMonthValue, sinfo.fiscalMonthValue) ||
+         !Tool.equals(fiscalMonthOverride, sinfo.fiscalMonthOverride) ||
+         !Tool.equals(fiscalDayValue, sinfo.fiscalDayValue) ||
+         !Tool.equals(fiscalDayOverride, sinfo.fiscalDayOverride))
+      {
+         fiscalMonthValue = sinfo.fiscalMonthValue;
+         fiscalMonthOverride = sinfo.fiscalMonthOverride;
+         fiscalDayValue = sinfo.fiscalDayValue;
+         fiscalDayOverride = sinfo.fiscalDayOverride;
+         result = true;
+      }
+
+      if(!Objects.equals(quickRangeEntriesValue, sinfo.quickRangeEntriesValue) ||
+         !Objects.equals(quickRangeEntriesOverride, sinfo.quickRangeEntriesOverride))
+      {
+         quickRangeEntriesValue = copyList(sinfo.quickRangeEntriesValue);
+         quickRangeEntriesOverride = copyList(sinfo.quickRangeEntriesOverride);
          result = true;
       }
 
@@ -1912,6 +2063,9 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       userDefinedMax.setRValue(null);
       dateControlOverride = null;
       quickRangeBuiltInsOverride = null;
+      fiscalMonthOverride = null;
+      fiscalDayOverride = null;
+      quickRangeEntriesOverride = null;
    }
 
    public boolean isScriptValue() {
@@ -2117,7 +2271,7 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
    }
 
    /**
-    * Get the built-ins that are switched on at runtime. Absent (never edited) means all eight.
+    * Get the built-ins that are switched on at runtime. Absent means the eight original ones.
     * An empty list means Quick ranges is off.
     *
     * @return a new list, never null, in display order.
@@ -2127,7 +2281,7 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
          quickRangeBuiltInsOverride : quickRangeBuiltInsValue;
 
       if(list == null) {
-         return new ArrayList<>(CalendarQuickRange.BUILT_INS);
+         return new ArrayList<>(CalendarQuickRange.LEGACY_BUILT_INS);
       }
 
       // keep the display order and drop anything that is not a built-in
@@ -2145,7 +2299,7 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
    /**
     * Get the design time built-ins that are switched on.
     *
-    * @return the list, or null when it is absent (all eight are on).
+    * @return the list, or null when it is absent (the eight original ones are on).
     */
    public List<String> getQuickRangeBuiltInsValue() {
       return quickRangeBuiltInsValue == null ? null : new ArrayList<>(quickRangeBuiltInsValue);
@@ -2160,14 +2314,14 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
    }
 
    /**
-    * Set the design time built-ins that are switched on. Null stores nothing (all eight are
-    * on), an empty list is stored as an empty list and means Quick ranges off.
+    * Set the design time built-ins that are switched on. Null stores nothing (the eight
+    * original ones are on), an empty list is stored as an empty list and means Quick ranges off.
     */
    public void setQuickRangeBuiltInsValue(List<String> builtIns) {
       quickRangeBuiltInsValue = copyList(builtIns);
    }
 
-   private static List<String> copyList(List<String> list) {
+   private static <T> List<T> copyList(List<T> list) {
       return list == null ? null : new ArrayList<>(list);
    }
 
@@ -2179,10 +2333,243 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
    }
 
    /**
-    * Check if a built-in is known and switched on.
+    * Check if a token can be selected today: a built-in that is switched on, or a designer
+    * entry (while Quick ranges is on) whose From is not after its To today.
     */
-   public boolean isQuickRangeEnabled(String id) {
-      return CalendarQuickRange.isBuiltIn(id) && getQuickRangeBuiltIns().contains(id);
+   public boolean isQuickRangeEnabled(String token) {
+      return isQuickRangeEnabled(token, null);
+   }
+
+   private boolean isQuickRangeEnabled(String token, CalendarQuickRange resolver) {
+      if(!isQuickRangeConfigured(token)) {
+         return false;
+      }
+
+      CalendarQuickRangeEntry entry = getQuickRangeEntry(token);
+      return entry == null || resolveEntry(entry, resolver) != null;
+   }
+
+   // a switched on built-in or an existing entry, whether or not the entry is valid today
+   private boolean isQuickRangeConfigured(String token) {
+      if(CalendarQuickRange.isBuiltIn(token)) {
+         return getQuickRangeBuiltIns().contains(token);
+      }
+
+      return isQuickRangesOn() && getQuickRangeEntry(token) != null;
+   }
+
+   /**
+    * Get the designer entry with the label, null when there is none.
+    */
+   public CalendarQuickRangeEntry getQuickRangeEntry(String label) {
+      for(CalendarQuickRangeEntry entry : getQuickRangeEntries()) {
+         if(entry.label().equals(label)) {
+            return entry;
+         }
+      }
+
+      return null;
+   }
+
+   // the dates of an entry today, null when its From is after its To
+   private CalendarQuickRange.DateRange resolveEntry(CalendarQuickRangeEntry entry,
+                                                     CalendarQuickRange resolver)
+   {
+      resolver = resolver == null ? CalendarQuickRange.current() : resolver;
+      CalendarQuickRange.DateRange range = entry.resolve(
+         resolver.today(), getFiscalYearStartMonth(), getFiscalYearStartDay(),
+         () -> DayOfWeek.SUNDAY.plus(Tool.getFirstDayOfWeek() - Calendar.SUNDAY));
+      return range.from().isAfter(range.to()) ? null : range;
+   }
+
+   /**
+    * Resolve a token on the resolver's today: a built-in with this calendar's fiscal start,
+    * All time as the effective Min and Max, or a designer entry.
+    *
+    * @param token    a built-in id or an entry label.
+    * @param resolver the resolver, null for {@link CalendarQuickRange#current()}.
+    *
+    * @return the range, empty when the token is unknown, switched off, reversed today, or All
+    *         time without a known data range.
+    */
+   public Optional<CalendarQuickRange.DateRange> resolveToken(String token,
+                                                              CalendarQuickRange resolver)
+   {
+      if(!isQuickRangeConfigured(token)) {
+         return Optional.empty();
+      }
+
+      resolver = resolver == null ? CalendarQuickRange.current() : resolver;
+
+      if(CalendarQuickRange.ALL_TIME.equals(token)) {
+         return Optional.ofNullable(allTimeRange());
+      }
+
+      if(CalendarQuickRange.isBuiltIn(token)) {
+         return resolver.resolve(token, getFiscalYearStartMonth(), getFiscalYearStartDay());
+      }
+
+      CalendarQuickRangeEntry entry = getQuickRangeEntry(token);
+      CalendarQuickRange.DateRange range = resolveEntry(entry, resolver);
+
+      if(range == null) {
+         LOG.warn("Quick range {} ignored: From is after To.", entry.label());
+      }
+
+      return Optional.ofNullable(range);
+   }
+
+   private CalendarQuickRange.DateRange allTimeRange() {
+      String[] limits = getRange();
+
+      if(limits == null || limits.length != 2) {
+         return null;
+      }
+
+      LocalDate first = CalendarQuickRange.parseDay(limits[0]);
+      LocalDate last = CalendarQuickRange.parseDay(limits[1]);
+      return first == null || last == null ? null :
+         new CalendarQuickRange.DateRange(first, last);
+   }
+
+   // All time follows the data range, which is only known once the range has been queried
+   private boolean applyAllTime() {
+      if(!CalendarQuickRange.ALL_TIME.equals(quickRangeToken) || !isDateRange() ||
+         !rendersAsDateField() || !isQuickRangeConfigured(quickRangeToken))
+      {
+         return false;
+      }
+
+      CalendarQuickRange.DateRange range = allTimeRange();
+
+      if(range == null || Tool.equals(dates, range.toTokens())) {
+         return false;
+      }
+
+      dates = range.toTokens();
+      return true;
+   }
+
+   /**
+    * Check if a token moves with today: every built-in but All time, and every relative entry.
+    */
+   public boolean isLiveQuickRange(String token) {
+      if(CalendarQuickRange.ALL_TIME.equals(token)) {
+         return false;
+      }
+
+      CalendarQuickRangeEntry entry = getQuickRangeEntry(token);
+      return entry == null || entry.isLive();
+   }
+
+   /**
+    * Get the fiscal year start month, 1 to 12.
+    */
+   public int getFiscalYearStartMonth() {
+      Integer month = fiscalMonthOverride != null ? fiscalMonthOverride : fiscalMonthValue;
+      return month == null ? 1 : month;
+   }
+
+   /**
+    * Get the fiscal year start day, limited to the last day of the start month.
+    */
+   public int getFiscalYearStartDay() {
+      Integer day = fiscalDayOverride != null ? fiscalDayOverride : fiscalDayValue;
+      return day == null ? 1 :
+         Math.min(day, CalendarQuickRange.maxFiscalStartDay(getFiscalYearStartMonth()));
+   }
+
+   /**
+    * Get the design time fiscal year start month.
+    */
+   public int getFiscalYearStartMonthValue() {
+      return fiscalMonthValue == null ? 1 : fiscalMonthValue;
+   }
+
+   /**
+    * Get the design time fiscal year start day.
+    */
+   public int getFiscalYearStartDayValue() {
+      return fiscalDayValue == null ? 1 : Math.min(
+         fiscalDayValue, CalendarQuickRange.maxFiscalStartDay(getFiscalYearStartMonthValue()));
+   }
+
+   /**
+    * Set the runtime fiscal year start month. A value that is not 1 to 12 is ignored with a
+    * warning.
+    */
+   public void setFiscalYearStartMonth(int month) {
+      if(month < 1 || month > 12) {
+         LOG.warn("Fiscal year start month {} ignored.", month);
+         return;
+      }
+
+      fiscalMonthOverride = month;
+   }
+
+   /**
+    * Set the runtime fiscal year start day. A value that is not a day of the start month
+    * (February at most 28) is ignored with a warning.
+    */
+   public void setFiscalYearStartDay(int day) {
+      if(day < 1 || day > CalendarQuickRange.maxFiscalStartDay(getFiscalYearStartMonth())) {
+         LOG.warn("Fiscal year start day {} ignored.", day);
+         return;
+      }
+
+      fiscalDayOverride = day;
+   }
+
+   /**
+    * Set the design time fiscal year start; a value out of range is ignored with a warning.
+    */
+   public void setFiscalYearStartValue(int month, int day) {
+      if(month < 1 || month > 12) {
+         LOG.warn("Fiscal year start month {} ignored.", month);
+         month = getFiscalYearStartMonthValue();
+      }
+
+      fiscalMonthValue = month;
+
+      if(day < 1 || day > CalendarQuickRange.maxFiscalStartDay(month)) {
+         LOG.warn("Fiscal year start day {} ignored.", day);
+      }
+      else {
+         fiscalDayValue = day;
+      }
+   }
+
+   /**
+    * Get the designer entries at runtime.
+    *
+    * @return a new list, never null, in display order.
+    */
+   public List<CalendarQuickRangeEntry> getQuickRangeEntries() {
+      List<CalendarQuickRangeEntry> list = quickRangeEntriesOverride != null ?
+         quickRangeEntriesOverride : quickRangeEntriesValue;
+      return list == null ? new ArrayList<>() : new ArrayList<>(list);
+   }
+
+   /**
+    * Get the design time designer entries, never null.
+    */
+   public List<CalendarQuickRangeEntry> getQuickRangeEntriesValue() {
+      return quickRangeEntriesValue == null ?
+         new ArrayList<>() : new ArrayList<>(quickRangeEntriesValue);
+   }
+
+   /**
+    * Set the runtime designer entries, null to fall back to the design time ones.
+    */
+   public void setQuickRangeEntries(List<CalendarQuickRangeEntry> entries) {
+      quickRangeEntriesOverride = copyList(entries);
+   }
+
+   /**
+    * Set the design time designer entries. None is stored as absent.
+    */
+   public void setQuickRangeEntriesValue(List<CalendarQuickRangeEntry> entries) {
+      quickRangeEntriesValue = entries == null || entries.isEmpty() ? null : copyList(entries);
    }
 
    /**
@@ -2190,7 +2577,7 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
     * and the built-in is known and switched on. This is what the closed field's "live" pill
     * and the panel's selected row show.
     *
-    * @return the built-in id, or null when the dates are fixed.
+    * @return the built-in id or entry label, or null when the dates are literal.
     */
    public String getActiveQuickRange() {
       return quickRangeToken != null && isDateRange() && isQuickRangeEnabled(quickRangeToken) ?
@@ -2202,26 +2589,22 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
     * The dates are not clamped here, the Min/Max clamp is applied by the range refresh of every
     * reset (and by {@link #setDateFieldSelection}).
     *
-    * @param idOrLabel a built-in id or its English label.
+    * @param idOrLabel a built-in id, its English label, or the exact label of a designer entry.
     * @param resolver  the resolver, null for {@link CalendarQuickRange#current()}.
     *
-    * @return true if the value is a built-in that is switched on and was selected.
+    * @return true if the value is a quick range that can be selected and was.
     */
    public boolean setQuickRange(String idOrLabel, CalendarQuickRange resolver) {
       String id = CalendarQuickRange.toId(idOrLabel);
+      id = id == null ? idOrLabel : id;
 
-      if(id == null || !isDateRange() || !isQuickRangeEnabled(id)) {
+      if(id == null || !isDateRange() || !isQuickRangeEnabled(id, resolver)) {
          return false;
       }
 
-      resolver = resolver == null ? CalendarQuickRange.current() : resolver;
-      Optional<CalendarQuickRange.DateRange> range = resolver.resolve(id);
-
-      if(range.isEmpty()) {
-         return false;
-      }
-
-      setDates(range.get().toTokens(), true);
+      Optional<CalendarQuickRange.DateRange> range = resolveToken(id, resolver);
+      // All time before the data range is known: the range refresh writes the dates
+      setDates(range.map(CalendarQuickRange.DateRange::toTokens).orElse(new String[0]), true);
       quickRangeToken = id;
       return true;
    }
@@ -2230,17 +2613,17 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
     * Resolve the stored token on the server's today and write the dates (the first step of
     * every viewsheet reset). A token that is not a built-in, or whose built-in has been
     * switched off since, resolves to nothing and keeps the dates it has. A literal selection
-    * (no token) is left alone.
+    * (no token) is left alone. A designer entry that is reversed today, and All time before
+    * the data range is known, keep the dates too.
     *
     * @return true if the dates were written.
     */
    public boolean resolveQuickRange(CalendarQuickRange resolver) {
-      if(quickRangeToken == null || !isDateRange() || !isQuickRangeEnabled(quickRangeToken)) {
+      if(quickRangeToken == null || !isDateRange()) {
          return false;
       }
 
-      resolver = resolver == null ? CalendarQuickRange.current() : resolver;
-      Optional<CalendarQuickRange.DateRange> range = resolver.resolve(quickRangeToken);
+      Optional<CalendarQuickRange.DateRange> range = resolveToken(quickRangeToken, resolver);
 
       if(range.isEmpty()) {
          return false;
@@ -2261,6 +2644,10 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
    public boolean clampLiveQuickRange() {
       if(quickRangeToken == null || !isDateField()) {
          return false;
+      }
+
+      if(applyAllTime()) {
+         return true;
       }
 
       String[] clamped = checkDates(dates);
@@ -2287,12 +2674,13 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       String[] ndates = source.getDates();
 
       if(token != null && isDateRange() && isQuickRangeEnabled(token)) {
-         Optional<CalendarQuickRange.DateRange> range = CalendarQuickRange.current().resolve(token);
+         Optional<CalendarQuickRange.DateRange> range = resolveToken(token, null);
 
          if(range.isPresent()) {
             ndates = range.get().toTokens();
          }
-         else {
+         // All time keeps its token until the range is known
+         else if(!CalendarQuickRange.ALL_TIME.equals(token)) {
             token = null;
          }
       }
@@ -2339,9 +2727,8 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       List<LocalDate> days = new ArrayList<>();
       String ntoken = null;
 
-      if(token != null && isDateRange() && isQuickRangeEnabled(token)) {
-         resolver = resolver == null ? CalendarQuickRange.current() : resolver;
-         Optional<CalendarQuickRange.DateRange> resolved = resolver.resolve(token);
+      if(token != null && isDateRange() && isQuickRangeEnabled(token, resolver)) {
+         Optional<CalendarQuickRange.DateRange> resolved = resolveToken(token, resolver);
 
          if(resolved.isPresent()) {
             days.add(resolved.get().from());
@@ -2531,12 +2918,19 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
    private boolean typeSValid = false;
    private Dimension runtimePixelSize; // runtime size
    private boolean scriptValue;
-   // Date field (Bug #85437): all optional, absent means classic, no token, all built-ins on
+   // Date field (Bug #85437): all optional, absent means classic, no token, the eight original
+   // built-ins on, no designer entry, a fiscal year that starts on 1 January (Bug #85489)
    private String dateControlValue;
    private String dateControlOverride; // runtime (script) value of the kind
    private String quickRangeToken;
    private List<String> quickRangeBuiltInsValue;
    private List<String> quickRangeBuiltInsOverride; // runtime (script) value
+   private Integer fiscalMonthValue;
+   private Integer fiscalMonthOverride;
+   private Integer fiscalDayValue;
+   private Integer fiscalDayOverride;
+   private List<CalendarQuickRangeEntry> quickRangeEntriesValue;
+   private List<CalendarQuickRangeEntry> quickRangeEntriesOverride;
 
    private static final Logger LOG =
       LoggerFactory.getLogger(CalendarVSAssemblyInfo.class);

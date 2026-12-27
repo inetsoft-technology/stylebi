@@ -153,6 +153,13 @@ export class DateFieldComponent implements DoCheck, OnDestroy {
                             this.ladder?.fullText, "_#(No dates selected)");
    }
 
+   /** All time and a fixed-day designer entry do not move with today: no pill, no description */
+   private get isLive(): boolean {
+      const token = this.committed.token;
+      const range = (this.model.quickRanges || []).find(r => r.id === token);
+      return (range ? range.live : this.model.quickRangeLive) !== false;
+   }
+
    get description(): string {
       return this.ladder?.pillShown || this.ladderWantsPill() ? "_#(Live: moves with today)" : null;
    }
@@ -169,7 +176,7 @@ export class DateFieldComponent implements DoCheck, OnDestroy {
    }
 
    private ladderWantsPill(): boolean {
-      return !!this.quickName && !!this.committed.start;
+      return !!this.quickName && !!this.committed.start && this.isLive;
    }
 
    ngDoCheck(): void {
@@ -191,7 +198,7 @@ export class DateFieldComponent implements DoCheck, OnDestroy {
          window.matchMedia("(pointer: coarse)").matches;
       const key = [this.boxWidth, this.title, next.start, next.end, next.token,
                    this.model.selectedDateFormat, this.locale, this.model.dateRange,
-                   this.model.today].join("|");
+                   this.model.today, this.isLive].join("|");
 
       if(key !== this.ladderKey) {
          this.ladderKey = key;
@@ -217,7 +224,7 @@ export class DateFieldComponent implements DoCheck, OnDestroy {
          quickName: this.quickName,
          longText: start ? longRange(start, end, fmt, this.locale) : "",
          compactText: start && end ? compactRange(start, end, fmt, this.locale) : null,
-         live: !this.singleDate && !!this.committed.token,
+         live: !this.singleDate && !!this.committed.token && this.isLive,
          placeholder: this.placeholder,
          measure: this.measure
       });

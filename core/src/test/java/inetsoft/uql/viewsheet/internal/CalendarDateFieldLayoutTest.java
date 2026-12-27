@@ -215,7 +215,8 @@ class CalendarDateFieldLayoutTest {
       assertTrue(info.getDaySelectionValue());
       assertFalse(info.isPeriod());
       assertNull(info.getQuickRangeToken());
-      assertNull(info.getQuickRangeBuiltInsValue());
+      // Bug #85489 L1d: a new calendar stores all fifteen built-ins
+      assertEquals(CalendarQuickRange.BUILT_INS, info.getQuickRangeBuiltInsValue());
       // the object height is the closed field height
       assertEquals(26, info.getPixelSize().height);
    }

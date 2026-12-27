@@ -166,7 +166,9 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
          return;
       }
 
+      clearSeededTextColorOnDark(info);
       quickRangeToken = info.getActiveQuickRange();
+      quickRangeLive = quickRangeToken != null && info.isLiveQuickRange(quickRangeToken);
       LocalDate start = info.getSelectedStart();
       LocalDate end = info.getSelectedEnd();
       selectedStart = start == null ? null : start.toString();
@@ -177,11 +179,41 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
          CalendarQuickRange resolver = CalendarQuickRange.current();
 
          for(String id : quickRangeBuiltIns) {
-            resolver.resolve(id).ifPresent(
+            info.resolveToken(id, resolver).ifPresent(
                r -> quickRanges.add(new CalendarQuickRangeModel(
-                  id, CalendarQuickRange.labelOf(id), r.from().toString(), r.to().toString())));
+                  id, CalendarQuickRange.labelOf(id), r.from().toString(), r.to().toString(),
+                  info.isLiveQuickRange(id))));
+         }
+
+         // the designer entries follow the built-ins; a reversed one is not offered today
+         for(CalendarQuickRangeEntry entry : info.getQuickRangeEntries()) {
+            info.resolveToken(entry.label(), resolver).ifPresent(
+               r -> quickRanges.add(new CalendarQuickRangeModel(
+                  entry.label(), entry.label(), r.from().toString(), r.to().toString(),
+                  entry.isLive())));
          }
       }
+   }
+
+   /**
+    * The default tier of the object format holds black, which the closed Date field would draw
+    * on its dark surface. Send no colour, so the client takes the dark mark's text colour,
+    * unless the author or a style sheet set one, or set the background the black is read on
+    * (Bug #85594).
+    */
+   private void clearSeededTextColorOnDark(CalendarVSAssemblyInfo info) {
+      VSCompositeFormat format = info.getFormat();
+
+      if(VizContext.of(info).dark && !isColorSet(format.getUserDefinedFormat()) &&
+         !isColorSet(format.getCSSFormat()))
+      {
+         getObjectFormat().setForeground(null);
+      }
+   }
+
+   private static boolean isColorSet(XVSFormat format) {
+      return format.isForegroundDefined() || format.isForegroundValueDefined() ||
+         format.isBackgroundDefined() || format.isBackgroundValueDefined();
    }
 
    private void fixSelectedFormat(CalendarVSAssemblyInfo info, VSCompositeFormat format) {
@@ -406,6 +438,13 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
    }
 
    /**
+    * True when the quick range in effect moves with today.
+    */
+   public boolean isQuickRangeLive() {
+      return quickRangeLive;
+   }
+
+   /**
     * The ids of the built-in quick ranges that are on, in display order (empty: off).
     */
    public List<String> getQuickRangeBuiltIns() {
@@ -492,6 +531,7 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
    private boolean dateField;
    private boolean dateRange;
    private String quickRangeToken;
+   private boolean quickRangeLive;
    private List<String> quickRangeBuiltIns = new ArrayList<>();
    private boolean quickRangesOn;
    private final List<CalendarQuickRangeModel> quickRanges = new ArrayList<>();

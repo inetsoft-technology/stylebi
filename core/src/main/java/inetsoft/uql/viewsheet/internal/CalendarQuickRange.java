@@ -21,7 +21,7 @@ import java.time.*;
 import java.util.*;
 
 /**
- * Resolver of the built-in quick ranges of the Date field calendar (Bug #85437).
+ * Resolver of the built-in quick ranges of the Date field calendar (Bug #85437, Bug #85489).
  * <p>
  * A quick range is stored as its built-in id (the token) and resolved against the server's
  * "today": the current day of the server JVM's default time zone, never the browser's. The
@@ -35,12 +35,29 @@ public final class CalendarQuickRange {
    public static final String LAST_30_DAYS = "last30days";
    public static final String THIS_MONTH = "thisMonth";
    public static final String LAST_MONTH = "lastMonth";
+   public static final String THIS_QUARTER = "thisQuarter";
+   public static final String LAST_QUARTER = "lastQuarter";
+   public static final String THIS_FISCAL_QUARTER = "thisFiscalQuarter";
+   public static final String LAST_FISCAL_QUARTER = "lastFiscalQuarter";
    public static final String THIS_YEAR = "thisYear";
+   public static final String THIS_FISCAL_YEAR = "thisFiscalYear";
+   public static final String LAST_FISCAL_YEAR = "lastFiscalYear";
+   /** The control's Min to Max: it is resolved by the assembly info, not by the clock. */
+   public static final String ALL_TIME = "allTime";
 
    /**
     * The built-in ids in their display order.
     */
    public static final List<String> BUILT_INS = List.of(
+      TODAY, YESTERDAY, LAST_7_DAYS, LAST_28_DAYS, LAST_30_DAYS, THIS_MONTH, LAST_MONTH,
+      THIS_QUARTER, LAST_QUARTER, THIS_FISCAL_QUARTER, LAST_FISCAL_QUARTER, THIS_YEAR,
+      THIS_FISCAL_YEAR, LAST_FISCAL_YEAR, ALL_TIME);
+
+   /**
+    * The built-ins that are on when a calendar stores no list: a calendar saved before the
+    * other ranges existed keeps these (Bug #85489).
+    */
+   public static final List<String> LEGACY_BUILT_INS = List.of(
       TODAY, YESTERDAY, LAST_7_DAYS, LAST_28_DAYS, LAST_30_DAYS, THIS_MONTH, LAST_MONTH,
       THIS_YEAR);
 
@@ -113,9 +130,23 @@ public final class CalendarQuickRange {
     *
     * @param idOrLabel a built-in id or its English label (case is ignored).
     *
-    * @return the range, or empty when the value is not a built-in.
+    * @return the range, or empty when the value is not a built-in that the clock can resolve
+    *         (All time is a data range).
     */
    public Optional<DateRange> resolve(String idOrLabel) {
+      return resolve(idOrLabel, 1, 1);
+   }
+
+   /**
+    * Resolve a quick range with a fiscal year start.
+    *
+    * @param idOrLabel       a built-in id or its English label (case is ignored).
+    * @param fiscalStartMonth the month the fiscal year starts in, 1 to 12.
+    * @param fiscalStartDay   the day of that month the fiscal year starts on.
+    */
+   public Optional<DateRange> resolve(String idOrLabel, int fiscalStartMonth,
+                                      int fiscalStartDay)
+   {
       String id = toId(idOrLabel);
 
       if(id == null) {
@@ -140,11 +171,77 @@ public final class CalendarQuickRange {
       case LAST_MONTH:
          YearMonth last = YearMonth.from(today).minusMonths(1);
          return range(last.atDay(1), last.atEndOfMonth());
+      case THIS_QUARTER:
+         return range(quarterStart(today), today);
+      case LAST_QUARTER:
+         LocalDate quarter = quarterStart(today);
+         return range(quarter.minusMonths(3), quarter.minusDays(1));
+      case THIS_FISCAL_QUARTER: {
+         LocalDate year = fiscalYearStart(today, fiscalStartMonth, fiscalStartDay);
+         return range(year.plusMonths(3L * fiscalQuarterIndex(year, today)), today);
+      }
+      case LAST_FISCAL_QUARTER: {
+         // counted from the fiscal year's own start day, so a missing day in one quarter's
+         // month does not move the next one (the product's counting rule)
+         LocalDate year = fiscalYearStart(today, fiscalStartMonth, fiscalStartDay);
+         int index = fiscalQuarterIndex(year, today);
+         return range(year.plusMonths(3L * index - 3),
+                      year.plusMonths(3L * index).minusDays(1));
+      }
       case THIS_YEAR:
          return range(today.withDayOfYear(1), today);
+      case THIS_FISCAL_YEAR:
+         return range(fiscalYearStart(today, fiscalStartMonth, fiscalStartDay), today);
+      case LAST_FISCAL_YEAR: {
+         LocalDate year = fiscalYearStart(today, fiscalStartMonth, fiscalStartDay);
+         return range(year.minusYears(1), year.minusDays(1));
+      }
       default:
          return Optional.empty();
       }
+   }
+
+   /**
+    * The first day of the calendar quarter (1 Jan, 1 Apr, 1 Jul or 1 Oct) of a day.
+    */
+   static LocalDate quarterStart(LocalDate day) {
+      return LocalDate.of(day.getYear(), (day.getMonthValue() - 1) / 3 * 3 + 1, 1);
+   }
+
+   /**
+    * The start of the fiscal year that holds a day: the start month and day in the day's year
+    * when that is not after the day, else in the year before. This is the definition of the
+    * script functions fiscalyear and fiscalquarter.
+    */
+   static LocalDate fiscalYearStart(LocalDate day, int month, int startDay) {
+      LocalDate start = fiscalDate(day.getYear(), month, startDay);
+      return start.isAfter(day) ? fiscalDate(day.getYear() - 1, month, startDay) : start;
+   }
+
+   private static LocalDate fiscalDate(int year, int month, int day) {
+      YearMonth yearMonth = YearMonth.of(year, month);
+      return yearMonth.atDay(Math.min(day, yearMonth.lengthOfMonth()));
+   }
+
+   /**
+    * The fiscal quarter (0 to 3) of a day of the fiscal year that starts on yearStart.
+    */
+   static int fiscalQuarterIndex(LocalDate yearStart, LocalDate day) {
+      int index = 3;
+
+      while(index > 0 && yearStart.plusMonths(3L * index).isAfter(day)) {
+         index--;
+      }
+
+      return index;
+   }
+
+   /**
+    * The last day a fiscal year start day can have in a month: February is 28, so that the
+    * start exists every year.
+    */
+   public static int maxFiscalStartDay(int month) {
+      return month == 2 ? 28 : Month.of(month).maxLength();
    }
 
    private static Optional<DateRange> range(LocalDate from, LocalDate to) {
@@ -193,7 +290,14 @@ public final class CalendarQuickRange {
       case LAST_30_DAYS: return "Last 30 days";
       case THIS_MONTH: return "This month";
       case LAST_MONTH: return "Last month";
+      case THIS_QUARTER: return "This quarter";
+      case LAST_QUARTER: return "Last quarter";
+      case THIS_FISCAL_QUARTER: return "This fiscal quarter";
+      case LAST_FISCAL_QUARTER: return "Last fiscal quarter";
       case THIS_YEAR: return "This year";
+      case THIS_FISCAL_YEAR: return "This fiscal year";
+      case LAST_FISCAL_YEAR: return "Last fiscal year";
+      case ALL_TIME: return "All time";
       default: return id;
       }
    }

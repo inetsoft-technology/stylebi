@@ -128,6 +128,33 @@
                   </div>
                 </div>
                 @if (quickRangeControlsVisible) {
+                  <div class="row quick-range-fiscal mb-2">
+                    <div class="col-6">
+                      <div class="form-floating">
+                        <select class="form-select" id="fiscal-month" aria-describedby="fiscal-hint"
+                          [ngModel]="fiscalMonth" (ngModelChange)="changeFiscalMonth($event)">
+                          @for (name of monthNames; track $index) {
+                            <option [ngValue]="$index + 1">{{name}}</option>
+                          }
+                        </select>
+                        <label for="fiscal-month">_#(Fiscal year start month)</label>
+                      </div>
+                    </div>
+                    <div class="col-6">
+                      <div class="form-floating">
+                        <select class="form-select" id="fiscal-day" aria-describedby="fiscal-hint"
+                          [ngModel]="fiscalDay" (ngModelChange)="changeFiscalDay($event)">
+                          @for (day of fiscalDays; track day) {
+                            <option [ngValue]="day">{{day}}</option>
+                          }
+                        </select>
+                        <label for="fiscal-day">_#(Fiscal year start day)</label>
+                      </div>
+                    </div>
+                    <div class="col-12">
+                      <div class="form-text" id="fiscal-hint">_#(Used by the fiscal quarter and fiscal year quick ranges. January 1 gives the same dates as the calendar quarter and year.)</div>
+                    </div>
+                  </div>
                   <div class="row quick-range-built-ins">
                     @for (id of quickRangeIds; track id) {
                       <div class="col-6">
@@ -142,6 +169,36 @@
                       </div>
                     }
                   </div>
+                  <fieldset class="quick-range-entries mt-2">
+                    <legend class="fs-6">_#(Quick range entries)</legend>
+                    @for (entry of entries; track $index; let i = $index; let last = $last) {
+                      <div class="quick-range-entry border rounded p-2 mb-2">
+                        <input type="text" class="form-control mb-1 quick-range-label" autocomplete="off"
+                          aria-label="_#(Label)" placeholder="_#(Label)" [maxlength]="maxLabelLength"
+                          [class.is-invalid]="labelError(i)"
+                          [attr.aria-invalid]="labelError(i) ? true : null"
+                          [attr.aria-describedby]="labelError(i) ? 'entry-label-error-' + i : null"
+                          [ngModel]="entry.label" (ngModelChange)="changeLabel(entry, $event)">
+                        @if (labelError(i)) {
+                          <div class="invalid-feedback d-block" [id]="'entry-label-error-' + i">{{labelError(i)}}</div>
+                        }
+                        <ng-container *ngTemplateOutlet="bound; context: {entry: entry, end: 'from', index: i, name: fromName}"></ng-container>
+                        <ng-container *ngTemplateOutlet="bound; context: {entry: entry, end: 'to', index: i, name: toName}"></ng-container>
+                        @if (rangeError(i)) {
+                          <div class="invalid-feedback d-block quick-range-error">{{rangeError(i)}}</div>
+                        }
+                        <div class="d-flex gap-2 mt-1">
+                          <button type="button" class="btn btn-default btn-sm entry-up" [disabled]="i == 0"
+                            (click)="moveEntry(i, -1)">_#(Move up)</button>
+                          <button type="button" class="btn btn-default btn-sm entry-down" [disabled]="last"
+                            (click)="moveEntry(i, 1)">_#(Move down)</button>
+                          <button type="button" class="btn btn-default btn-sm entry-remove"
+                            (click)="removeEntry(i)">_#(Remove)</button>
+                        </div>
+                      </div>
+                    }
+                    <button type="button" class="btn btn-default btn-sm entry-add" (click)="addEntry()">_#(Add)</button>
+                  </fieldset>
                   <div class="row quick-range-default mt-2">
                     <div class="col">
                       <div class="form-floating">
@@ -154,8 +211,16 @@
                               <option [value]="id">{{quickRangeName(id)}}</option>
                             }
                           }
+                          @for (label of entryLabels; track $index) {
+                            <option [value]="label">{{label}}</option>
+                          }
                         </select>
                         <label for="default-quick-range">_#(Default quick range)</label>
+                      </div>
+                      <div class="form-text" role="status">
+                        @if (defaultCleared) {
+                          _#(The default quick range was set to None.)
+                        }
                       </div>
                     </div>
                   </div>
@@ -300,3 +365,44 @@
     </div>
   </fieldset>
 </form>
+<ng-template #bound let-entry="entry" let-end="end" let-index="index" let-name="name">
+  <fieldset class="row g-1 mb-1 align-items-center quick-range-bound" [attr.data-end]="end">
+    <legend class="col-1 col-form-label m-0 fs-6">{{name}}</legend>
+    <div class="col">
+      <select class="form-select bound-type" [attr.aria-label]="name"
+        [ngModel]="isFixed(entry[end])" (ngModelChange)="changeBoundType(entry, end, $event)">
+        <option [ngValue]="true">_#(Fixed date)</option>
+        <option [ngValue]="false">_#(Relative)</option>
+      </select>
+    </div>
+    @if (isFixed(entry[end])) {
+      <div class="col-7">
+        <input type="date" class="form-control bound-date" [attr.aria-label]="name"
+          [ngModel]="entry[end].date" (ngModelChange)="changeBound(entry[end], 'date', $event)">
+      </div>
+    }
+    @else {
+      <div class="col-4">
+        <select class="form-select bound-anchor" aria-label="_#(Anchor)"
+          [ngModel]="entry[end].anchor" (ngModelChange)="changeAnchor(entry[end], $event)">
+          @for (anchor of anchors; track anchor) {
+            <option [ngValue]="anchor">{{anchorName(anchor)}}</option>
+          }
+        </select>
+      </div>
+      <div class="col-2">
+        <input type="number" step="1" class="form-control bound-offset" aria-label="_#(Offset)"
+          [ngModel]="entry[end].offset" (ngModelChange)="changeOffset(entry[end], $event)"
+          (blur)="restoreOffset($any($event.target), entry[end])">
+      </div>
+      <div class="col-2">
+        <select class="form-select bound-unit" aria-label="_#(Unit)"
+          [ngModel]="entry[end].unit" (ngModelChange)="changeBound(entry[end], 'unit', $event)">
+          @for (unit of unitsFor(entry[end].anchor); track unit) {
+            <option [ngValue]="unit">{{unitName(unit)}}</option>
+          }
+        </select>
+      </div>
+    }
+  </fieldset>
+</ng-template>
