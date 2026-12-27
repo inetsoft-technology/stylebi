@@ -1843,7 +1843,70 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    }
 
    // pinch zoom
+   /** Where a one finger swipe was last seen, while it may still scroll the chart. */
+   private swipe: {x: number, y: number, axis: "x" | "y"} = null;
+
+   /** How far the plot can scroll; the chart is only swiped while it has more to show. */
+   private get maxScroll(): Point {
+      return !this.model?.plot ? new Point(0, 0) :
+         new Point(Math.max(0, this.model.plot.bounds.width - this.plotRegion.width),
+                   Math.max(0, this.model.plot.bounds.height - this.plotRegion.height));
+   }
+
+   /**
+    * On a phone a selected or enlarged chart scrolls under one finger, as a table does. A map in
+    * pan mode is dragged by the plot itself.
+    */
+   private startSwipe(event: TouchEvent): void {
+      this.swipe = null;
+
+      if(this.mobileDevice && event.touches.length == 1 && !this.panMode &&
+         (this.selected || !!(<any> this.model)?.maxMode || !!this.vsChartModel?.maxMode))
+      {
+         this.swipe = {x: event.touches[0].pageX, y: event.touches[0].pageY, axis: null};
+      }
+   }
+
+   private swipeScroll(event: TouchEvent): void {
+      if(!this.swipe || event.touches.length != 1) {
+         return;
+      }
+
+      const scale = this.scaleService.getCurrentScale() || 1;
+      const dx = (event.touches[0].pageX - this.swipe.x) / scale;
+      const dy = (event.touches[0].pageY - this.swipe.y) / scale;
+
+      if(!dx && !dy) {
+         return;
+      }
+
+      const max = this.maxScroll;
+
+      // decided by the first movement: with nothing to show that way, the page scrolls instead
+      if(!this.swipe.axis) {
+         this.swipe.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+
+         if(!(this.swipe.axis == "x" ? max.x : max.y)) {
+            this.swipe = null;
+            return;
+         }
+      }
+
+      this.swipe.x = event.touches[0].pageX;
+      this.swipe.y = event.touches[0].pageY;
+      event.preventDefault();
+      event.stopPropagation();
+      this.scrollLeft = Math.min(max.x, Math.max(0, this.scrollLeft - dx));
+      this.scrollTop = Math.min(max.y, Math.max(0, this.scrollTop - dy));
+      this.cancelLazyTooltip();
+      this.tooltipString = null;
+      this.onScroll.emit(new Point(this.scrollLeft, this.scrollTop));
+      this.changeDetectorRef.detectChanges();
+   }
+
    touchStart(event: TouchEvent) {
+      this.startSwipe(event);
+
       if(event.touches.length == 2) {
          event.stopImmediatePropagation();
          event.preventDefault();
@@ -1853,6 +1916,8 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    }
 
    touchMove(event: TouchEvent) {
+      this.swipeScroll(event);
+
       if(event.touches.length == 2) {
          this.pinchMove = Math.hypot(event.touches[0].pageX - event.touches[1].pageX,
                                       event.touches[0].pageY - event.touches[1].pageY);
@@ -1870,6 +1935,7 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
       }
 
       this.pinchStart = this.pinchMove = 0;
+      this.swipe = null;
    }
 
    showPagingControl(): void {

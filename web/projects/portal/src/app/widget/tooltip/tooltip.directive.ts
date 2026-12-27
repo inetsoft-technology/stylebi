@@ -32,6 +32,7 @@ import { Point } from "../../common/data/point";
 import { Rectangle } from "../../common/data/rectangle";
 import { TooltipComponent } from "./tooltip.component";
 import { TooltipService } from "./tooltip.service";
+import { GuiTool } from "../../common/util/gui-tool";
 import {
    computeTailPlacement, TailAnchor, TailAxis, TailSide, TOOLTIP_INSET
 } from "./tooltip-tail-placement";
@@ -564,6 +565,21 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
       return !!wrapper && wrapper.classList.contains("viz-dark");
    }
 
+   /**
+    * The room a tooltip has. On a phone the viewer toolbar is not part of it: a tooltip over it
+    * would hide the selected component's buttons, so it goes below the point instead.
+    */
+   private usableBounds(container: HTMLElement): Rectangle {
+      const bounds = Rectangle.fromClientRect(container.getBoundingClientRect());
+      const toolbar = GuiTool.isMobileDevice() ?
+         document.querySelector(".viewer-toolbar.mobile") : null;
+      const covered = toolbar ? toolbar.getBoundingClientRect().bottom - bounds.y : 0;
+
+      return covered > 0 && covered < bounds.height ?
+         new Rectangle(bounds.x, bounds.y + covered, bounds.width, bounds.height - covered) :
+         bounds;
+   }
+
    private positionTooltipWithinViewport() {
       if(!!this.tooltipRef && !!this.mousePosition) {
          const tooltipElement = this.tooltipRef.location.nativeElement as HTMLElement;
@@ -575,7 +591,7 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
             }
 
             const tooltipBounds = Rectangle.fromClientRect(tooltipElement.getBoundingClientRect());
-            const restrictBounds = Rectangle.fromClientRect(container.getBoundingClientRect());
+            const restrictBounds = this.usableBounds(container);
             const naturalRightBound = this.mousePosition.x + this.offsetLeft + tooltipBounds.width;
             const naturalBottomBound = this.mousePosition.y + this.offsetTop + tooltipBounds.height;
             const tooltipIntersectsRightBoundary = naturalRightBound
@@ -603,7 +619,7 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
             }
 
             xPosition = Math.max(xPosition, 0);
-            yPosition = Math.max(yPosition, 0);
+            yPosition = Math.max(yPosition, restrictBounds.y, 0);
             this.renderer.setStyle(tooltipElement, "top", yPosition + "px");
             this.renderer.setStyle(tooltipElement, "left", xPosition + "px");
             this.tooltipRef.instance.updateView();
@@ -636,7 +652,7 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
          anchor,
          hostWidth: bounds.width,
          hostHeight: bounds.height,
-         container: Rectangle.fromClientRect(container.getBoundingClientRect()),
+         container: this.usableBounds(container),
          axis: this.tailAxis,
          modern: this.tooltipModern
       });
