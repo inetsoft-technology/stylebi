@@ -53,6 +53,16 @@ describe("table and crosstab sort button / drill chip pill look", () => {
       }
    });
 
+   it("keeps the drawn +/- under the hover fill of the drill chip", () => {
+      const hovers = [...block.matchAll(/([^{}]*\.table-cell__drill-icon:hover[^{}]*)\{([^}]*)\}/g)];
+      expect(hovers.length).toBeGreaterThan(1);
+
+      for(const [, , body] of hovers) {
+         // the shorthand resets background-image, which is what draws the glyph
+         expect(body).not.toMatch(/(^|;)\s*background\s*:/);
+      }
+   });
+
    it("guards the multi-sort capsule with @supports :has()", () => {
       expect(block).toContain("@supports selector(:has(*))");
       expect(block).toContain("@media (forced-colors: active)");

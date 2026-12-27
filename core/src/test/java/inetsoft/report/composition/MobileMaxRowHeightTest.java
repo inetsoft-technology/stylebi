@@ -35,8 +35,8 @@ import static org.mockito.Mockito.when;
 
 /**
  * A table, crosstab or freehand table that a mobile device shows enlarged takes touch-sized rows:
- * 40 px data rows and 44 px header rows, whatever the author or the density chose. Nothing else
- * does: the same lens keeps its own heights until the mode is switched on, and returns to them
+ * at least 40 px data rows and 44 px header rows. A taller author or density height stays. Nothing
+ * else changes: the same lens keeps its own heights until the mode is switched on, and returns to them
  * when it is switched off.
  */
 @ExtendWith(SpringExtension.class)
@@ -65,10 +65,23 @@ class MobileMaxRowHeightTest {
    }
 
    @Test
-   void anAuthorRowHeightDoesNotApply() {
+   void aTallerAuthorRowHeightStays() {
       VSTableLens lens = new VSTableLens(XTableUtil.getDefaultTableLens());
       TableVSAssemblyInfo info = new TableVSAssemblyInfo();
       info.setDataRowHeight(90);
+      info.setUserDataRowHeight(true);
+      lens.setMobileMaxRows(true);
+      lens.initTableGrid(info);
+      int header = lens.getHeaderRowCount();
+
+      assertEquals(90, lens.getRowHeight(header));
+   }
+
+   @Test
+   void aShorterAuthorRowHeightIsRaised() {
+      VSTableLens lens = new VSTableLens(XTableUtil.getDefaultTableLens());
+      TableVSAssemblyInfo info = new TableVSAssemblyInfo();
+      info.setDataRowHeight(12);
       info.setUserDataRowHeight(true);
       lens.setMobileMaxRows(true);
       lens.initTableGrid(info);

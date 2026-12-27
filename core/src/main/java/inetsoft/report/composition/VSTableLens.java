@@ -1742,7 +1742,7 @@ public class VSTableLens extends DefaultTableFilter implements XMLSerializable, 
 
    /**
     * Whether the rows take the enlarged-on-mobile heights (VSDensityDefaults.MOBILE_MAX_ROW_HEIGHT
-    * and MOBILE_MAX_HEADER_ROW_HEIGHT) in place of the density and author heights. Only the live
+    * and MOBILE_MAX_HEADER_ROW_HEIGHT) as the minimum for the density and author heights. Only the live
     * model asks for it, so an export of the same table keeps its own heights. The lens is cached,
     * so a change of state drops the computed rows and the next initTableGrid recomputes them.
     */
@@ -1864,13 +1864,13 @@ public class VSTableLens extends DefaultTableFilter implements XMLSerializable, 
          int height = i < headerRowCount ? headerHeight : dataRowHeight;
          rows[i] = (Double.isNaN(row) || row < 0) ? height : (int) row;
 
-         // enlarged on a mobile device: a finger needs the touch height, whatever the author
-         // or the density chose. The stored height leaves the cell padding out (render adds it
+         // enlarged on a mobile device: a finger needs at least the touch height, so a shorter
+         // author or density height is raised to it. The stored height leaves the cell padding out (render adds it
          // back through getRowPadding), and a hidden row (0, as in date comparison) stays hidden.
          if(mobileMaxRows && rows[i] > 0) {
             int target = i < headerRowCount ? VSDensityDefaults.MOBILE_MAX_HEADER_ROW_HEIGHT :
                VSDensityDefaults.MOBILE_MAX_ROW_HEIGHT;
-            rows[i] = Math.max(1, target - getRowPadding(i, tinfo));
+            rows[i] = Math.max(rows[i], target - getRowPadding(i, tinfo));
          }
       }
    }

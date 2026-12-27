@@ -110,6 +110,7 @@ import { DropdownOptions } from "../widget/fixed-dropdown/dropdown-options";
 import { DropdownRef } from "../widget/fixed-dropdown/fixed-dropdown-ref";
 import { FixedDropdownDirective } from "../widget/fixed-dropdown/fixed-dropdown.directive";
 import { FixedDropdownService } from "../widget/fixed-dropdown/fixed-dropdown.service";
+import { DropdownStackService } from "../widget/fixed-dropdown/dropdown-stack.service";
 import { PreviousSnapshotType } from "../widget/hyperlink/previous-snapshot";
 import { NotificationsComponent } from "../widget/notifications/notifications.component";
 import { DebounceService } from "../widget/services/debounce.service";
@@ -654,6 +655,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
                private modalService: NgbModal,
                private dialogService: DialogService,
                private dropdownService: FixedDropdownService,
+               private dropdownStackService: DropdownStackService,
                private ngbDatepickerConfig: NgbDatepickerConfig,
                private downloadService: DownloadService,
                private actionFactory: AssemblyActionFactory,
@@ -4441,6 +4443,15 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.shareService.shareViewsheetOnTwitter(this.assetId, this.viewsheetName);
    }
 
+   /** A choice in the Share or Zoom menu closes the menu it was opened from too. */
+   closeMenus(event: Event): void {
+      const item = (event.target as Element).closest(".dropdown-item");
+
+      if(item && !item.classList.contains("disabled")) {
+         this.dropdownStackService.closeAll();
+      }
+   }
+
    shareLink(): void {
       if(this.isShareLinkDisabled()) {
          return;
@@ -4511,6 +4522,13 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          $event.maxMode && obj.objectType === "VSViewsheet" &&
          $event.assembly.startsWith(obj.absoluteName + ".")
          ? $event.maxMode : false);
+
+      // on a phone, leaving the enlarged view goes all the way back to the dashboard. A component
+      // left selected keeps its own toolbar, whose Close looks like the dashboard's and isn't.
+      // Done after the flags above, so a selection list is not toggled a second time.
+      if(this.mobileDevice && wasMaxMode && !this.maxMode) {
+         this.clearSelectedAssemblies(null, true);
+      }
    }
 
    toggleDoubleCalendar(isDouble: boolean) {

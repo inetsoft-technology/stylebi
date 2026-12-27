@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { GuiTool } from "../../common/util/gui-tool";
 import { TableDataPathTypes } from "../../common/data/table-data-path-types";
 import { TestUtils } from "../../common/test/test-utils";
 import {
@@ -1252,6 +1253,24 @@ describe("TableActions", () => {
 
          expect(actions.menuActions.map(g => g.heading).filter(h => !!h))
             .toEqual(["_#(js:Selection)", "_#(js:Table)", "_#(js:Settings)"]);
+      });
+
+      it("offers multi-select on a phone only when selected cells can be used", () => {
+         const visible = (props: Partial<VSTableModel>) => {
+            const model = Object.assign(TestUtils.createMockVSTableModel("Table1"),
+               {summary: false, form: false, hasFlyover: false}, props);
+            const phone = vi.spyOn(GuiTool, "isMobileDevice").mockReturnValue(true);
+            const actions = new TableActions(model, ViewerContextProviderFactory(false));
+            phone.mockRestore();
+
+            return actions.toolbarActions.some(g => g.actions.some(
+               a => a.id() === "table multi-select" && a.visible()));
+         };
+
+         expect(visible({})).toBe(false);
+         expect(visible({summary: true})).toBe(true);
+         expect(visible({summary: true, form: true})).toBe(false);
+         expect(visible({hasFlyover: true})).toBe(true);
       });
 
       it("leaves the classic right-click menu unscoped", () => {

@@ -170,3 +170,81 @@ input:focus {
 .cell-editor {
   z-index: 20;
 }
+
+@mixin preview-sort-room {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-right: 22px;
+}
+
+// Modern look: the sort button of the dashboard tables (_themeable.scss, "Table / crosstab sort
+// button"), two 5px chevrons in place of the font glyph. Classic keeps the glyph.
+:host-context(body.viz-shell) .preview-table-container th i.preview-sort-button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 1px solid transparent;
+  border-radius: var(--inet-radius-pill);
+
+  &::before,
+  &::after {
+    content: "";
+    box-sizing: border-box;
+    width: 5px;
+    height: 5px;
+    margin: 0;
+    transform: rotate(45deg);
+  }
+
+  &::before {
+    border-left: 2px solid currentColor;
+    border-top: 2px solid currentColor;
+    margin-top: 2px;
+  }
+
+  &::after {
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    margin-bottom: 2px;
+  }
+
+  &.sort-ascending-icon,
+  &.sort-descending-icon {
+    color: var(--inet-viz-sorted-color, var(--inet-primary-color));
+  }
+
+  &.sort-ascending-icon::after,
+  &.sort-descending-icon::before {
+    opacity: .25;
+  }
+
+  &:hover,
+  &.sort-ascending-icon,
+  &.sort-descending-icon {
+    border-color: color-mix(in srgb, currentColor 55%, transparent);
+  }
+}
+
+// the button sits over the end of the header, so a sorted column's name stops short of it
+:host-context(body.viz-shell) .preview-table-container th > div:has(.preview-sort-button:not(.sort-icon)) {
+  @include preview-sort-room;
+}
+
+// a finger has no hover, so an unsorted column's button stays visible, as on a dashboard table
+@media (hover: none) {
+  :host-context(body.viz-shell) .preview-table-container th {
+    i.preview-sort-button.sort-icon {
+      visibility: visible;
+      opacity: .6;
+    }
+
+    > div {
+      @include preview-sort-room;
+    }
+  }
+}

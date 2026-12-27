@@ -34,66 +34,30 @@
       }
     }
   }
-  @if (!!moreActions) {
-    @for (group of moreActions; track $index; let i = $index) {
-      <div class="drop-down-pane">
-        @if (group.visible) {
-          <button class="btn btn-sm dropdown-toggle no-caret toolbar-button"
-            [fixedDropdown]="dropdownMenu" dropdownPlacement="bottom">
-            <i class="menu-horizontal-icon" aria-hidden="true"></i>
-            <span class="visually-hidden" [innerHTML]="group.label()"></span>
-          </button>
-        }
-      </div>
-      <ng-template #dropdownMenu>
-        @if (group) {
-          <div class="dropdown-pane mobile-dropdown py-2">
-            @for (action of group.actions; track $index) {
-              @if (action.visible()) {
-                <a
-                  class="dropdown-item"
-                  (click)="action.action()">
-                  <div class="d-flex align-contents-center align-items-center">
-                    <span class="px-2" [innerHTML]="action.label()"></span>
-                  </div>
-                </a>
-              }
-            }
-          </div>
-        }
-      </ng-template>
-    }
-  }
-
-  @if (hasMenuAction) {
-    <button #mobileSandwichButton class="btn btn-sm toolbar-button"
-      (click)="showMobileSandwichDropdown(mobileSandwichDropdown)">
-      <i class="menu-sandwich-icon align-middle"></i>
-      <span class="visually-hidden">_#(Show Menu)</span>
+  @if (menuGroups.length > 0) {
+    <button #mobileSandwichButton type="button" class="btn btn-sm toolbar-button mobile-menu-button"
+      (mousedown)="onMenuButtonDown()" (click)="showMobileSandwichDropdown(mobileSandwichDropdown)">
+      <i class="menu-horizontal-icon align-middle" aria-hidden="true"></i>
+      <span class="visually-hidden">_#(More)</span>
     </button>
     <ng-template #mobileSandwichDropdown>
       <div class="dropdown-pane mobile-dropdown viewer-mobile-menu" role="menu">
-        @for (group of actions.menuActions; track $index) {
-          @if (group.visible) {
-            @if (actions.requiresMenuSeparator(group) && group.visible) {
-              <div class="dropdown-divider"
-              ></div>
-            }
-            @for (action of group.actions; track $index) {
-              @if (action.visible()) {
-                <a role="menuitem" class="dropdown-item"
-                  [class.disable-link]="!action.enabled()"
-                  [attr.aria-disabled]="!action.enabled() ? 'true' : null"
-                  (click)="action.enabled() && action.action($event); mobileSandwichRef.close(); sandwichMenuOpen=false"
-                [innerHTML]="action.label()"></a>
-              }
-            }
+        @for (group of menuGroups; track $index; let first = $first) {
+          @if (!first) {
+            <div class="dropdown-divider"></div>
+          }
+          @for (action of group.actions; track $index) {
+            <a role="menuitem" class="dropdown-item"
+              [class.disable-link]="!action.enabled()"
+              [attr.aria-disabled]="!action.enabled() ? 'true' : null"
+              (click)="action.enabled() && action.action($event); mobileSandwichRef.close()"
+              [innerHTML]="action.label()"></a>
           }
         }
       </div>
     </ng-template>
   }
-  @if (hasMenuAction || hasToolbarActions) {
+  @if (showCloseButton) {
     <button #closeButton #menuActions type="button"
       class="btn btn-sm toolbar-button"
       (click)="closeMobileToolbar.emit()" aria-label="Close">
