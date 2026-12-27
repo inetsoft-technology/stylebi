@@ -183,6 +183,55 @@ describe("Group 2 — touchstartListener / touchendListener", () => {
       }
    });
 
+   const quickTap = async (leaf: boolean, isRepositoryTree: boolean, mobile: boolean = true) => {
+      vi.spyOn(GuiTool, "isMobileDevice").mockReturnValue(mobile);
+      const { comp } = await renderTreeNode({
+         node: makeNode({ leaf }),
+         componentProperties: { nodeSelectable: true, isRepositoryTree }
+      });
+      const closeAll = vi.spyOn((comp as any).dropdownStackService, "closeAll");
+      const evt = makeMockEvent({ cancelable: true });
+      comp.touchstartListener(evt);
+      comp.touchendListener(evt);
+
+      return { cancelled: evt.preventDefault.mock.calls.length > 0, closeAll };
+   };
+
+   it("should cancel the follow-up mouse click on a phone's repository leaf", async () => {
+      const { cancelled, closeAll } = await quickTap(true, true);
+      expect(cancelled).toBe(true);
+      expect(closeAll).toHaveBeenCalled();
+   });
+
+   // the browser's mouse events are what make a double tap and close an open menu
+   it.each([
+      ["a repository folder", false, true, true],
+      ["another tree's leaf", true, false, true],
+      ["a desktop touch screen", true, true, false]
+   ])("should keep the mouse events for %s", async (_name, leaf, repository, mobile) => {
+      const { cancelled, closeAll } = await quickTap(leaf, repository, mobile);
+      expect(cancelled).toBe(false);
+      expect(closeAll).not.toHaveBeenCalled();
+   });
+
+   it("should NOT cancel the click when the touch is on the toggle element", async () => {
+      const { comp } = await renderTreeNode({ componentProperties: { nodeSelectable: true } });
+      const evt = makeMockEvent({ cancelable: true, target: (comp as any).toggleElement.nativeElement });
+      comp.touchstartListener(evt);
+      comp.touchendListener(evt);
+      expect(evt.preventDefault).not.toHaveBeenCalled();
+   });
+
+   it("should NOT cancel the click when the touch is on the actions icon", async () => {
+      const { comp } = await renderTreeNode({ componentProperties: { nodeSelectable: true } });
+      const icon = document.createElement("i");
+      icon.className = "menu-trigger";
+      const evt = makeMockEvent({ cancelable: true, target: icon });
+      comp.touchstartListener(evt);
+      comp.touchendListener(evt);
+      expect(evt.preventDefault).not.toHaveBeenCalled();
+   });
+
    it("should emit onContextmenu after 500ms long-press on repository tree", async () => {
       const tree = makeTreeMock();
       tree.isSelectedNode = vi.fn().mockReturnValue(true);
