@@ -5656,13 +5656,16 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             int sqlType = ((ColumnRef) item.getAttribute()).getSqlType();
             field.setSqlType(sqlType);
          }
-         // Bug #85425: a column of a free SQL query has no sql type. When it is typed double it
-         // can be a high-scale decimal on the database (DECIMAL(12,4) / 3), which the Double of
-         // a long fraction (0.3333333333333333) never equals in decimal space.
+         // Bug #85425: a column with no sql type, such as one of a free SQL query, typed double
+         // can be a decimal on the database with more digits than the double of its value
+         // (DECIMAL(12,4) / 3, or / 6 * 3), which never equals that double in decimal space.
+         // The column's own type is checked too, so a condition saved as double on a column
+         // that is now text is not cast to double.
          else if(item.getAttribute() != null &&
-            XSchema.DOUBLE.equals(item.getAttribute().getDataType()))
+            XSchema.DOUBLE.equals(item.getAttribute().getDataType()) &&
+            XSchema.DOUBLE.equals(column.getDataType()))
          {
-            field.setCompareLongDoubleAsDouble(true);
+            field.setCompareAsDouble(true);
          }
 
          // the hook, not createCondNode, so an Oracle blank pair is honoured (#83180)

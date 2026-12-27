@@ -1238,22 +1238,19 @@ public class ConditionListHandler {
     * the nearest double); the exact DECFLOAT intermediate makes it correctly rounded. A column with a sql type, a BigDecimal (the
     * exact decimal of a decimal cell), a Float and the other databases are not changed.
     *
-    * Bug #85425: a column of a free SQL query typed double (compareLongDoubleAsDouble, see
-    * XExpression#isCompareLongDoubleAsDouble) is cast the same way, but only for a Double of 16
-    * or more significant digits; a shorter Double keeps the plain, index-friendly comparison.
+    * Bug #85425: a column with no sql type, such as one of a free SQL query, typed double is
+    * cast the same way, for every Double: whether the database holds more digits than the
+    * double of a value depends on the column, not on the value (a DECIMAL division holding
+    * 0.49999999999999999999998 is read as 0.5).
     *
     * @return the expression to compare, the field itself if it is not cast.
     */
    private XExpression toDoubleField(Condition cond, XExpression field, int condOp) {
       // compareAsDouble is set only for a column that is a worksheet expression, whether the
-      // field is the expression text or a qualified field of a table derived from it, and for
-      // the output of a mirrored aggregate (Bug #83922). Bug #85425: a free SQL query column
-      // typed double is marked by compareLongDoubleAsDouble instead and is cast only for a
-      // Double of 16 or more significant digits
-      boolean longOnly = field != null && !field.isCompareAsDouble() &&
-         field.isCompareLongDoubleAsDouble();
-
-      if(field == null || !(field.isCompareAsDouble() || longOnly) || !isCastToDoubleDatabase() ||
+      // field is the expression text or a qualified field of a table derived from it, for the
+      // output of a mirrored aggregate (Bug #83922), and for a column with no sql type typed
+      // double (Bug #85425)
+      if(field == null || !field.isCompareAsDouble() || !isCastToDoubleDatabase() ||
          field.isSqlTypeSet() ||
          XExpression.SUBQUERY.equals(field.getType()) || XExpression.VALUE.equals(field.getType()))
       {
@@ -1281,7 +1278,6 @@ public class ConditionListHandler {
       }
 
       boolean hasDouble = false;
-      boolean hasLongDouble = false;
       // Bug #83922: a Double of 2^53 or more on an aggregate output is the rounded double of a
       // fractional decimal (a whole decimal of that size is kept exact as a BigDecimal), so it
       // is compared in double space too, see toBindValue
@@ -1297,7 +1293,6 @@ public class ConditionListHandler {
                }
                else if(item instanceof Double) {
                   hasDouble = true;
-                  hasLongDouble = hasLongDouble || isLongDouble(item);
                }
                else if(item != null) {
                   return field;
@@ -1311,7 +1306,6 @@ public class ConditionListHandler {
          }
          else if(val instanceof Double) {
             hasDouble = true;
-            hasLongDouble = hasLongDouble || isLongDouble(val);
          }
          else if(val != null) {
             // one value that is not a Double (a BigDecimal, a Float, a String...) keeps the
@@ -1320,7 +1314,7 @@ public class ConditionListHandler {
          }
       }
 
-      if(!hasDouble || (longOnly && !hasLongDouble)) {
+      if(!hasDouble) {
          return field;
       }
 
@@ -1475,19 +1469,6 @@ public class ConditionListHandler {
       }
 
       return toExactBigValue(condValue, maxAbs);
-   }
-
-   /**
-    * Check if a value is a finite Double of 16 or more significant digits (Bug #85425), the
-    * rounded rendition of a longer decimal (1/3). A Double of 15 digits or fewer is the decimal
-    * itself, which the plain comparison matches.
-    */
-   private static boolean isLongDouble(Object value) {
-      if(!(value instanceof Double d) || d.isInfinite() || d.isNaN()) {
-         return false;
-      }
-
-      return new BigDecimal(d.toString()).stripTrailingZeros().precision() >= 16;
    }
 
    private static boolean isExactBigDouble(Object value) {

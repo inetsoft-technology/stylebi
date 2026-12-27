@@ -38,11 +38,12 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Bug #85425: a column of a free SQL query typed double (marked by PreAssetQuery) can be a
- * high-scale decimal on the database (DECIMAL(12,4) / 3 is DECIMAL(31,23)). A Double of 16 or
- * more significant digits (0.3333333333333333) is compared with it in double space on the
- * databases that have the cast (Derby, DB2, Oracle, MySQL); a shorter Double, a BigDecimal and
- * the other values keep the plain comparison.
+ * Bug #85425: a column with no sql type typed double, such as one of a free SQL query (marked
+ * by PreAssetQuery), can be a decimal on the database with more digits than the double of its
+ * value (DECIMAL(12,4) / 3, or / 6 * 3). Every Double, of any number of digits, is compared
+ * with it in double space on the databases that have the cast (Derby, DB2, Oracle, MySQL); a
+ * BigDecimal, a Float, a Double of 2^53 or more and a column with a sql type keep the plain
+ * comparison.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, LibManagerTestConfiguration.class,
@@ -69,7 +70,7 @@ class ConditionListHandlerLongDoubleColumnTest {
    private static final class ColumnMarking extends ConditionListHandler {
       @Override
       protected XFilterNode createCondNode(Condition cond, XExpression field, VariableTable vars) {
-         field.setCompareLongDoubleAsDouble(true);
+         field.setCompareAsDouble(true);
          return super.createCondNode(cond, field, vars);
       }
    }
@@ -192,24 +193,25 @@ class ConditionListHandlerLongDoubleColumnTest {
    }
 
    @Test
-   void oneOfIsCastWhenAnyElementIsLong() throws Exception {
-      Result result = build(derby(), XCondition.ONE_OF, SHORT, LONG);
-
-      assertTrue(result.isCast(), result.text);
-   }
-
-   @Test
-   void shortDoubleIsNotCast() throws Exception {
+   void shortDoubleIsCast() throws Exception {
       for(JDBCDataSource ds : List.of(derby(), db2(), oracle(), mySql())) {
-         for(int op : new int[] { XCondition.EQUAL_TO, XCondition.GREATER_THAN }) {
-            Result result = build(ds, op, SHORT);
-            assertFalse(result.isCast(), ds.getName() + " " + result.text);
-            assertEquals(1, result.binds.size(), result.text);
+         for(double value : new double[] { 0.5, 1.0, 2.5, SHORT }) {
+            Result result = build(ds, XCondition.EQUAL_TO, value);
+            assertTrue(result.isCast(), ds.getName() + " " + result.text);
          }
 
          Result between = build(ds, XCondition.BETWEEN, 2.4999, 2.5001);
-         assertFalse(between.isCast(), ds.getName() + " " + between.text);
-         assertFalse(build(ds, XCondition.ONE_OF, 2.4999, 2.5, 1.0).isCast());
+         assertTrue(between.isCast(), ds.getName() + " " + between.text);
+         Result oneOf = build(ds, XCondition.ONE_OF, 2.4999, 2.5, 1.0);
+         assertTrue(oneOf.isCast(), ds.getName() + " " + oneOf.text);
+      }
+   }
+
+   @Test
+   void oneOfWithANonDoubleIsNotCast() throws Exception {
+      for(JDBCDataSource ds : List.of(derby(), db2(), oracle(), mySql())) {
+         Result result = build(ds, XCondition.ONE_OF, 0.5, new BigDecimal("1.5"));
+         assertFalse(result.isCast(), ds.getName() + " " + result.text);
       }
    }
 
@@ -228,6 +230,8 @@ class ConditionListHandlerLongDoubleColumnTest {
    void postgreSqlAndSqlServerAreNotChanged() throws Exception {
       assertFalse(build(postgreSql(), XCondition.EQUAL_TO, LONG).isCast());
       assertFalse(build(sqlServer(), XCondition.BETWEEN, LONG, LONG).isCast());
+      assertFalse(build(postgreSql(), XCondition.EQUAL_TO, 0.5).isCast());
+      assertFalse(build(sqlServer(), XCondition.BETWEEN, 2.4999, 2.5001).isCast());
    }
 
    @Test
@@ -249,7 +253,7 @@ class ConditionListHandlerLongDoubleColumnTest {
       sql.setWhere(new ConditionListHandler() {
          @Override
          protected XFilterNode createCondNode(Condition c, XExpression field, VariableTable vars) {
-            field.setCompareLongDoubleAsDouble(true);
+            field.setCompareAsDouble(true);
             field.setSqlType(java.sql.Types.DECIMAL);
             return super.createCondNode(c, field, vars);
          }

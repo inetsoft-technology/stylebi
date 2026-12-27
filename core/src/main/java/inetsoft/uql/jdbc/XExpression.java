@@ -267,10 +267,13 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    }
 
    /**
-    * Check if this expression is a worksheet expression column whose condition values that are
-    * Doubles are compared with it in double space (Bug #83008). Read by ConditionListHandler
-    * only when the sql type is not set and only for a database (DB2) that types the parameter
-    * markers from the expression and so compares a Double with the expression's decimal.
+    * Check if this expression is a column whose condition values that are Doubles are compared
+    * with it in double space: a worksheet expression column (Bug #83008), the output of a
+    * mirrored aggregate (Bug #83922), or a column with no sql type typed double, such as one of
+    * a free SQL query (Bug #85425). Such a column can be a decimal on the database with more
+    * digits than the double of its value. Read by ConditionListHandler only when the sql type
+    * is not set and only for a database that would otherwise compare the Double with the
+    * decimal in decimal space (DB2, Derby, H2, Oracle, MySQL, MariaDB).
     */
    public boolean isCompareAsDouble() {
       return compareAsDouble;
@@ -278,22 +281,6 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
 
    public void setCompareAsDouble(boolean compareAsDouble) {
       this.compareAsDouble = compareAsDouble;
-   }
-
-   /**
-    * Check if this expression is a column of a free SQL query (a SQL bound worksheet table) that
-    * has no sql type and is typed double (Bug #85425). Such a column can be a high-scale decimal
-    * on the database side (e.g. DECIMAL(12,4) / 3 is DECIMAL(31,23)), and the Double of a value
-    * of 16 or more significant digits (0.3333333333333333) never equals it in decimal space. It
-    * is compared in double space like {@link #isCompareAsDouble()}, but only for such a Double;
-    * a shorter value keeps the plain comparison, which round-trips and can use an index.
-    */
-   public boolean isCompareLongDoubleAsDouble() {
-      return compareLongDoubleAsDouble;
-   }
-
-   public void setCompareLongDoubleAsDouble(boolean compareLongDoubleAsDouble) {
-      this.compareLongDoubleAsDouble = compareLongDoubleAsDouble;
    }
 
    /**
@@ -586,7 +573,6 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    private boolean floatAsReal; // widen a Float value, see isFloatAsReal()
    private boolean castToDouble; // see isCastToDouble()
    private boolean compareAsDouble; // compare a Double value in double space, see isCompareAsDouble()
-   private boolean compareLongDoubleAsDouble; // see isCompareLongDoubleAsDouble()
    private boolean aggregateOutput; // the output of a mirrored aggregate, see isAggregateOutput()
 
    private static Vector opList = new Vector();
