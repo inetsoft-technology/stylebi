@@ -707,6 +707,16 @@ describe("VSTable — header tap sorts on a phone", () => {
          "/events/table/sort-column", expect.anything());
    });
 
+   it("should leave a hyperlinked header's tap to the link", () => {
+      const { comp, viewsheetClient } = make();
+      const cell = makeTableCell({ row: 0, col: 1, hyperlinks: [{ href: "/a" }] } as any);
+
+      comp.selectCell(tap(), cell, true);
+
+      expect(viewsheetClient.sendEvent).not.toHaveBeenCalledWith(
+         "/events/table/sort-column", expect.anything());
+   });
+
    it("should not sort on a desktop", () => {
       const { comp, viewsheetClient } = make(false);
 

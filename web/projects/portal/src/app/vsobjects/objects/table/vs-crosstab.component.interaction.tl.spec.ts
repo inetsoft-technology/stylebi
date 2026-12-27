@@ -513,6 +513,17 @@ describe("VSCrosstab — header tap sorts on a phone", () => {
          "/events/crosstab/sort-column", expect.anything());
    });
 
+   it("should leave a hyperlinked header's tap to the link", () => {
+      const { comp, viewsheetClient } = make();
+      const cell = makeTableCell({ row: 0, col: 1, field: "Region",
+                                   hyperlinks: [{ href: "/a" }] } as any);
+
+      comp.selectCell(tap(), cell, true, 0, 1, true);
+
+      expect(viewsheetClient.sendEvent).not.toHaveBeenCalledWith(
+         "/events/crosstab/sort-column", expect.anything());
+   });
+
    it("should leave a tap on the sort icon to the icon's own click", () => {
       const { comp, viewsheetClient } = make();
       const icon = { closest: (sel: string) => sel === ".sort-button" ? {} : null };

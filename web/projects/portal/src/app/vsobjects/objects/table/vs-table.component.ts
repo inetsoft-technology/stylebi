@@ -518,7 +518,8 @@ export class VSTable extends BaseTable<VSTableModel> implements OnInit, OnDestro
    /**
     * On a phone the 24 px sort icon is too small for a finger, so a short tap anywhere on a
     * sortable header cell sorts the column (the cell passes the touch event on a short press only).
-    * A tap on the icon itself keeps the icon's own click, so it is left alone here.
+    * A tap on the icon itself keeps the icon's own click, so it is left alone here. A hyperlinked
+    * header's tap follows the link instead.
     */
    private isTouchHeaderSort(event: any): boolean {
       return this.mobileDevice && this.viewer && event?.type === "touchstart" &&
@@ -625,7 +626,7 @@ export class VSTable extends BaseTable<VSTableModel> implements OnInit, OnDestro
          return;
       }
 
-      if(header && this.isTouchHeaderSort(event)) {
+      if(header && this.isTouchHeaderSort(event) && !cell.hyperlinks?.length) {
          this.sortColumn(event, cell);
          return;
       }
