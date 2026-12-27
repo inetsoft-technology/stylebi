@@ -147,6 +147,78 @@ class SelectionTreeCaseFoldedSelectionTest {
       assertFalse(item(children, "x").isSelected());
    }
 
+   @Test
+   void childBothSpellingsSelectsOnlyTheExactOne() throws Exception {
+      SelectionList roots = refresh(DATA3, "ABC", "ABC/x");
+      SelectionList children = ((CompositeSelectionValue) item(roots, "ABC")).getSelectionList();
+      assertTrue(item(children, "x").isSelected());
+      assertFalse(item(children, "X").isSelected());
+   }
+
+   @Test
+   void parentBothSpellingsSelectsTheChildOfTheExactParentOnly() throws Exception {
+      SelectionList roots = refresh(DATA4, "ABC", "ABC/x");
+      SelectionList upper = ((CompositeSelectionValue) item(roots, "ABC")).getSelectionList();
+      SelectionList lower = ((CompositeSelectionValue) item(roots, "abc")).getSelectionList();
+      assertTrue(item(upper, "x").isSelected());
+      assertFalse(item(lower, "x").isSelected());
+   }
+
+   @Test
+   void idModeSavedSpellingSelectsTheFoldedNodes() throws Exception {
+      SelectionList roots = refreshId(new HashSet<>(Set.of("abc", "kid")), false);
+      assertTrue(item(roots, "ABC").isSelected());
+      SelectionList kids = ((CompositeSelectionValue) item(roots, "ABC")).getSelectionList();
+      assertTrue(item(kids, "Kid").isSelected());
+   }
+
+   @Test
+   void idModeExactSpellingSelectsOnlyTheExactNode() throws Exception {
+      SelectionList roots = refreshId(new HashSet<>(Set.of("ABC")), true);
+      assertTrue(item(roots, "ABC").isSelected());
+      assertFalse(item(roots, "abc").isSelected());
+   }
+
+   @Test
+   void idModeCaseSensitiveSettingKeepsTheExactMatch() throws Exception {
+      caseSensitive("true");
+      SelectionList roots = refreshId(new HashSet<>(Set.of("abc")), false);
+      assertFalse(item(roots, "ABC").isSelected());
+   }
+
+   private SelectionList refreshId(Set<Object> saved, boolean both) throws Exception {
+      SelectionTreeVSAssembly tree = new SelectionTreeVSAssembly(viewsheet, "Id" + (++count));
+      tree.setTableName("R");
+      tree.setMode(SelectionTreeVSAssemblyInfo.ID);
+      tree.setIDValue("V");
+      tree.setParentIDValue("P");
+      tree.setLabelValue("N");
+      String[] names = { "V", "P", "N" };
+      DataRef[] refs = new DataRef[3];
+
+      for(int i = 0; i < 3; i++) {
+         ColumnRef ref = new ColumnRef(new AttributeRef(null, names[i]));
+         ref.setDataType(XSchema.STRING);
+         refs[i] = ref;
+      }
+
+      tree.setDataRefs(refs);
+      viewsheet.addAssembly(tree);
+
+      Map<String, Collection<Object>> columnSels = new HashMap<>();
+      columnSels.put("V", new SelectionSet(saved));
+      Map<String, Map<String, Collection<Object>>> all = new HashMap<>();
+      all.put("R", columnSels);
+
+      Object[][] rows = both ?
+         new Object[][] { { "V", "P", "N" }, { "ABC", null, "a" }, { "abc", null, "b" } } :
+         new Object[][] { { "V", "P", "N" }, { "ABC", null, "a" }, { "Kid", "ABC", "k" } };
+      new SelectionTreeVSAQuery2(box, tree.getName()).refreshSelectionValue0(
+         new DefaultTableLens(rows), all, new HashMap<>(), new HashMap<>(),
+         new SelectionMeasureAggregation(false));
+      return tree.getCompositeSelectionValue().getSelectionList();
+   }
+
    /**
     * @param rootSelection the saved root value, or null
     * @param path          the saved path of the child level, or null
@@ -206,6 +278,10 @@ class SelectionTreeCaseFoldedSelectionTest {
       new String[] { "p" }, { "ABC" }, { "xyz" } };
    private static final Object[][] DATA2 = {
       new String[] { "p", "c" }, { "ABC", "x" }, { "ABC", "y" }, { "xyz", "z" } };
+   private static final Object[][] DATA3 = {
+      new String[] { "p", "c" }, { "ABC", "X" }, { "ABC", "x" } };
+   private static final Object[][] DATA4 = {
+      new String[] { "p", "c" }, { "ABC", "x" }, { "abc", "x" } };
 
    private Viewsheet viewsheet;
    private ViewsheetSandbox box;
