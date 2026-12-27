@@ -31,6 +31,9 @@ export class TouchScrollDirective implements AfterViewInit {
    touchend = (event) => this.touchEnd(event);
    downX: number;
    downY: number;
+   private pendingX = 0;
+   private pendingY = 0;
+   private frame: number = null;
 
    constructor(private host: ElementRef) {
    }
@@ -53,19 +56,47 @@ export class TouchScrollDirective implements AfterViewInit {
    }
 
    touchMove(event: TouchEvent) {
-      const elem = this.host.nativeElement;
-      const deltaX = event.touches[0].pageX - this.downX;
-      const deltaY = event.touches[0].pageY - this.downY;
+      // Collect the finger movement and apply it once per animation frame. Each emit
+      // re-renders the table, and a phone can deliver more touchmoves than it can paint.
+      this.pendingX += event.touches[0].pageX - this.downX;
+      this.pendingY += event.touches[0].pageY - this.downY;
       this.downX = event.touches[0].pageX;
       this.downY = event.touches[0].pageY;
 
-      this.vScroll.emit(deltaY);
-      this.hScroll.emit(deltaX);
+      if(this.frame == null) {
+         this.frame = requestAnimationFrame(() => {
+            this.frame = null;
+            this.flush();
+         });
+      }
+   }
+
+   private flush() {
+      const deltaX = this.pendingX;
+      const deltaY = this.pendingY;
+      this.pendingX = 0;
+      this.pendingY = 0;
+
+      // A zero delta changes nothing but still costs a layout and a style pass.
+      if(deltaY != 0) {
+         this.vScroll.emit(deltaY);
+      }
+
+      if(deltaX != 0) {
+         this.hScroll.emit(deltaX);
+      }
    }
 
    touchEnd(event: TouchEvent) {
       const elem = this.host.nativeElement;
       elem.removeEventListener("touchmove", this.touchmove, true);
       elem.removeEventListener("touchend", this.touchend, true);
+
+      if(this.frame != null) {
+         cancelAnimationFrame(this.frame);
+         this.frame = null;
+      }
+
+      this.flush();
    }
 }
