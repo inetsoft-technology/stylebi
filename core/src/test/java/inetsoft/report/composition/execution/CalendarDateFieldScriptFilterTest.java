@@ -26,8 +26,7 @@ import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.XEmbeddedTable;
-import inetsoft.uql.viewsheet.CalendarVSAssembly;
-import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.CalendarQuickRange;
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
 import org.junit.jupiter.api.*;
@@ -82,12 +81,12 @@ class CalendarDateFieldScriptFilterTest {
       Worksheet ws = new Worksheet();
       EmbeddedTableAssembly table = new EmbeddedTableAssembly(ws, "D");
       table.setEmbeddedData(new XEmbeddedTable(
-         new String[] { XSchema.DATE },
+         new String[] { XSchema.DATE, XSchema.STRING },
          new Object[][] {
-            { "d" },
-            { Date.valueOf(LocalDate.of(2023, 1, 1)) },
-            { Date.valueOf(LocalDate.of(2024, 2, 1)) },
-            { Date.valueOf(LocalDate.of(2024, 12, 31)) }
+            { "d", "region" },
+            { Date.valueOf(LocalDate.of(2023, 1, 1)), "East" },
+            { Date.valueOf(LocalDate.of(2024, 2, 1)), "West" },
+            { Date.valueOf(LocalDate.of(2024, 12, 31)), "East" }
          }));
       ws.addAssembly(table);
 
@@ -126,11 +125,7 @@ class CalendarDateFieldScriptFilterTest {
       info.setScript("fiscalYearStartMonth = 4;");
       info.setScriptEnabled(true);
 
-      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
-         AssetEntry.Type.VIEWSHEET, "test/Bug85489", null);
-      vs.setEntry(entry);
-      box = new ViewsheetSandbox(vs, AbstractSheet.SHEET_RUNTIME_MODE, null, false, entry);
-      box.reset(null, vs.getAssemblies(), new ChangedAssemblyList(), true, true, null);
+      open();
 
       assertArrayEquals(new String[] { "d2024-3-1", "d2024-8-17" }, calendar.getDates(),
                         "the dates the calendar shows");
@@ -139,5 +134,62 @@ class CalendarDateFieldScriptFilterTest {
       String text = conditions.toString();
       assertTrue(text.contains("2024-04-01"), "table condition: " + text);
       assertFalse(text.contains("2024-01-01"), "table condition: " + text);
+   }
+
+   /**
+    * The script derives the dates from data that a selection list also filters. It must read
+    * the filtered data when the table condition is built, as it does when the box is shown.
+    */
+   @Test
+   void datesDerivedFromFilteredDataFilterTheTableAndShowInTheBox() throws Exception {
+      TextVSAssembly text = new TextVSAssembly(vs, "Text1");
+      ScalarBindingInfo binding = new ScalarBindingInfo();
+      binding.setTableName("D");
+      binding.setColumnValue("d");
+      binding.setColumnType(XSchema.DATE);
+      binding.setAggregateValue("Max");
+      text.setScalarBindingInfo(binding);
+      vs.addAssembly(text);
+
+      SelectionListVSAssembly list = new SelectionListVSAssembly(vs, "Region");
+      list.setTableName("D");
+      ColumnRef region = new ColumnRef(new AttributeRef(null, "region"));
+      region.setDataType(XSchema.STRING);
+      list.setDataRef(region);
+      SelectionValue west = new SelectionValue("West", "West");
+      west.setSelected(true);
+      SelectionList state = new SelectionList();
+      state.setSelectionValues(new SelectionValue[] { west });
+      list.setStateSelectionList(state);
+      vs.addAssembly(list);
+
+      CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo();
+      info.setQuickRangeToken(null);
+      info.setScript("selectedObjects = [Text1.value, Text1.value];");
+      info.setScriptEnabled(true);
+
+      open();
+      assertDatesAndCondition("open");
+
+      // Refresh
+      box.reset(null, vs.getAssemblies(), new ChangedAssemblyList(), true, true, null);
+      assertDatesAndCondition("refresh");
+   }
+
+   private void assertDatesAndCondition(String step) {
+      // months are zero based: the latest West date, not the latest of the whole table
+      assertArrayEquals(new String[] { "d2024-1-1", "d2024-1-1" }, calendar.getDates(), step);
+      TableAssembly table = (TableAssembly) box.getWorksheet().getAssembly("D");
+      String text = table.getPreRuntimeConditionList().getConditionList().toString();
+      assertTrue(text.contains("2024-02-01"), step + " table condition: " + text);
+      assertFalse(text.contains("2024-12-31"), step + " table condition: " + text);
+   }
+
+   private void open() throws Exception {
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+         AssetEntry.Type.VIEWSHEET, "test/Bug85489", null);
+      vs.setEntry(entry);
+      box = new ViewsheetSandbox(vs, AbstractSheet.SHEET_RUNTIME_MODE, null, false, entry);
+      box.reset(null, vs.getAssemblies(), new ChangedAssemblyList(), true, true, null);
    }
 }
