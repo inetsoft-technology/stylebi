@@ -766,6 +766,36 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
       return true;
    }
 
+   /**
+    * The action that closes an enlarged component for a phone's Back. Unlike the toolbar's way
+    * back it is for any look, and covers the range slider.
+    */
+   private backCloseAction(object: VSObjectModel): string {
+      return object.objectType === "VSRangeSlider" ? "range-slider close-max-mode" :
+         VSObjectContainer.MAX_MODE_ACTIONS[object.objectType];
+   }
+
+   /**
+    * Whether Back can close this component once it is enlarged. One inside an embedded viewsheet
+    * is not among these objects and cannot.
+    */
+   public canCloseOnBack(name: string): boolean {
+      return !!this.vsInfo?.vsObjects.some(
+         v => v.absoluteName === name && !!this.backCloseAction(v));
+   }
+
+   /** Closes the enlarged component for Back. */
+   public closeMaxModeOnBack(): void {
+      const object = this.vsInfo?.vsObjects.find(
+         v => (<any> v).maxMode && !!this.backCloseAction(v));
+
+      if(object) {
+         this.onLeadingItemClick(object, {
+            id: "exit-max-mode", actionId: this.backCloseAction(object)
+         } as any);
+      }
+   }
+
    public onLeadingItemClick(object: VSObjectModel, item: MiniToolbarLeadingItem): void {
       const index = this.vsInfo.vsObjects.indexOf(object);
       const actions = index >= 0 ? this.vsObjectActions[index] : null;

@@ -1019,6 +1019,106 @@ describe("ViewerAppComponent — changeMaxMode()", () => {
    });
 });
 
+describe("ViewerAppComponent — Back closes the enlarged view on a phone", () => {
+   let push: ReturnType<typeof vi.spyOn>;
+   let back: ReturnType<typeof vi.spyOn>;
+
+   beforeEach(() => {
+      push = vi.spyOn(history, "pushState").mockImplementation(() => {});
+      back = vi.spyOn(history, "back").mockImplementation(() => {});
+   });
+
+   afterEach(() => {
+      push.mockRestore();
+      back.mockRestore();
+   });
+
+   let container: any;
+   const phone = async () => {
+      const { comp } = await renderComponent();
+      comp.mobileDevice = true;
+      container = { canCloseOnBack: vi.fn(() => true), closeMaxModeOnBack: vi.fn(() =>
+         comp.changeMaxMode({ assembly: "Table1", maxMode: false })) };
+      comp.vsObjectContainer = container;
+
+      return comp;
+   };
+
+   it("should add no entry where Back could not close the enlarged object", async () => {
+      const comp = await phone();
+      container.canCloseOnBack.mockReturnValue(false);
+
+      comp.changeMaxMode({ assembly: "Viewsheet1.Table1", maxMode: true });
+
+      expect(push).not.toHaveBeenCalled();
+   });
+
+   it("should leave an embedding page's history alone", async () => {
+      const comp = await phone();
+      comp.embed = true;
+
+      comp.changeMaxMode({ assembly: "Table1", maxMode: true });
+
+      expect(push).not.toHaveBeenCalled();
+   });
+
+   it("should add a history entry when a phone enlarges an object", async () => {
+      const comp = await phone();
+
+      comp.changeMaxMode({ assembly: "Table1", maxMode: true });
+
+      expect(push).toHaveBeenCalledTimes(1);
+   });
+
+   it("should not add a history entry on a desktop", async () => {
+      const { comp } = await renderComponent();
+      comp.mobileDevice = false;
+
+      comp.changeMaxMode({ assembly: "Table1", maxMode: true });
+
+      expect(push).not.toHaveBeenCalled();
+   });
+
+   it("should not add another entry when switching between enlarged objects", async () => {
+      const comp = await phone();
+
+      comp.changeMaxMode({ assembly: "Table1", maxMode: true });
+      comp.changeMaxMode({ assembly: "Chart1", maxMode: true });
+
+      expect(push).toHaveBeenCalledTimes(1);
+   });
+
+   it("should exit the enlarged view on Back without going back again", async () => {
+      const comp = await phone();
+      comp.changeMaxMode({ assembly: "Table1", maxMode: true });
+
+      comp.onPopState();
+
+      expect(container.closeMaxModeOnBack).toHaveBeenCalledTimes(1);
+      expect(comp.maxMode).toBe(false);
+      expect(back).not.toHaveBeenCalled();
+   });
+
+   it("should remove its history entry when closed from the screen", async () => {
+      const comp = await phone();
+      comp.changeMaxMode({ assembly: "Table1", maxMode: true });
+
+      comp.changeMaxMode({ assembly: "Table1", maxMode: false });
+
+      expect(back).toHaveBeenCalledTimes(1);
+      comp.onPopState();
+      expect(comp.maxMode).toBe(false);
+   });
+
+   it("should ignore Back when the enlarged view added no entry", async () => {
+      const comp = await phone();
+
+      comp.onPopState();
+
+      expect(container.closeMaxModeOnBack).not.toHaveBeenCalled();
+   });
+});
+
 // ---------------------------------------------------------------------------
 // Group 21 — getOrgId [baseline]
 // ---------------------------------------------------------------------------
