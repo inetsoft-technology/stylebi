@@ -40,6 +40,12 @@ export class CalendarSelectionEvent implements ViewsheetEvent {
    public eventSource: string;
 
    /**
+    * The built-in quick range id a Date field pick selects (for example "last7days"); the server
+    * resolves it on its own today and ignores the dates sent with it. Absent for a hand pick.
+    */
+   public quickRange?: string;
+
+   /**
     * Creates a new instance of <tt>CalendarSelectionEvent</tt>.
     *
     * @param dates         the dates array

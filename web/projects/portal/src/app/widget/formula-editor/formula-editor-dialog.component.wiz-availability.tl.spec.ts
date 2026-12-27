@@ -45,7 +45,7 @@ class ConnectToClaudeStub {
    @Input() returnType: string;
 }
 
-async function renderDialog(wizService: boolean) {
+async function renderDialog(wizService: boolean, pairingEnabled = true) {
    const editorService = {
       getColumnTreeNode: vi.fn(() => of({ children: [] })),
       getFunctionTreeNode: vi.fn(() => of({ children: [] })),
@@ -68,7 +68,7 @@ async function renderDialog(wizService: boolean) {
          { provide: NgbModal, useValue: { open: vi.fn() } },
          { provide: FixedDropdownService, useValue: { open: vi.fn() } },
          { provide: FollowFocusService, useValue: followFocusService },
-         ...(wizService ? [provideWizAvailable()] : []),
+         ...(wizService ? [provideWizAvailable(pairingEnabled)] : []),
       ],
       componentProperties: {
          // a fully addressed calculated field of a viewsheet, with a runtime and a socket
@@ -99,7 +99,14 @@ describe("FormulaEditorDialog — Connect to Claude needs the wiz service [D34]"
 
       // the location is just as pairable; only the server decides
       expect(fixture.componentInstance.canPair).toBe(true);
-      expect(fixture.componentInstance.wizAvailable).toBe(false);
+      expect(fixture.componentInstance.pairingOffered).toBe(false);
+      expect(connect(container)).toBeNull();
+   });
+
+   it("shows no control while agent pairing is off (bug #85240)", async () => {
+      const { container, fixture } = await renderDialog(true, false);
+
+      expect(fixture.componentInstance.canPair).toBe(true);
       expect(connect(container)).toBeNull();
    });
 });

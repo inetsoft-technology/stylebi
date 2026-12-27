@@ -237,6 +237,16 @@ export class VSSelectionContainerChildren extends CommandProcessor implements On
       }
    }
 
+   /**
+    * Scroll offset added to the drag placeholder position. In the viewer the placeholder is
+    * positioned inside the scrolled content, so the pane's scroll offset is added here. The
+    * composer overrides this to return 0 because its viewsheet pane adds the offset itself
+    * when it displays the placeholder.
+    */
+   protected getPlaceholderScrollOffset(): {top: number, left: number} {
+      return {top: this.containerRef.scrollTop, left: this.containerRef.scrollLeft};
+   }
+
    onDragStart(event: any, index: number, isCurrentSelection: boolean): void {
       let dragObject: any;
 
@@ -261,17 +271,17 @@ export class VSSelectionContainerChildren extends CommandProcessor implements On
 
       const paneRect: ClientRect = this.containerRef.getBoundingClientRect();
 
-      this.placeholderDragElementModel.top = event.pageY + 1 - paneRect.top;
-      this.placeholderDragElementModel.left = event.pageX + 1 - paneRect.left;
+      const scroll = this.getPlaceholderScrollOffset();
+
+      this.placeholderDragElementModel.top = event.pageY + 1 - paneRect.top + scroll.top;
+      this.placeholderDragElementModel.left = event.pageX + 1 - paneRect.left + scroll.left;
       this.placeholderDragElementModel.width =
          GuiTool.measureText(this.placeholderDragElementModel.text, this.vsObject.objectFormat.font);
       this.placeholderDragElementModel.font = this.vsObject.objectFormat.font;
       this.placeholderDragElementModel.visible = true;
 
       // remove the default 'ghost' image when dragging
-      const elem = new Image();
-      document.body.appendChild(elem);
-      GuiTool.setDragImage(event, elem, this.zone, this.domService);
+      GuiTool.setDragImage(event, null, this.zone, this.domService);
 
       this.childDragModel = <SelectionContainerChildDragModel> {
          dragging: true,

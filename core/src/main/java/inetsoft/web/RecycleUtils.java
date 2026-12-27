@@ -355,11 +355,21 @@ public final class RecycleUtils {
       boolean globalScope = oldEntry.getScope() == AssetRepository.GLOBAL_SCOPE;
       Permission originalPermission = globalScope ? getEntryPermission(otype, opath) : null;
 
-      newEntry.setCreatedDate(oldEntry.getCreatedDate());
-      newEntry.setCreatedUsername(oldEntry.getCreatedUsername());
-      newEntry.setModifiedDate(oldEntry.getModifiedDate());
-      newEntry.setModifiedUsername(oldEntry.getModifiedUsername());
-      newEntry.addFavoritesUser(oldEntry.getFavoritesUser());
+      // Bug #84033, the caller may pass a bare entry that has only the path (the Enterprise
+      // Manager delete does), the alias and the properties are kept in the stored entry
+      AssetEntry stored = repository.getAssetEntry(oldEntry);
+
+      if(stored == null) {
+         stored = oldEntry;
+      }
+
+      newEntry.setCreatedDate(stored.getCreatedDate());
+      newEntry.setCreatedUsername(stored.getCreatedUsername());
+      newEntry.setModifiedDate(stored.getModifiedDate());
+      newEntry.setModifiedUsername(stored.getModifiedUsername());
+      newEntry.addFavoritesUser(stored.getFavoritesUser());
+      newEntry.setAlias(stored.getAlias());
+      newEntry.copyProperties(stored);
 
       repository.changeSheet(oldEntry, newEntry, principal, true);
 
@@ -489,6 +499,9 @@ public final class RecycleUtils {
       }
 
       newEntry.copyMetaData(oldEntry);
+      // Bug #84033, the alias and the properties of the sheet were kept by the recycle bin entry
+      newEntry.setAlias(oldEntry.getAlias());
+      newEntry.copyProperties(oldEntry);
 
       if(AssetUtil.isDuplicatedEntry(repository, newEntry)) {
          if(overwrite) {
@@ -930,6 +943,7 @@ public final class RecycleUtils {
 
          if(parent.isRepositoryFolder()) {
             registry.addFolder(parent.getPath());
+            registry.save();
          }
 
          parent = parent.getParent();

@@ -741,6 +741,11 @@ public class MVService {
     * Check a mv is avaliable or not.
     */
    private boolean isAvailable(MVDef def) {
+      // a failed build keeps the file of the previous one, but MVManager does not use the MV
+      if(!def.isSuccess()) {
+         return false;
+      }
+
       MVStorage storage = mvStorage;
       String file = MVStorage.getFile(def.getName());
 
@@ -755,7 +760,7 @@ public class MVService {
          }
       }
 
-      return def.isSuccess();
+      return true;
    }
 
    public AssetEntry toAssetEntry(ContentRepositoryTreeNode node) {

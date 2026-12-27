@@ -31,6 +31,7 @@ import { Viewsheet } from "../../../data/vs/viewsheet";
 import { CalendarPropertyDialog } from "../../../dialog/vs/calendar-property-dialog.component";
 import { AbstractActionHandler } from "./abstract-action-handler";
 import { ContextProvider } from "../../../../vsobjects/context-provider.service";
+import { dateFieldClosedHeight } from "../editor/date-field-min-size";
 
 const SERVICE_URI: string = "composer/vs/calendar-property-dialog-model/";
 
@@ -105,6 +106,8 @@ export class CalendarActionHandlerDirective extends AbstractActionHandler implem
          dialog.runtimeId = runtimeId;
          dialog.socketConnection = this.vsInfo.socketConnection;
          dialog.assemblyName = this.model.absoluteName;
+         // the closed field height, the minimum height when the Control is a Date field
+         dialog.dateFieldHeight = dateFieldClosedHeight(this.model);
          dialog.variableValues =
             VSUtil.getVariableList(this.vsInfo.vsObjects, this.model.absoluteName);
          dialog.openToScript = openToScript;

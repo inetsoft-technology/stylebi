@@ -22,7 +22,6 @@
  * Risk-first coverage:
  *   Group 1  [Risk 1]  — openComposerEnabled: boolean getter true / false
  *   Group 2  [Risk 2]  — ngOnInit HTTP model load: model / aiAssistant / logoutUrl / currentUrl
- *   Group 3  [Risk 2]  — showGettingStarted: URL guard, already-shown guard, force flag
  *   Group 4  [Risk 2]  — refreshCreationPermissions: five model-field updates and null guard
  *   Group 5  [Risk 1]  — logOut, showDocument, showListings: simple delegation contracts
  *   Group 6  [Risk 1]  — profiling: HTTP URL construction and model toggle
@@ -109,62 +108,10 @@ describe("PortalAppComponent — Group 2: ngOnInit HTTP model load", () => {
    });
 
    // 🔁 Regression-sensitive: constructor subscription wires currentUrl; if unset,
-   // isTabSelected / showGettingStarted fail silently.
+   // isTabSelected fails silently.
    it("should set comp.currentUrl from CurrentRouteService before ngOnInit", async () => {
       const { comp } = await renderComponent({ currentUrl: "/portal/tab/report" });
       expect(comp.currentUrl).toBe("/portal/tab/report");
-   });
-});
-
-// ===========================================================================
-// Group 3 — showGettingStarted [Risk 2]
-// ===========================================================================
-
-describe("PortalAppComponent — Group 3: showGettingStarted", () => {
-
-   it("should NOT call gettingStartedService.start when URL does not start with /portal/tab/report",
-      async () => {
-         const { gettingStartedSvc } = await renderComponent({ currentUrl: "/portal" });
-         expect(gettingStartedSvc.start).not.toHaveBeenCalled();
-      }
-   );
-
-   // 🔁 Regression-sensitive: "false" string from API means do NOT show — any other truthy value means show.
-   it("should NOT call gettingStartedService.start when API returns the string 'false'", async () => {
-      const { gettingStartedSvc } = await renderComponent({
-         currentUrl: "/portal/tab/report",
-         preInitHttpResponses: ["false"],  // 1st http.get: getting-started → "false"
-      });
-      expect(gettingStartedSvc.start).not.toHaveBeenCalled();
-   });
-
-   it("should call gettingStartedService.start(false) when API returns a non-force truthy value",
-      async () => {
-         const { gettingStartedSvc } = await renderComponent({
-            currentUrl: "/portal/tab/report",
-            preInitHttpResponses: ["true"],  // truthy but not "force"
-         });
-         expect(gettingStartedSvc.start).toHaveBeenCalledWith(false);
-      }
-   );
-
-   it("should call gettingStartedService.start(true) when API returns 'force'", async () => {
-      const { gettingStartedSvc } = await renderComponent({
-         currentUrl: "/portal/tab/report",
-         preInitHttpResponses: ["force"],
-      });
-      expect(gettingStartedSvc.start).toHaveBeenCalledWith(true);
-   });
-
-   // Risk Point: isGettingStartedShown flag prevents repeated HTTP calls on subsequent navigation
-   it("should NOT fire HTTP again after getting started was already shown", async () => {
-      const { comp, httpMock } = await renderComponent({
-         currentUrl: "/portal/tab/report",
-         preInitHttpResponses: ["true"],  // first call → shown → isGettingStartedShown = true
-      });
-      httpMock.get.mockClear();
-      comp.showGettingStarted();  // guard: isGettingStartedShown is true → early return
-      expect(httpMock.get).not.toHaveBeenCalled();
    });
 });
 

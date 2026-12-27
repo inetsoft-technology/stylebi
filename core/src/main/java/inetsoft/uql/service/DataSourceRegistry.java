@@ -3383,6 +3383,10 @@ public class DataSourceRegistry implements MessageListener {
          indexedStorage.close();
       }
 
+      // Bug #85089, the cluster message that clears the cache is delivered asynchronously, a read
+      // on this node must not get the old object in the meantime
+      cachemap.remove(entry);
+
       // the object is stored, a failed notification is not a failed save
       try {
          clearCache2();
@@ -4260,6 +4264,8 @@ public class DataSourceRegistry implements MessageListener {
             unlockRoot(lock);
          }
 
+         // Bug #85089, as in setObjectOrThrow
+         cachemap.remove(entry);
          clearCache2();
          sendClearDataSourceCacheEvent();
 
@@ -4300,6 +4306,11 @@ public class DataSourceRegistry implements MessageListener {
          }
          finally {
             unlockRoot(lock);
+         }
+
+         for(AssetEntry entry : entries) {
+            // Bug #85089, as in setObjectOrThrow
+            cachemap.remove(entry);
          }
 
          for(AssetEntry entry : entries) {

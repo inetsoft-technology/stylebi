@@ -17,6 +17,10 @@
  */
 package inetsoft.web.viewsheet.handler.chart;
 
+import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.filter.ConditionGroup;
 import inetsoft.test.*;
 import inetsoft.uql.*;
@@ -31,8 +35,11 @@ import inetsoft.uql.viewsheet.internal.DrillFilterInfo;
 import inetsoft.util.CoreTool;
 import inetsoft.util.credential.CredentialService;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
+import inetsoft.web.viewsheet.model.ChartDrillFilterAction;
+import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.function.Executable;
 import org.mockito.Mockito;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -332,7 +339,231 @@ class VSChartDrillDownFilterJointTest {
       }
    }
 
+   /**
+    * One Drill Up undoes one Drill Down, whatever the order of the fields. The chart sends the
+    * fields of a (G, V) mark as V, G.
+    */
+   @Test
+   void drillUpRemovesOneLayer() throws Exception {
+      Layer g = new Layer(List.of("G"), point("G", "B"), point("G", "D"));
+      Layer v = new Layer(List.of("V"), point("V", "abc"), point("V", ""));
+      Layer product = new Layer(List.of("G", "V"), point("G", "A", "V", "abc"),
+                                point("G", "D", "V", "abc"));
+      Layer joint = new Layer(List.of("G", "V"), point("G", "B", "V", ""),
+                              point("G", "D", "V", "abc"));
+      Layer joint2 = new Layer(List.of("G", "V"), point("G", "B", "V", "xyz"),
+                               point("G", "D", "V", "d1"));
+      Layer jointGH = new Layer(List.of("G", "H"), point("G", "B", "H", "h2"),
+                                point("G", "D", "H", "h1"));
+      Map<String, List<Layer>> sequences = new LinkedHashMap<>();
+      sequences.put("G, joint", List.of(g, joint));
+      sequences.put("V, joint", List.of(v, joint));
+      sequences.put("product, joint", List.of(product, joint));
+      sequences.put("joint, G", List.of(joint, g));
+      sequences.put("joint, product", List.of(joint, product));
+      sequences.put("joint, same joint", List.of(joint, joint));
+      sequences.put("joint, other joint", List.of(joint, joint2));
+      sequences.put("G, joint, joint", List.of(g, joint, joint2));
+      sequences.put("joint G H, joint G V", List.of(jointGH, joint));
+      List<Executable> checks = new ArrayList<>();
+
+      for(Map.Entry<String, List<Layer>> entry : sequences.entrySet()) {
+         for(List<String> fields : List.of(List.of("G", "V"), List.of("V", "G"))) {
+            ChartVSAssembly chart = chart("G", "V", "H");
+            List<Layer> layers = entry.getValue();
+            layers.subList(0, layers.size() - 1).forEach(layer -> drillDown(chart, layer));
+            Set<Integer> before = rows(chart);
+            drillDown(chart, layers.get(layers.size() - 1));
+            drillUp(chart, fields);
+            Set<Integer> after = rows(chart);
+            checks.add(() -> assertEquals(before, after, entry.getKey() + " " + fields));
+         }
+      }
+
+      assertAll(checks);
+   }
+
+   /** A layer under a surviving one stays, whether or not the surviving one is selected. */
+   @Test
+   void drillUpKeepsTheLayersUnderASurvivingOne() throws Exception {
+      ChartVSAssembly chart = chart("G", "V", "H");
+      drillDown(chart, new Layer(List.of("V", "H"), point("V", "abc", "H", "h1"),
+                                 point("V", "", "H", "h2")));
+      drillDown(chart, new Layer(List.of("G", "V"), point("G", "A", "V", "abc"),
+                                 point("G", null, "V", "")));
+      Set<Integer> before = rows(chart);
+      drillDown(chart, new Layer(List.of("G"), point("G", "A")));
+      drillUp(chart, List.of("G", "V", "H"));
+
+      assertEquals(before, rows(chart));
+   }
+
+   /** Legend Others, which is (G, V) points, plus legend abc, which is a V only point. */
+   @Test
+   void mixedFieldSetsSelectTheUnionOfThePoints() {
+      ChartVSAssembly chart = chart("G", "V");
+      handler.processDrillDownFilter(
+         selection(point("G", "A", "V", ""), point("G", "D", "V", null), point("V", "abc")),
+         List.of("G", "V"), chart);
+
+      assertEquals(Set.of(1, 3, 14, 15, 16), rows(chart));
+   }
+
+   /** A whole outer group plus a legend item. */
+   @Test
+   void mixedOuterAndInnerSelection() {
+      ChartVSAssembly chart = chart("G", "V");
+      handler.processDrillDownFilter(
+         selection(point("G", "B"), point("V", "abc")), List.of("G", "V"), chart);
+
+      assertEquals(Set.of(1, 5, 6, 7, 8, 14, 16), rows(chart));
+   }
+
+   /** The union of a later selection does not widen an older drill. */
+   @Test
+   void mixedSelectionOverAnOlderDrill() throws Exception {
+      ChartVSAssembly chart = chart("G", "V");
+      drillDown(chart, new Layer(List.of("G"), point("G", "B"), point("G", "D")));
+      Set<Integer> before = rows(chart);
+      drillDown(chart, new Layer(List.of("G", "V"), point("V", "abc"),
+                                 point("G", "B", "V", "xyz")));
+
+      assertEquals(Set.of(5, 14), rows(chart));
+      drillUp(chart, List.of("V", "G"));
+      assertEquals(before, rows(chart));
+   }
+
+   /** Later single field drills don't lose the correlation of an older one. */
+   @Test
+   void olderJointFilterStaysUnderLaterDrills() throws Exception {
+      ChartVSAssembly chart = chart("G", "V");
+      drillDown(chart, new Layer(List.of("G", "V"), point("G", "A", "V", ""),
+                                 point("G", "D", "V", "abc")));
+      drillDown(chart, new Layer(List.of("G"), point("G", "A"), point("G", "D")));
+      drillDown(chart, new Layer(List.of("V"), point("V", ""), point("V", "abc")));
+
+      assertEquals(Set.of(3, 14), rows(chart));
+   }
+
+   /** Drill up of the other field of an older joint filter lifts it, a newer drill stays. */
+   @Test
+   void drillUpOfAnOlderJointFilterRestoresTheRows() throws Exception {
+      ChartVSAssembly chart = chart("G", "H");
+      drillDown(chart, new Layer(List.of("G", "H"), point("G", "A", "H", "h2"),
+                                 point("G", "B", "H", "h1")));
+      drillDown(chart, new Layer(List.of("G"), point("G", "A")));
+      drillUp(chart, List.of("H"));
+
+      assertEquals(Set.of(1, 2, 3, 4), rows(chart));
+   }
+
+   /** A dragged box over two bars selects the same rows as clicking them. */
+   @Test
+   void rangeSelectionFiltersByThePoints() {
+      ChartVSAssembly chart = chart("G", "V");
+      VSSelection selection = selection(point("G", "B", "V", ""), point("G", "C", "V", "c1"));
+      selection.setRange(VSSelection.PHYSICAL_RANGE);
+      handler.processDrillDownFilter(selection, List.of("G", "V"), chart);
+
+      assertEquals(Set.of(6, 9), rows(chart));
+   }
+
+   /** The order of the drills under one key survives the saved state. */
+   @Test
+   void savedStateKeepsTheOrderOfTheLayers() throws Exception {
+      ChartVSAssembly chart = chart("G", "V");
+      drillDown(chart, new Layer(List.of("G"), point("G", "A"), point("G", "D")));
+      drillDown(chart, new Layer(List.of("G"), point("G", "A")));
+
+      ChartVSAssembly restored = restore(chart);
+
+      assertEquals(chart.getDrillFilterInfo(), restored.getDrillFilterInfo());
+      drillUp(restored, List.of("G"));
+      assertEquals(Set.of(1, 2, 3, 4, 12, 13, 14, 15), rows(restored));
+   }
+
+   /** A change of a dynamic date level drops a joint filter that a later drill covers. */
+   @Test
+   void dynamicDateLevelChangeDropsAnOlderJointFilter() {
+      Viewsheet vs = new Viewsheet();
+      VSChartDimensionRef design = dateDimension("$(lvl)");
+      ChartVSAssembly chart = chart("V", "H");
+      VSChartDimensionRef year = update(design, vs, DateRangeRef.YEAR_INTERVAL);
+      drillByDateAndValue(chart, year, point("H", "h1"));
+      handler.processDrillDownFilter(selection(point("V", "abc")), List.of("V"), chart);
+      handler.processDrillDownFilter(
+         selection(point(year.getFullName(), "2001")), List.of(year.getFullName()), chart);
+      chart.getVSChartInfo().addXField(design);
+
+      update(design, vs, DateRangeRef.QUARTER_INTERVAL);
+
+      // the joint filter is gone with the first read
+      assertEquals(Set.of(1, 16), rows(chart));
+      assertEquals(Set.of("H.self", "V.self"), chart.getDrillFilterInfo().getFields());
+      assertEquals(Set.of(1, 16), rows(chart));
+   }
+
+   /** A change of a dynamic date level cuts the date items of every layer, on the first read. */
+   @Test
+   void dynamicDateLevelChangeCutsEveryDateLayer() {
+      Viewsheet vs = new Viewsheet();
+      VSChartDimensionRef design = dateDimension("$(lvl)");
+      ChartVSAssembly chart = chart("V", "H");
+      VSChartDimensionRef year = update(design, vs, DateRangeRef.YEAR_INTERVAL);
+      handler.processDrillDownFilter(selection(point("H", "h1")), List.of("H"), chart);
+      drill(chart, year, point(year.getFullName(), "2001"), point(year.getFullName(), "2004"));
+      handler.processDrillDownFilter(
+         selection(point(year.getFullName(), "2001")), List.of(year.getFullName()), chart);
+      chart.getVSChartInfo().addXField(design);
+
+      update(design, vs, DateRangeRef.QUARTER_INTERVAL);
+
+      String first = chart.getAllDrillFilterConditions().toString();
+      assertFalse(first.contains("DT"), first);
+      assertTrue(first.contains("h1"), first);
+      assertEquals(first, chart.getAllDrillFilterConditions().toString());
+   }
+
    // ----- helpers
+
+   /** One Drill Down action. */
+   private record Layer(List<String> fields, Object[]... points) {
+   }
+
+   private void drillDown(ChartVSAssembly chart, Layer layer) {
+      handler.processDrillDownFilter(selection(layer.points()), layer.fields(), chart);
+   }
+
+   /** Drill Up as the chart action does it. */
+   private static void drillUp(ChartVSAssembly chart, List<String> fields) throws Exception {
+      ViewsheetService service = Mockito.mock(ViewsheetService.class);
+      RuntimeViewsheet rvs = Mockito.mock(RuntimeViewsheet.class);
+      ViewsheetSandbox box = Mockito.mock(ViewsheetSandbox.class);
+      Mockito.when(service.getViewsheet(Mockito.any(), Mockito.any())).thenReturn(rvs);
+      Mockito.when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
+      Mockito.when(box.getVGraphPair(Mockito.any())).thenReturn(Mockito.mock(VGraphPair.class));
+      VSChartDrillHandler handler = Mockito.spy(
+         new VSChartDrillHandler(null, service, Mockito.mock(RuntimeViewsheetRef.class)));
+      // drill up doesn't use the selection
+      Mockito.doReturn(null).when(handler).getVSSelection(
+         Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyBoolean());
+      ChartDrillFilterAction action = Mockito.mock(ChartDrillFilterAction.class);
+      Mockito.when(action.isDrillUp()).thenReturn(true);
+      Mockito.when(action.getFields()).thenReturn(fields);
+
+      handler.processDrillFilter(chart, action, null, null, null);
+   }
+
+   private static ChartVSAssembly restore(ChartVSAssembly chart) throws Exception {
+      StringWriter buf = new StringWriter();
+      PrintWriter writer = new PrintWriter(buf);
+      chart.writeDrillState(writer);
+      writer.flush();
+      Document doc = CoreTool.parseXML(new StringReader("<state>" + buf + "</state>"));
+      ChartVSAssembly restored = chart("G", "V");
+      restored.parseDrillState(doc.getDocumentElement());
+      return restored;
+   }
 
    private static Condition equalTo(String type, Object value) {
       Condition condition = new Condition(type);
@@ -417,8 +648,11 @@ class VSChartDrillDownFilterJointTest {
          refs[i] = new VSChartDimensionRef(column(fields[i]));
       }
 
-      ChartVSAssembly chart = new ChartVSAssembly(new Viewsheet(), "Chart1");
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "Chart1");
       chart.getVSChartInfo().setRTXFields(refs);
+      // drill up removes the filters of the assemblies of the viewsheet
+      vs.addAssembly(chart);
       return chart;
    }
 

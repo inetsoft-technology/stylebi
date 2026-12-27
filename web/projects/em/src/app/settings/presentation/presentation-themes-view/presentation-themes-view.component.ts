@@ -213,7 +213,10 @@ export class PresentationThemesViewComponent implements OnInit {
    saveTheme(current: CustomThemeModel): void {
       if(!!current) {
          const uri = `../api/em/settings/presentation/themes/${Tool.byteEncode(current.id)}`;
-         this.http.put<CustomThemeModel>(uri, this.getSavePayload(current)).subscribe({
+         // the editor keeps changing current while the request is in progress, only what is sent
+         // here counts as saved
+         const saved = Tool.clone(current);
+         this.http.put<CustomThemeModel>(uri, this.getSavePayload(saved)).subscribe({
             next: model => {
                const newThemes = this.themes.slice();
                const index = newThemes.findIndex(t => t.id === current.id);
@@ -226,14 +229,15 @@ export class PresentationThemesViewComponent implements OnInit {
                   // name when they were initialized equal), so adopt the effective id from
                   // the response or subsequent delete/download/save would target a stale id
                   if(!!model?.id) {
-                     current.id = model.id;
+                     current.id = saved.id = model.id;
                   }
 
-                  newThemes[index] = Tool.clone(current);
+                  newThemes[index] = saved;
+                  const editedSinceApply = !Tool.isEquals(current, saved);
 
                   // if current theme is the new default theme then reset the defaultTheme property of
                   // other themes
-                  if(current.defaultThemeGlobal) {
+                  if(saved.defaultThemeGlobal) {
                      for(let i = 0; i < newThemes.length; i++) {
                         if(i != index) {
                            newThemes[i].defaultThemeGlobal = false;
@@ -241,7 +245,7 @@ export class PresentationThemesViewComponent implements OnInit {
                      }
                   }
 
-                  if(current.defaultThemeOrg) {
+                  if(saved.defaultThemeOrg) {
                      for(let i = 0; i < newThemes.length; i++) {
                         if(i != index) {
                            newThemes[i].defaultThemeOrg = false;
@@ -251,12 +255,16 @@ export class PresentationThemesViewComponent implements OnInit {
 
                   this.setThemes(newThemes);
                   this.setSelection(current);
+
+                  if(editedSinceApply) {
+                     this.themeEditor?.restoreApplyState();
+                  }
                }
             },
             // the edits are kept in the form, so they can be corrected and applied again
             error: (error: HttpErrorResponse) => {
                this.showSaveError(error);
-               this.themeEditor?.saveFailed();
+               this.themeEditor?.restoreApplyState();
             }
          });
       }

@@ -43,3 +43,48 @@ describe("GuiTool.createDragImage", () => {
       expect(elem.querySelectorAll("br").length).toBe(0);
    });
 });
+
+// Bug #84914: the browser's own drag ghost must be hidden behind the custom drag image. Chrome
+// ignores an Image that has no source and falls back to a ghost of the dragged element, so the
+// image handed to dataTransfer.setDragImage() has to carry pixel data.
+describe("GuiTool.setDragImage", () => {
+   const zone: any = {runOutsideAngular: (fn: () => any) => fn()};
+   const domService: any = {requestRead: vi.fn(), requestWrite: vi.fn()};
+
+   const startDrag = (): any => {
+      const setDragImage = vi.fn();
+      const elem = document.createElement("div");
+      document.body.appendChild(elem);
+      GuiTool.setDragImage({dataTransfer: {setDragImage}}, elem, zone, domService);
+      elem.remove();
+      return setDragImage;
+   };
+
+   beforeEach(() => vi.spyOn(GuiTool, "isSafari").mockReturnValue(false));
+   afterEach(() => vi.restoreAllMocks());
+
+   it("should hide the default ghost with an image that has a source", () => {
+      const setDragImage: any = startDrag();
+
+      expect(setDragImage).toHaveBeenCalledTimes(1);
+      const [img, x, y] = setDragImage.mock.calls[0];
+      expect(img instanceof Image).toBe(true);
+      expect(img.src).toMatch(/^data:image\//);
+      expect([x, y]).toEqual([0, 0]);
+   });
+
+   it("should reuse one preloaded image for every drag", () => {
+      const first: any = startDrag();
+      const second: any = startDrag();
+
+      expect(second.mock.calls[0][0]).toBe(first.mock.calls[0][0]);
+   });
+
+   it("should pass an Image argument through unchanged", () => {
+      const setDragImage = vi.fn();
+      const own = new Image();
+      GuiTool.setDragImage({dataTransfer: {setDragImage}}, own, zone, domService);
+
+      expect(setDragImage).toHaveBeenCalledWith(own, 0, 0);
+   });
+});

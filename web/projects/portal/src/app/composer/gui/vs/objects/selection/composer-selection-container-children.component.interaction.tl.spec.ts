@@ -66,6 +66,8 @@ import { DragService } from "../../../../../widget/services/drag.service";
 import { ComposerVsSearchService } from "../../composer-vs-search.service";
 import { EditableObjectContainer } from "../../editor/editable-object-container.component";
 import { AssemblyType } from "../../assembly-type";
+import { VSPane } from "../../editor/viewsheet-pane.component";
+import { GuiTool } from "../../../../../common/util/gui-tool";
 
 // --- Shared Subjects for subscription tests ---
 let dragSubject: Subject<any>;
@@ -498,5 +500,43 @@ describe("ComposerSelectionContainerChildren — padding-tight class binding on 
       fixture.detectChanges();
 
       expect(padding(fixture).classList.contains("padding-tight")).toBe(false);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Bug #85422: the inherited onDragStart must not add the pane scroll offset
+// ---------------------------------------------------------------------------
+
+describe("ComposerSelectionContainerChildren — onDragStart scroll offset (Bug #85422)", () => {
+   it("should leave the scroll offset to the viewsheet pane so it is applied only once", async () => {
+      vi.spyOn(GuiTool, "measureText").mockReturnValue(50);
+      vi.spyOn(GuiTool, "setDragImage").mockResolvedValue(undefined);
+      const containerRef = document.createElement("div");
+      containerRef.scrollTop = 276;
+      containerRef.scrollLeft = 30;
+      vi.spyOn(containerRef, "getBoundingClientRect").mockReturnValue(
+         { top: 14, left: 24, right: 0, bottom: 0, width: 0, height: 0, x: 24, y: 14, toJSON: () => ({}) });
+      const placeholderDragElementModel: any = { top: 0, left: 0, width: 0, height: 0, text: "", visible: false };
+      const { comp } = await renderComponent();
+      // set after the render and synchronously, so the template (with its interactable directives) is not re-rendered
+      comp.vsObject.outerSelections.push({ title: "Current Selection A" } as any);
+      comp.containerRef = containerRef;
+      comp.placeholderDragElementModel = placeholderDragElementModel;
+
+      comp.onDragStart({ pageX: 140, pageY: 90, dataTransfer: { setData: vi.fn() } } as any, 0, true);
+
+      // the component's own position is relative to the pane viewport, without any scroll offset
+      expect(placeholderDragElementModel.top).toBe(90 + 1 - 14);
+      expect(placeholderDragElementModel.left).toBe(140 + 1 - 24);
+
+      // the viewsheet pane adds the scroll offset once when it displays the placeholder
+      const getter = Object.getOwnPropertyDescriptor(
+         VSPane.prototype, "displayPlaceholderDragElementModel").get;
+      const display = getter.call({
+         placeholderDragElementModel,
+         vsPane: { nativeElement: containerRef },
+      });
+      expect(display.top).toBe(90 + 1 - 14 + 276);
+      expect(display.left).toBe(140 + 1 - 24 + 30);
    });
 });

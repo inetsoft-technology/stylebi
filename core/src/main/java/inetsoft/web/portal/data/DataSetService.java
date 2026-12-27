@@ -899,13 +899,11 @@ public class DataSetService {
    }
 
    /**
-    * Bug #77566: a locale-less SimpleDateFormat uses the JVM default locale's calendar (e.g.
-    * Buddhist for th_TH, Japanese imperial for ja_JP_JP) for the modified/created date label
-    * built fresh on each request -- the label is display-only and never parsed back, so forcing
-    * Gregorian here only fixes the displayed year.
+    * The format of the modified/created date labels: Gregorian whatever the default locale's
+    * calendar (Bug #77566), with a fallback pattern for an invalid stored one (Bug #85238).
     */
    private static SimpleDateFormat gregorianDateFormat() {
-      return Tool.createGregorianDateFormat(SreeEnv.getProperty("format.date.time"));
+      return Tool.getDateTimeFormat();
    }
 
    /**

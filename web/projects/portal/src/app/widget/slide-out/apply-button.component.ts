@@ -27,6 +27,8 @@ import { InSlideOutSignService } from "./in-slide-out-sign.service";
 })
 export class ApplyButtonComponent {
    @Input() disabled: boolean = false;
+   // id of the text that describes why Apply is disabled
+   @Input() describedBy: string = null;
    // true if collapse slide out pane
    @Output() onApply = new EventEmitter<boolean>();
 

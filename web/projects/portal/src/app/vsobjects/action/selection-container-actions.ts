@@ -77,7 +77,7 @@ export class SelectionContainerActions extends AbstractVSActions<VSSelectionCont
          },
          {
             id: () => "selection-container close-max-mode",
-            label: () => "_#(js:Show Actual Size)",
+            label: () => this.model.vizModern ? "_#(js:Back to dashboard)" : "_#(js:Show Actual Size)",
             icon: () => null,
             enabled: () => true,
             visible: () => this.closeMaxModeVisible
@@ -123,7 +123,7 @@ export class SelectionContainerActions extends AbstractVSActions<VSSelectionCont
          },
          {
             id: () => "selection-container close-max-mode",
-            label: () => "_#(js:Show Actual Size)",
+            label: () => this.model.vizModern ? "_#(js:Back to dashboard)" : "_#(js:Show Actual Size)",
             icon: () => "contract-icon",
             enabled: () => true,
             visible: () => this.closeMaxModeVisible

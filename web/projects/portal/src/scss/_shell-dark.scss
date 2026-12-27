@@ -241,7 +241,7 @@ $dark-ws-row-hover-bg: #302D27;
   // text on a primary-color fill, which stays orange in the dark shell
   --inet-dark-on-primary-text-color: #{$dark-surface-canvas};
   // Primary buttons (and the login page's, which reads the same token) take the dark shell's
-  // on-primary text, as the calendar's selected day and the Getting Started step do: 5.5:1 on the
+  // on-primary text, as the calendar's selected day does: 5.5:1 on the
   // orange. Dashboard content restores the light shell's label.
   --inet-button-primary-text-color: var(--inet-dark-on-primary-text-color);
   --inet-button-primary-hover-text-color: var(--inet-dark-on-primary-text-color);

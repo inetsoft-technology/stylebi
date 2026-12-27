@@ -55,7 +55,6 @@ export class Worksheet extends Sheet {
          this.jspSchemaGraph = sheet.jspSchemaGraph;
          this.hasVPMPrincipal = sheet.hasVPMPrincipal;
          this.closeProhibited = sheet.closeProhibited;
-         this.gettingStarted = sheet.gettingStarted;
          this.singleQuery = sheet.singleQuery;
       }
    }

@@ -58,6 +58,9 @@
               _#(composer.vs.table.cellSize.error)
             </div>
           }
+          @if (!cellHeight.errors && belowMinHeight) {
+            <div class="form-text cell-height-min-note" role="status">{{minHeightMessage}}</div>
+          }
         </div>
       </div>
     </form>

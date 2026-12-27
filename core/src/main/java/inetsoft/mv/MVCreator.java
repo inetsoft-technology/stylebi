@@ -35,5 +35,12 @@ public interface MVCreator {
     */
    boolean create() throws Exception;
 
+   /**
+    * Checks if this task has been cancelled.
+    */
+   default boolean isCancelled() {
+      return false;
+   }
+
    void removeMessageListener();
 }

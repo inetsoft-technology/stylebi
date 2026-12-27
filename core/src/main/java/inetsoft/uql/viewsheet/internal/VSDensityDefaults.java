@@ -501,6 +501,18 @@ public final class VSDensityDefaults {
    }
 
    /**
+    * Rendered data-row height of a table, crosstab or freehand table that a mobile device shows
+    * enlarged (max mode), where a finger selects the cells. Replaces the density tier and any
+    * height the author set, which were chosen for a mouse; see BaseTableService.isMobileMax.
+    */
+   public static final int MOBILE_MAX_ROW_HEIGHT = 40;
+
+   /**
+    * Rendered header-row height for the same enlarged mobile view.
+    */
+   public static final int MOBILE_MAX_HEADER_ROW_HEIGHT = 44;
+
+   /**
     * What the title lane holds over a data row, so the title has air and the strip band (26px)
     * has clearance in every tier.
     */
@@ -518,6 +530,35 @@ public final class VSDensityDefaults {
       default:
          return 24;
       }
+   }
+
+   /**
+    * The height of the closed Date field box (and so the object height of a Date field calendar):
+    * 26 / 30 / 20 at compact / comfortable / dense. A Date field is drawn the same whatever the
+    * dashboard's mark, so this does not depend on the modern flag, and the browser keeps the same
+    * value at a coarse pointer (Bug #85437). Unrecognized modes fall back to dense.
+    */
+   public static int dateFieldHeight(String mode) {
+      if(COMFORTABLE.equals(mode)) {
+         return 30;
+      }
+
+      return COMPACT.equals(mode) ? 26 : 20;
+   }
+
+   /**
+    * Whether a height is one of the three closed Date field heights (26 / 30 / 20).
+    */
+   public static boolean isDateFieldHeight(int height) {
+      return height == dateFieldHeight(COMPACT) || height == dateFieldHeight(COMFORTABLE) ||
+         height == dateFieldHeight(DENSE);
+   }
+
+   /**
+    * The closed Date field height for the density of the assembly's own dashboard.
+    */
+   public static int dateFieldHeight(VSAssemblyInfo info) {
+      return dateFieldHeight(VizContext.of(info).density);
    }
 
    /**

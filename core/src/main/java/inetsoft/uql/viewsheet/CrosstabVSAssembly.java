@@ -164,6 +164,7 @@ public class CrosstabVSAssembly extends CrossBaseVSAssembly implements
       }
 
       renameHighlightDependeds(oname, nname);
+      DateCompareAbleAssemblyInfo.renameShareFrom(getCrosstabInfo(), oname, nname);
    }
 
    private void renameHighlightDependeds(String oname, String nname) {
@@ -184,7 +185,7 @@ public class CrosstabVSAssembly extends CrossBaseVSAssembly implements
       if(highlights != null) {
          while(highlights.hasMoreElements()) {
             VSUtil.renameHighlightDependeds(oname, nname,
-               (HighlightGroup) highlights.nextElement());
+               (HighlightGroup) highlights.nextElement(), getViewsheet());
          }
       }
    }

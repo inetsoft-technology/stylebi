@@ -31,10 +31,6 @@ import { UntypedFormControl, UntypedFormGroup, Validators, FormsModule, Reactive
 import { FormValidators } from "../../../../../../../shared/util/form-validators";
 import { TreeNodeModel } from "../../../../widget/tree/tree-node-model";
 import { AssetConstants } from "../../../../common/data/asset-constants";
-import {
-   GettingStartedService,
-   StepIndex
-} from "../../../../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { CubeMetaModel } from "../../model/datasources/database/cube/xmla/cube-meta-model";
 import { CubeItemDataModel } from "../../model/datasources/database/cube/xmla/cube-item-data-model";
 import { CubeItemType } from "../../model/datasources/database/cube/xmla/cube-item-type";
@@ -167,7 +163,6 @@ export class DatasourcesXmlaComponent implements OnInit, OnDestroy, CanComponent
                private modalService: NgbModal,
                @Optional() route: ActivatedRoute,
                @Optional() router: Router,
-               private gettingStartedService: GettingStartedService,
                @Optional() editorHost?: DatasourceEditorHost)
    {
       this.host = resolveEditorHost(editorHost, route, router);
@@ -735,20 +730,6 @@ export class DatasourcesXmlaComponent implements OnInit, OnDestroy, CanComponent
       }
 
       submitRequest.subscribe(() => {
-            if(!this.editing && this.gettingStartedService.isConnectTo()) {
-               let sourcePath;
-
-               if(this.model.parentPath && this.model.parentPath != "" && this.model.parentPath != "/") {
-                  sourcePath = this.parentPath + "/" + this.model.name;
-               }
-               else {
-                  sourcePath = this.model.name;
-               }
-
-               this.gettingStartedService.setDataSourcePath(sourcePath, PortalDataType.XMLA_SOURCE);
-               this.gettingStartedService.continue(StepIndex.CREATE_QUERY_EMPTY_WS);
-            }
-
             this.close(true);
          },
          (error) => {
@@ -774,10 +755,6 @@ export class DatasourcesXmlaComponent implements OnInit, OnDestroy, CanComponent
             scope: AssetConstants.QUERY_SCOPE
          }
       };
-
-      if(!saved && this.gettingStartedService.isConnectTo()) {
-         this.gettingStartedService.continue();
-      }
 
       if(saved) {
          this.originalModel = Tool.clone(this._model);

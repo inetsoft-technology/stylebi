@@ -59,7 +59,6 @@ import java.security.Principal;
 import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -272,9 +271,8 @@ public class DataSourceBrowserService {
       String label = Catalog.getCatalog().getString("DATA SOURCE FOLDER");
       LocalDateTime cdate = dsFolder.getCreatedDate();
       long createDate = cdate == null ? 0 : Tool.getTimestampOfDateTime(cdate);
-      String fmt = SreeEnv.getProperty("format.date.time");
-      DateTimeFormatter df = DateTimeFormatter.ofPattern(fmt);
-      String dateLabel = cdate == null ? "" : df.format(cdate);
+      String dateLabel = cdate == null ? "" :
+         Tool.getDateTimeFormat().format(new Date(createDate));
 
       NameLabelTuple type = NameLabelTuple.builder()
             .name(PortalDataType.DATA_SOURCE_FOLDER.name())
@@ -404,8 +402,7 @@ public class DataSourceBrowserService {
          .build();
 
       long cdate = dataSource.getCreated();
-      String fmt = SreeEnv.getProperty("format.date.time");
-      String dateLabel = cdate == 0 ? "" : Tool.createGregorianDateFormat(fmt).format(cdate);
+      String dateLabel = cdate == 0 ? "" : Tool.getDateTimeFormat().format(cdate);
 
       return DataSourceInfo.builder()
          .name(dataSource.getName())

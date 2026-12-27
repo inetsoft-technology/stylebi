@@ -23,6 +23,7 @@ import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.report.internal.LicenseException;
 import inetsoft.sree.internal.SUtil;
+import inetsoft.sree.internal.SingleNodeRmi;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.util.*;
@@ -59,7 +60,9 @@ public class ScheduleServer extends UnicastRemoteObject implements Schedule {
    public ScheduleServer(Cluster cluster, HealthService healthService,
                          StatusDumpService statusDumpService) throws RemoteException
    {
-      super();
+      // Bug #85232, single-node mode exports the object on loopback only; both factories are
+      // null otherwise, which is the same as the no-argument constructor
+      super(0, SingleNodeRmi.clientSocketFactory(), SingleNodeRmi.serverSocketFactory());
       this.cluster = cluster;
       this.healthService = healthService;
       this.statusDumpService = statusDumpService;

@@ -1819,6 +1819,112 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Resolve the quick range token of every Date field calendar and write the dates (Bug
+    * #85437). This is the first step of every reset (open, refresh, schedule run, export), so
+    * the dates are in place before the onLoad script and before the selections are applied; a
+    * script that writes selectedObjects afterwards wins and clears the token. The Min/Max
+    * clamp is applied by the range refresh of the same reset (CalendarVSAQuery).
+    */
+   private void resolveQuickRanges(Assembly[] arr) {
+      for(Assembly assembly : arr) {
+         if(assembly instanceof CalendarVSAssembly calendar) {
+            try {
+               calendar.resolveQuickRange();
+            }
+            catch(Exception ex) {
+               LOG.warn("Failed to resolve the quick range of calendar: {}", calendar.getName(), ex);
+            }
+         }
+      }
+   }
+
+   /**
+    * Run the scripts of the Date field calendars before the selections are applied. executeView()
+    * runs them only afterwards, so a script that changes the fiscal year start or a quick range
+    * would change the dates the calendar shows but not the condition of the tables. The script
+    * may derive the dates from data, so the selections are applied to the tables and the outputs
+    * computed first, for it to read what it will read in executeView().
+    *
+    * @return <tt>false</tt> if the viewsheet was cancelled.
+    */
+   private boolean executeDateFieldScripts(Assembly[] arr, long ts) {
+      for(Assembly assembly : arr) {
+         if(assembly instanceof CalendarVSAssembly calendar && hasDateFieldScript(calendar)) {
+            try {
+               Set<String> tables = applySelectionsToTables0(Arrays.stream(arr)
+                  .filter(a -> a instanceof SelectionVSAssembly)
+                  .map(a -> (SelectionVSAssembly) a).collect(Collectors.toList()));
+
+               try {
+                  executeOutputsForScript(arr);
+                  executeScript(calendar);
+               }
+               finally {
+                  // the script may have changed the selection, don't keep what was read
+                  resetTableData(tables);
+               }
+            }
+            catch(LockRestoreException ex) {
+               // the sandbox lock the caller holds was lost, don't go on as if it were held (77153)
+               throw ex;
+            }
+            catch(Exception ex) {
+               if(isCancelled(ts)) {
+                  LOG.debug("Viewsheet cancelled: {}", calendar.getName(), ex);
+                  return false;
+               }
+
+               // the rest of the reset runs the queries and the script again and reports failures
+               LOG.debug("Failed to run the script of calendar: {}", calendar.getName(), ex);
+            }
+
+            if(isCancelled(ts)) {
+               return false;
+            }
+         }
+      }
+
+      return true;
+   }
+
+   /**
+    * Run the Date field scripts if one of the changed assemblies is a scripted Date field, so
+    * that the tables are filtered by the range its script sets, as they are on a reset. The
+    * change is processed even if a newer one cancels the queries here, as nothing else would
+    * process it.
+    */
+   private void executeDateFieldScripts(Collection<String> changed) {
+      boolean scripted = changed.stream()
+         .map(vs::getAssembly)
+         .anyMatch(a -> a instanceof CalendarVSAssembly calendar && hasDateFieldScript(calendar));
+
+      if(scripted) {
+         executeDateFieldScripts(vs.getAssemblies(), System.currentTimeMillis());
+      }
+   }
+
+   private void executeOutputsForScript(Assembly[] arr) {
+      for(Assembly assembly : arr) {
+         try {
+            executeOutput(assembly.getAssemblyEntry());
+         }
+         catch(LockRestoreException ex) {
+            throw ex;
+         }
+         catch(Exception ex) {
+            // one failed output must not keep the script from running
+            LOG.debug("Failed to execute output query: {}", assembly.getName(), ex);
+         }
+      }
+   }
+
+   private boolean hasDateFieldScript(CalendarVSAssembly calendar) {
+      CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo();
+      String script = info.getScript();
+      return info.isDateField() && info.isScriptEnabled() && script != null && !script.isEmpty();
+   }
+
+   /**
     * Re-initialize everything.
     */
    public void resetAll(ChangedAssemblyList clist) {
@@ -1930,6 +2036,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       Tool.mergeSort(arr, new SelectionComparator(getViewsheet(), scopied));
+      resolveQuickRanges(arr);
       List<Assembly> roots = new ArrayList<>();
 
       for(int i = 0; i < arr.length; i++) {
@@ -2088,6 +2195,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                exs.add(ex);
             }
          }
+      }
+
+      // the script of a Date field may change its selection (Bug #85489)
+      if(!executeDateFieldScripts(arr, ts)) {
+         return;
       }
 
       // a bookmark/state restore may have left a tab-bar reposition owed (Bug #76927).
@@ -2903,6 +3015,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       resetScriptable(type);
       processOnInit();
       processOnLoad(clist, true);
+
+      // the script of a Date field may override the change made to it (Bug #85595)
+      executeDateFieldScripts(Collections.singletonList(name));
       processChange0(name, hint, clist);
    }
 
@@ -2945,6 +3060,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       processOnInit();
       processOnLoad(clist, true);
 
+      executeDateFieldScripts(names);
+
       for(String name : names) {
          processChange0(name, hint, clist);
       }
@@ -2959,10 +3076,18 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private void applySelectionsToTables(Collection<SelectionVSAssembly> selections)
       throws Exception
    {
-      if(!hasOnLoadScript()) {
-         return;
+      if(hasOnLoadScript()) {
+         applySelectionsToTables0(selections);
       }
+   }
 
+   /**
+    * Apply the selections to the tables depending on them.
+    * @return the names of those tables.
+    */
+   private Set<String> applySelectionsToTables0(Collection<SelectionVSAssembly> selections)
+      throws Exception
+   {
       Set<String> tables = new HashSet<>();
 
       for(SelectionVSAssembly selection : selections) {
@@ -2970,12 +3095,20 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       applySelectionConditions(tables);
+      resetTableData(tables);
+      return tables;
+   }
 
+   /**
+    * Drop the cached data of the assemblies bound to the tables.
+    */
+   private void resetTableData(Set<String> tables) {
       for(Assembly vassembly : vs.getAssemblies()) {
          if(vassembly instanceof VSAssembly &&
             tables.contains(((VSAssembly) vassembly).getTableName()))
          {
             resetDataMap(vassembly.getName());
+            clearScriptableCache(vassembly.getName());
          }
       }
    }
@@ -6877,9 +7010,23 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    public VSTableLens getVSTableLens(String name, boolean detail, float rscaleFont)
          throws Exception
    {
+      return getVSTableLens(name, detail, rscaleFont, false);
+   }
+
+   /**
+    * Get the viewsheet table lens, with or without the touch row heights of an enlarged table
+    * on a mobile device. The lens is cached and shared, so every caller states which heights it
+    * wants: only the table model of a mobile enlarged view asks for {@code true}; exports,
+    * printing and every other reader get the heights the author designed.
+    * @param mobileMax <tt>true</tt> for the touch row heights.
+    */
+   public VSTableLens getVSTableLens(String name, boolean detail, float rscaleFont,
+                                     boolean mobileMax) throws Exception
+   {
       VSTableLens lens  = getBaseVSTableLens(name, detail);
 
       if(lens != null) {
+         lens.setMobileMaxRows(mobileMax);
          lens.setRScaleFont(Float.isNaN(rscaleFont) ? vs.getRScaleFont() : rscaleFont);
       }
 

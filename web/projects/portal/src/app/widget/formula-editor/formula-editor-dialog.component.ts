@@ -506,9 +506,9 @@ export class FormulaEditorDialog extends BaseResizeableDialogComponent implement
       super(renderer, element);
    }
 
-   /** Connect to Claude is offered only by a server with the wiz service (wiz migration D34). */
-   get wizAvailable(): boolean {
-      return !!this.wizAvailability?.available;
+   /** Connect to Claude needs a server with the wiz service (wiz migration D34) and pairing on. */
+   get pairingOffered(): boolean {
+      return !!this.wizAvailability?.pairingOffered;
    }
 
    ngOnInit(): void {

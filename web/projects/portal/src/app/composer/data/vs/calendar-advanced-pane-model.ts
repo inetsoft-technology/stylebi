@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { DynamicValueModel } from "../../../vsobjects/model/dynamic-value-model";
+import { QuickRangeEntryModel } from "../../dialog/vs/quick-range-entry";
 
 export interface CalendarAdvancedPaneModel {
    showType: number;
@@ -24,6 +25,21 @@ export interface CalendarAdvancedPaneModel {
    daySelection: boolean;
    singleSelection: boolean;
    submitOnChange: boolean;
+   /** "field" (Date field) or "classic" (Classic calendar); absent from an older server */
+   dateControl?: string;
+   /** the built-in quick range ids that are on, in display order; empty means Quick ranges off */
+   quickRangeBuiltIns?: string[];
+   /** the Default quick range, a built-in id or a designer entry's label, or null for None */
+   defaultQuickRange?: string;
+   /** 1 to 12 */
+   fiscalYearStartMonth?: number;
+   fiscalYearStartDay?: number;
+   /** the designer quick ranges, in their stored order */
+   quickRangeEntries?: QuickRangeEntryModel[];
+   /** the server's today, ISO yyyy-MM-dd (read only) */
+   today?: string;
+   /** 0 (Sunday) to 6 (read only) */
+   firstDayOfWeek?: number;
    min?: DynamicValueModel;
    max?: DynamicValueModel;
 }

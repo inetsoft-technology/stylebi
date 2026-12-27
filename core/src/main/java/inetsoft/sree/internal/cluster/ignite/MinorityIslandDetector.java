@@ -21,6 +21,7 @@ import inetsoft.util.config.*;
 import org.apache.ignite.*;
 import org.apache.ignite.client.ClientRetryNonePolicy;
 import org.apache.ignite.client.IgniteClient;
+import org.apache.ignite.client.SslMode;
 import org.apache.ignite.cluster.ClusterNode;
 import org.apache.ignite.configuration.ClientConfiguration;
 import org.apache.ignite.configuration.ClientConnectorConfiguration;
@@ -378,7 +379,8 @@ final class MinorityIslandDetector implements AutoCloseable {
       int port = Integer.parseInt(endpoint.substring(index + 1));
 
       // a plain connect first, so that an address with nothing behind it doesn't cost a client
-      // connect-only probe; the thin client that follows gets SSL from its own config.
+      // connect-only probe; the thin client that follows uses SSL when this node's connector
+      // does.
       // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
       try(Socket socket = new Socket()) {
          socket.connect(new InetSocketAddress(host, port), connectTimeoutMillis);
@@ -395,6 +397,15 @@ final class MinorityIslandDetector implements AutoCloseable {
          .setClusterDiscoveryEnabled(false)
          .setHeartbeatEnabled(false)
          .setRetryPolicy(new ClientRetryNonePolicy());
+      ClientConnectorConfiguration connector =
+         ignite.configuration().getClientConnectorConfiguration();
+
+      // the other nodes of the deployment are configured like this one, and their connector
+      // requires a certificate from the cluster CA
+      if(connector != null && connector.isSslEnabled()) {
+         config.setSslMode(SslMode.REQUIRED)
+            .setSslContextFactory(ignite.configuration().getSslContextFactory());
+      }
 
       try(IgniteClient client = Ignition.startClient(config)) {
          return client.cluster().forServers().nodes();

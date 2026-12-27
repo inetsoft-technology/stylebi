@@ -108,7 +108,8 @@ ENV JAVA_CLASSPATH=''
 # fonts-noto-cjk supplies Han/Kana/Hangul glyphs; without it server-side rendering (PDF/image export,
 # chart text) draws Chinese/Japanese/Korean text as empty boxes (#82840). fonts-symbola is an outline
 # font for emoji and symbols (the bitmap-only fonts-noto-color-emoji cannot be drawn into a PDF); the
-# JDK's Dialog font picks both up as fallback fonts (#84195).
+# JDK's Dialog font picks both up as fallback fonts (#84195). fonts-symbola stops at Unicode 9; newer
+# emoji come from the Noto Emoji font that docker/pom.xml adds to the StyleBI image (#84984).
 RUN apt-get update \
   && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends fonts-dejavu \
   fonts-liberation2 fonts-croscore fonts-freefont-ttf fonts-roboto fonts-noto-cjk fonts-symbola \

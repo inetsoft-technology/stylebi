@@ -374,19 +374,19 @@ public class NumericRangeVSAssemblyInfo extends InputVSAssemblyInfo {
 
       if(maxValue.getDValue() != null) {
          writer.print("<maxValue>");
-         writer.print("<![CDATA[" + maxValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(maxValue.getDValue()) + "]]>");
          writer.println("</maxValue>");
       }
 
       if(minValue.getDValue() != null) {
          writer.print("<minValue>");
-         writer.print("<![CDATA[" + minValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(minValue.getDValue()) + "]]>");
          writer.println("</minValue>");
       }
 
       if(incrementValue.getDValue() != null) {
          writer.print("<incrementValue>");
-         writer.print("<![CDATA[" + incrementValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(incrementValue.getDValue()) + "]]>");
          writer.println("</incrementValue>");
       }
    }

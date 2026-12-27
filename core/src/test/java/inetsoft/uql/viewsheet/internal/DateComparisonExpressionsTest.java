@@ -319,11 +319,12 @@ class DateComparisonExpressionsTest {
    }
 
    @Test
-   void withoutKeepingTheCallsARenameBreaksThem() {
+   void theScriptRenameAloneLeavesTheMeasureOfACall() {
       RichTitle title = title();
       add(title, new TextRun("r1", USE));
       title.renameDepended("Sales", "Revenue", new Viewsheet());
-      assertNotEquals(USE, ((TextRun) title.getRun("r1")).getValue().getDValue());
+      // the component renamer leaves a string that names no component (#85073)
+      assertEquals(USE, ((TextRun) title.getRun("r1")).getValue().getDValue());
    }
 
    @Test

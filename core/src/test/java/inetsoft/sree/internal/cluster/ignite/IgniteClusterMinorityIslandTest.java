@@ -22,6 +22,7 @@ import inetsoft.storage.KeyValueStorage;
 import inetsoft.storage.KeyValueStorageManager;
 import inetsoft.test.*;
 import inetsoft.util.FileSystemService;
+import inetsoft.util.config.ClusterConfig;
 import inetsoft.util.config.InetsoftConfig;
 import inetsoft.util.health.ClusterHealthService;
 import inetsoft.util.health.ClusterHealthStatus;
@@ -74,7 +75,9 @@ import static org.mockito.Mockito.*;
  * again once the larger cluster is gone.
  */
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = { BaseTestConfiguration.class }, initializers = ConfigurationContextInitializer.class)
+@ContextConfiguration(classes = { BaseTestConfiguration.class,
+                                  IgniteClusterTlsStartupTest.FipsEncryption.class },
+                      initializers = ConfigurationContextInitializer.class)
 @SreeHome
 @Tag("slow")
 @Tag("cluster")
@@ -147,6 +150,57 @@ class IgniteClusterMinorityIslandTest {
       }
       finally {
          nodes.closeAll();
+      }
+   }
+
+   /**
+    * Bug #85236: with cluster TLS the thin-client connector requires a certificate, so the island
+    * check has to present one, or it sees nothing and both islands stay ready.
+    */
+   @Test
+   void tlsClusterReportsTheIsland() throws Exception {
+      ClusterConfig clusterConfig = InetsoftConfig.getInstance().getCluster();
+      String certificate = clusterConfig.getCaCertificate();
+      String key = clusterConfig.getCaKey();
+      String password = clusterConfig.getCaKeyPassword();
+      IgniteClusterTlsStartupTest.deleteKeyStores();
+      IgniteClusterTlsStartupTest.setCertificateAuthority(clusterConfig);
+      Nodes nodes = null;
+
+      try {
+         nodes = startNodes(3);
+
+         for(int i = 0; i < 3; i++) {
+            ClientConnectorConfiguration connector =
+               nodes.get(i).getIgniteInstance().configuration().getClientConnectorConfiguration();
+            assertTrue(connector.isSslEnabled());
+         }
+
+         ClusterHealthService[] health = nodes.health();
+         int[] ports = nodes.discoveryPorts();
+         BLOCKED.put(ports[2], new HashSet<>(Set.of(ports[0], ports[1])));
+         BLOCKED.put(ports[0], new HashSet<>(Set.of(ports[2])));
+         BLOCKED.put(ports[1], new HashSet<>(Set.of(ports[2])));
+         Nodes split = nodes;
+         await().atMost(Duration.ofSeconds(90)).until(() ->
+            servers(split.get(2)) == 1 && servers(split.get(0)) == 2);
+         BLOCKED.clear();
+
+         await().atMost(Duration.ofSeconds(60)).pollInterval(Duration.ofMillis(250)).until(() ->
+            !health[2].getStatus().isReady());
+         assertTrue(health[2].getStatus().getMessage().contains("minority cluster island"),
+                    health[2].getStatus().getMessage());
+         assertReady(health[0], "n1 in the larger cluster");
+      }
+      finally {
+         if(nodes != null) {
+            nodes.closeAll();
+         }
+
+         clusterConfig.setCaCertificate(certificate);
+         clusterConfig.setCaKey(key);
+         clusterConfig.setCaKeyPassword(password);
+         IgniteClusterTlsStartupTest.deleteKeyStores();
       }
    }
 
@@ -609,18 +663,24 @@ class IgniteClusterMinorityIslandTest {
       comm.setLocalAddress("127.0.0.1");
       comm.setLocalPort(freePort());
       comm.setLocalPortRange(0);
-      ClientConnectorConfiguration connector = new ClientConnectorConfiguration();
+      IgniteConfiguration config = IgniteCluster.getDefaultConfig(clusterDir.resolve(name));
+      // with TLS, only the address of the production connector is replaced; without it the
+      // configuration holds Ignite's default instance, whose settings Ignite ignores
+      ClientConnectorConfiguration connector = config.getClientConnectorConfiguration();
+
+      if(!connector.isSslEnabled()) {
+         connector = new ClientConnectorConfiguration();
+         config.setClientConnectorConfiguration(connector);
+      }
+
       connector.setHost("127.0.0.1");
       connector.setPort(clientBase);
       connector.setPortRange(clientRange);
-
-      IgniteConfiguration config = IgniteCluster.getDefaultConfig(clusterDir.resolve(name));
       config.setIgniteInstanceName("bug78105-" + name + "-" + UUID.randomUUID());
       config.setLocalHost("127.0.0.1");
       config.setConsistentId(name);
       config.setDiscoverySpi(disco);
       config.setCommunicationSpi(comm);
-      config.setClientConnectorConfiguration(connector);
       // production uses Ignite's default StopNodeOrHaltFailureHandler, which would halt this
       // test JVM on SEGMENTATION; record the call and stop the node instead
       config.setFailureHandler(new StopNodeFailureHandler() {

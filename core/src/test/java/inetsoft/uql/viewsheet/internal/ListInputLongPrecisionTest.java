@@ -75,7 +75,7 @@ class ListInputLongPrecisionTest {
    @Test
    void serializerKeepsSafeValuesAsNumbers() throws Exception {
       assertEquals("{\"values\":[9007199254740991,-9007199254740991,0,5,1.5," +
-                   "\"abc\",null,9007199254740993.5],\"single\":null}",
+                   "\"abc\",null,\"9007199254740993.5\"],\"single\":null}",
                    json(P53 - 1, -(P53 - 1), 0L, 5, 1.5, "abc", null,
                         new BigDecimal("9007199254740993.5")));
    }

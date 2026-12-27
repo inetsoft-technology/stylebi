@@ -25,6 +25,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.Serializable;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * {@code LoadKeyValueTask} is a cluster singleton task that loads the content of a key-value store
@@ -65,6 +66,12 @@ public class LoadKeyValueTask<T extends Serializable>
             getEngine().<T>stream(getId())
                .forEach(p -> temp.put(p.getKey(), p.getValue()));
 
+            // checked before initialize() and validate(), so that a refused engine neither gets
+            // the default values nor changes cluster-wide state
+            if(!external && !map.isEmpty() && refuseForeignReload(map, temp)) {
+               return;
+            }
+
             if(temp.isEmpty()) {
                Class<T> valueClass = initialize(temp);
 
@@ -74,10 +81,6 @@ public class LoadKeyValueTask<T extends Serializable>
             }
 
             validate(temp);
-
-            if(!external && !map.isEmpty() && refuseForeignReload(map, temp)) {
-               return;
-            }
 
             boolean blob = temp.values().stream().anyMatch(v -> v instanceof Blob);
 
@@ -116,21 +119,42 @@ public class LoadKeyValueTask<T extends Serializable>
     * node's key-value engine does not have mean the engine is not the one that backs the map
     * (for example a node with an empty or different local repository hosting the singleton
     * task), and its content must not replace the map. A map that only lacks keys, as after an
-    * incomplete migration (Bug #74743), is still reloaded.
+    * incomplete migration (Bug #74743), is still reloaded. The keys of {@link #getSuppliedKeys()}
+    * may be in the map only. A refusal is also sent to every cluster node, because this task runs
+    * on whichever node hosts the store's singleton service.
+    *
+    * @param map  the distributed map.
+    * @param temp the content of the key-value engine.
     *
     * @return {@code true} if the map must be left untouched.
     */
    private boolean refuseForeignReload(DistributedMap<String, T> map, Map<String, T> temp) {
-      int missing = 0;
+      Set<String> missingKeys = new HashSet<>();
 
       for(String key : map.keySet()) {
          if(!temp.containsKey(key)) {
-            missing++;
+            missingKeys.add(key);
          }
       }
 
-      if(missing == 0) {
+      // only ask for the supplied keys when needed, a load should not otherwise depend on them
+      if(!missingKeys.isEmpty()) {
+         missingKeys.removeAll(getSuppliedKeys());
+      }
+
+      if(missingKeys.isEmpty()) {
          return false;
+      }
+
+      int missing = missingKeys.size();
+
+      // every new storage instance of the store loads again, so the same refusal comes back; it is
+      // reported once per state and again only after REPEAT_INTERVAL
+      if(!shouldReport(missingKeys)) {
+         LoggerFactory.getLogger(LoadKeyValueTask.class).debug(
+            "Not reloading key-value storage '{}' again, {} of {} map entries are not in the " +
+            "key-value engine", getId(), missing, map.size());
+         return true;
       }
 
       LoggerFactory.getLogger(LoadKeyValueTask.class).warn(
@@ -138,7 +162,60 @@ public class LoadKeyValueTask<T extends Serializable>
          "are not in the key-value engine of this node ({} entries). The engine may not be " +
          "this cluster's repository, so the distributed map was left unchanged.",
          getId(), map.size(), missing, temp.size());
+
+      try {
+         Cluster cluster = getCluster();
+         cluster.sendMessage(new RefusedLoadMessage(
+            getId(), cluster.getLocalMember(), map.size(), missing, temp.size()));
+      }
+      catch(Exception e) {
+         // the warning is best effort, it must not fail the load of the store
+         LoggerFactory.getLogger(LoadKeyValueTask.class).warn(
+            "Failed to notify the cluster of the refused reload of key-value storage '{}'",
+            getId(), e);
+      }
+
       return true;
+   }
+
+   /**
+    * Checks if a refusal is new, that is, the keys missing from the engine differ from the last
+    * refusal of this store on this node, or the last one was reported more than
+    * {@link #REPEAT_INTERVAL} ago.
+    */
+   private boolean shouldReport(Set<String> missingKeys) {
+      long now = System.currentTimeMillis();
+      int fingerprint = new TreeSet<>(missingKeys).hashCode();
+      boolean[] report = { false };
+
+      REFUSALS.compute(getId(), (k, last) -> {
+         if(last == null || last.fingerprint != fingerprint ||
+            now - last.time >= REPEAT_INTERVAL || now < last.time)
+         {
+            report[0] = true;
+            return new Refusal(fingerprint, now);
+         }
+
+         return last;
+      });
+
+      return report[0];
+   }
+
+   /**
+    * Forgets the refusals that were reported, so that the next one is reported again.
+    */
+   static void resetRefusals() {
+      REFUSALS.clear();
+   }
+
+   /**
+    * Gets the keys that {@link #validate(Map)} adds to the distributed map without writing them to
+    * the key-value engine. A map that holds these keys, while the engine does not, is not a sign
+    * of a foreign engine.
+    */
+   protected Set<String> getSuppliedKeys() {
+      return Collections.emptySet();
    }
 
    /**
@@ -230,5 +307,10 @@ public class LoadKeyValueTask<T extends Serializable>
       refMap.putAll(temp);
    }
 
+   private record Refusal(int fingerprint, long time) {
+   }
+
+   private static final long REPEAT_INTERVAL = 60L * 60L * 1000L;
+   private static final Map<String, Refusal> REFUSALS = new ConcurrentHashMap<>();
    private final boolean external;
 }

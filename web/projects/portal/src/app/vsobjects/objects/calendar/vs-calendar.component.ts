@@ -67,6 +67,10 @@ import { FormsModule } from "@angular/forms";
 import { TooltipIfDirective } from "../../../widget/tooltip/tooltip-if.directive";
 import { InteractableDirective } from "../../../widget/interact/interactable.directive";
 import { CollapseToggleButton } from "../selection/collapse-toggle-button.component";
+import { CalendarSelectionResultCommand } from "../../command/calendar-selection-result-command";
+import { DateFieldComponent } from "./date-field.component";
+import { DateFieldCommit } from "./date-field-panel.component";
+import { toToken } from "./date-field-days";
 
 import { SafeFontDirective } from "../../directives/safe-font.directive";
 import { VSPopComponentDirective } from "../data-tip/vs-pop-component.directive";
@@ -110,6 +114,7 @@ function isCalendarSelectionSource(calendar: unknown): calendar is CalendarSelec
     TooltipIfDirective,
     FormsModule,
     DefaultFocusDirective,
+    DateFieldComponent,
     forwardRef(() => MonthCalendar),
     forwardRef(() => YearCalendar)
 ]
@@ -149,11 +154,16 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
    keyNavFocused: boolean = false;
    rowResizeLabel: string = null;
    iconColor: string;
+   // the server's clamp or swap message of the last Date field commit (Bug #85437)
+   dateFieldMessage: string = null;
+   /** the selection the message is about, taken from the first model after the message */
+   private messageSelection: string = null;
 
    @Input()
    set model(value: VSCalendarModel) {
       this._model = value;
-      this._model.objectHeight = this._model.dropdownCalendar
+      this.dropStaleMessage();
+      this._model.objectHeight = this._model.dropdownCalendar && !this._model.dateField
          ? this._model.titleFormat?.height : this._model.objectFormat.height;
       this.updateSelectedTitle();
    }
@@ -166,7 +176,7 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
       if(this.viewer || this.embeddedVS) {
          const inBottomTab = VSUtil.isInBottomTabContainer(this.model, this.vsInfo?.vsObjects);
 
-         if(this.model.dropdownCalendar) {
+         if(this.dropdownStyle) {
             if(this.atBottom && this.model.calendarsShown && !inBottomTab) {
                const height = VSUtil.CALENDAR_BODY_HEIGHT;
                let popDown = this.objectContainerHeight - this.model.objectFormat.top -
@@ -197,8 +207,17 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
       return null;
    }
 
+   // a Date field is drawn as the closed field whatever its stored Show as value says
+   get dropdownStyle(): boolean {
+      return this.model.dropdownCalendar && !this.model.dateField;
+   }
+
+   get dateFieldInteractive(): boolean {
+      return this.viewer || this.context.preview;
+   }
+
    get height(): number {
-      if(this.model.dropdownCalendar) {
+      if(this.dropdownStyle) {
          const inBottomTab = VSUtil.isInBottomTabContainer(this.model, this.vsInfo?.vsObjects);
 
          if(this.atBottom && this.model.calendarsShown && !inBottomTab) {
@@ -243,7 +262,7 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
       if(!!this.globalSubmitService) {
          this.submitSubscription = this.globalSubmitService.globalSubmit()
             .subscribe(eventSource => {
-               if(!this.model.submitOnChange) {
+               if(!this.model.submitOnChange && !this.model.dateField) {
                   this.applyCalendar(eventSource);
                }
             });
@@ -261,6 +280,11 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
    }
 
    ngDoCheck() {
+      if(this._model.dateField) {
+         // the Date field keeps its own state; the Classic grids are not drawn
+         return;
+      }
+
       this.updateSelectionString();
 
       // when finish init calendars, paint range highlight
@@ -468,7 +492,8 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
    }
 
    clearCalendar(): void {
-      if(this._model.submitOnChange) {
+      // the Date field's Clear commits at once, with Submit on Change off as well as on
+      if(this._model.submitOnChange || this._model.dateField) {
          this.socket.sendEvent("/events/calendar/clearCalendar/" + this._model.absoluteName);
       }
       else {
@@ -491,6 +516,11 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
    }
 
    toggleRangeComparison(): void {
+      if(this._model.dateField) {
+         // no comparison, no range toggle and no year view for a Date field (Bug #85437)
+         return;
+      }
+
       if(this._model.doubleCalendar) {
          let dateArray: string[];
          let currentDate1: string;
@@ -565,6 +595,11 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
    }
 
    toggleDoubleCalendar(): void {
+      if(this._model.dateField) {
+         // no comparison, no range toggle and no year view for a Date field (Bug #85437)
+         return;
+      }
+
       this.formDataService.checkFormData(
          this.socket.runtimeId, this.model.absoluteName, null,
          () => {
@@ -614,6 +649,11 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
    }
 
    toggleYear(): void {
+      if(this._model.dateField) {
+         // no comparison, no range toggle and no year view for a Date field (Bug #85437)
+         return;
+      }
+
       this.formDataService.checkFormData(
          this.socket.runtimeId, this.model.absoluteName, null,
          () => {
@@ -693,6 +733,12 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
 
    applyCalendar(eventSource: string = null): void {
       this.pendingChange = false;
+
+      if(this.model.dateField) {
+         // the Date field sends its own commit (see onDateFieldCommit)
+         return;
+      }
+
       this.formDataService.checkFormData(
          this.socket.runtimeId, this.model.absoluteName, null,
          () => {
@@ -734,6 +780,49 @@ export class VSCalendar extends NavigationComponent<VSCalendarModel>
       let event: CalendarSelectionEvent = new CalendarSelectionEvent(
          dateArray, currentDate1, currentDate2, eventSource);
       this.socket.sendEvent("/events/calendar/applyCalendar/" + this._model.absoluteName, event);
+   }
+
+   /**
+    * A pick, a quick range, a typed value, Today or Apply of the Date field: the day tokens and, for
+    * a quick range, its built-in id. The server stores token and dates together and clamps them.
+    */
+   onDateFieldCommit(commit: DateFieldCommit): void {
+      const dates = [commit.value.start, commit.value.end].filter(d => !!d).map(d => toToken(d));
+      const event = new CalendarSelectionEvent(dates, null, null);
+
+      if(commit.quickRange) {
+         event.quickRange = commit.quickRange;
+      }
+
+      this.dateFieldMessage = null;
+      this.socket.sendEvent("/events/calendar/applyCalendar/" + this._model.absoluteName, event);
+   }
+
+   onDateFieldClear(): void {
+      this.dateFieldMessage = null;
+      this.clearCalendar();
+   }
+
+   processCalendarSelectionResultCommand(command: CalendarSelectionResultCommand): void {
+      this.dateFieldMessage = command.message || null;
+      this.messageSelection = null;
+   }
+
+   /** A later change of the selection (toolbar, script, bookmark) makes the message wrong. */
+   private dropStaleMessage(): void {
+      if(!this.dateFieldMessage) {
+         return;
+      }
+
+      const selection = [this._model.selectedStart, this._model.selectedEnd,
+                         this._model.quickRangeToken].join("|");
+
+      if(this.messageSelection == null) {
+         this.messageSelection = selection;
+      }
+      else if(selection !== this.messageSelection) {
+         this.dateFieldMessage = null;
+      }
    }
 
    toggleDropdown(): void {

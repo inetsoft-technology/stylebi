@@ -57,6 +57,7 @@ import java.io.Serializable;
 import java.security.Principal;
 import java.text.SimpleDateFormat;
 import java.util.*;
+import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -1338,10 +1339,47 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
+    * Run a fetch that reads every row of its tables, whatever their max rows setting is. The
+    * override is local to the calling thread and the given sandbox, so no query of another
+    * thread, nor of another sandbox, sees it, and nothing is left behind when the fetch ends.
+    * AssetDataCache opens it on the thread that runs a query whose table assembly carries the
+    * {@link XQuery#HINT_IGNORE_MAX_ROWS} property.
+    */
+   static <T> T withoutMaxRows(AssetQuerySandbox wbox, Callable<T> fetch) throws Exception {
+      AssetQuerySandbox old = IGNORE_MAX_ROWS_SCOPE.get();
+      IGNORE_MAX_ROWS_SCOPE.set(wbox);
+
+      try {
+         return fetch.call();
+      }
+      finally {
+         if(old == null) {
+            IGNORE_MAX_ROWS_SCOPE.remove();
+         }
+         else {
+            IGNORE_MAX_ROWS_SCOPE.set(old);
+         }
+      }
+   }
+
+   /**
+    * Check if the calling thread is inside {@link #withoutMaxRows} for the sandbox.
+    */
+   static boolean isWithoutMaxRows(AssetQuerySandbox wbox) {
+      return wbox != null && IGNORE_MAX_ROWS_SCOPE.get() == wbox;
+   }
+
+   /**
     * Check if should ignore max rows setting.
     */
    protected boolean ignoreMaxRows(VariableTable vars) throws Exception {
-      return "true".equals(vars.get(XQuery.HINT_IGNORE_MAX_ROWS));
+      if("true".equals(vars.get(XQuery.HINT_IGNORE_MAX_ROWS))) {
+         return true;
+      }
+
+      // a Date field calendar asks for this for the one fetch it runs on this thread (Bug
+      // #85437); no other query reads it, unlike the sandbox's shared variable table
+      return isWithoutMaxRows(box);
    }
 
    /**
@@ -5394,7 +5432,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          }
 
          if(!isPlan()) {
-            return super.getExpression(val, vars, forCondition);
+            // not the 3-argument overload, which would skip the check of a fractional value
+            // on an integral column (Bug #84665)
+            return super.getExpression(cond, val, vars, forCondition);
          }
 
          if(val instanceof DataRef) {
@@ -5653,6 +5693,14 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          else if(item.getAttribute() instanceof ColumnRef columnRef && columnRef.isSqlTypeSet()) {
             int sqlType = ((ColumnRef) item.getAttribute()).getSqlType();
             field.setSqlType(sqlType);
+         }
+         // Bug #85425: a column of a free SQL query has no sql type. When it is typed double it
+         // can be a high-scale decimal on the database (DECIMAL(12,4) / 3), which the Double of
+         // a long fraction (0.3333333333333333) never equals in decimal space.
+         else if(item.getAttribute() != null &&
+            XSchema.DOUBLE.equals(item.getAttribute().getDataType()))
+         {
+            field.setCompareLongDoubleAsDouble(true);
          }
 
          // the hook, not createCondNode, so an Oracle blank pair is honoured (#83180)
@@ -6196,6 +6244,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    protected Catalog catalog; // localization catalog
    protected int mode; // asset query mode
    protected AssetQuerySandbox box; // runtime sandbox
+   private static final ThreadLocal<AssetQuerySandbox> IGNORE_MAX_ROWS_SCOPE = new ThreadLocal<>();
    protected boolean squery; // sub query flag(pre process sub query)
    protected boolean wquery; // sub query in where flag
    protected int squeryop;// sub query operation

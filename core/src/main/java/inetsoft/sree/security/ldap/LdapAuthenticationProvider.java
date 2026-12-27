@@ -865,7 +865,16 @@ public abstract class LdapAuthenticationProvider
    }
 
    boolean isCacheInitialized() {
-      return getCache().isInitialized();
+      return isInitialized(getCache());
+   }
+
+   /**
+    * The initialized flag is read from the cluster, so a positive answer is remembered for the
+    * rest of a {@link PermissionRequestScope}.
+    */
+   private static boolean isInitialized(LdapAuthenticationCache cache) {
+      return PermissionRequestScope.memoIfPresent(
+         cache, "isInitialized", null, () -> cache.isInitialized() ? Boolean.TRUE : null) != null;
    }
 
    public String getHost() {
@@ -1202,7 +1211,7 @@ public abstract class LdapAuthenticationProvider
       // This needs to be run outside of the lock to prevent a deadlock when the cluster singleton
       // is this instance. Any concurrent calls are handled by the debouncer in the cluster
       // singleton handling of the load call, so possible race conditions here are not a concern.
-      if(initialize && !result.isInitialized() && !result.isLoading()) {
+      if(initialize && !isInitialized(result) && !result.isLoading()) {
          result.load();
       }
 
