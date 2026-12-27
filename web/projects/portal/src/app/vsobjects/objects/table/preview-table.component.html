@@ -54,17 +54,16 @@
                         (click)="selectCell($event, 0, _i)">
                         {{getCellLabel(tableData[0][_i])}}
                         <span class="preview-header-cell-button">
-                          <!-- floated right, so the first one is at the edge -->
-                          @if (sortEnabled) {
-                            <i
-                              class="preview-sort-button float-end btn-icon bg-white3 icon-size-small {{getSortLabel(_i)}}-icon"
-                            title="_#(Sort)" (click)="sortClicked($event, _i)"></i>
-                          }
                           @if (formattingEnabled) {
                             <i id="split-button" title="_#(Format)"
                               class="float-end btn-icon bg-white3 icon-size-small format-icon"
                               [fixedDropdown]="formatDropdown" [autoClose]="false"
                             (openChange)="formatClicked(_i, $event)" (click)="$event.stopPropagation()"></i>
+                          }
+                          @if (sortEnabled) {
+                            <i
+                              class="preview-sort-button float-end btn-icon bg-white3 icon-size-small {{getSortLabel(_i)}}-icon"
+                            title="_#(Sort)" (click)="sortClicked($event, _i)"></i>
                           }
                         </span>
                       </div>

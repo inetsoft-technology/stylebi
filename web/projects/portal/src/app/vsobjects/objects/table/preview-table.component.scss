@@ -230,6 +230,13 @@ input:focus {
   }
 }
 
+// Sort at the edge, where the dashboard tables have it, and Format before it. A flex row draws them
+// in template order; classic floats them, which puts Format at the edge.
+:host-context(body.viz-shell) .preview-table-container .preview-header-cell-button {
+  display: flex;
+  align-items: center;
+}
+
 // the button sits over the end of the header, so a sorted column's name stops short of it
 :host-context(body.viz-shell) .preview-table-container th > div:has(.preview-sort-button:not(.sort-icon)) {
   @include preview-sort-room;
