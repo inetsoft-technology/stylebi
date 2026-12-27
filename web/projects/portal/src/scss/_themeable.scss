@@ -1603,10 +1603,16 @@ wizard-binding-tree .bg-node-selected {
 .viz-modern td.table-cell:focus-within i.sort-button.vs-header-cell-button-sort:not(.col-sorted),
 .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:hover { opacity: 1; }
 /* pill only on button hover and on a sorted column: axis formula, ring = 55% of the ink, axis shadow */
-.viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:hover,
 .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted {
   background: radial-gradient(circle at 10px 10px, var(--sort-bg, var(--inet-toolbar-bg-color)) 8px, color-mix(in srgb, currentColor 55%, transparent) 8.5px, color-mix(in srgb, currentColor 55%, transparent) 9px, transparent 9.5px);
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .18));
+}
+/* only where a pointer can hover: a tap would leave it on */
+@media (hover: hover) {
+  .viz-modern td.table-cell i.sort-button.vs-header-cell-button-sort:hover {
+    background: radial-gradient(circle at 10px 10px, var(--sort-bg, var(--inet-toolbar-bg-color)) 8px, color-mix(in srgb, currentColor 55%, transparent) 8.5px, color-mix(in srgb, currentColor 55%, transparent) 9px, transparent 9.5px);
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .18));
+  }
 }
 /* crosstab only: with a pointer that can hover, the sort arrows of a sorted header are hidden at rest (the header cell stays clean, the drill chip and the arrow show on hover; a touch screen keeps them visible at .6); neutral ink at .85 while the header cell is hovered, brown + pill on button hover. The table keeps brown + pill on a sorted column. */
 .viz-modern vs-crosstab td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:not(:hover) { background-image: none; filter: none; opacity: .6; color: var(--inet-icon-color) !important; }
