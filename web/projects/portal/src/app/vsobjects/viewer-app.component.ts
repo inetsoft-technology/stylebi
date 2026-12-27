@@ -110,6 +110,7 @@ import { DropdownOptions } from "../widget/fixed-dropdown/dropdown-options";
 import { DropdownRef } from "../widget/fixed-dropdown/fixed-dropdown-ref";
 import { FixedDropdownDirective } from "../widget/fixed-dropdown/fixed-dropdown.directive";
 import { FixedDropdownService } from "../widget/fixed-dropdown/fixed-dropdown.service";
+import { DropdownStackService } from "../widget/fixed-dropdown/dropdown-stack.service";
 import { PreviousSnapshotType } from "../widget/hyperlink/previous-snapshot";
 import { NotificationsComponent } from "../widget/notifications/notifications.component";
 import { DebounceService } from "../widget/services/debounce.service";
@@ -654,6 +655,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
                private modalService: NgbModal,
                private dialogService: DialogService,
                private dropdownService: FixedDropdownService,
+               private dropdownStackService: DropdownStackService,
                private ngbDatepickerConfig: NgbDatepickerConfig,
                private downloadService: DownloadService,
                private actionFactory: AssemblyActionFactory,
@@ -4439,6 +4441,15 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
    shareTwitter(): void {
       this.shareService.shareViewsheetOnTwitter(this.assetId, this.viewsheetName);
+   }
+
+   /** A choice in the Share or Zoom menu closes the menu it was opened from too. */
+   closeMenus(event: Event): void {
+      const item = (event.target as Element).closest(".dropdown-item");
+
+      if(item && !item.classList.contains("disabled")) {
+         this.dropdownStackService.closeAll();
+      }
    }
 
    shareLink(): void {

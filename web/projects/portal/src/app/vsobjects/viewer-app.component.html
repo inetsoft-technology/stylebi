@@ -249,7 +249,8 @@
            aria-hidden="true" accept=".xls,.xlsx" (change)="importExcelFile($event)"
            [attr.tabindex]="modernKeyboard ? -1 : null"/>
     <ng-template #shareDropdown>
-      <ul role="menu" class="dropdown-pane share-menu" [class.mobile-dropdown]="mobileDevice">
+      <ul role="menu" class="dropdown-pane share-menu" [class.mobile-dropdown]="mobileDevice"
+          (click)="closeMenus($event)">
         <li class="dropdown-item" [class.disabled]="isShareEmailDisabled()"
             tabindex="0" aria-labelledby="share-email" defaultFocus [autoSelect]="false" [preventScroll]="true"
             (click)="shareEmail()" enterClick>
@@ -309,7 +310,8 @@
       </ul>
     </ng-template>
     <ng-template #mobileZoomDropdown>
-      <div class="dropdown-pane view-zoom view-zoom-pane zoom-menu mobile-zoom-menu py-2">
+      <div class="dropdown-pane view-zoom view-zoom-pane zoom-menu mobile-zoom-menu py-2"
+           (click)="closeMenus($event)">
         <button class="dropdown-item zoom-option" *ngIf="isFitZoomVisible()"
                 (click)="zoomLayout(zoomOptions.ZOOM_FIT_WIDTH)"
                 [class.selected]="isZoomItemSelected(zoomOptions.ZOOM_FIT_WIDTH)"
