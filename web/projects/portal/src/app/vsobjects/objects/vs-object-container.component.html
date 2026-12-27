@@ -32,7 +32,7 @@
         [popContainerName]="vsObject.container"
         [popZIndex]="zIndex(vsObject)"
         [popBackground]="vsObject.objectType == 'VSGauge' ? 'transparent' : 'var(--inet-dialog-bg-color)'"
-        [style.display]="!viewer || isSelectionOutlined(vsObject, i) || vsObject.visible && (vsObject.container && vsObject.active || !vsObject.container) && vsObject.containerType ? null : 'none'"
+        [style.display]="!viewer || vsObject.visible && (vsObject.container && vsObject.active || !vsObject.container) && (vsObject.containerType || isSelectionOutlined(vsObject, i)) ? null : 'none'"
         [class.bd-selected-assembly]="isFocused(vsObject) || isSelectionOutlined(vsObject, i)"
         [style.width.px]="getActualWidth(vsObject)"
         [style.height.px]="getVsObjectHeight(vsObject)"

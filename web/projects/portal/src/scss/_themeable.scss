@@ -1776,13 +1776,20 @@ wizard-binding-tree .bg-node-selected {
 
 /* ---- dark-marked scope: when the header has no background format (--sort-bg unset) the fills fall back to the viz dark surface,
    never to the light --inet-toolbar-bg-color ---- */
-.viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort:hover,
 .viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted {
   background: radial-gradient(circle at 10px 10px, var(--sort-bg, var(--inet-viz-surface-dark)) 8px, color-mix(in srgb, currentColor 55%, transparent) 8.5px, color-mix(in srgb, currentColor 55%, transparent) 9px, transparent 9.5px);
 }
+/* hover only where a pointer can hover, as the light rules above: a tap would leave it on */
+@media (hover: hover) {
+  .viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort:hover {
+    background: radial-gradient(circle at 10px 10px, var(--sort-bg, var(--inet-viz-surface-dark)) 8px, color-mix(in srgb, currentColor 55%, transparent) 8.5px, color-mix(in srgb, currentColor 55%, transparent) 9px, transparent 9.5px);
+  }
+}
 .viz-modern.viz-dark vs-crosstab td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:not(:hover) { background-image: none; color: var(--inet-viz-text-dark) !important; }
 .viz-modern.viz-dark .table-cell__drill-icon { background-color: var(--sort-bg, var(--inet-viz-surface-dark)); }
-.viz-modern.viz-dark td.table-cell .table-cell__drill-icon:hover { background-color: color-mix(in srgb, currentColor 14%, var(--sort-bg, var(--inet-viz-surface-dark))); }
+@media (hover: hover) {
+  .viz-modern.viz-dark td.table-cell .table-cell__drill-icon:hover { background-color: color-mix(in srgb, currentColor 14%, var(--sort-bg, var(--inet-viz-surface-dark))); }
+}
 @supports selector(:has(*)) {
   .viz-modern.viz-dark td.table-cell i.sort-button.vs-header-cell-button-sort.col-sorted:has(> .sort-number) { background: var(--sort-bg, var(--inet-viz-surface-dark)); }
 }
