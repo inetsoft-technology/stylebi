@@ -26,6 +26,7 @@ import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.XEmbeddedTable;
+import inetsoft.util.Tool;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.CalendarQuickRange;
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
@@ -174,6 +175,49 @@ class CalendarDateFieldScriptFilterTest {
       // Refresh
       box.reset(null, vs.getAssemblies(), new ChangedAssemblyList(), true, true, null);
       assertDatesAndCondition("refresh");
+   }
+
+   /**
+    * Bug #85595: the script sets the range, so it wins over a viewer's pick, and the table
+    * must be filtered by the range the box shows.
+    */
+   @Test
+   void aPickOnAScriptedQuickRangeFiltersByTheScriptsRange() throws Exception {
+      CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo();
+      info.setScript("quickRange = 'lastMonth';");
+      info.setScriptEnabled(true);
+      open();
+
+      pick(CalendarQuickRange.THIS_MONTH);
+
+      assertArrayEquals(new String[] { "d2024-7-1", "d2024-7-31" }, calendar.getDates());
+      assertCondition("2024-08-01", "2024-09-17");
+   }
+
+   @Test
+   void aPickWithoutAScriptStays() throws Exception {
+      open();
+
+      pick(CalendarQuickRange.THIS_MONTH);
+
+      assertArrayEquals(new String[] { "d2024-8-1", "d2024-8-17" }, calendar.getDates());
+      assertCondition("2024-09-01", "2024-08-01");
+   }
+
+   // as VSCalendarService applies a quick range the viewer picks
+   private void pick(String quickRange) throws Exception {
+      CalendarVSAssemblyInfo picked =
+         (CalendarVSAssemblyInfo) Tool.clone(calendar.getVSAssemblyInfo());
+      picked.setDateFieldSelection(null, quickRange, CalendarQuickRange.current());
+      int hint = calendar.setVSAssemblyInfo(picked);
+      box.processChange(calendar.getAbsoluteName(), hint, new ChangedAssemblyList());
+   }
+
+   private void assertCondition(String expected, String absent) {
+      TableAssembly table = (TableAssembly) box.getWorksheet().getAssembly("D");
+      String text = table.getPreRuntimeConditionList().getConditionList().toString();
+      assertTrue(text.contains(expected), "table condition: " + text);
+      assertFalse(text.contains(absent), "table condition: " + text);
    }
 
    private void assertDatesAndCondition(String step) {
