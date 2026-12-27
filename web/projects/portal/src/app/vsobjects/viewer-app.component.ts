@@ -1235,7 +1235,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          this.maxModeHistoryEntry = false;
 
          if(this.maxMode) {
-            this.exitMaxMode();
+            this.vsObjectContainer?.closeMaxModeOnBack();
          }
       }
    }
@@ -4512,8 +4512,12 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       // an enlarged object is sized and centered in unscaled viewer pixels, so the viewer zoom
       // (fit width, fit to screen or manual) would shift and resize it and leave blank space
       // at the left. Show it at 100% while enlarged and restore the zoom afterwards.
-      if(this.mobileDevice) {
-         if(this.maxMode && !wasMaxMode) {
+      // an embedded viewer's history is its host page's, which is left alone
+      if(this.mobileDevice && !this.embed && !this.embedViewer) {
+         // only where Back can close it again, or the first Back would do nothing
+         if(this.maxMode && !wasMaxMode &&
+            this.vsObjectContainer?.canCloseOnBack($event.assembly))
+         {
             history.pushState({...history.state, maxMode: true}, "", location.href);
             this.maxModeHistoryEntry = true;
          }

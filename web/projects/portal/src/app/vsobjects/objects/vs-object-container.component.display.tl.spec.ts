@@ -895,3 +895,36 @@ describe("Group 13 — isSelectionOutlined: a phone outlines the selected compon
       expect(outlined(true, true, false, 0)).toBe(false);
    });
 });
+
+describe("Group 14 — closing an enlarged component on a phone's Back", () => {
+   const enlarged = (objectType: string, vizModern: boolean = false) => {
+      const { comp } = makeComponent();
+      const object = { ...makeVSObject({ absoluteName: "A" }), objectType, vizModern,
+                       maxMode: true } as any;
+      comp.vsInfo = makeVsInfo([object]);
+      const emit = vi.fn();
+      comp.vsObjectActions = [{ onAssemblyActionEvent: { emit } } as any];
+
+      return { comp, emit };
+   };
+
+   it.each([
+      ["VSTable", "table close-max-mode"],
+      ["VSChart", "chart close-max-mode"],
+      ["VSRangeSlider", "range-slider close-max-mode"]
+   ])("closes a classic %s too", (type, actionId) => {
+      const { comp, emit } = enlarged(type);
+
+      expect(comp.canCloseOnBack("A")).toBe(true);
+      comp.closeMaxModeOnBack();
+
+      expect(emit.mock.calls[0][0].id).toBe(actionId);
+   });
+
+   it("says it cannot close what it has no action for, or does not hold", () => {
+      const { comp } = enlarged("VSViewsheet");
+
+      expect(comp.canCloseOnBack("A")).toBe(false);
+      expect(comp.canCloseOnBack("A.Table1")).toBe(false);
+   });
+});
