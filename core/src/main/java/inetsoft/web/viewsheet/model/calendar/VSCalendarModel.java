@@ -166,6 +166,7 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
          return;
       }
 
+      clearSeededTextColorOnDark(info);
       quickRangeToken = info.getActiveQuickRange();
       quickRangeLive = quickRangeToken != null && info.isLiveQuickRange(quickRangeToken);
       LocalDate start = info.getSelectedStart();
@@ -192,6 +193,25 @@ public class VSCalendarModel extends VSObjectModel<CalendarVSAssembly> {
                   entry.isLive())));
          }
       }
+   }
+
+   /**
+    * The default tier of the object format holds black, which the closed Date field would draw
+    * on its dark surface. Send no colour unless the author or a style sheet set one, so the
+    * client takes the dark mark's text colour (Bug #85594).
+    */
+   private void clearSeededTextColorOnDark(CalendarVSAssemblyInfo info) {
+      VSCompositeFormat format = info.getFormat();
+
+      if(VizContext.of(info).dark && !isForegroundSet(format.getUserDefinedFormat()) &&
+         !isForegroundSet(format.getCSSFormat()))
+      {
+         getObjectFormat().setForeground(null);
+      }
+   }
+
+   private static boolean isForegroundSet(XVSFormat format) {
+      return format.isForegroundDefined() || format.isForegroundValueDefined();
    }
 
    private void fixSelectedFormat(CalendarVSAssemblyInfo info, VSCompositeFormat format) {

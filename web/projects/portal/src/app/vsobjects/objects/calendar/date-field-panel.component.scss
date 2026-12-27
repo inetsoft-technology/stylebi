@@ -649,6 +649,18 @@
   }
 }
 
+// the shell's secondary button text is dark under the light shell, unreadable on the dark mark's
+// panel (Bug #85594)
+:host(.viz-dark) .dfp-footer .btn.dfp-cancel {
+  color: var(--dfp-text);
+
+  &:hover,
+  &:focus-visible {
+    color: var(--dfp-text);
+    background-color: var(--inet-viz-hover-bg-dark, #26313A);
+  }
+}
+
 .dfp-input {
   box-sizing: border-box;
   width: 90px;

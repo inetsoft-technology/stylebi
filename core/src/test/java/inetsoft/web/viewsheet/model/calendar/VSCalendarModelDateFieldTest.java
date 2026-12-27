@@ -25,6 +25,7 @@ import inetsoft.uql.viewsheet.CalendarVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.CalendarQuickRange;
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VizMark;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -223,6 +224,22 @@ class VSCalendarModelDateFieldTest {
 
       assertEquals("field", model.getDateControl());
       assertFalse(model.isDateField());
+   }
+
+   /** Bug #85594: a dark mark keeps only a text colour somebody set. */
+   @Test
+   void darkMarkSendsOnlyAnAuthoredTextColor() {
+      dateField(CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE);
+      info.getFormat().getDefaultFormat().setForegroundValue("0x000000");
+
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      assertNotNull(model().getObjectFormat().getForeground());
+
+      info.setVizMark(VizMark.MODERN_DARK);
+      assertNull(model().getObjectFormat().getForeground());
+
+      info.getFormat().getUserDefinedFormat().setForegroundValue("0x000000");
+      assertNotNull(model().getObjectFormat().getForeground());
    }
 
    @Test
