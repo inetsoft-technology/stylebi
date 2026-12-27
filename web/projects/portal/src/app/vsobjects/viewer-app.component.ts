@@ -5217,7 +5217,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    usePagingControl(selectedAssembly: number): boolean {
       if(this.vsObjects.length > selectedAssembly) {
          let current: VSObjectModel = this.vsObjects[selectedAssembly];
-         return ["VSChart", "VSTable", "VSCrosstab", "VSCalcTable"].includes(current.objectType);
+         // Tables scroll by touch and have no arrow pad on a phone; only the chart keeps it.
+         return current.objectType === "VSChart";
       }
 
       return false;
