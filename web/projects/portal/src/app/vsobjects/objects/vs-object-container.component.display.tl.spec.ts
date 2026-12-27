@@ -873,3 +873,25 @@ describe("Group 12 — isKebabResident: anchoring is a lane-height affordance", 
       expect(comp.isKebabResident(obj)).toBe(true);
    });
 });
+
+describe("Group 13 — isSelectionOutlined: a phone outlines the selected component", () => {
+   const outlined = (mobile: boolean, selected: boolean, maxMode = false, actions = 1) => {
+      const { comp } = makeComponent();
+      comp.mobile = mobile;
+      comp.selectedAssemblies = selected ? [0] : [];
+      comp.vsObjectActions = [{ toolbarActions: new Array(actions) } as any];
+
+      return comp.isSelectionOutlined({ ...makeVSObject({}), maxMode } as any, 0);
+   };
+
+   it("outlines a selected component with a toolbar", () => {
+      expect(outlined(true, true)).toBe(true);
+   });
+
+   it("does not on a desktop, unselected, enlarged, or without a toolbar", () => {
+      expect(outlined(false, true)).toBe(false);
+      expect(outlined(true, false)).toBe(false);
+      expect(outlined(true, true, true)).toBe(false);
+      expect(outlined(true, true, false, 0)).toBe(false);
+   });
+});

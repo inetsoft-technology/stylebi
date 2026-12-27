@@ -168,6 +168,14 @@ class ToolTest {
       }
    }
 
+   // Bug #85238, a caller that changes the returned format can't change the next caller's
+   @Test
+   void dateFormatsAreNotShared() {
+      assertNotSame(Tool.getDateFormat(), Tool.getDateFormat());
+      assertNotSame(Tool.getTimeFormat(), Tool.getTimeFormat());
+      assertNotSame(Tool.getDateTimeFormat(), Tool.getDateTimeFormat());
+   }
+
    // Bug #77721, the folder path helpers that refuse a move into the folder itself or a subfolder
    @Test
    void isSameOrDescendantPath() {

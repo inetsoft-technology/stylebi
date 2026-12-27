@@ -249,7 +249,8 @@
            aria-hidden="true" accept=".xls,.xlsx" (change)="importExcelFile($event)"
            [attr.tabindex]="modernKeyboard ? -1 : null"/>
     <ng-template #shareDropdown>
-      <ul role="menu" class="dropdown-pane share-menu" [class.mobile-dropdown]="mobileDevice">
+      <ul role="menu" class="dropdown-pane share-menu" [class.mobile-dropdown]="mobileDevice"
+          (click)="closeMenus($event)">
         <li class="dropdown-item" [class.disabled]="isShareEmailDisabled()"
             tabindex="0" aria-labelledby="share-email" defaultFocus [autoSelect]="false" [preventScroll]="true"
             (click)="shareEmail()" enterClick>
@@ -309,7 +310,8 @@
       </ul>
     </ng-template>
     <ng-template #mobileZoomDropdown>
-      <div class="dropdown-pane view-zoom view-zoom-pane zoom-menu mobile-zoom-menu py-2">
+      <div class="dropdown-pane view-zoom view-zoom-pane zoom-menu mobile-zoom-menu py-2"
+           (click)="closeMenus($event)">
         <button class="dropdown-item zoom-option" *ngIf="isFitZoomVisible()"
                 (click)="zoomLayout(zoomOptions.ZOOM_FIT_WIDTH)"
                 [class.selected]="isZoomItemSelected(zoomOptions.ZOOM_FIT_WIDTH)"
@@ -366,50 +368,50 @@
           </ng-container>
         </ng-container>
       </ng-container>
-      <ng-container *ngIf="!!moreActions">
+      <ng-container *ngIf="!modernVisualization && !!moreActions">
         <ng-container  *ngFor="let group of moreActions; let i = index">
           <button *ngIf="group.visible" class="viewer-toolbar-btn bg-white1 icon-hover-bg"
-                  [fixedDropdown]="dropdownMenu" dropdownPlacement="bottom">
+                    [fixedDropdown]="dropdownMenu" dropdownPlacement="bottom">
             <i class="menu-horizontal-icon" aria-hidden="true"></i>
             <span class="visually-hidden"></span>
           </button>
           <ng-template #dropdownMenu>
-            <div class="dropdown-pane mobile-dropdown py-2" *ngIf="group">
-              <ng-container *ngFor="let action of group.actions">
-                <div class="action-item" *ngIf="action.id() != 'mobile social sharing' && action.id() != 'mobile zoom'">
-                  <a *ngIf="action.visible()" class="dropdown-item" (click)="action.action()">
-                    <div class="d-flex align-contents-center align-items-center">
-                      <i [class]="action.icon()" aria-hidden="true"></i>
-                      <span class="px-2" [innerHTML]="action.label()"></span>
-                    </div>
-                  </a>
-                </div>
-                <div class="action-item" *ngIf="action.id() == 'mobile zoom'" blockMouse>
-                  <a *ngIf="action.visible()" class="dropdown-item"
-                     [fixedDropdown]="mobileZoomDropdown" dropdownPlacement="bottom">
-                    <div class="d-flex align-contents-center align-items-center">
-                      <i [class]="action.icon()" aria-hidden="true"></i>
-                      <span class="px-2" [innerHTML]="action.label()"></span>
-                    </div>
-                    <i class="mat-menu-submenu-icon" aria-hidden="true"></i>
-                  </a>
-                </div>
-                <div class="action-item" *ngIf="action.id() == 'mobile social sharing'" blockMouse>
-                  <a *ngIf="action.visible()" class="dropdown-item"
-                     [fixedDropdown]="shareDropdown" dropdownPlacement="bottom">
-                    <div class="d-flex align-contents-center align-items-center">
-                      <i [class]="action.icon()" aria-hidden="true"></i>
-                      <span class="px-2" [innerHTML]="action.label()"></span>
-                    </div>
-                    <i class="mat-menu-submenu-icon" aria-hidden="true"></i>
-                  </a>
-                </div>
-              </ng-container>
-            </div>
+            <ng-container *ngTemplateOutlet="mobileMoreMenu; context: {group: group}"></ng-container>
           </ng-template>
         </ng-container>
       </ng-container>
     </div>
+    <ng-template #mobileMoreMenu let-group="group">
+      <div class="dropdown-pane mobile-dropdown py-2" *ngIf="group">
+        <ng-container *ngFor="let action of group.actions">
+          <div class="action-item" *ngIf="action.id() != 'mobile social sharing' && action.id() != 'mobile zoom'">
+            <a *ngIf="action.visible()" class="dropdown-item" (click)="action.action()">
+              <div class="d-flex align-contents-center align-items-center">
+                <span class="px-2" [innerHTML]="action.label()"></span>
+              </div>
+            </a>
+          </div>
+          <div class="action-item" *ngIf="action.id() == 'mobile zoom'" blockMouse>
+            <a *ngIf="action.visible()" class="dropdown-item"
+               [fixedDropdown]="mobileZoomDropdown" dropdownPlacement="bottom">
+              <div class="d-flex align-contents-center align-items-center">
+                <span class="px-2" [innerHTML]="action.label()"></span>
+              </div>
+              <i class="mat-menu-submenu-icon" aria-hidden="true"></i>
+            </a>
+          </div>
+          <div class="action-item" *ngIf="action.id() == 'mobile social sharing'" blockMouse>
+            <a *ngIf="action.visible()" class="dropdown-item"
+               [fixedDropdown]="shareDropdown" dropdownPlacement="bottom">
+              <div class="d-flex align-contents-center align-items-center">
+                <span class="px-2" [innerHTML]="action.label()"></span>
+              </div>
+              <i class="mat-menu-submenu-icon" aria-hidden="true"></i>
+            </a>
+          </div>
+        </ng-container>
+      </div>
+    </ng-template>
     <viewer-mobile-toolbar *ngIf="mobileToolbarVisible && mobileDevice"
                            (closeMobileToolbar)="clearSelectedAssemblies(null, true)"
                            [actions]="selectedActions">
@@ -486,6 +488,21 @@
            [class.collapse-icon]="fullScreen"></i>
         <span class="visually-hidden">_#(Toggle Full Screen)</span>
       </button>
+      <!-- Modern look on a phone: the "..." of the page actions comes after the named buttons,
+           just before Close. Classic keeps it at the end of the action group. -->
+      <ng-container *ngIf="mobileDevice && modernVisualization && !!moreActions">
+        <ng-container  *ngFor="let group of moreActions; let i = index">
+          <button *ngIf="group.visible" class="viewer-toolbar-btn bg-white1 icon-hover-bg"
+                    [fixedDropdown]="dropdownMenu" dropdownPlacement="bottom"
+                    (vsToolbarButton)="onToolbarButtonFocus($event)">
+            <i class="menu-horizontal-icon" aria-hidden="true"></i>
+            <span class="visually-hidden">_#(More)</span>
+          </button>
+          <ng-template #dropdownMenu>
+            <ng-container *ngTemplateOutlet="mobileMoreMenu; context: {group: group}"></ng-container>
+          </ng-template>
+        </ng-container>
+      </ng-container>
       <button *ngIf="isCloseViewsheetVisible()"
               type="button" class="viewer-toolbar-btn bg-white1 icon-hover-bg"
               (click)="closeViewsheet()"

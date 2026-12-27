@@ -281,6 +281,22 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    }
 
    /**
+    * Check if this expression is a column of a free SQL query (a SQL bound worksheet table) that
+    * has no sql type and is typed double (Bug #85425). Such a column can be a high-scale decimal
+    * on the database side (e.g. DECIMAL(12,4) / 3 is DECIMAL(31,23)), and the Double of a value
+    * of 16 or more significant digits (0.3333333333333333) never equals it in decimal space. It
+    * is compared in double space like {@link #isCompareAsDouble()}, but only for such a Double;
+    * a shorter value keeps the plain comparison, which round-trips and can use an index.
+    */
+   public boolean isCompareLongDoubleAsDouble() {
+      return compareLongDoubleAsDouble;
+   }
+
+   public void setCompareLongDoubleAsDouble(boolean compareLongDoubleAsDouble) {
+      this.compareLongDoubleAsDouble = compareLongDoubleAsDouble;
+   }
+
+   /**
     * Check if this expression is the output of an aggregate of a table it mirrors (Bug #83922).
     * A Double condition value compared with it is the double the aggregate's decimal was stored
     * as, also when it is 2^53 or more, so it is compared in double space and bound as is
@@ -570,6 +586,7 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    private boolean floatAsReal; // widen a Float value, see isFloatAsReal()
    private boolean castToDouble; // see isCastToDouble()
    private boolean compareAsDouble; // compare a Double value in double space, see isCompareAsDouble()
+   private boolean compareLongDoubleAsDouble; // see isCompareLongDoubleAsDouble()
    private boolean aggregateOutput; // the output of a mirrored aggregate, see isAggregateOutput()
 
    private static Vector opList = new Vector();

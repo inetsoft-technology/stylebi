@@ -18,7 +18,6 @@
 package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.report.*;
-import inetsoft.report.internal.Util;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.uql.ColumnSelection;
@@ -554,7 +553,8 @@ public class VSAssemblyInfo extends AssemblyInfo implements FloatableVSAssemblyI
       }
 
       if(getScript() != null) {
-         setScript(Util.renameScriptDepended(oname, nname, getScript()));
+         setScript(ComponentScriptRenamer.rename(oname, nname, getScript(), vs,
+                                                 this instanceof TabVSAssemblyInfo));
       }
    }
 
@@ -1366,6 +1366,38 @@ public class VSAssemblyInfo extends AssemblyInfo implements FloatableVSAssemblyI
 
          replaceItemFormats(lightItemFormats(before));
       }
+   }
+
+   /**
+    * Replaces the dark ink that a view run left in the items of a list by the light one, see
+    * the dark ink of the cell format. Nothing else of an item format changes.
+    */
+   final void lightenItemInk() {
+      VSCompositeFormat cell =
+         getFormatInfo().getFormat(new TableDataPath(-1, TableDataPath.DETAIL));
+
+      if(cell == null) {
+         return;
+      }
+
+      Map<VSCompositeFormat, VSCompositeFormat> copies = new IdentityHashMap<>();
+      String dark = VSObjectChromeDefaults.darkForegroundValue();
+
+      replaceItemFormats(format -> {
+         if(format == null || !dark.equals(format.getDefaultFormat().getForegroundValue())) {
+            return format;
+         }
+
+         // a copy, as the clone of an assembly info shares the formats with the original
+         return copies.computeIfAbsent(format, original -> {
+            VSCompositeFormat copy = original.clone();
+            VSFormat ink = cell.getDefaultFormat();
+            copy.getDefaultFormat().setForegroundValue(ink.getForegroundValue(),
+                                                       ink.isForegroundValueDefined());
+            copy.getDefaultFormat().setForeground(null, false);
+            return copy;
+         });
+      });
    }
 
    /**

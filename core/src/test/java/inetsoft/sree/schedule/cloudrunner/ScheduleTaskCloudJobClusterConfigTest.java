@@ -45,7 +45,8 @@ import static org.mockito.Mockito.*;
  * Bug #78107: the cloud runner's cluster node is built from the {@code ClusterConfig} that
  * {@link ScheduleTaskCloudJob} publishes in the {@code cloud.runner.config} map, so the server's
  * {@code cluster.failureDetectionTimeout} must be copied into it, both when the runner config is
- * first created and when an existing one is updated.
+ * first created and when an existing one is updated. Bug #85244: the same goes for
+ * {@code cluster.tlsDisabled}, or the runner refuses to start under an exempted server.
  *
  * <p>The real {@code execute()} is driven with a mock {@link Cluster}. No cloud job factory matches
  * the configured runner type and the task timeout is 1 ms, so {@code execute()} publishes the
@@ -122,6 +123,34 @@ class ScheduleTaskCloudJobClusterConfigTest {
       serverConfig.getCluster().setFailureDetectionTimeout(null);
       execute();
       assertNull(runnerConfig.getCluster().getFailureDetectionTimeout());
+   }
+
+   @Test
+   void newRunnerConfigCopiesTlsDisabled() {
+      when(configMap.containsKey("config")).thenReturn(false);
+      serverConfig.getCluster().setTlsDisabled(true);
+
+      execute();
+
+      ArgumentCaptor<InetsoftConfig> captor = ArgumentCaptor.forClass(InetsoftConfig.class);
+      verify(configMap).put(eq("config"), captor.capture());
+      assertTrue(captor.getValue().getCluster().isTlsDisabled());
+   }
+
+   @Test
+   void existingRunnerConfigTakesTheServersCurrentTlsDisabled() {
+      InetsoftConfig runnerConfig = new InetsoftConfig();
+      runnerConfig.setCluster(new ClusterConfig());
+      when(configMap.containsKey("config")).thenReturn(true);
+      when(configMap.get("config")).thenReturn(runnerConfig);
+
+      serverConfig.getCluster().setTlsDisabled(true);
+      execute();
+      assertTrue(runnerConfig.getCluster().isTlsDisabled());
+
+      serverConfig.getCluster().setTlsDisabled(false);
+      execute();
+      assertFalse(runnerConfig.getCluster().isTlsDisabled());
    }
 
    private void execute() {

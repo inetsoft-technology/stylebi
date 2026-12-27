@@ -170,9 +170,10 @@ public class ComposerViewsheetService {
             // Send a command to reopen the vs.
             dispatcher.sendCommand(new ReopenSheetCommand(entry.toIdentifier()));
          }
-         else {
-            vsService.clearRenameDep(rvs.getID());
-         }
+
+         // a data source rename can't be declined, the old name no longer exists
+         boolean dataSourceRenamed = !event.isUpdateDepend() &&
+            vsService.applyDataSourceRenames(rvs.getID());
 
          rvs.setSavePoint(rvs.getCurrent());
          // the auto saved content is superseded by the saved viewsheet, so discard it instead of
@@ -192,6 +193,11 @@ public class ComposerViewsheetService {
             return false;
          }
 
+         // cleared only now, so that a confirmed retry of the save still applies the rename
+         if(!event.isUpdateDepend()) {
+            vsService.clearRenameDep(rvs.getID());
+         }
+
          AssetEntry parent = entry.getParent();
          String objectName = parent != null ?
             entry.getParent().getDescription() + "/" + entry.getName() : entry.getName();
@@ -202,6 +208,12 @@ public class ComposerViewsheetService {
             .build();
          coreLifecycleService.setViewsheetInfo(rvs, linkUri, dispatcher);
          dispatcher.sendCommand(command);
+
+         // the open sheet still has the old name, reload it from the saved copy
+         if(dataSourceRenamed && !event.isClose()) {
+            dispatcher.sendCommand(new ReopenSheetCommand(entry.toIdentifier()));
+         }
+
          return true;
       }
       catch(Exception ex) {

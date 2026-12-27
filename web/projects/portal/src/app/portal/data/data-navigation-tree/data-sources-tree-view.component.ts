@@ -77,7 +77,6 @@ import { MessageCommand } from "../../../common/viewsheet-client/message-command
 import { AssetEntryHelper } from "../../../common/data/asset-entry-helper";
 import { DomService } from "../../../widget/dom-service/dom.service";
 import { DataSourcesTreeActionsService } from "./data-sources-tree-actions.service";
-import { GettingStartedService } from "../../../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { AppInfoService } from "../../../../../../shared/util/app-info.service";
 import { DataDetailsPaneService } from "../services/data-details-pane.service";
 import { SearchCommand } from "../commands/search-command";
@@ -218,7 +217,6 @@ export class DataSourcesTreeViewComponent extends CommandProcessor implements On
                private zone: NgZone,
                private domService: DomService,
                private dataSourcesTreeActionsService: DataSourcesTreeActionsService,
-               private gettingStartedService: GettingStartedService,
                private appInfoService: AppInfoService,
                private dataDetailsPaneService: DataDetailsPaneService)
       {
@@ -741,10 +739,6 @@ export class DataSourcesTreeViewComponent extends CommandProcessor implements On
             node.type === PortalDataType.VPM_FOLDER ? "datasources" : "worksheets";
 
          if(!nodeEntry) {
-            return;
-         }
-
-         if(this.gettingStartedService.isProcessing() && this.gettingStartedService.isEditWs()) {
             return;
          }
 

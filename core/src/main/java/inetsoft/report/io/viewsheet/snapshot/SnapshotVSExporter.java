@@ -29,6 +29,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.CalculateRef;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.FollowPortal;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.Audit;
@@ -72,6 +73,9 @@ public class SnapshotVSExporter {
       }
 
       vs = vs.clone();
+      // a Follow dashboard seen dark is written in the canonical light state, as a scheduled run
+      // would; the live sheet is not touched
+      FollowPortal.toCanonicalLight(vs);
       AssetEntry entry = rvs.getEntry();
       asset = new ViewsheetAsset2(entry);
       asset.setSheet(vs);

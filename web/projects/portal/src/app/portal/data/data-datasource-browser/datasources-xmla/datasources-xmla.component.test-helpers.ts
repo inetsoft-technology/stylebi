@@ -23,7 +23,7 @@
  *   datasources-xmla.component.risk.tl.spec.ts
  *
  * Mocking strategy: ActivatedRoute.paramMap is a controllable Subject so tests can choose
- * whether to trigger ngOnInit HTTP flows. GettingStartedService and Router are vi.fn() mocks.
+ * whether to trigger ngOnInit HTTP flows. Router is vi.fn() mocks.
  * NgbModal is mocked to prevent real dialog opening. All heavy child components are stubbed via
  * importOverrides and/or NO_ERRORS_SCHEMA: TreeComponent, LoadingIndicatorPaneComponent,
  * DropdownView, AttributeFormattingPane, DataNotificationsComponent.
@@ -46,7 +46,6 @@ import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { render } from "@testing-library/angular";
 import { Subject } from "rxjs";
 import { vi } from "vitest";
-import { GettingStartedService } from "../../../../widget/dialog/getting-started-dialog/service/getting-started.service";
 import { AttributeFormattingPane } from "../datasources-database/database-physical-model/logical-model/attribute-editor/format-dialog/attribute-formatting-pane.component";
 import { DataNotificationsComponent } from "../../data-notifications.component";
 import { LoadingIndicatorPaneComponent } from "../datasources-database/common-components/loading-indicator-pane/loading-indicator-pane.component";
@@ -253,12 +252,6 @@ export const MODAL_MOCK = {
    })),
 };
 
-export const GETTING_STARTED_MOCK = {
-   isConnectTo: vi.fn().mockReturnValue(false),
-   setDataSourcePath: vi.fn(),
-   continue: vi.fn(),
-};
-
 // Stable reference for afterEach cleanup: spec files call lastRenderedFixture?.destroy()
 // to ensure the fixture is torn down even when a test throws before returning.
 export let lastRenderedFixture: any = null;
@@ -273,8 +266,6 @@ export function resetMocks(): void {
       close: vi.fn(),
       dismiss: vi.fn(),
    }));
-   Object.values(GETTING_STARTED_MOCK).forEach(m => typeof m.mockClear === "function" && m.mockClear());
-   GETTING_STARTED_MOCK.isConnectTo.mockReturnValue(false);
    lastRenderedFixture = null;
 }
 
@@ -294,7 +285,6 @@ export async function renderXmla(opts: RenderOpts = {}) {
          { provide: Router, useValue: ROUTER_MOCK },
          { provide: ActivatedRoute, useValue: ROUTE_MOCK },
          { provide: NgbModal, useValue: MODAL_MOCK },
-         { provide: GettingStartedService, useValue: GETTING_STARTED_MOCK },
       ],
       importOverrides: [
          { replace: TreeComponent, with: TreeComponentStub },

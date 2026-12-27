@@ -208,7 +208,9 @@ public abstract class AbstractLayout implements AssetObject {
       Point newPos = assemblyLayout.getPosition();
       Dimension newSize = assemblyLayout.getSize();
 
-      if(assemblyLayout.isDoubleCalendar()) {
+      if(assemblyLayout.isDoubleCalendar() &&
+         !(vsAssembly instanceof CalendarVSAssembly calendar && calendar.isDateField()))
+      {
          newSize = new Dimension(newSize.width / 2, newSize.height);
       }
 
@@ -246,7 +248,11 @@ public abstract class AbstractLayout implements AssetObject {
       if(info instanceof CalendarVSAssemblyInfo) {
          CalendarVSAssemblyInfo cinfo = (CalendarVSAssemblyInfo) info;
 
-         if(cinfo.getViewMode() == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE) {
+         // a Date field range is the same width as a single date, a device layout never
+         // doubles it (Bug #85437)
+         if(cinfo.getViewMode() == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE &&
+            !cinfo.isDateField())
+         {
             size = new Dimension(size.width * 2, size.height);
          }
       }
@@ -391,7 +397,9 @@ public abstract class AbstractLayout implements AssetObject {
             if(child instanceof CalendarVSAssembly) {
                CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) child.getVSAssemblyInfo();
 
-               if(info.getViewMode() == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE) {
+               if(info.getViewMode() == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE &&
+                  !info.isDateField())
+               {
                   childSize.width /= 2;
                }
             }
@@ -532,7 +540,9 @@ public abstract class AbstractLayout implements AssetObject {
             if(child instanceof CalendarVSAssembly) {
                CalendarVSAssemblyInfo info = (CalendarVSAssemblyInfo) child.getVSAssemblyInfo();
 
-               if(info.getViewMode() == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE) {
+               if(info.getViewMode() == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE &&
+                  !info.isDateField())
+               {
                   childSize.width /= 2;
                }
             }

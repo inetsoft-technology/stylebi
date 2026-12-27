@@ -20,7 +20,6 @@ package inetsoft.web;
 import inetsoft.report.composition.RuntimeSheet;
 import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.sree.RepositoryEntry;
-import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
 import inetsoft.storage.BlobStorage;
@@ -561,10 +560,9 @@ public final class AutoSaveUtils {
       }
 
       Date date = new Date(time);
-      // Bug #77566: a locale-less SimpleDateFormat uses the JVM default locale's calendar (e.g.
-      // Buddhist for th_TH, Japanese imperial for ja_JP_JP) for a value that is only ever
-      // displayed, never parsed back -- force Gregorian so the displayed year is correct.
-      SimpleDateFormat format = Tool.createGregorianDateFormat(SreeEnv.getProperty("format.date.time"));
+      // Gregorian whatever the default locale's calendar (Bug #77566), and a fallback pattern for
+      // an invalid stored one (Bug #85238)
+      SimpleDateFormat format = Tool.getDateTimeFormat();
       format.setTimeZone(TimeZone.getTimeZone(clientTimeZone));
       return format.format(date);
    }

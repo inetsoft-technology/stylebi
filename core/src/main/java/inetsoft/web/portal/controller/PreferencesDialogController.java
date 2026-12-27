@@ -138,25 +138,31 @@ public class PreferencesDialogController {
                                                        catalog.getString("Preferences")));
       }
 
-      String email = model.getEmail();
-      email = email == null ? null : email.trim();
-      String[] emails = StringUtils.isEmpty(email) ? new String[0] : email.split(",");
-      SecurityProvider provider = securityEngine.getSecurityProvider();
-      IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
-      EditableAuthenticationProvider eprovider =
-         SUtil.getEditableAuthenticationProvider(provider, pId);
-      User user = provider.getUser(pId);
+      // a missing value is no change, an empty one clears the addresses
+      if(model.getEmail() != null) {
+         String email = model.getEmail().trim();
+         String[] emails = StringUtils.isEmpty(email) ? new String[0] : email.split(",");
+         SecurityProvider provider = securityEngine.getSecurityProvider();
+         IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
+         EditableAuthenticationProvider eprovider =
+            SUtil.getEditableAuthenticationProvider(provider, pId);
+         User user = provider.getUser(pId);
 
-      if(user instanceof FSUser fsUser && !Tool.equals(fsUser.getEmails(), emails)) {
-         if(eprovider == null) {
-            throw new MessageException("The authentication provider is not editable!");
+         if(user instanceof FSUser fsUser && !Tool.equals(fsUser.getEmails(), emails)) {
+            if(eprovider == null) {
+               throw new MessageException("The authentication provider is not editable!");
+            }
+
+            fsUser.setEmails(emails);
+            eprovider.setUser(user.getIdentityID(), fsUser);
          }
-
-         fsUser.setEmails(emails);
-         eprovider.setUser(user.getIdentityID(), fsUser);
       }
 
-      UserEnv.setProperty(principal, "historyBarEnable", model.isHistoryBarEnabled() + "");
+      // a missing value is no change, UserEnv would remove the stored setting for a null
+      if(model.isHistoryBarEnabled() != null) {
+         UserEnv.setProperty(principal, "historyBarEnable", model.isHistoryBarEnabled() + "");
+      }
+
       ShellAppearanceOffer offer = getShellAppearanceOffer(principal);
 
       // when the choice is not offered, nothing of it is written and no cookie is set

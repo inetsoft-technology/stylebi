@@ -17,7 +17,6 @@
  */
 package inetsoft.web.portal.controller.database;
 
-import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.sree.security.*;
@@ -45,9 +44,6 @@ import org.springframework.stereotype.Service;
 import java.io.FileNotFoundException;
 import java.security.Principal;
 import java.sql.Timestamp;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Stream;
 
@@ -326,11 +322,7 @@ public class DatabaseModelBrowserService {
       String dateLabel = "";
 
       if(createdDate > 0) {
-         LocalDateTime cdate = new Date(createdDate).toInstant()
-            .atZone(ZoneId.systemDefault()).toLocalDateTime();
-         String fmt = SreeEnv.getProperty("format.date.time");
-         DateTimeFormatter df = DateTimeFormatter.ofPattern(fmt);
-         dateLabel = df.format(cdate);
+         dateLabel = Tool.getDateTimeFormat().format(new Date(createdDate));
       }
 
       folderModel.setCreatedDate(createdDate > 0 ? createdDate : -1);

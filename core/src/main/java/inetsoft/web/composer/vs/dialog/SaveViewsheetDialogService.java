@@ -305,9 +305,15 @@ public class SaveViewsheetDialogService {
             () -> vsService.setViewsheet(viewsheet, finalEntry, principal, true, true));
          SheetBaseline.refresh(rvs, entry);
 
+         vsService.fixRenameDepEntry(rvs.getID(), entry);
+
          if(model.isUpdateDepend()) {
-            vsService.fixRenameDepEntry(rvs.getID(), entry);
             vsService.renameDep(rvs.getID());
+         }
+         else {
+            // a data source rename can't be declined, the old name no longer exists. It stays
+            // pending on the open sheet, which still has the old name, for its next save.
+            vsService.applyDataSourceRenames(rvs.getID());
          }
 
          rvs.setSavePoint(rvs.getCurrent());

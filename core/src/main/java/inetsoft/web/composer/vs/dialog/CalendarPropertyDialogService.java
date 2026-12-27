@@ -26,6 +26,7 @@ import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.model.vs.*;
@@ -39,6 +40,7 @@ import java.awt.*;
 import java.security.Principal;
 import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Matcher;
@@ -153,8 +155,26 @@ public class CalendarPropertyDialogService {
          calendarAssemblyInfo.getDaySelectionValue());
       calendarAdvancedPaneModel.setSingleSelection(
          calendarAssemblyInfo.getSingleSelectionValue());
-      calendarAdvancedPaneModel.setSubmitOnChange(viewMode == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE ?
-                                                     false : calendarAssemblyInfo.getSubmitOnChangeValue());
+      // a Classic double calendar never submits on change; for a Date field "double" is the
+      // Date range mode, which keeps the stored value
+      boolean classicDouble = viewMode == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE &&
+         !calendarAssemblyInfo.isDateField();
+      calendarAdvancedPaneModel.setSubmitOnChange(
+         !classicDouble && calendarAssemblyInfo.getSubmitOnChangeValue());
+      calendarAdvancedPaneModel.setDateControl(calendarAssemblyInfo.getDateControlValue());
+      calendarAdvancedPaneModel.setQuickRangeBuiltIns(
+         new ArrayList<>(calendarAssemblyInfo.getQuickRangeBuiltIns()));
+      calendarAdvancedPaneModel.setDefaultQuickRange(calendarAssemblyInfo.getQuickRangeToken());
+      calendarAdvancedPaneModel.setFiscalYearStartMonth(
+         calendarAssemblyInfo.getFiscalYearStartMonthValue());
+      calendarAdvancedPaneModel.setFiscalYearStartDay(
+         calendarAssemblyInfo.getFiscalYearStartDayValue());
+      calendarAdvancedPaneModel.setQuickRangeEntries(
+         calendarAssemblyInfo.getQuickRangeEntriesValue().stream()
+            .map(CalendarQuickRangeEntry::toMap).collect(Collectors.toList()));
+      calendarAdvancedPaneModel.setToday(CalendarQuickRange.current().today().toString());
+      calendarAdvancedPaneModel.setFirstDayOfWeek(
+         Tool.getFirstDayOfWeek() - java.util.Calendar.SUNDAY);
       calendarAdvancedPaneModel.setMin(new DynamicValueModel(calendarAssemblyInfo.getMinValue()));
       calendarAdvancedPaneModel.setMax(new DynamicValueModel(calendarAssemblyInfo.getMaxValue()));
 
@@ -258,7 +278,22 @@ public class CalendarPropertyDialogService {
          calendarAdvancedPaneModel.getViewMode() != info.getViewModeValue();
       Boolean followsSize = sizePositionPaneModel.getSizeFollowsDensity();
 
-      if(switched) {
+      // the Date field (Bug #85437): a Mode change never changes the width or the height, and
+      // switching Control keeps the size; the height is at least the closed field height
+      String newKind = calendarAdvancedPaneModel.getDateControl();
+      boolean kindGiven = newKind != null;
+      boolean wasField = info.isDateField();
+      boolean willBeField = kindGiven ?
+         CalendarVSAssemblyInfo.DATE_CONTROL_FIELD.equalsIgnoreCase(newKind.trim()) : wasField;
+      boolean modeChanged = calendarAdvancedPaneModel.getViewMode() != info.getViewModeValue();
+      boolean keepBox = kindGiven && (wasField != willBeField || willBeField && modeChanged);
+      Dimension keptSize = new Dimension(info.getPixelSize());
+
+      if(keepBox) {
+         // the stored box is kept as it is, only the position part of the dialog applies
+         info.setPixelSize(keptSize);
+      }
+      else if(switched) {
          dialogService.setAssemblySize(info, sizePositionPaneModel);
 
          // an untick never resizes, so it holds through the switch
@@ -339,6 +374,11 @@ public class CalendarPropertyDialogService {
 
       int oMode = info.getViewModeValue();
       int oldType = info.getShowTypeValue();
+
+      if(kindGiven) {
+         info.setDateControlValue(newKind);
+      }
+
       int type = calendarAdvancedPaneModel.getShowType();
       int mode = calendarAdvancedPaneModel.getViewMode();
       info.setShowTypeValue(type);
@@ -361,7 +401,11 @@ public class CalendarPropertyDialogService {
             int tabTop = tabInfo.getPixelOffset().y;
             int x = info.getPixelOffset().x;
 
-            if(type == CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE) {
+            if(info.rendersAsDateField()) {
+               // a Date field stands on the strip with its closed field height (Bug #85437)
+               info.setPixelOffset(new Point(x, tabTop - VSDensityDefaults.dateFieldHeight(info)));
+            }
+            else if(type == CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE) {
                info.setPixelOffset(new Point(x, tabTop - info.getTitleHeight()));
             }
             else {
@@ -402,9 +446,18 @@ public class CalendarPropertyDialogService {
       info.setMinValue(minValue);
       info.setMaxValue(maxValue);
 
-      //If switched from double to single calendar, reset dates
+      //If switched from double to single calendar, reset dates (and the quick range token)
       if(oMode != mode) {
          info.setDates(new String[0]);
+      }
+
+      if(kindGiven) {
+         saveDateField(info, calendarAdvancedPaneModel, keptSize);
+      }
+
+      // switching Control to Classic on a double calendar leaves the Date field's value behind
+      if(mode == CalendarVSAssemblyInfo.DOUBLE_CALENDAR_MODE && !info.isDateField()) {
+         info.setSubmitOnChangeValue(false);
       }
 
       info.setScriptEnabled(vsAssemblyScriptPaneModel.scriptEnabled());
@@ -417,6 +470,89 @@ public class CalendarPropertyDialogService {
       return null;
    }
 
+
+   /**
+    * Store the Date field settings of the dialog (Bug #85437, Bug #85489): the fiscal year
+    * start and the designer entries, the quick ranges that are on (a list of just the eight
+    * original ones is stored as absent, so a calendar that was not edited writes nothing
+    * new), the Default quick range (token plus the dates it resolves to; none, or a
+    * built-in that is switched off or not usable in this mode, clears the token and the
+    * calendar starts empty) and the minimum height of a Date field.
+    */
+   private void saveDateField(CalendarVSAssemblyInfo info, CalendarAdvancedPaneModel model,
+                              Dimension oldSize)
+   {
+      // first: the Default quick range below resolves with them
+      if(info.isDateField()) {
+         Integer month = model.getFiscalYearStartMonth();
+         Integer day = model.getFiscalYearStartDay();
+
+         if(month != null || day != null) {
+            info.setFiscalYearStartValue(
+               month != null ? month : info.getFiscalYearStartMonthValue(),
+               day != null ? day : info.getFiscalYearStartDayValue());
+         }
+
+         if(model.getQuickRangeEntries() != null) {
+            info.setQuickRangeEntriesValue(CalendarQuickRangeEntry.usable(
+               model.getQuickRangeEntries().stream()
+                  .map(CalendarQuickRangeEntry::fromMap).collect(Collectors.toList()),
+               label -> Catalog.getCatalog().getString(label)));
+         }
+      }
+
+      List<String> builtIns = model.getQuickRangeBuiltIns();
+
+      if(builtIns != null) {
+         List<String> ordered = CalendarQuickRange.BUILT_INS.stream()
+            .filter(builtIns::contains).collect(Collectors.toList());
+         info.setQuickRangeBuiltInsValue(
+            ordered.equals(CalendarQuickRange.LEGACY_BUILT_INS) ? null : ordered);
+      }
+
+      String oldToken = info.getQuickRangeToken();
+      String token = model.getDefaultQuickRange();
+      token = token == null || token.isBlank() ? null : token.trim();
+
+      if(token != null && info.isDateField()) {
+         if(info.setQuickRange(token, CalendarQuickRange.current())) {
+            // copying this info into the assembly must not clear it for a Mode change saved in
+            // the same Apply
+            info.setSelectionForNewMode(true);
+         }
+         // a designer entry that is only reversed today is ignored for that day, it stays the
+         // Default quick range (Bug #85489)
+         else if(info.isDateRange() && info.isQuickRangesOn() &&
+            info.getQuickRangeEntry(token) != null)
+         {
+            if(!token.equals(oldToken)) {
+               info.setDates(new String[0]);
+               info.setQuickRangeToken(token);
+            }
+
+            info.setSelectionForNewMode(true);
+         }
+         else {
+            info.setDates(new String[0]);
+         }
+      }
+      else if(oldToken != null) {
+         // none, or Single date / Classic: the stored token and its dates go
+         info.setDates(new String[0]);
+      }
+
+      // the object height of a Date field is at least the closed field height; a stored height
+      // that is smaller is not changed unless the dialog itself changes the height
+      Dimension size = info.getPixelSize();
+
+      if(info.isDateField() && size != null) {
+         int min = VSDensityDefaults.dateFieldHeight(info);
+
+         if(size.height < min && (oldSize == null || oldSize.height != size.height)) {
+            info.setPixelSize(new Dimension(size.width, min));
+         }
+      }
+   }
 
    private static String boundValue(DynamicValueModel bound) {
       String value = bound == null ? null : bound.convertToValue();

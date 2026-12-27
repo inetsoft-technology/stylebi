@@ -85,6 +85,29 @@ public interface DateCompareAbleAssemblyInfo {
    DataRef getDCBIndingRef(String refName);
 
    /**
+    * Follow the rename of an assembly in the share from link. The link holds the source's full
+    * name, so the rename of an embedded viewsheet also changes it, as the name prefix.
+    *
+    * @param info  the info of the assembly which may share from the renamed assembly.
+    * @param oname the old name of the renamed assembly.
+    * @param nname the new name of the renamed assembly.
+    */
+   static void renameShareFrom(DateCompareAbleAssemblyInfo info, String oname, String nname) {
+      String shareFrom = info.getComparisonShareFrom();
+
+      if(shareFrom == null) {
+         return;
+      }
+
+      if(shareFrom.equals(oname)) {
+         info.setComparisonShareFrom(nname);
+      }
+      else if(shareFrom.startsWith(oname + ".")) {
+         info.setComparisonShareFrom(nname + shareFrom.substring(oname.length()));
+      }
+   }
+
+   /**
     * Since date comparison of the target assembly has already been removed, so clear
     * the share from date comparison for assemblies which depends on the target assembly.
     *

@@ -110,6 +110,8 @@
         </div>
       </div>
       <div class="table-wrapper"
+        touchScroll (vScroll)="touchVScroll($event)" (hScroll)="touchHScroll($event)"
+        [touchScrollEnabled]="selected"
         #tableWrapper
         [style.width.px]="contentWidth"
         [style.height.px]="tableWrapperHeight"
@@ -124,8 +126,6 @@
           [style.left.px]="isFullHorizontalWrapper ? getColumnWidthSum(0, model.headerColCount - 1) - scrollX : getColumnWidthSum(0, model.headerColCount - 1)"
           [style.width]="isFullHorizontalWrapper ? 'calc(100% + ' +  scrollX + 'px)' : '100%'">
           <div #lowerTable class="lower-table-wrapper"
-            touchScroll (vScroll)="touchVScroll($event)" (hScroll)="touchHScroll($event)"
-            [touchScrollEnabled]="selected"
             [style.left.px]="-getColumnWidthSum(0, model.headerColCount - 1) - (isFullHorizontalWrapper ? 0 : scrollX)">
             <table>
               <colgroup>

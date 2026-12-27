@@ -133,9 +133,10 @@ export class ThemeEditorViewComponent implements OnInit {
 
    /**
     * The editor panel disables apply when it is clicked and only re-enables it when the
-    * applyDisabled binding changes, which does not happen when the save is rejected.
+    * applyDisabled binding changes, which does not happen when the save is rejected or when
+    * edits made during the save are still unsaved after it.
     */
-   saveFailed(): void {
+   restoreApplyState(): void {
       this.editorPanel?.changeApplyDisabledState(!this.themeValid);
    }
 

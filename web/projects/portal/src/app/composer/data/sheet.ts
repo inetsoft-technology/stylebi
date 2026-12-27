@@ -49,7 +49,6 @@ export abstract class Sheet {
    public closedOnServer: boolean = false;
    public messageLevels: string[];
    private _loading: boolean;
-   public gettingStarted: boolean = false;
    public readonly loadingSubject = new BehaviorSubject<boolean>(true);
    private focusedSubject = new BehaviorSubject<boolean>(true);
    private _focused: boolean;

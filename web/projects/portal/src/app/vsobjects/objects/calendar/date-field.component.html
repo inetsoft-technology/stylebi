@@ -1,0 +1,50 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2026  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<div #box class="df-box" role="button"
+     [attr.tabindex]="enabled ? 0 : null"
+     aria-haspopup="dialog"
+     [attr.aria-expanded]="open"
+     [attr.aria-controls]="panelId"
+     [attr.aria-disabled]="enabled ? null : true"
+     [attr.aria-label]="name"
+     [attr.aria-description]="description"
+     [attr.title]="tooltip"
+     [class.df-box--open]="open"
+     [class.df-box--invalid]="invalidOpen"
+     [class.df-box--disabled]="!enabled"
+     [style.height.px]="boxHeight"
+     (mousedown)="onMousedown()" (click)="onClick()" (keydown)="onKeydown($event)">
+  @if (title) {
+    <span class="df-title" [style.max-width.px]="ladder?.titleTextWidth" aria-hidden="true">{{title}}</span>
+  }
+  <span class="df-summary" [class.df-summary--placeholder]="ladder?.step === 0"
+        aria-hidden="true">{{ladder?.text}}</span>
+  @if (ladder?.pillShown) {
+    <span class="df-pill" title="_#(Live: moves with today)" aria-hidden="true">_#(live)</span>
+  }
+  <svg class="df-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg>
+</div>
+<ng-template #panelTemplate>
+  @if (layout) {
+    <date-field-panel [model]="model" [layout]="layout" [committed]="committed" [locale]="locale"
+                      [firstDayOfWeek]="firstDayOfWeek" [coarse]="coarse"
+                      [panelId]="panelId" [serverMessage]="serverMessage"
+                      (commit)="onCommit($event)" (clear)="onClear()" (close)="closePanel()"
+                      (invalidChange)="onInvalid($event)"></date-field-panel>
+  }
+</ng-template>

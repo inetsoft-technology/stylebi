@@ -29,6 +29,8 @@ import { DetailDndInfo } from "../objects/table/detail-dnd-info";
 export class VSChartEvent implements ViewsheetEvent {
    private maxSize: Dimension;
    private chartName: string;
+   // only set for the chart areas event, see VSChartModel.parallelLoad
+   parallelLoad?: boolean;
 
    /**
     * Creates a new instance of <tt>VSChartEvent</tt>.

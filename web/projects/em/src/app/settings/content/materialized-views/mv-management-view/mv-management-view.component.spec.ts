@@ -16,7 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { HttpClientTestingModule } from "@angular/common/http/testing";
+import { HttpErrorResponse } from "@angular/common/http";
+import { HttpClientTestingModule, HttpTestingController } from "@angular/common/http/testing";
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { ComponentFixture, TestBed, waitForAsync } from "@angular/core/testing";
 import { FormsModule, ReactiveFormsModule } from "@angular/forms";
@@ -35,6 +36,7 @@ import { NoopAnimationsModule } from "@angular/platform-browser/animations";
 import { RouterModule } from "@angular/router";
 import { Subject } from "rxjs";
 import { SsoHeartbeatService } from "../../../../../../../shared/sso/sso-heartbeat.service";
+import { ErrorHandlerService } from "../../../../common/util/error/error-handler.service";
 import { EditorPanelComponent } from "../../../../common/util/editor-panel/editor-panel.component";
 import { LoadingSpinnerComponent } from "../../../../common/util/loading-spinner/loading-spinner.component";
 import { MessageDialog } from "../../../../common/util/message-dialog";
@@ -102,5 +104,33 @@ describe("MvManagementViewComponent", () => {
 
    it("should create", () => {
       expect(component).toBeTruthy();
+   });
+
+   it("should show the server error and refresh the list when update fails", () => {
+      const http = TestBed.inject(HttpTestingController);
+      const errorService = TestBed.inject(ErrorHandlerService);
+      const showDialog = vi.spyOn(errorService, "showDialog").mockImplementation(() => null);
+      const refresh = vi.spyOn(component, "refreshMVList").mockImplementation(() => {});
+
+      vi.useFakeTimers();
+
+      try {
+         component.apply();
+         vi.advanceTimersByTime(0);
+      }
+      finally {
+         vi.useRealTimers();
+      }
+
+      expect(component.loading).toBe(true);
+
+      const req = http.expectOne(r => r.url.includes("materialized-view/update"));
+      req.flush({message: "source is gone"}, {status: 500, statusText: "Server Error"});
+
+      expect(component.loading).toBe(false);
+      expect(refresh).toHaveBeenCalled();
+      expect(showDialog).toHaveBeenCalledTimes(1);
+      const error = showDialog.mock.calls[0][0] as HttpErrorResponse;
+      expect(error.error.message).toBe("source is gone");
    });
 });

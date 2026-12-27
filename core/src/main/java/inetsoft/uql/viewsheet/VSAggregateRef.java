@@ -878,20 +878,20 @@ public class VSAggregateRef extends AbstractDataRef implements ContentObject, XA
 
       if(percentageValue.getDValue() != null) {
          writer.print("<percentageValue>");
-         writer.print("<![CDATA[" + percentageValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(percentageValue.getDValue()) + "]]>");
          writer.println("</percentageValue>");
       }
 
       if(percentageValue.getRuntimeValue(true) != null) {
          writer.print("<percentageRValue>");
-         writer.print("<![CDATA[" + percentageValue.getRuntimeValue(true) +
+         writer.print("<![CDATA[" + Tool.cdataText(String.valueOf(percentageValue.getRuntimeValue(true))) +
                       "]]>");
          writer.println("</percentageRValue>");
       }
 
       if(nValue.getDValue() != null) {
          writer.print("<nValue>");
-         writer.print("<![CDATA[" + nValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(nValue.getDValue()) + "]]>");
          writer.println("</nValue>");
       }
 

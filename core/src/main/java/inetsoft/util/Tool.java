@@ -3175,11 +3175,9 @@ public final class Tool extends CoreTool {
 
          dateFmts.put(key, dateFmt);
       }
-      else {
-         dateFmt = (SimpleDateFormat) dateFmt.clone();
-      }
 
-      return dateFmt;
+      // never the cached instance, a caller may set its time zone
+      return (SimpleDateFormat) dateFmt.clone();
    }
 
    public static SimpleDateFormat getTimestampWithMillisFormat() {
@@ -3260,11 +3258,9 @@ public final class Tool extends CoreTool {
 
          dateFmts.put(key, timeFmt);
       }
-      else {
-         timeFmt = (SimpleDateFormat) timeFmt.clone();
-      }
 
-      return timeFmt;
+      // never the cached instance, a caller may set its time zone
+      return (SimpleDateFormat) timeFmt.clone();
    }
 
    /**
@@ -3312,11 +3308,9 @@ public final class Tool extends CoreTool {
 
          dateFmts.put(key, datetimeFmt);
       }
-      else {
-         datetimeFmt = (SimpleDateFormat) datetimeFmt.clone();
-      }
 
-      return datetimeFmt;
+      // never the cached instance, a caller may set its time zone
+      return (SimpleDateFormat) datetimeFmt.clone();
    }
 
    /**

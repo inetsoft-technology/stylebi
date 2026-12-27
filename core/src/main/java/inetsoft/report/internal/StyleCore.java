@@ -75,26 +75,32 @@ public abstract class StyleCore extends AbstractAssetEngine
     * Refresh formats.
     */
    public void refreshFormats() {
-      String prop = SreeEnv.getProperty("format.date", "");
+      putDateFormat("format.date", CoreTool.DateFormatKind.DATE, java.sql.Date.class);
+      putDateFormat("format.date.time", CoreTool.DateFormatKind.DATE_TIME,
+                    Date.class, java.sql.Timestamp.class);
+      putDateFormat("format.time", CoreTool.DateFormatKind.TIME, java.sql.Time.class);
+   }
 
-      if(!prop.equals("")) {
-         Format fmt = Tool.createDateFormat(prop, locale, CoreTool.DateFormatKind.DATE);
-         this.formatmap.put(java.sql.Date.class, fmt);
+   /**
+    * Use the pattern of a property as the format of the value classes. An invalid pattern, e.g.
+    * from sree.properties, leaves their format unchanged.
+    */
+   private void putDateFormat(String property, CoreTool.DateFormatKind kind, Class<?>... types) {
+      String prop = SreeEnv.getProperty(property, "");
+
+      if(prop.equals("")) {
+         return;
       }
 
-      prop = SreeEnv.getProperty("format.date.time", "");
+      try {
+         Format fmt = Tool.createDateFormat(prop, locale, kind);
 
-      if(!prop.equals("")) {
-         Format fmt = Tool.createDateFormat(prop, locale, CoreTool.DateFormatKind.DATE_TIME);
-         this.formatmap.put(Date.class, fmt);
-         this.formatmap.put(java.sql.Timestamp.class, fmt);
+         for(Class<?> type : types) {
+            this.formatmap.put(type, fmt);
+         }
       }
-
-      prop = SreeEnv.getProperty("format.time", "");
-
-      if(!prop.equals("")) {
-         Format fmt = Tool.createDateFormat(prop, locale, CoreTool.DateFormatKind.TIME);
-         this.formatmap.put(java.sql.Time.class, fmt);
+      catch(IllegalArgumentException ex) {
+         LOG.warn("Invalid date format in {}: {}", property, prop, ex);
       }
    }
 

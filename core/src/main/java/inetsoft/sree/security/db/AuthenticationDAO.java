@@ -20,6 +20,7 @@ package inetsoft.sree.security.db;
 
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.Organization;
+import inetsoft.sree.security.PermissionRequestScope;
 import org.apache.commons.lang3.StringUtils;
 import org.jdbi.v3.core.Handle;
 import org.jdbi.v3.core.Jdbi;
@@ -575,7 +576,7 @@ class AuthenticationDAO {
     * Gets the group list for {@link #isAmbiguousGroup}. The cached list is used when the cache
     * is enabled, since the cached group members are reset together with it, otherwise the
     * group list query is run on the given handle. In multi-tenant mode the query is always
-    * run, see {@link #getUserList}.
+    * run, see {@link #getUserIndex}.
     */
    private List<IdentityID> getGroupList(Handle handle) {
       if(provider.isCacheEnabled() && !provider.isIgnoreCache() && !provider.isMultiTenant()) {
@@ -674,7 +675,8 @@ class AuthenticationDAO {
             .toList();
       }
 
-      private String key(IdentityID identity) {
+      // synchronized because the index of the cached users is shared between threads
+      private synchronized String key(IdentityID identity) {
          return multiTenant ?
             candidateKey(collator, identity.orgID) + '/' + candidateKey(collator, identity.name) :
             candidateKey(collator, identity.name);
@@ -785,7 +787,7 @@ class AuthenticationDAO {
     * to one user. If the values differ, the database tells the names apart (for example on a
     * case-sensitive database) and they are used. Users without a candidate, which is the normal
     * case, run no extra roles or emails query. Without the cache, the user list query is run
-    * for every lookup that returns values.
+    * for every lookup that returns values, see {@link #getUserIndex}.
     *
     * @param values the result of the query for the requested user.
     * @param query  runs the same query for another user.
@@ -802,7 +804,7 @@ class AuthenticationDAO {
          return false;
       }
 
-      for(IdentityID other : indexIdentities(getUserList(handle)).candidates(user)) {
+      for(IdentityID other : getUserIndex(handle).candidates(user)) {
          if(values.equals(query.apply(other))) {
             // without the cache every lookup of the user reaches this, so warn once per user
             String message =
@@ -830,23 +832,30 @@ class AuthenticationDAO {
    }
 
    /**
-    * Gets the user list for {@link #isMergedUser}. The cached list is used when the cache is
-    * enabled, since the cached user roles and emails are reset together with it, otherwise the
-    * user list query is run on the given handle. In multi-tenant mode the query is always run:
-    * the cached list is a sorted set whose {@link IdentityID} order may ignore the case of the
-    * organization ID, so it keeps only one of "bob" in "acme" and "bob" in "ACME", and the
-    * other one would not be found as a candidate.
+    * Gets the indexed user list for {@link #isMergedUser}. Building it reads every user, so it is
+    * not built for each lookup when the cache is enabled. The index of the cached list is kept
+    * until the cache is loaded again, which also resets the cached user roles and emails. In
+    * multi-tenant mode the list is always queried: the cached list is a sorted set whose
+    * {@link IdentityID} order may ignore the case of the organization ID, so it keeps only one of
+    * "bob" in "acme" and "bob" in "ACME", and the other one would not be found as a candidate. The
+    * queried list is indexed once per {@link PermissionRequestScope} and cache load; a failed
+    * query is not remembered.
     */
-   private List<IdentityID> getUserList(Handle handle) {
-      if(provider.isCacheEnabled() && !provider.isIgnoreCache() && !provider.isMultiTenant()) {
-         IdentityID[] users = provider.getUsers();
+   private IdentityIndex getUserIndex(Handle handle) {
+      if(!provider.isCacheEnabled() || provider.isIgnoreCache()) {
+         return indexIdentities(queryUserList(handle));
+      }
 
-         if(users != null && users.length > 0) {
-            return Arrays.asList(users);
+      if(!provider.isMultiTenant()) {
+         IdentityIndex index = provider.getCachedUserIndex();
+
+         if(index != null) {
+            return index;
          }
       }
 
-      return queryUserList(handle);
+      return PermissionRequestScope.memo(this, "userIndex", provider.getCacheLoadTime(),
+                                         () -> indexIdentities(queryUserList(handle)));
    }
 
    private List<IdentityID> queryUserList(Handle handle) {

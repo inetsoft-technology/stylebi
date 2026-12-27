@@ -74,6 +74,8 @@ import inetsoft.util.MessageException;
 import inetsoft.web.admin.security.PropertyModel;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -336,6 +338,17 @@ class PropertiesControllerTest {
       sreeEnvStatic.verify(() -> SreeEnv.setProperty("my.setting", "hello world"));
       sreeEnvStatic.verify(SreeEnv::save);
       verify(sideEffects).applyEditSideEffects("my.setting");
+   }
+
+   // [invalid date pattern, login.loginas=true] Bug #85238: refused, nothing stored
+   @ParameterizedTest
+   @CsvSource({ "format.date.time, foo", "login.loginas, true" })
+   void editProperty_unusableValue_isRefused(String name, String value) {
+      PropertyModel property = PropertyModel.builder().name(name).value(value).build();
+
+      assertThrows(MessageException.class, () -> controller.editProperty(principal, property));
+
+      sreeEnvStatic.verify(() -> SreeEnv.setProperty(anyString(), anyString()), never());
    }
 
    // [security.users.multiTenant=true, LDAP provider exists] Bug #79234: refused, nothing stored

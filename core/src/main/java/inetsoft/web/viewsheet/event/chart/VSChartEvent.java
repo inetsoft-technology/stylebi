@@ -83,6 +83,19 @@ public class VSChartEvent implements Serializable {
       this.maxModeLead = maxModeLead;
    }
 
+   /**
+    * Check if the chart areas may be loaded together with those of other charts. It is read by
+    * {@code SheetEventOrderInterceptor}, and echoes the flag of the chart model.
+    */
+   public boolean isParallelLoad() {
+      return parallelLoad;
+   }
+
+   public void setParallelLoad(boolean parallelLoad) {
+      this.parallelLoad = parallelLoad;
+   }
+
+   private boolean parallelLoad;
    private String chartName;
    private Dimension maxSize;
    private int viewportWidth = 0;

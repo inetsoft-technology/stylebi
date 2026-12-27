@@ -148,7 +148,7 @@
                       (click)="editSQLDirectly()">_#(Manual Edit)</button>
                   }
                 } @else {
-                  @if (wizAvailable && agentPairing && agentPush; as push) {
+                  @if (pairingOffered && agentPairing && agentPush; as push) {
                     <div class="d-flex justify-content-end pb-2">
                       <wiz-connect-to-claude
                         [runtimeId]="agentPairing.runtimeId" sheetType="WORKSHEET"

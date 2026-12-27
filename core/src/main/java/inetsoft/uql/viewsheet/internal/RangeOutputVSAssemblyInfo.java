@@ -766,31 +766,31 @@ public class RangeOutputVSAssemblyInfo extends OutputVSAssemblyInfo {
 
       if(maxValue.getDValue() != null) {
          writer.print("<maxValue>");
-         writer.print("<![CDATA[" + maxValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(maxValue.getDValue()) + "]]>");
          writer.println("</maxValue>");
       }
 
       if(minValue.getDValue() != null) {
          writer.print("<minValue>");
-         writer.print("<![CDATA[" + minValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(minValue.getDValue()) + "]]>");
          writer.println("</minValue>");
       }
 
       if(majorIncValue.getDValue() != null) {
          writer.print("<majorIncValue>");
-         writer.print("<![CDATA[" + majorIncValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(majorIncValue.getDValue()) + "]]>");
          writer.println("</majorIncValue>");
       }
 
       if(minorIncValue.getDValue() != null) {
          writer.print("<minorIncValue>");
-         writer.print("<![CDATA[" + minorIncValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(minorIncValue.getDValue()) + "]]>");
          writer.println("</minorIncValue>");
       }
 
       if(targetValue.getDValue() != null) {
          writer.print("<targetValue>");
-         writer.print("<![CDATA[" + targetValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(targetValue.getDValue()) + "]]>");
          writer.println("</targetValue>");
       }
 
@@ -810,7 +810,7 @@ public class RangeOutputVSAssemblyInfo extends OutputVSAssemblyInfo {
             writer.print("<rangeValue>");
             String dvalue = rangeValues[i].getDValue();
             dvalue = dvalue == null ? "" : dvalue;
-            writer.print("<![CDATA[" + dvalue + "]]>");
+            writer.print("<![CDATA[" + Tool.cdataText(dvalue) + "]]>");
             writer.print("</rangeValue>");
          }
 
@@ -824,7 +824,7 @@ public class RangeOutputVSAssemblyInfo extends OutputVSAssemblyInfo {
             writer.print("<rangeValue>");
             String rvalue = rangeValues[i].getRValue() + "";
             rvalue = rvalue == null ? "" : rvalue;
-            writer.print("<![CDATA[" + rvalue + "]]>");
+            writer.print("<![CDATA[" + Tool.cdataText(rvalue) + "]]>");
             writer.print("</rangeValue>");
          }
 

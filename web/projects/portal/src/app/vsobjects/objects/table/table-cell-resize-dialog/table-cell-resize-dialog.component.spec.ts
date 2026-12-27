@@ -85,3 +85,45 @@ describe("TableCellResizeDialogComponent follow the default density", () => {
       expect(dialog.form.get("cellHeight").enabled).toBe(true);
    });
 });
+
+describe("TableCellResizeDialogComponent enlarged minimum height", () => {
+   const open = (minHeight: number | null) => {
+      TestBed.configureTestingModule({
+         imports: [HttpClientTestingModule, TableCellResizeDialogComponent],
+         schemas: [NO_ERRORS_SCHEMA]
+      });
+      const fixture = TestBed.createComponent(TableCellResizeDialogComponent);
+      fixture.componentInstance.width = 96;
+      fixture.componentInstance.height = 30;
+      fixture.componentInstance.minHeight = minHeight;
+      fixture.detectChanges();
+
+      return fixture;
+   };
+
+   it("says so only while the height is below the minimum, and still allows OK", () => {
+      const fixture = open(30);
+      const note = () => fixture.nativeElement.querySelector(".cell-height-min-note");
+      const height = fixture.componentInstance.form.get("cellHeight");
+
+      expect(note()).toBeNull();
+
+      height.setValue(20);
+      fixture.detectChanges();
+      expect(note()).not.toBeNull();
+      expect(fixture.componentInstance.form.valid).toBe(true);
+
+      height.setValue(50);
+      fixture.detectChanges();
+      expect(note()).toBeNull();
+   });
+
+   it("says nothing without a minimum", () => {
+      const fixture = open(null);
+
+      fixture.componentInstance.form.get("cellHeight").setValue(1);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector(".cell-height-min-note")).toBeNull();
+   });
+});

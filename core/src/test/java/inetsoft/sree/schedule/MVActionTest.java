@@ -20,6 +20,7 @@ package inetsoft.sree.schedule;
 import inetsoft.mv.MVDef;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.cluster.Cluster;
+import inetsoft.util.CancelledException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -171,7 +172,26 @@ class MVActionTest {
       return mock(Future.class);
    }
 
-   private static void invokeCreateMV(String timeoutProperty, Future<String> future)
+   /** Bug #85328: nothing was built on the scheduler, the task doesn't fail for it. */
+   @Test
+   void anMVNotCreatedInTheSchedulerIsNotMarkedSuccessful() throws Throwable {
+      Future<String> future = mockFuture();
+      when(future.get(600000L, TimeUnit.MILLISECONDS)).thenReturn(MVAction.NOT_CREATED);
+
+      MVDef mv = invokeCreateMV(null, future);
+
+      verify(mv, never()).setSuccess(true);
+   }
+
+   @Test
+   void anMVCancelledInTheSchedulerIsACancellation() throws Throwable {
+      Future<String> future = mockFuture();
+      when(future.get(600000L, TimeUnit.MILLISECONDS)).thenReturn(MVAction.CANCELLED);
+
+      assertThrows(CancelledException.class, () -> invokeCreateMV(null, future));
+   }
+
+   private static MVDef invokeCreateMV(String timeoutProperty, Future<String> future)
       throws Throwable
    {
       MVDef mv = mock(MVDef.class);
@@ -203,5 +223,7 @@ class MVActionTest {
             throw e.getCause();
          }
       }
+
+      return mv;
    }
 }

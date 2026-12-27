@@ -49,6 +49,7 @@ import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.util.XSessionService;
+import inetsoft.util.MessageException;
 import inetsoft.util.ThreadContext;
 import inetsoft.web.admin.general.LocalizationSettingsService;
 import inetsoft.web.admin.general.model.LocalizationSettingsModel;
@@ -151,6 +152,7 @@ class UserTreeServiceEditOrganizationOrgPropertyTest {
       for(String key : ALL_MAX_KEYS) {
          SreeEnv.remove(QUALIFIED.apply(key));
       }
+      SreeEnv.remove(QUALIFIED.apply("format.date"));
       ThreadContext.setContextPrincipal(null);
       ThreadContext.setPrincipal(null);
       securityEngineStatic.close();
@@ -207,6 +209,27 @@ class UserTreeServiceEditOrganizationOrgPropertyTest {
                    "a property still in the posted list must survive");
       assertEquals("222", SreeEnv.getProperty(QUALIFIED.apply("max.user.count"), false, false),
                    "a property still in the posted list must survive");
+   }
+
+   // Bug #85238: an unusable value is refused, one already stored doesn't block the save
+   @Test
+   void unusableOrgPropertyValueIsRefusedOnlyWhenChanged() throws Exception {
+      SreeEnv.setProperty(QUALIFIED.apply("format.date"), "yyyy", false);
+      EditOrganizationPaneModel toSave = EditOrganizationPaneModel.builder()
+         .from(readAsSiteAdmin())
+         .oldName(TARGET_NAME)
+         .properties(List.of(PropertyModel.builder().name("format.date").value("foo").build()))
+         .build();
+
+      assertThrows(MessageException.class,
+                   () -> service.editOrganization(toSave, "Primary", currentPrincipal));
+      assertEquals("yyyy", SreeEnv.getProperty(QUALIFIED.apply("format.date"), false, false));
+
+      SreeEnv.setProperty(QUALIFIED.apply("format.date"), "foo", false);
+
+      service.editOrganization(toSave, "Primary", currentPrincipal);
+
+      assertEquals("foo", SreeEnv.getProperty(QUALIFIED.apply("format.date"), false, false));
    }
 
    private EditOrganizationPaneModel readAsSiteAdmin() {

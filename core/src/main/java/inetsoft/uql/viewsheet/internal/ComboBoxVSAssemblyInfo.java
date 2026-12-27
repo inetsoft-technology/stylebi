@@ -234,7 +234,9 @@ public class ComboBoxVSAssemblyInfo extends ListInputVSAssemblyInfo {
 
       String str = defaultValue == null || defaultValue.isEmpty() ? null :
          Tool.getPersistentDataString(defaultValue, getDataType());
-      autoSelectValue = str == null ? null : Tool.getData(getDataType(), str);
+      Object big = str == null ? null : getBigDoubleData(getDataType(), str);
+      autoSelectValue = big != null ? big :
+         str == null ? null : Tool.getData(getDataType(), str);
    }
 
    /**

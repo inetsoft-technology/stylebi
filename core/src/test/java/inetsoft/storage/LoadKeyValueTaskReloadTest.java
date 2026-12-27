@@ -17,17 +17,24 @@
  */
 package inetsoft.storage;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import inetsoft.sree.internal.cluster.*;
 import inetsoft.test.*;
 import inetsoft.uql.asset.internal.AssetFolder;
 import inetsoft.util.BlobIndexedStorage;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.io.FileNotFoundException;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.*;
@@ -192,6 +199,246 @@ class LoadKeyValueTaskReloadTest {
       assertEquals(List.of("updated"), events.get("k"), "events fired for a changed blob");
    }
 
+   /**
+    * Bug #85027: a refused reload calls neither initialize() nor validate(), so the engine gets no
+    * default values and a default value does not overwrite the value in the map.
+    */
+   @Test
+   void refusedReloadHasNoSideEffects() {
+      String id = "reload85027SideEffects";
+      DistributedMap<String, String> map = cluster.getReplicatedMap(MAP_PREFIX + id);
+      map.put("a", "custom");
+      DefaultingTask task = new DefaultingTask(id);
+
+      task.run();
+
+      assertEquals(Map.of("a", "custom"), new HashMap<>(map));
+      assertEquals(0, engine.size(id), "defaults written to the refused engine");
+      assertFalse(task.validated, "validate() called for a refused load");
+   }
+
+   /**
+    * Bug #85027: a refusal is sent to the cluster once, and logged by the storage manager. A load
+    * that is not refused sends nothing.
+    */
+   @Test
+   void refusedReloadNotifiesCluster() throws Exception {
+      String id = "reload85027Notify";
+      String normalId = "reload85027NotifyNormal";
+      engine.put(normalId, "a", "1");
+      DistributedMap<String, String> map = cluster.getReplicatedMap(MAP_PREFIX + id);
+      map.put("a", "1");
+      map.put("b", "2");
+      engine.put(id, "a", "1");
+      List<RefusedLoadMessage> messages = new ArrayList<>();
+      MessageListener listener = messageCollector(messages);
+      Logger logger = (Logger) LoggerFactory.getLogger(LoadKeyValueTask.class);
+      ListAppender<ILoggingEvent> log = new ListAppender<>();
+      log.start();
+      cluster.addMessageListener(listener);
+
+      try(KeyValueStorageManager manager = new KeyValueStorageManager(engine, cluster)) {
+         logger.addAppender(log);
+         new LoadKeyValueTask<String>(normalId).run();
+         assertEquals(List.of(), messages);
+
+         new LoadKeyValueTask<String>(id).run();
+      }
+      finally {
+         cluster.removeMessageListener(listener);
+         logger.detachAppender(log);
+      }
+
+      assertEquals(1, messages.size());
+      RefusedLoadMessage message = messages.get(0);
+      assertEquals(id, message.getStoreId());
+      assertEquals(cluster.getLocalMember(), message.getNode());
+      assertEquals(2, message.getMapSize());
+      assertEquals(1, message.getMissingCount());
+      assertEquals(1, message.getEngineSize());
+      assertTrue(log.list.stream().anyMatch(
+         e -> e.getLevel() == Level.WARN && e.getFormattedMessage().contains(id)));
+   }
+
+   /**
+    * Bug #85264: the same refusal of a store is reported once, even when every new storage
+    * instance loads it again, and again when the missing keys change.
+    */
+   @Test
+   void repeatedRefusalIsReportedOnce() {
+      String id = "reload85264Repeat";
+      DistributedMap<String, String> map = cluster.getReplicatedMap(MAP_PREFIX + id);
+      map.put("a", "1");
+      map.put("b", "2");
+      engine.put(id, "a", "1");
+      List<RefusedLoadMessage> messages = new ArrayList<>();
+      MessageListener listener = messageCollector(messages);
+      cluster.addMessageListener(listener);
+
+      try {
+         new LoadKeyValueTask<String>(id).run();
+         new LoadKeyValueTask<String>(id).run();
+         new LoadKeyValueTask<String>(id).run();
+         assertEquals(1, messages.size());
+
+         map.put("c", "3");
+         new LoadKeyValueTask<String>(id).run();
+         new LoadKeyValueTask<String>(id).run();
+         assertEquals(2, messages.size());
+         assertEquals(2, messages.get(1).getMissingCount());
+      }
+      finally {
+         cluster.removeMessageListener(listener);
+      }
+
+      assertEquals(Map.of("a", "1", "b", "2", "c", "3"), new HashMap<>(map));
+   }
+
+   /**
+    * Bug #85264: the storage manager logs a refusal reported by another node, but not the one
+    * the task already logged on its own node.
+    */
+   @Test
+   void managerLogsOnlyRefusalsOfOtherNodes() throws Exception {
+      String id = "reload85264Manager";
+      Logger logger = (Logger) LoggerFactory.getLogger(KeyValueStorageManager.class);
+      ListAppender<ILoggingEvent> log = new ListAppender<>();
+      log.start();
+
+      try(KeyValueStorageManager manager = new KeyValueStorageManager(engine, cluster)) {
+         logger.addAppender(log);
+         cluster.sendMessage(new RefusedLoadMessage(id, cluster.getLocalMember(), 2, 1, 1));
+         assertEquals(0, log.list.size(), "refusal of this node logged again");
+
+         cluster.sendMessage(new RefusedLoadMessage(id, "other-node", 2, 1, 1));
+      }
+      finally {
+         logger.detachAppender(log);
+      }
+
+      // the context's own manager listens too, so each manager logs it once
+      assertTrue(log.list.stream().anyMatch(
+         e -> e.getLevel() == Level.WARN && e.getFormattedMessage().contains("other-node")));
+   }
+
+   /**
+    * Bug #85027: a failure to notify the cluster does not fail the load.
+    */
+   @Test
+   void failedNotificationDoesNotFailRefusedLoad() {
+      String id = "reload85027NotifyFails";
+      DistributedMap<String, String> map = cluster.getReplicatedMap(MAP_PREFIX + id);
+      map.put("a", "1");
+      boolean[] sent = new boolean[1];
+      MessageListener listener = event -> {
+         if(event.getMessage() instanceof RefusedLoadMessage) {
+            sent[0] = true;
+            throw new IllegalStateException("unreachable member");
+         }
+      };
+      cluster.addMessageListener(listener);
+
+      try {
+         assertDoesNotThrow(() -> new LoadKeyValueTask<String>(id).run());
+      }
+      finally {
+         cluster.removeMessageListener(listener);
+      }
+
+      assertTrue(sent[0]);
+      assertEquals(Map.of("a", "1"), new HashMap<>(map));
+   }
+
+   /**
+    * Bug #85027: the folder roots that a blob store adds to its map without writing them to the
+    * engine do not make a later reload from an empty engine a refused one. A refused reload of the
+    * blob store leaves the cluster-wide last modified time unchanged.
+    */
+   @Test
+   void folderRootsAreNotAForeignEngine() throws Exception {
+      String id = "roots85027__indexedStorage";
+      DistributedMap<String, Blob<BlobIndexedStorage.Metadata>> map =
+         cluster.getReplicatedMap(MAP_PREFIX + id);
+      DistributedLong lastModified = cluster.getLong("inetsoft.storage.blob.ts." + id);
+      List<RefusedLoadMessage> messages = new ArrayList<>();
+      MessageListener listener = messageCollector(messages);
+      cluster.addMessageListener(listener);
+
+      try {
+         openBlobStorage(id);
+         assertEquals(4, map.size());
+         assertEquals(0, engine.size(id));
+         openBlobStorage(id);
+         assertEquals(4, map.size());
+         assertEquals(List.of(), messages, "reload of a map holding the folder roots refused");
+
+         map.put("file", blob("file", "d1", 10L, Instant.parse("2026-01-01T00:00:00Z")));
+         lastModified.set(42L);
+         openBlobStorage(id);
+      }
+      finally {
+         cluster.removeMessageListener(listener);
+      }
+
+      assertEquals(1, messages.size());
+      assertEquals(1, messages.get(0).getMissingCount());
+      assertEquals(5, map.size());
+      assertEquals(42L, lastModified.get());
+   }
+
+   /**
+    * Bug #85027: renaming a blob that the engine does not have fails without removing the map
+    * entry.
+    */
+   @Test
+   void renameOfBlobMissingFromEngineKeepsMapEntry() throws Exception {
+      String id = "rename85027";
+      DistributedMap<String, Blob<BlobIndexedStorage.Metadata>> map =
+         cluster.getReplicatedMap(MAP_PREFIX + id);
+
+      try(KeyValueStorageManager manager = new KeyValueStorageManager(engine, cluster);
+          BlobStorage<BlobIndexedStorage.Metadata> storage =
+             BlobStorage.createBlobStorage(id, true, blobCache, manager, cluster))
+      {
+         Instant time = Instant.parse("2026-01-01T00:00:00Z");
+         map.put("file", blob("file", "d1", 10L, time));
+         map.put("folder", blob("folder", null, 0L, time));
+
+         FileNotFoundException e = assertThrows(
+            FileNotFoundException.class, () -> storage.rename("file", "file2"));
+         assertTrue(e.getMessage().contains("not in the key-value engine"), e.getMessage());
+         assertThrows(FileNotFoundException.class, () -> storage.rename("folder", "folder2"));
+         e = assertThrows(FileNotFoundException.class, () -> storage.copy("file", "file3"));
+         assertTrue(e.getMessage().contains("not in the key-value engine"), e.getMessage());
+
+         // a path the map does not have either keeps the plain message
+         e = assertThrows(FileNotFoundException.class, () -> storage.rename("none", "none2"));
+         assertEquals("none", e.getMessage());
+      }
+
+      assertEquals(Set.of("file", "folder"), new HashSet<>(map.keySet()));
+   }
+
+   @BeforeEach
+   void resetRefusals() {
+      LoadKeyValueTask.resetRefusals();
+   }
+
+   private void openBlobStorage(String id) throws Exception {
+      try(KeyValueStorageManager manager = new KeyValueStorageManager(engine, cluster)) {
+         BlobStorage.<BlobIndexedStorage.Metadata>createBlobStorage(
+            id, true, blobCache, manager, cluster).close();
+      }
+   }
+
+   private static MessageListener messageCollector(List<RefusedLoadMessage> messages) {
+      return event -> {
+         if(event.getMessage() instanceof RefusedLoadMessage message) {
+            messages.add(message);
+         }
+      };
+   }
+
    private static Blob<BlobIndexedStorage.Metadata> blob(String path, String digest, long length,
                                                          Instant lastModified)
    {
@@ -201,6 +448,25 @@ class LoadKeyValueTaskReloadTest {
       metadata.setIdentifier(path);
       metadata.setFolder(new AssetFolder());
       return new Blob<>(path, digest, length, lastModified, metadata);
+   }
+
+   private static final class DefaultingTask extends LoadKeyValueTask<String> {
+      DefaultingTask(String id) {
+         super(id);
+      }
+
+      @Override
+      protected Class<String> initialize(Map<String, String> map) {
+         map.put("a", "default");
+         return String.class;
+      }
+
+      @Override
+      protected void validate(Map<String, String> map) {
+         validated = true;
+      }
+
+      private boolean validated;
    }
 
    private static final class EventCounter implements MapChangeListener<String, Object> {

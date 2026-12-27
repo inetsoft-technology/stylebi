@@ -58,24 +58,6 @@ ws-details-pane {
   max-width: 700px;
 }
 
-.message-indicator {
-  position: absolute;
-  left: 5px;
-  right: 15px;
-  top: 5px;
-  bottom: 35px;
-  background: var(--inet-overlay-subtle-bg-color);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--inet-text-muted-color);
-  font-size: 1.5rem;
-  border: 1px solid var(--inet-default-border-color);
-  border-radius: var(--inet-radius-lg);
-  z-index: 4;
-  flex-direction: column;
-}
-
 .ws-pane-main {
   height: calc(100% - 38px);
 }

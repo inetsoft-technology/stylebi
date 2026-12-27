@@ -115,6 +115,12 @@ export class ActionsContextmenuComponent implements OnDestroy {
    }
 
    onClick(action: any) {
+      // disable-link only blocks the pointer, a click from a script or assistive
+      // technology still gets here
+      if(!action.enabled()) {
+         return;
+      }
+
       action.action(this.sourceEvent);
       this.onClose.emit();
    }

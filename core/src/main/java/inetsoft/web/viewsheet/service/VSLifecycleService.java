@@ -147,7 +147,7 @@ public class VSLifecycleService {
          if(id != null && !id.isEmpty()) {
             openReturnedViewsheet(
                id, principal, linkUri, event, commandDispatcher, runtimeViewsheetRef,
-               runtimeViewsheetManager);
+               runtimeViewsheetManager, followMark);
             return id;
          }
 
@@ -359,7 +359,8 @@ public class VSLifecycleService {
    private void openReturnedViewsheet(String rid, Principal principal, String linkUri,
                                       OpenViewsheetEvent event, CommandDispatcher dispatcher,
                                       RuntimeViewsheetRef runtimeViewsheetRef,
-                                      RuntimeViewsheetManager runtimeViewsheetManager)
+                                      RuntimeViewsheetManager runtimeViewsheetManager,
+                                      String followMark)
       throws Exception
    {
       runtimeViewsheetRef.setRuntimeId(rid);
@@ -368,7 +369,7 @@ public class VSLifecycleService {
          runtimeViewsheetManager.sheetOpened(principal, rid);
       }
 
-      serviceProxy.openReturnedViewsheet(rid, principal, linkUri, event, dispatcher);
+      serviceProxy.openReturnedViewsheet(rid, principal, linkUri, event, dispatcher, followMark);
    }
 
    private void applyViewsheetQuota(AssetEntry entry, Principal user, RuntimeViewsheetManager runtimeViewsheetManager) {

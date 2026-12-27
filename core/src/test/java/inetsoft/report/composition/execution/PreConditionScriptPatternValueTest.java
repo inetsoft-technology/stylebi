@@ -271,8 +271,8 @@ class PreConditionScriptPatternValueTest {
       SreeEnv.setProperty(PoolConfig.ENABLED, pool + "");
       assertEquals(List.of(2), keys(pre("ival", XCondition.EQUAL_TO, false, js("2"))));
       assertEquals(List.of(2), keys(pre("ival", XCondition.EQUAL_TO, false, js("'2'"))));
-      // narrowed to 2 in sql and in memory alike (the refute, finding 6)
-      assertEquals(List.of(2), keys(pre("ival", XCondition.EQUAL_TO, false, js("2.5"))));
+      // a fraction is not narrowed to 2, in sql or in memory (Bug #84665)
+      assertEquals(List.of(), keys(pre("ival", XCondition.EQUAL_TO, false, js("2.5"))));
       assertEquals(List.of(2, 4), keys(pre("ival", XCondition.ONE_OF, false, js("[2, 21]"))));
       assertEquals(List.of(2, 4), keys(pre("ival", XCondition.BETWEEN, false, js("2"),
                                            js("21"))), String.valueOf(SENT));

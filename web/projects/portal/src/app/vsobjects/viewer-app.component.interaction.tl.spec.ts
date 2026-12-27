@@ -643,11 +643,69 @@ describe("ViewerAppComponent — mobileToolbarVisible", () => {
    it("should be true when touchDevice=true, selectedActions is set, and no pop/dataTip overlay", async () => {
       const { comp } = await renderComponent();
       comp.touchDevice = true;
-      comp.selectedActions = {} as any;
+      comp.selectedActions = { toolbarActions: [{ visible: true }], menuActions: [] } as any;
       comp.selectedPopComponent = null;
       comp.selectedDataTipView = null;
 
       expect(comp.mobileToolbarVisible).toBe(true);
+   });
+
+   it("should be true when the selected component has only menu actions", async () => {
+      const { comp } = await renderComponent();
+      comp.touchDevice = true;
+      comp.selectedActions = { toolbarActions: [], menuActions: [{ visible: true }] } as any;
+      comp.selectedPopComponent = null;
+      comp.selectedDataTipView = null;
+
+      expect(comp.mobileToolbarVisible).toBe(true);
+   });
+
+   it("should keep the viewer toolbar when the selected component has nothing to offer", async () => {
+      const { comp } = await renderComponent();
+      comp.touchDevice = true;
+      comp.selectedActions =
+         { toolbarActions: [{ visible: false }], menuActions: [{ visible: false }] } as any;
+      comp.selectedPopComponent = null;
+      comp.selectedDataTipView = null;
+
+      expect(comp.mobileToolbarVisible).toBe(false);
+   });
+});
+
+// The "..." of the page actions on a phone: keyboard order must follow the drawn order
+describe("ViewerAppComponent — mobile overflow button", () => {
+   async function renderPhone(modern: boolean) {
+      const { comp, fixture } = await renderComponent({ preview: true });
+      comp.mobileDevice = true;
+      comp.modernVisualization = modern;
+      comp.setMobileToolbarActions();
+      fixture.detectChanges();
+      const buttons = Array.from<HTMLButtonElement>(
+         fixture.nativeElement.querySelectorAll(".viewer-toolbar button"));
+      const more = buttons.find(b => !!b.querySelector(".menu-horizontal-icon"));
+      // the list onKeyDown() walks
+      const keyboardOrder = comp.toolbarButtons.toArray()
+         .map(b => (b as any).element.nativeElement as HTMLButtonElement);
+
+      return { buttons, more, keyboardOrder };
+   }
+
+   it("modern: draws it just before Close, and Tabs to it in that place", async () => {
+      const { buttons, more, keyboardOrder } = await renderPhone(true);
+
+      expect(more).toBeTruthy();
+      expect(buttons.indexOf(more!)).toBe(buttons.length - 2);
+      expect(keyboardOrder).toContain(more);
+      expect(keyboardOrder).toEqual(buttons.filter(b => keyboardOrder.includes(b)));
+   });
+
+   it("classic: keeps it before Bookmarks and out of the toolbar's Tab sequence", async () => {
+      const { buttons, more, keyboardOrder } = await renderPhone(false);
+      const bookmark = buttons.find(b => !!b.querySelector(".bookmark-icon"));
+
+      expect(more).toBeTruthy();
+      expect(buttons.indexOf(more!)).toBeLessThan(buttons.indexOf(bookmark!));
+      expect(keyboardOrder).not.toContain(more);
    });
 });
 
@@ -915,6 +973,30 @@ describe("ViewerAppComponent — bookmarksVisible()", () => {
 // ---------------------------------------------------------------------------
 
 describe("ViewerAppComponent — changeMaxMode()", () => {
+   it("phone: leaving the enlarged view deselects, so the dashboard toolbar is back", async () => {
+      const { comp } = await renderComponent();
+      comp.mobileDevice = true;
+      comp.changeMaxMode({ assembly: "Table1", maxMode: true });
+      comp.selectedActions = {} as any;
+      comp.selectedAssemblies = [0];
+
+      comp.changeMaxMode({ assembly: "Table1", maxMode: false });
+
+      expect(comp.selectedActions).toBeNull();
+      expect(comp.selectedAssemblies).toBeNull();
+   });
+
+   it("desktop: leaving the enlarged view keeps the selection", async () => {
+      const { comp } = await renderComponent();
+      comp.mobileDevice = false;
+      comp.changeMaxMode({ assembly: "Table1", maxMode: true });
+      comp.selectedAssemblies = [0];
+
+      comp.changeMaxMode({ assembly: "Table1", maxMode: false });
+
+      expect(comp.selectedAssemblies).toEqual([0]);
+   });
+
    it("should set maxMode on the component", async () => {
       const { comp } = await renderComponent();
 
@@ -1478,6 +1560,21 @@ describe("ViewerAppComponent — mobile fit-width start", () => {
 
       expect(comp.fitMode).toBe("width");
       expect(comp.scale).toBeCloseTo(0.4);
+   });
+
+   it("never rounds the fitted scale up past the screen width", async () => {
+      const { comp } = await renderComponent();
+      phone(comp, 375);
+      // 375 / 1740 = 0.2155: rounding to 0.22 would make the content 383px wide on a 375px screen
+      comp.viewerRoot = {nativeElement: {clientWidth: 375, clientHeight: 700}};
+      (comp as any).vsObjects = [{visible: true, objectFormat: {top: 0, left: 0, width: 1740, height: 600}}];
+
+      (comp as any).updateAutoFit();
+      (comp as any).calculateAllAssemblyBounds();
+
+      expect(comp.fitMode).toBe("width");
+      expect(comp.scale).toBe(0.21);
+      expect(comp.scale * 1740).toBeLessThanOrEqual(375);
    });
 
    it("does not enlarge a dashboard that already fits the screen width", async () => {

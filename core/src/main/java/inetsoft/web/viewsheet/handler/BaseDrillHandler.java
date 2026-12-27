@@ -35,22 +35,34 @@ public abstract class BaseDrillHandler<T extends DrillFilterVSAssembly, R extend
    implements DrillHandler<T, R>
 {
    /**
-    * Remove drill filter from all DrillFilterVSAssemblys of viewsheet.
+    * Remove the latest drill filter of the fields from all DrillFilterVSAssemblys of viewsheet.
     *    this is required, drill filter up and down may not be on the same assembly.
-    * @param fieldRef field ref
+    * @param fieldRefs field refs of the selection that is drilled up
     * @param vs viewsheet
     */
-   public void removeDrillFilter(final VSDimensionRef fieldRef, Viewsheet vs) {
+   public void removeDrillFilter(final List<VSDimensionRef> fieldRefs, Viewsheet vs) {
       Arrays.stream(vs.getAssemblies())
          .filter(assembly -> assembly instanceof DrillFilterVSAssembly
             && ((DrillFilterVSAssembly) assembly).hasDrillFilter()
             && assembly instanceof DataVSAssembly) // for get ColumnSelection
          .map(assembly -> ((DrillFilterVSAssembly) assembly))
          .forEach(assembly -> {
-            boolean self = containsSelfFilter(assembly, fieldRef.getFullName()) ||
-               // handle drill on named group (42831)
-               containsSelfFilter(assembly, fieldRef.getName());
-            removeDrillFilter(fieldRef, assembly, self, false);
+            // find the filters of all the fields before any is removed, so that removing one
+            // doesn't change which filter is found for another (bug #84131)
+            Set<String> names = new LinkedHashSet<>();
+
+            for(VSDimensionRef fieldRef : fieldRefs) {
+               boolean self = containsSelfFilter(assembly, fieldRef.getFullName()) ||
+                  // handle drill on named group (42831)
+                  containsSelfFilter(assembly, fieldRef.getName());
+               String name = findDrillFilterName(fieldRef, assembly, self);
+
+               if(name != null) {
+                  names.add(name);
+               }
+            }
+
+            assembly.getDrillFilterInfo().removeLatestConditions(names);
          });
    }
 
@@ -68,45 +80,12 @@ public abstract class BaseDrillHandler<T extends DrillFilterVSAssembly, R extend
          return;
       }
 
-      VSDimensionRef fieldRef = (VSDimensionRef) dataRef;
-      VSDimensionRef parentRef = VSUtil.getLastDrillLevelRef(fieldRef, assembly.getXCube());
-      GroupRef groupRef = !removeSelf && parentRef != null ? parentRef.createGroupRef(null)
-         : fieldRef.createGroupRef(null);
+      String name = findDrillFilterName((VSDimensionRef) dataRef, assembly, removeSelf);
 
-      if(groupRef == null) {
-         return;
-      }
-
-      DataRef ref = groupRef.getDataRef();
-
-      if(ref != null) {
-         String name = CrosstabTree.getDrillFilterName((VSDimensionRef) dataRef,
-                                                       assembly.getXCube(), false);
-
-         // drill up from city could be at one of cases: state->city->city.self or state->city
-         if(assembly.getDrillFilterConditionList(name) == null && name.endsWith(".self")) {
-            name = name.substring(0, name.length() - 5);
-         }
-         else if(!name.endsWith(".self")) {
-            // if drill up from a dimension, make sure the next level condition on self is cleared.
-            // this is only necessary if the hierarchy has changed after a drill down. (43671)
-            if(assembly.getDrillFilterConditionList(name + ".self") != null) {
-               name = name + ".self";
-            }
-
-            // in process action, we don't insert next level dimension if it already exists.
-            // for example, a chart has both year and quarter, drill down on year would
-            // place the condition on quarter, drill up from year should remove the
-            // condition on quarter instead of year. (43710)
-            VSDimensionRef next = (VSDimensionRef) dataRef;
-
-            while(assembly.getDrillFilterConditionList(name) == null && !name.endsWith(".self")) {
-               next = VSUtil.getNextLevelRef(next, assembly.getXCube(), true);
-               name = next != null ? NamedRangeRef.getBaseName(next.getFullName()) : name + ".self";
-            }
-         }
-
+      if(name != null) {
          assembly.setDrillFilterConditionList(name, null);
+         VSDimensionRef parentRef =
+            VSUtil.getLastDrillLevelRef((VSDimensionRef) dataRef, assembly.getXCube());
 
          // for multiple level drill down (year -> quarter -> month), when removing month, all
          // parent conditions should be removed. (42857)
@@ -114,6 +93,49 @@ public abstract class BaseDrillHandler<T extends DrillFilterVSAssembly, R extend
             removeDrillFilter(parentRef, assembly, removeSelf, true);
          }
       }
+   }
+
+   /**
+    * Find the name of the drill filter to remove for a drill up from a field.
+    * @return the name, or null if there is nothing to remove for the field
+    */
+   private String findDrillFilterName(VSDimensionRef fieldRef, DrillFilterVSAssembly assembly,
+                                      boolean removeSelf)
+   {
+      VSDimensionRef parentRef = VSUtil.getLastDrillLevelRef(fieldRef, assembly.getXCube());
+      GroupRef groupRef = !removeSelf && parentRef != null ? parentRef.createGroupRef(null)
+         : fieldRef.createGroupRef(null);
+
+      if(groupRef == null || groupRef.getDataRef() == null) {
+         return null;
+      }
+
+      String name = CrosstabTree.getDrillFilterName(fieldRef, assembly.getXCube(), false);
+
+      // drill up from city could be at one of cases: state->city->city.self or state->city
+      if(assembly.getDrillFilterConditionList(name) == null && name.endsWith(".self")) {
+         name = name.substring(0, name.length() - 5);
+      }
+      else if(!name.endsWith(".self")) {
+         // if drill up from a dimension, make sure the next level condition on self is cleared.
+         // this is only necessary if the hierarchy has changed after a drill down. (43671)
+         if(assembly.getDrillFilterConditionList(name + ".self") != null) {
+            name = name + ".self";
+         }
+
+         // in process action, we don't insert next level dimension if it already exists.
+         // for example, a chart has both year and quarter, drill down on year would
+         // place the condition on quarter, drill up from year should remove the
+         // condition on quarter instead of year. (43710)
+         VSDimensionRef next = fieldRef;
+
+         while(assembly.getDrillFilterConditionList(name) == null && !name.endsWith(".self")) {
+            next = VSUtil.getNextLevelRef(next, assembly.getXCube(), true);
+            name = next != null ? NamedRangeRef.getBaseName(next.getFullName()) : name + ".self";
+         }
+      }
+
+      return name;
    }
 
    /**
