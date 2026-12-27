@@ -1414,6 +1414,15 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
       int colCount = lens.getColCount();
       double[] colWidths = new double[colCount];
       double cardW = tinfo.getLayoutSize() != null ? tinfo.getLayoutSize().width :  tinfo.getPixelSize().width;
+      // an enlarged view narrower than the design (a phone): fill that, or the stretched last
+      // column, and its right-aligned values, end off the screen
+      Dimension maxSize = tinfo.getMaxSize();
+      boolean narrowMax = maxSize != null && maxSize.width < cardW;
+
+      if(narrowMax) {
+         cardW = maxSize.width;
+      }
+
       double totalW = inset ? getContentWidth(cardW, tinfo.getPadding()) : cardW;
       double insetW = cardW - totalW;
 
@@ -1446,7 +1455,8 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
             width = totalW;
          }
          else if(noWidth) {
-            if(noWidth && i == colCount - 1 && i < lens.getColumnWidths().length &&
+            // the lens filled its last column to the design width, so not when narrower than it
+            if(noWidth && !narrowMax && i == colCount - 1 && i < lens.getColumnWidths().length &&
                lens.getColumnWidths()[i] > 0 && !Double.isNaN(lens.getColumnWidths()[i]))
             {
                // the lens fills its last column to the card; take back what it put in the inset

@@ -83,6 +83,33 @@ class BaseTableColWidthsInsetTest {
    }
 
    @Test
+   void lastColumnFillsAnEnlargedViewNarrowerThanTheDesign() {
+      TableVSAssembly table = createTable(new Insets(0, 0, 0, 0), 100, 100, Double.NaN);
+      ((TableVSAssemblyInfo) table.getVSAssemblyInfo()).setMaxSize(new Dimension(350, 600));
+
+      assertArrayEquals(new double[] { 100, 100, 150 },
+                        BaseTableService.getColWidths(table, createLens(table)));
+   }
+
+   @Test
+   void aNarrowEnlargedViewNeverTakesTheLastColumnUnderTheDefault() {
+      TableVSAssembly table = createTable(new Insets(0, 0, 0, 0), 150, 130, Double.NaN);
+      ((TableVSAssemblyInfo) table.getVSAssemblyInfo()).setMaxSize(new Dimension(300, 600));
+
+      assertArrayEquals(new double[] { 150, 130, 100 },
+                        BaseTableService.getColWidths(table, createLens(table)));
+   }
+
+   @Test
+   void aWiderEnlargedViewKeepsTheDesignFill() {
+      TableVSAssembly table = createTable(new Insets(0, 0, 0, 0), 100, 100, 100);
+      ((TableVSAssemblyInfo) table.getVSAssemblyInfo()).setMaxSize(new Dimension(1200, 800));
+
+      assertArrayEquals(new double[] { 100, 100, 200 },
+                        BaseTableService.getColWidths(table, createLens(table)));
+   }
+
+   @Test
    void cardWidthsIgnoreTheInset() {
       TableVSAssembly table = createTable(new Insets(16, 16, 16, 16), 100, 100, 100);
 
