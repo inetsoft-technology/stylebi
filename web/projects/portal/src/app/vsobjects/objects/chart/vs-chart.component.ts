@@ -872,7 +872,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
       const box = GuiTool.getChartMaxBox(
          GuiTool.getMaxModeSize(this.container), this.model.originalWidth,
-         this.model.originalHeight, this.getMaxBoxReserve());
+         this.model.originalHeight, this.getMaxBoxReserve(), this.mobileDevice);
       // the offset of the box on screen is kept until a model of the new size arrives
       box.applied = this.model.maxBox?.applied;
       box.tileSize = this.model.maxBox?.tileSize;

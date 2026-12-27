@@ -377,12 +377,16 @@ export class GuiTool {
     * @param reserve        what the chart takes from its box for the border (width) and for
     *                       the border and the title (height); the content area left must be
     *                       at least 1 px in each direction.
+    * @param keepHeight     on a phone: a chart wider than the screen would be shrunk to a strip by
+    *                       its shape, so it is not made shorter than authored, as far as the pane
+    *                       allows. It scrolls sideways for what does not fit.
     * @return the box and its offset from the viewer canvas origin; the pane-filling box at the
     *         top-left (what getChartMaxModeSize gives) if the original size is missing, zero or
     *         negative, or the content area would be under 1 px.
     */
    static getChartMaxBox(pane: Dimension, originalWidth: number, originalHeight: number,
-                         reserve: {width: number, height: number} = {width: 0, height: 0}): ChartMaxBox
+                         reserve: {width: number, height: number} = {width: 0, height: 0},
+                         keepHeight: boolean = false): ChartMaxBox
    {
       const aw = pane.width - GuiTool.CHART_MAX_MODE_RESERVE;
       const ah = pane.height - GuiTool.CHART_MAX_MODE_RESERVE;
@@ -401,6 +405,10 @@ export class GuiTool {
       if(aw * originalHeight <= ah * originalWidth) {
          width = Math.floor(aw);
          height = Math.floor(aw * originalHeight / originalWidth);
+
+         if(keepHeight) {
+            height = Math.max(height, Math.floor(Math.min(originalHeight, ah)));
+         }
       }
       else {
          height = Math.floor(ah);

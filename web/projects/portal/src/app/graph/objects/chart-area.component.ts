@@ -1854,6 +1854,25 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    }
 
    /**
+    * Where a phone's view is in the plot, in percent of each direction it can be swiped, or null
+    * where all of it shows. Drawn as a thin line in place of the scrollbars, which lie over the data.
+    */
+   get swipePosition(): {x: {start: number, size: number}, y: {start: number, size: number}} {
+      if(!this.mobileDevice) {
+         return {x: null, y: null};
+      }
+
+      const max = this.maxScroll;
+      const along = (scrolled: number, most: number, shown: number) => most <= 0 ? null :
+         {start: scrolled / (most + shown) * 100, size: shown / (most + shown) * 100};
+
+      return {
+         x: along(this.scrollLeft, max.x, this.plotRegion.width),
+         y: along(this.scrollTop, max.y, this.plotRegion.height)
+      };
+   }
+
+   /**
     * On a phone a selected or enlarged chart scrolls under one finger, as a table does. A map in
     * pan mode is dragged by the plot itself.
     */

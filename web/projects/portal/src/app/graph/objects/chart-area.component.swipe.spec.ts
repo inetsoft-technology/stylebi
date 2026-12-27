@@ -49,6 +49,17 @@ describe("ChartArea one finger swipe on a phone", () => {
       expect(comp.scrollLeft).toBe(300);
    });
 
+   it("shows the position along the direction that scrolls, on a phone only", () => {
+      const comp = setup(true);
+      comp.scrollLeft = 150;
+
+      expect(comp.swipePosition.x).toEqual({start: 30, size: 40});
+      expect(comp.swipePosition.y).toBeNull();
+
+      comp.mobileDevice = false;
+      expect(comp.swipePosition.x).toBeNull();
+   });
+
    it("leaves the page to scroll where the chart has nothing to show, or is not selected", () => {
       const comp = setup(true);
 
