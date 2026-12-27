@@ -1695,13 +1695,20 @@ wizard-binding-tree .bg-node-selected {
 .viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon + i.sort-button.vs-header-cell-button-sort {
   border-left: 1px solid color-mix(in srgb, currentColor 30%, transparent);
 }
-/* the drill chip takes only the colour: its +/- is drawn as a background image, which the shorthand would erase. A tap leaves the hover on. */
-.viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon:hover {
-  background-color: color-mix(in srgb, currentColor 14%, transparent); filter: none;
+/* only with a pointer that can hover: a tap would leave the fill on. The drill chip takes only the colour: its +/- is drawn as a background image, which the shorthand would erase. */
+@media (hover: hover) {
+  .viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon:hover {
+    background-color: color-mix(in srgb, currentColor 14%, transparent); filter: none;
+  }
+  .viz-modern vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort:hover {
+    background: color-mix(in srgb, currentColor 14%, transparent); filter: none;
+  }
 }
-.viz-modern vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort:hover {
-  background: color-mix(in srgb, currentColor 14%, transparent); filter: none;
-}
+/* each segment is rounded where the capsule is, so its focus ring follows the pill instead of being cut off by it */
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon { border-radius: var(--inet-radius-pill) 0 0 var(--inet-radius-pill); }
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort { border-radius: 0 var(--inet-radius-pill) var(--inet-radius-pill) 0; }
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon:only-child,
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort:only-child { border-radius: var(--inet-radius-pill); }
 /* ---- CAPSULE ROOM (#84548): a crosstab header with a drill chip keeps room for the capsule, so the label is cut with an
    ellipsis before it instead of running under it. The cell sets --capsule-room-rest (kept at rest: 28px for the chip, 50px for chip + sort arrow in
    a column of 100px or more; 2px below that, where the capsule shows only on hover) and --capsule-room-hover (the full room). Sort-only headers keep
