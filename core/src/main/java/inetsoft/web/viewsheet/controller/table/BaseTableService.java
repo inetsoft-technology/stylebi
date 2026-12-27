@@ -498,7 +498,7 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
 
    /**
     * Whether a mobile device (phone or tablet, as the client reported when it opened the
-    * dashboard) is showing an object enlarged. Table rows then take the touch heights.
+    * dashboard) is showing an object enlarged. Table rows are then at least the touch heights.
     */
    public static boolean isMobileMax(RuntimeViewsheet rvs) {
       Viewsheet vs = rvs == null ? null : rvs.getViewsheet();
@@ -580,15 +580,16 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
          }
       }
 
-      // enlarged on a mobile device: the touch heights, the same ones the lens rows were given
+      // enlarged on a mobile device: at least the touch heights, as the lens rows were given
       if(mobileMax) {
          if(dataRowHeight > 0) {
-            dataRowHeight = VSDensityDefaults.MOBILE_MAX_ROW_HEIGHT;
+            dataRowHeight = Math.max(dataRowHeight, VSDensityDefaults.MOBILE_MAX_ROW_HEIGHT);
          }
 
          for(int i = 0; i < headerRowHeights.length; i++) {
             if(headerRowHeights[i] > 0) {
-               headerRowHeights[i] = VSDensityDefaults.MOBILE_MAX_HEADER_ROW_HEIGHT;
+               headerRowHeights[i] = Math.max(headerRowHeights[i],
+                  VSDensityDefaults.MOBILE_MAX_HEADER_ROW_HEIGHT);
             }
          }
       }
@@ -1380,7 +1381,7 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
          }
 
          if(dataRowHeight > 0 && isMobileMax(rvs)) {
-            dataRowHeight = VSDensityDefaults.MOBILE_MAX_ROW_HEIGHT;
+            dataRowHeight = Math.max(dataRowHeight, VSDensityDefaults.MOBILE_MAX_ROW_HEIGHT);
          }
 
          model.setDataRowHeight(dataRowHeight);
