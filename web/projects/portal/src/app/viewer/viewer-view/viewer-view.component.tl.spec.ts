@@ -508,15 +508,16 @@ describe("ViewerViewComponent — onToolbarVisibleChange()", () => {
       expect(comp.drillTabsTopPx).toBeNull();
    });
 
-   it("T42 should set drillTabsTopPx to 66px on a mobile device", async () => {
+   it("T42 should set drillTabsTopPx to the phone toolbar height (66px unless the modern look sets 52px) on a mobile device", async () => {
       // isMobile is read once, when the component is built
       const mobile = vi.spyOn(GuiTool, "isMobileDevice").mockReturnValue(true);
 
       try {
          const { comp } = await renderComponent({ drillTabsTopValue: true });
          comp.onToolbarVisibleChange(true);
-         expect(comp.drillTabsTopPx).toBe(`${ViewConstants.TOOLBAR_HEIGHT_MOBILE_PX}px`);
-         expect(comp.drillTabsTopPx).toBe("66px");
+         expect(comp.drillTabsTopPx)
+            .toBe(`var(--inet-viewer-toolbar-height-mobile, ${ViewConstants.TOOLBAR_HEIGHT_MOBILE_PX}px)`);
+         expect(comp.drillTabsTopPx).toBe("var(--inet-viewer-toolbar-height-mobile, 66px)");
       }
       finally {
          mobile.mockRestore();
