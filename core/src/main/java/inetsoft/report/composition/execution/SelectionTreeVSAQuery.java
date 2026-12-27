@@ -140,6 +140,10 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
       int[] refCols = Arrays.stream(refs)
                             .mapToInt(ref -> Util.findColumn(columnIndexMap, ref))
                             .toArray();
+      // saved strings that differ only in case from the items (an MV folds the case variants)
+      final Set<String> foldedRoot = getFoldedSelections(data, refCols[0], sset);
+      final List<Set<String>> foldedPaths = allSelPathsList.stream()
+         .map(SelectionTreeVSAQuery::getFoldedStrings).collect(Collectors.toList());
       boolean findSelectedRoot = false;
       boolean rootSingle = sinfo.isSingleSelectionLevel(0);
       boolean emptySelection = true;
@@ -276,10 +280,13 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
             lpath[lpath.length - 1] = legacyValue;
             final String legacySelpath = Tool.arrayToString(lpath, "/", true);
             final boolean legacyDiffers = !Tool.equals(legacySelpath, selpath);
-            final boolean nodeSelected = refIdx == 0 && sset.contains(obj) ||
+            final boolean nodeSelected =
+               refIdx == 0 && (sset.contains(obj) || containsFolded(foldedRoot, obj)) ||
                refIdx > 0 && (allSelPathsList.stream()
                   .anyMatch((selPaths) -> selPaths.contains(selpath) || selPaths.contains(nodes0) ||
-                            legacyDiffers && selPaths.contains(legacySelpath)));
+                            legacyDiffers && selPaths.contains(legacySelpath)) ||
+                  foldedPaths.stream().anyMatch((folded) -> containsFolded(folded, selpath) ||
+                     legacyDiffers && containsFolded(folded, legacySelpath)));
 
             if(nodeSelected && (refIdx == 0 && (!rootSingle || !findSelectedRoot) ||
                refIdx != 0 && ancestorsSingleLevelSelected(sinfo, refIdx, pstates)))
@@ -312,7 +319,9 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
                Tool.arrayToString(lppaths, "/", true) + "/CHILD_SELECTION_EXISTS";
             final boolean siblingSelected = allSelPathsList.stream()
                .anyMatch((selPaths) -> selPaths.contains(ppath) ||
-                         !ppath.equals(legacyPpath) && selPaths.contains(legacyPpath));
+                         !ppath.equals(legacyPpath) && selPaths.contains(legacyPpath)) ||
+               foldedPaths.stream().anyMatch((folded) -> containsFolded(folded, ppath) ||
+                  !ppath.equals(legacyPpath) && containsFolded(folded, legacyPpath));
 
             // if parent is included and this item is not included, this
             // item should be shown as included (feature1301061387546)

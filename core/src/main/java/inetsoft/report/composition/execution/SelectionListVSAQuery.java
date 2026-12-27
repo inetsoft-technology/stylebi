@@ -174,7 +174,7 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
       boolean findSelected = false;
       // a saved selection whose spelling differs only in case from the list item (an MV folds the
       // case variants into one item) selects that item when strings compare case insensitively
-      Set<String> foldedSelections = getFoldedSelections(data, sset);
+      Set<String> foldedSelections = getFoldedSelections(data, 0, sset);
       Set<String> timeValues = new HashSet<>();
       // the value types (number, date, boolean, other) found in the column
       int valueTypes = 0;
@@ -236,9 +236,7 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
                mvalue, assembly.getFormatInfo(), 0, locale));
          }
 
-         if((!findSelected || !single) && (sset.contains(obj) ||
-            !foldedSelections.isEmpty() && obj instanceof String &&
-            foldedSelections.contains(((String) obj).toLowerCase(Locale.ROOT))))
+         if((!findSelected || !single) && (sset.contains(obj) || containsFolded(foldedSelections, obj)))
          {
             state = state | SelectionValue.STATE_SELECTED;
             findSelected = true;
@@ -258,7 +256,15 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
             state = state | SelectionValue.STATE_EXCLUDED;
 
             if((state & SelectionValue.STATE_SELECTED) == SelectionValue.STATE_SELECTED) {
-               appliedSelectionValuesList.forEach((v) -> v.remove(obj));
+               appliedSelectionValuesList.forEach((v) -> {
+                  v.remove(obj);
+
+                  // also the saved spellings of a folded match
+                  if(containsFolded(foldedSelections, obj)) {
+                     v.removeIf((o) -> o instanceof String &&
+                        Tool.compare(o, obj, false, false) == 0);
+                  }
+               });
             }
          }
 
@@ -350,40 +356,6 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
             sval.setState(state);
          }
       }
-   }
-
-   /**
-    * Get the lower case form of the selected strings that no list item spells exactly, when
-    * strings compare case insensitively. Such a selection can only be matched by a case variant.
-    */
-   private static Set<String> getFoldedSelections(XTable data, Set<Object> sset) {
-      if(Tool.isCaseSensitive() || sset.isEmpty()) {
-         return Collections.emptySet();
-      }
-
-      Set<String> orphans = new HashSet<>();
-
-      for(Object val : sset) {
-         if(val instanceof String) {
-            orphans.add((String) val);
-         }
-      }
-
-      for(int r = 1; !orphans.isEmpty() && data.moreRows(r); r++) {
-         Object obj = data.getObject(r, 0);
-
-         if(obj instanceof String) {
-            orphans.remove(obj);
-         }
-      }
-
-      Set<String> result = new HashSet<>();
-
-      for(String val : orphans) {
-         result.add(val.toLowerCase(Locale.ROOT));
-      }
-
-      return result;
    }
 
    /**
