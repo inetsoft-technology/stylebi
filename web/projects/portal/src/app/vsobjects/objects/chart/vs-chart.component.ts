@@ -985,7 +985,18 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       }, ms);
    }
 
+   /**
+    * A tap selects a data point easily and unnoticed on a phone, and a selection changes the
+    * toolbar, so it is not carried into or out of the enlarged view.
+    */
+   private clearSelectionOnPhone(): void {
+      if(this.mobileDevice) {
+         this.clearSelection();
+      }
+   }
+
    openMaxMode(): void {
+      this.clearSelectionOnPhone();
       this.markMaxToggleRequested();
       // make sure dom is fully initialized so the max-size is correct.
       setTimeout(() => {
@@ -1005,6 +1016,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    }
 
    closeMaxMode(): void {
+      this.clearSelectionOnPhone();
       this.markMaxToggleRequested();
       let chartEvent = new VSChartEvent(this.model, false, this.container);
       this.viewsheetClient.sendEvent(CHART_MAX_MODE_URL, chartEvent);
