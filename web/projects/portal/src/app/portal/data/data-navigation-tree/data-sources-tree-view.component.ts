@@ -708,20 +708,11 @@ export class DataSourcesTreeViewComponent extends CommandProcessor implements On
       }
    }
 
-   private getEntryLabel(asset: AssetEntry): string {
+   private getEntryLabel(asset: AssetEntry): HTMLElement {
       let textLabel = AssetEntryHelper.getEntryName(asset);
       let entryIconFn = this.getAssetIcon.bind(this);
 
-      return `
-      <div>
-      <span>
-        <span class="${entryIconFn(asset.type)}">
-        </span>
-        <label>
-        ${textLabel}
-        </label>
-      </span>
-      </div>`;
+      return GuiTool.createDragLabel(entryIconFn(asset.type), textLabel);
    }
 
    onNodeDrop(event: any) {
