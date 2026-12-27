@@ -187,6 +187,72 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
       return column;
    }
 
+   /**
+    * Get the case insensitive set (the MV fold rule, <code>Tool.compare(a, b, false, false)</code>)
+    * of the selected strings that no item of a data column spells exactly. An MV folds the case
+    * variants of a string into one item, so such a saved selection can only be matched by an
+    * item that differs from it in case. Empty when strings compare case sensitively. When the
+    * data has two items that differ only in case and a saved selection spells neither, both
+    * items match it.
+    */
+   protected static Set<String> getFoldedSelections(XTable data, int col,
+                                                    Collection<?> selections)
+   {
+      Set<String> orphans = newFoldedSet();
+
+      if(Tool.isCaseSensitive() || selections == null || selections.isEmpty()) {
+         return orphans;
+      }
+
+      Set<String> exact = new HashSet<>();
+
+      for(Object val : selections) {
+         if(val instanceof String) {
+            exact.add((String) val);
+         }
+      }
+
+      for(int r = 1; !exact.isEmpty() && data.moreRows(r); r++) {
+         Object obj = data.getObject(r, col);
+
+         if(obj instanceof String) {
+            exact.remove(obj);
+         }
+      }
+
+      orphans.addAll(exact);
+      return orphans;
+   }
+
+   /**
+    * Get the case insensitive set of all the strings of the selections (such as the selected
+    * paths of a tree), or an empty set when strings compare case sensitively.
+    */
+   protected static Set<String> getFoldedStrings(Collection<?> selections) {
+      Set<String> result = newFoldedSet();
+
+      if(!Tool.isCaseSensitive() && selections != null) {
+         for(Object val : selections) {
+            if(val instanceof String) {
+               result.add((String) val);
+            }
+         }
+      }
+
+      return result;
+   }
+
+   /**
+    * Check if the folded selections contain a value that is a string.
+    */
+   protected static boolean containsFolded(Set<String> folded, Object obj) {
+      return !folded.isEmpty() && obj instanceof String && folded.contains(obj);
+   }
+
+   private static Set<String> newFoldedSet() {
+      return new TreeSet<>((a, b) -> Tool.compare(a, b, false, false));
+   }
+
    // check if dynamic (var) condition on table or sub tables
    protected static boolean isDynamicFilter(TableAssembly table, VariableTable vars) {
       TransformationDescriptor desc = new TransformationDescriptor();
