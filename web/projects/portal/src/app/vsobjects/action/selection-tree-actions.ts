@@ -130,7 +130,7 @@ export class SelectionTreeActions extends AbstractVSActions<VSSelectionTreeModel
          },
          {
             id: () => "selection-tree close-max-mode",
-            label: () => "_#(js:Show Actual Size)",
+            label: () => this.model.vizModern ? "_#(js:Back to dashboard)" : "_#(js:Show Actual Size)",
             icon: () => null,
             enabled: () => true,
             visible: () => this.closeMaxModeVisible
@@ -151,7 +151,7 @@ export class SelectionTreeActions extends AbstractVSActions<VSSelectionTreeModel
          },
          {
             id: () => "selection-tree close-max-mode",
-            label: () => "_#(js:Show Actual Size)",
+            label: () => this.model.vizModern ? "_#(js:Back to dashboard)" : "_#(js:Show Actual Size)",
             icon: () => "contract-icon",
             enabled: () => true,
             visible: () => this.closeMaxModeVisible

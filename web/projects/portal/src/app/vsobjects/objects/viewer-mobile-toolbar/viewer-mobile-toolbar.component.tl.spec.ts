@@ -33,12 +33,6 @@
  *
  * Confirmed bugs: pinned zIndex 1000 put the menu below the mobile paging control (fixed)
  *
- * Known, not fixed here: sandwichMenuOpen is never reset when the dropdown closes on its
- *   own, so the first tap on the sandwich button after an external close is a no-op. The
- *   flag cannot simply be reset -- FixedDropdownComponent emits onClose from its own
- *   document mousedown/click listeners before the button's (click) runs, so an accurate
- *   flag makes the button reopen the menu instead of dismissing it.
- *
  *   Group 5 [Risk 2] — one "..." menu: the toolbar overflow and the assembly menu are merged,
  *                       each action once, none that already has a button in the row
  *
@@ -53,6 +47,7 @@
  */
 
 import { ElementRef, NO_ERRORS_SCHEMA } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
 import { render } from "@testing-library/angular";
 
 import { ViewerMobileToolbarComponent } from "./viewer-mobile-toolbar.component";
@@ -137,7 +132,7 @@ describe("ViewerMobileToolbarComponent — showMobileSandwichDropdown", () => {
    // 🔁 Regression-sensitive: the open branch reads mobileSandwichElement; if it were
    // undefined (e.g. ViewChild not resolved), the call throws. We set it explicitly to
    // verify the open path works end-to-end without a real DOM ViewChild resolution.
-   it("open branch: should call dropdownService.open and set sandwichMenuOpen=true when closed", async () => {
+   it("open branch: should call dropdownService.open when closed", async () => {
       const { comp } = await renderComp();
       comp.mobileSandwichElement = {
          nativeElement: {
@@ -156,18 +151,15 @@ describe("ViewerMobileToolbarComponent — showMobileSandwichDropdown", () => {
             contextmenu: true,
          })
       );
-      expect(comp.sandwichMenuOpen).toBe(true);
    });
 
-   it("close branch: should call mobileSandwichRef.close and set sandwichMenuOpen=false when open", async () => {
+   it("close branch: should call mobileSandwichRef.close when open", async () => {
       const { comp } = await renderComp();
-      comp.sandwichMenuOpen = true;
       comp.mobileSandwichRef = dropdownRefMock as any;
 
       comp.showMobileSandwichDropdown({});
 
       expect(dropdownRefMock.close).toHaveBeenCalledTimes(1);
-      expect(comp.sandwichMenuOpen).toBe(false);
       expect(DROPDOWN_SERVICE_MOCK.open).not.toHaveBeenCalled();
    });
 
@@ -345,7 +337,7 @@ describe("ViewerMobileToolbarComponent — disabled sandwich menu items", () => 
 
    afterEach(() => {
       // the dropdown is attached to the body, not to the fixture
-      if(comp?.sandwichMenuOpen) {
+      if(comp?.mobileSandwichRef && !comp.mobileSandwichRef.closed) {
          comp.mobileSandwichRef.close();
       }
 
@@ -384,15 +376,33 @@ describe("ViewerMobileToolbarComponent — disabled sandwich menu items", () => 
       expect(menuItems()).toHaveLength(0);
    });
 
-   // The dropdown closes itself on any click, so sandwichMenuOpen must be reset for a disabled
-   // item too. Otherwise the next tap on the menu button only clears the stale flag.
+   // The dropdown closes itself on any click, a disabled item's too.
    it("should open the menu again after a click on a disabled item", async () => {
       const { click, menuButton } = await renderMenu(false);
       await click(menuItems()[0]);
       expect(menuItems()).toHaveLength(0);
-      expect(comp.sandwichMenuOpen).toBe(false);
       await click(menuButton);
       expect(menuItems()).toHaveLength(1);
+   });
+
+   // a real tap is mousedown then click, and the dropdown closes itself on the mousedown
+   const tap = async (click: (e: HTMLElement) => Promise<void>, element: HTMLElement) => {
+      element.dispatchEvent(new MouseEvent("mousedown", {bubbles: true}));
+      await click(element);
+   };
+
+   it("opens on the first tap after a tap outside closed it", async () => {
+      const { click, menuButton } = await renderMenu(true);
+      await tap(click, document.body);
+      expect(menuItems()).toHaveLength(0);
+      await tap(click, menuButton);
+      expect(menuItems()).toHaveLength(1);
+   });
+
+   it("closes on a second tap on the button", async () => {
+      const { click, menuButton } = await renderMenu(true);
+      await tap(click, menuButton);
+      expect(menuItems()).toHaveLength(0);
    });
 });
 
@@ -445,9 +455,25 @@ describe("ViewerMobileToolbarComponent — close button while enlarged", () => {
       expect(close).not.toBeNull();
    });
 
-   it("keeps the close button on an enlarged selection list, which it restores", async () => {
+   it("has no close button on an enlarged selection list either", async () => {
       const { close } = await renderToolbar("selection-list close-max-mode");
 
-      expect(close).not.toBeNull();
+      expect(close).toBeNull();
+   });
+
+   it("keeps the multi-select toggle in the row only while the mode is on", async () => {
+      const ids = ["chart a", "chart b", "chart c", "chart d", "chart multi-select"];
+      const row = async (multiSelect: boolean) => {
+         const actions: any = toolbarOf(...ids);
+         actions.getModel = () => ({multiSelect});
+         const { comp } = await renderComp(actions);
+
+         return comp.showingActions.reduce(
+            (list, g) => list.concat(g.actions.map(a => a.id())), [] as string[]);
+      };
+
+      expect(await row(true)).toContain("chart multi-select");
+      TestBed.resetTestingModule();
+      expect(await row(false)).not.toContain("chart multi-select");
    });
 });

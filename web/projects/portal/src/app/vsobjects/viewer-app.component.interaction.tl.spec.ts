@@ -973,6 +973,30 @@ describe("ViewerAppComponent — bookmarksVisible()", () => {
 // ---------------------------------------------------------------------------
 
 describe("ViewerAppComponent — changeMaxMode()", () => {
+   it("phone: leaving the enlarged view deselects, so the dashboard toolbar is back", async () => {
+      const { comp } = await renderComponent();
+      comp.mobileDevice = true;
+      comp.changeMaxMode({ assembly: "Table1", maxMode: true });
+      comp.selectedActions = {} as any;
+      comp.selectedAssemblies = [0];
+
+      comp.changeMaxMode({ assembly: "Table1", maxMode: false });
+
+      expect(comp.selectedActions).toBeNull();
+      expect(comp.selectedAssemblies).toBeNull();
+   });
+
+   it("desktop: leaving the enlarged view keeps the selection", async () => {
+      const { comp } = await renderComponent();
+      comp.mobileDevice = false;
+      comp.changeMaxMode({ assembly: "Table1", maxMode: true });
+      comp.selectedAssemblies = [0];
+
+      comp.changeMaxMode({ assembly: "Table1", maxMode: false });
+
+      expect(comp.selectedAssemblies).toEqual([0]);
+   });
+
    it("should set maxMode on the component", async () => {
       const { comp } = await renderComponent();
 

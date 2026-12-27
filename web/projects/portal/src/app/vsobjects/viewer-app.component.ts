@@ -4511,6 +4511,13 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          $event.maxMode && obj.objectType === "VSViewsheet" &&
          $event.assembly.startsWith(obj.absoluteName + ".")
          ? $event.maxMode : false);
+
+      // on a phone, leaving the enlarged view goes all the way back to the dashboard. A component
+      // left selected keeps its own toolbar, whose Close looks like the dashboard's and isn't.
+      // Done after the flags above, so a selection list is not toggled a second time.
+      if(this.mobileDevice && wasMaxMode && !this.maxMode) {
+         this.clearSelectedAssemblies(null, true);
+      }
    }
 
    toggleDoubleCalendar(isDouble: boolean) {
