@@ -943,7 +943,9 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
       }
       else if(this.model.maxMode) {
          this.updateLastDisplayColumnWidth(
-            contentWidth(this.model.maxModeOriginalWidth, this.getPadding()));
+            // the design width, or the enlarged one where a phone makes that narrower
+            contentWidth(Math.min(this.model.maxModeOriginalWidth, this.model.objectFormat.width),
+                         this.getPadding()));
       }
 
       const border = this.model.objectFormat.border.left;
