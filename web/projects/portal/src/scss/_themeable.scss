@@ -1695,7 +1695,10 @@ wizard-binding-tree .bg-node-selected {
 .viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon + i.sort-button.vs-header-cell-button-sort {
   border-left: 1px solid color-mix(in srgb, currentColor 30%, transparent);
 }
-.viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon:hover,
+/* the drill chip takes only the colour: its +/- is drawn as a background image, which the shorthand would erase. A tap leaves the hover on. */
+.viz-modern vs-crosstab td.table-cell .table-cell__icons > .table-cell__drill-icon:hover {
+  background-color: color-mix(in srgb, currentColor 14%, transparent); filter: none;
+}
 .viz-modern vs-crosstab td.table-cell .table-cell__icons > i.sort-button.vs-header-cell-button-sort:hover {
   background: color-mix(in srgb, currentColor 14%, transparent); filter: none;
 }
