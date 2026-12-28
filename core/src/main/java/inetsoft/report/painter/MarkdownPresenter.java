@@ -403,18 +403,27 @@ public class MarkdownPresenter implements ExpandablePresenter {
    }
 
    /**
-    * Cut a word where a line may break inside it: next to CJK characters, and between any two
-    * characters if a piece is still wider than a whole line (Bug #85679).
+    * Cut a word where a line may break inside it: next to CJK characters. A piece still wider than
+    * a whole line is cut at its other break positions, e.g. after a hyphen, and a part that is
+    * still too wide between any two characters (Bug #85679).
     */
    private List<String> splitPieces(String word, Font font, float available) {
+      BreakIterator line = BreakIterator.getLineInstance(Locale.ROOT);
       List<String> pieces = new ArrayList<>();
 
-      for(String piece : split(word, BreakIterator.getLineInstance(Locale.ROOT), true)) {
-         if(advance(font, piece) > available) {
-            pieces.addAll(split(piece, BreakIterator.getCharacterInstance(Locale.ROOT), false));
-         }
-         else {
+      for(String piece : split(word, line, true)) {
+         if(advance(font, piece) <= available) {
             pieces.add(piece);
+            continue;
+         }
+
+         for(String part : split(piece, line, false)) {
+            if(advance(font, part) <= available) {
+               pieces.add(part);
+            }
+            else {
+               pieces.addAll(split(part, BreakIterator.getCharacterInstance(Locale.ROOT), false));
+            }
          }
       }
 
@@ -457,7 +466,7 @@ public class MarkdownPresenter implements ExpandablePresenter {
       return isCJK(text.codePointBefore(index)) || isCJK(text.codePointAt(index));
    }
 
-   /** Scripts written without spaces between words, and their punctuation. */
+   /** Han, kana, and CJK / full-width punctuation and forms. */
    private static boolean isCJK(int cp) {
       Character.UnicodeScript script = Character.UnicodeScript.of(cp);
       Character.UnicodeBlock block = Character.UnicodeBlock.of(cp);

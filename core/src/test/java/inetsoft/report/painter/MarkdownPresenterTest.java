@@ -273,6 +273,15 @@ class MarkdownPresenterTest {
             assertEquals("•" + text, String.join("", paintedLines("- " + text, width)));
          }
       }
+
+      // the parts between the URL's own break positions fit, so no part is cut
+      for(int width = 200; width <= 300; width += 5) {
+         List<String> lines = paintedLines(url, width);
+
+         for(String line : lines.subList(0, lines.size() - 1)) {
+            assertTrue(line.matches(".*[-/.:?]"), "width=" + width + " cut inside a part: " + line);
+         }
+      }
    }
 
    /** The text painted at each y, top to bottom; a device without Graphics2D is given the strings. */
