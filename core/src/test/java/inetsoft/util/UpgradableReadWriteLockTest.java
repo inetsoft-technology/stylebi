@@ -795,6 +795,7 @@ class UpgradableReadWriteLockTest {
    private static final class Restorer {
       Restorer(UpgradableReadWriteLock lock, Runnable save, Runnable unwind) {
          bound = getField(lock, "restoreWriteLockTimeoutMs");
+         raw = rawLock(lock);
          thread = new Thread(() -> {
             try {
                save.run();
@@ -845,11 +846,12 @@ class UpgradableReadWriteLockTest {
          assertTrue(isInBoundedWait(), "restore never reached the bounded write wait");
       }
 
-      // matches UpgradableReadWriteLock.lockWriteBounded() by name, update it on a rename
+      // the bounded write is the only acquisition these restores queue for. Don't go back to
+      // sampling getState() and getStackTrace(): the two reads are not atomic, so a thread
+      // waking from the timed wait for restore() looked like it was in the bounded wait
+      // (bug #85691)
       private boolean isInBoundedWait() {
-         return thread.getState() == Thread.State.TIMED_WAITING &&
-            Arrays.stream(thread.getStackTrace())
-               .anyMatch(frame -> frame.getMethodName().equals("lockWriteBounded"));
+         return raw.hasQueuedThread(thread);
       }
 
       /**
@@ -888,6 +890,7 @@ class UpgradableReadWriteLockTest {
       }
 
       final long bound;
+      final ReentrantReadWriteLock raw;
       final Thread thread;
       final CountDownLatch saved = new CountDownLatch(1);
       final CountDownLatch go = new CountDownLatch(1);
