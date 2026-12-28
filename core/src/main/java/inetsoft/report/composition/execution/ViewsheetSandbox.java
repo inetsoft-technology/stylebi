@@ -259,6 +259,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       this.scope = this.initScope = source.getScope().copyFor(this);
 
       if(root == null) {
+         // a Composer preview runs the scripts before it makes the view, which doesn't run all of
+         // them again, so the document would not say that one failed (#85586)
+         this.exportSkippedScript = source.getExportSkippedScript();
+
          for(Map.Entry<String, ViewsheetSandbox> child : source.root.bmap.entrySet()) {
             if(vs.getAssembly(child.getKey()) instanceof Viewsheet embedded) {
                bmap.put(child.getKey(), new ViewsheetSandbox(child.getValue(), this, embedded));
