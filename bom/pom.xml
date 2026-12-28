@@ -43,7 +43,7 @@
     <spring.version>6.2.19</spring.version>
     <testcontainers.version>1.21.4</testcontainers.version>
     <thymeleaf.version>3.1.5.RELEASE</thymeleaf.version>
-    <tomcat.version>10.1.60</tomcat.version>
+    <tomcat.version>10.1.63</tomcat.version>
   </properties>
 
   <dependencyManagement>
