@@ -74,6 +74,7 @@ class ShellDarkModeTest {
    @AfterEach
    void tearDown() {
       userEnv.close();
+      SreeEnv.remove("security.enabled");
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
       SreeEnv.setProperty(ORG_PROPERTY, null);
       SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, null);
@@ -234,6 +235,7 @@ class ShellDarkModeTest {
    // a locked mode is never the user's choice, so it is never remembered
    @Test
    void lockedWritesNoCookie() {
+      SreeEnv.setProperty("security.enabled", "true");
       for(String sameSite : new String[] { "Lax", "None" }) {
          SreeEnv.setProperty("same.site", sameSite);
          MockHttpServletRequest userRequest = new MockHttpServletRequest();
@@ -320,10 +322,11 @@ class ShellDarkModeTest {
 
    @Test
    void appearanceOffered() {
+      SreeEnv.setProperty("security.enabled", "true");
       SreeEnv.setProperty(ORG_PROPERTY, "true");
       assertFalse(ShellDarkMode.isAppearanceOffered(null, ORG, false));
 
-      // with security off every visitor is the guest, so a guest's choice would be everyone's
+      // with security on the guest has no choice
       for(String name : new String[] { "anonymous~;~" + ORG, "anonymous" }) {
          Principal guest = () -> name;
          assertFalse(ShellDarkMode.isAppearanceOffered(guest, ORG, false), name);
@@ -347,9 +350,26 @@ class ShellDarkModeTest {
       }
    }
 
+   // with security off every visitor is the guest, whose choice is the browser's
+   @Test
+   void appearanceOfferedToGuestWithSecurityOff() {
+      for(Principal guest : new Principal[] { () -> "anonymous~;~" + ORG, () -> "anonymous", null }) {
+         assertTrue(ShellDarkMode.isBrowserChoice(guest));
+         assertTrue(ShellDarkMode.isAppearanceOffered(guest, ORG, false));
+         assertFalse(ShellDarkMode.isAppearanceOffered(guest, ORG, true));
+      }
+
+      assertFalse(ShellDarkMode.isBrowserChoice(user));
+      assertFalse(ShellDarkMode.isBrowserChoice(() -> "Anonymous1~;~" + ORG));
+      SreeEnv.setProperty("security.enabled", "true");
+      assertFalse(ShellDarkMode.isBrowserChoice(() -> "anonymous"));
+      assertFalse(ShellDarkMode.isBrowserChoice(null));
+   }
+
    // (guard) the release flips no default: with no keys anywhere the shell is light, no cookie
    @Test
    void absentStaysLight() {
+      SreeEnv.setProperty("security.enabled", "true");
       assertEquals(DEFAULT_LIGHT, ShellDarkMode.resolve(user, false));
       assertEquals(DEFAULT_LIGHT, ShellDarkMode.resolve(null, false));
       assertFalse(ShellDarkMode.isDefaultDark(ORG));
@@ -404,6 +424,7 @@ class ShellDarkModeTest {
 
    @Test
    void cookieWrittenOnlyForPreference() {
+      SreeEnv.setProperty("security.enabled", "true");
       assertNull(ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(), DEFAULT_DARK));
       assertEquals("dark", ShellDarkMode.getCookieUpdate(
          new MockHttpServletRequest(), USER_DARK).getValue());
@@ -414,11 +435,13 @@ class ShellDarkModeTest {
 
    @Test
    void lightWithoutCookieWritesNothing() {
+      SreeEnv.setProperty("security.enabled", "true");
       assertNull(ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(), DEFAULT_LIGHT));
    }
 
    @Test
    void preferenceDarkRemembersDark() {
+      SreeEnv.setProperty("security.enabled", "true");
       Cookie cookie = ShellDarkMode.getCookieUpdate(new MockHttpServletRequest(), USER_DARK);
 
       assertNotNull(cookie);
@@ -433,6 +456,7 @@ class ShellDarkModeTest {
 
    @Test
    void unchangedModeWritesNothing() {
+      SreeEnv.setProperty("security.enabled", "true");
       assertNull(ShellDarkMode.getCookieUpdate(cookie("dark"), USER_DARK));
       assertNull(ShellDarkMode.getCookieUpdate(cookie("light"), USER_LIGHT));
    }
@@ -440,6 +464,7 @@ class ShellDarkModeTest {
    @ParameterizedTest
    @ValueSource(strings = { "light", "1", "0", "", "x" })
    void preferenceReplacesAnyOtherCookie(String value) {
+      SreeEnv.setProperty("security.enabled", "true");
       Cookie cookie = ShellDarkMode.getCookieUpdate(cookie(value), USER_DARK);
 
       assertNotNull(cookie);
@@ -449,6 +474,7 @@ class ShellDarkModeTest {
 
    @Test
    void lightAfterDarkExpiresCookie() {
+      SreeEnv.setProperty("security.enabled", "true");
       Cookie cookie = ShellDarkMode.getCookieUpdate(cookie("dark"), DEFAULT_LIGHT);
 
       assertNotNull(cookie);
@@ -460,6 +486,7 @@ class ShellDarkModeTest {
    @ParameterizedTest
    @ValueSource(strings = { "1", "0", "dark", "light", "x", "" })
    void defaultOrThemeExpiresAnyCookie(String value) {
+      SreeEnv.setProperty("security.enabled", "true");
       for(String sameSite : new String[] { "Lax", "None" }) {
          SreeEnv.setProperty("same.site", sameSite);
 
@@ -491,6 +518,7 @@ class ShellDarkModeTest {
    @ParameterizedTest
    @ValueSource(booleans = { true, false })
    void noPreferenceNoCookie(boolean dark) {
+      SreeEnv.setProperty("security.enabled", "true");
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, Boolean.toString(dark));
 
       for(boolean themed : new boolean[] { true, false }) {
@@ -503,6 +531,7 @@ class ShellDarkModeTest {
 
    @Test
    void otherCookiesAreLeftAlone() {
+      SreeEnv.setProperty("security.enabled", "true");
       MockHttpServletRequest request = request(new Cookie("other", "dark"));
 
       assertNull(ShellDarkMode.getCookieUpdate(request, DEFAULT_LIGHT));
@@ -511,6 +540,7 @@ class ShellDarkModeTest {
 
    @Test
    void cookieUsesContextPath() {
+      SreeEnv.setProperty("security.enabled", "true");
       MockHttpServletRequest request = new MockHttpServletRequest();
       request.setContextPath("/sree");
 
@@ -519,6 +549,7 @@ class ShellDarkModeTest {
 
    @Test
    void cookieIsSecureWhenRequired() {
+      SreeEnv.setProperty("security.enabled", "true");
       MockHttpServletRequest secureRequest = new MockHttpServletRequest();
       secureRequest.setSecure(true);
       assertTrue(ShellDarkMode.getCookieUpdate(secureRequest, USER_DARK).getSecure());

@@ -135,3 +135,23 @@ describe("PortalAppComponent navbar keyboard (Bug #84830)", () => {
       document.querySelectorAll("fixed-dropdown").forEach(e => e.remove());
    });
 });
+
+describe("PortalAppComponent account menu of the guest", () => {
+   for(const preferencesVisible of [true, false]) {
+      it(`keeps Log In, preferencesVisible=${preferencesVisible}`, async () => {
+         const t = await renderNavbar(true);
+         t.comp.model = makePortalModel({ preferencesVisible, logoutVisible: true,
+                                          currentUser: { anonymous: true } as any });
+         t.fixture.detectChanges();
+         t.link("Settings").click();
+         t.fixture.detectChanges();
+         const menu = document.querySelector("ul[role=menu].portal-dropdown") as HTMLElement;
+         expect(menu.querySelector(".setting-icon") != null).toBe(preferencesVisible);
+         const login = menu.querySelector(".logout-icon").closest("li") as HTMLElement;
+         expect(login.textContent).toContain("Log In");
+         login.click();
+         expect(t.logoutSvc.logout).toHaveBeenCalledTimes(1);
+         document.querySelectorAll("fixed-dropdown").forEach(e => e.remove());
+      });
+   }
+});

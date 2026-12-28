@@ -22,6 +22,7 @@ import inetsoft.sree.UserEnv;
 import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.sree.security.*;
 import inetsoft.test.*;
+import inetsoft.uql.XPrincipal;
 import inetsoft.util.DataSpace;
 import inetsoft.util.ThreadContext;
 import inetsoft.web.portal.ShellDarkMode;
@@ -79,6 +80,8 @@ class HomePageControllerShellDarkTest {
    @AfterEach
    void tearDown() {
       userEnv.close();
+      SreeEnv.remove("security.enabled");
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, null);
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
       SreeEnv.setProperty(MODERN_PROPERTY, null);
       ThreadContext.setContextPrincipal(savedPrincipal);
@@ -108,6 +111,7 @@ class HomePageControllerShellDarkTest {
    @ParameterizedTest(name = "preference {0}, setting {1}")
    @CsvSource({ "dark, false", "light, true" })
    void preferenceRemembered(String preference, String setting) {
+      SreeEnv.setProperty("security.enabled", "true");
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, setting);
       MockHttpServletRequest request = new MockHttpServletRequest();
       preference(request, preference);
@@ -137,6 +141,7 @@ class HomePageControllerShellDarkTest {
    @ParameterizedTest
    @ValueSource(strings = { ShellDarkMode.DARK, ShellDarkMode.LIGHT })
    void themeExpiresPreferenceCookie(String preference) {
+      SreeEnv.setProperty("security.enabled", "true");
       when(themes.isCustomThemeApplied()).thenReturn(true);
       MockHttpServletRequest request = new MockHttpServletRequest();
       preference(request, preference);
@@ -152,13 +157,156 @@ class HomePageControllerShellDarkTest {
    @ParameterizedTest
    @ValueSource(strings = { "1", ShellDarkMode.DARK })
    void turningOffExpiresRememberedMode(String value) {
+      SreeEnv.setProperty("security.enabled", "true");
       MockHttpServletRequest request = new MockHttpServletRequest();
+      preference(request, null);
       request.setCookies(new Cookie(ShellDarkMode.COOKIE, value));
       MockHttpServletResponse response = new MockHttpServletResponse();
       ModelAndView model = showHomePage(request, response);
 
       assertEquals(Boolean.FALSE, model.getModel().get("shellDark"));
       assertExpired(response);
+   }
+
+   // ---- the guest with security off: the cookie is the choice ----
+
+   @ParameterizedTest(name = "{0}, cookie {1}")
+   @CsvSource({
+      "/app/portal, dark", "/app/portal, light", "/app/composer, dark", "/app/composer, light",
+      "/app/viewer/view/global/Dash, dark", "/app/viewer/view/global/Dash, light"
+   })
+   void guestChoiceIsShownAndKept(String uri, String value) {
+      boolean dark = ShellDarkMode.DARK.equals(value);
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, !dark + "");
+      assertGuestPage(uri, value, dark, false);
+
+      // the lock and a theme decide first, and keep the choice for when they are lifted
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true");
+      assertGuestPage(uri, value, !dark, false);
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, null);
+      when(themes.isCustomThemeApplied()).thenReturn(true);
+      assertGuestPage(uri, value, false, false);
+      when(themes.isCustomThemeApplied()).thenReturn(false);
+      assertGuestPage(uri, value, dark, false);
+   }
+
+   // the built-in administrator signs in and out in the guest's browser; each pair of rows differs
+   // only in the security switch
+   @ParameterizedTest(name = "security {0}, administrator's choice {1}: cookie {2}")
+   @CsvSource({
+      "false, ,      kept", "true, ,      expired",
+      "false, light, kept", "true, light, light"
+   })
+   void namedUserPageWithTheGuestsCookie(boolean security, String own, String expected) {
+      for(String uri : new String[] { "/app/portal", "/app/composer", "/app/viewer/view/global/D" }) {
+         SreeEnv.setProperty("security.enabled", "false");
+         assertGuestPage(uri, "dark", true, false);
+
+         SreeEnv.setProperty("security.enabled", security + "");
+         MockHttpServletRequest request = new MockHttpServletRequest("GET", uri);
+         preference(request, own);
+         request.setCookies(new Cookie(ShellDarkMode.COOKIE, "dark"));
+         MockHttpServletResponse response = new MockHttpServletResponse();
+         assertEquals(Boolean.FALSE, controller.showHomePage(request, response, "http://localhost/")
+            .getModel().get("shellDark"), "the administrator's own mode");
+
+         if("kept".equals(expected)) {
+            assertNull(response.getCookie(ShellDarkMode.COOKIE));
+            assertGuestPage(uri, "dark", true, false);
+         }
+         else if("expired".equals(expected)) {
+            assertExpired(response);
+         }
+         else {
+            assertEquals(expected, response.getCookie(ShellDarkMode.COOKIE).getValue());
+         }
+      }
+   }
+
+   // with security off a named user's choice is not put in the guest's cookie, junk is removed
+   @Test
+   void securityOffNamedUserWritesNoCookie() {
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      preference(request, "dark");
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      assertEquals(Boolean.TRUE, showHomePage(request, response).getModel().get("shellDark"));
+      assertNull(response.getCookie(ShellDarkMode.COOKIE));
+
+      request.setCookies(new Cookie(ShellDarkMode.COOKIE, "1"));
+      showHomePage(request, response);
+      assertExpired(response);
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "/app/portal", "/app/composer", "/app/viewer/view/global/Dash" })
+   void guestUnknownValueIsExpired(String uri) {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      assertGuestPage(uri, "x", true, true);
+      assertGuestPage(uri, null, true, false);
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "iframe", "document" })
+   void guestFramedViewerFollowsTheChoice(String destination) {
+      MockHttpServletRequest request = guestRequest("/app/viewer/view/global/Dash", "dark");
+      request.addHeader("Sec-Fetch-Dest", destination);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      assertEquals(Boolean.TRUE, controller.showHomePage(request, response, "http://localhost/")
+         .getModel().get("shellDark"));
+      assertNull(response.getCookie(ShellDarkMode.COOKIE));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "dark", "light", "x" })
+   void guestEmbedIsLightAndLeavesTheCookieAlone(String value) {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      assertGuestPage("/app/embed/chart/global/Dash/Chart1", value, false, false);
+   }
+
+   // security turned on afterwards: the choice left in the browser counts for no one
+   @Test
+   void securityOnIgnoresTheGuestsChoice() {
+      SreeEnv.setProperty("security.enabled", "true");
+      assertGuestPage("/app/portal", "dark", false, true);
+
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      preference(request, null);
+      request.setCookies(new Cookie(ShellDarkMode.COOKIE, "dark"));
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      assertEquals(Boolean.FALSE, showHomePage(request, response).getModel().get("shellDark"));
+      assertExpired(response);
+
+      preference(request, "light");
+      response = new MockHttpServletResponse();
+      assertEquals(Boolean.FALSE, showHomePage(request, response).getModel().get("shellDark"));
+      assertEquals("light", response.getCookie(ShellDarkMode.COOKIE).getValue());
+   }
+
+   private void assertGuestPage(String uri, String cookie, boolean dark, boolean expired) {
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      ModelAndView model =
+         controller.showHomePage(guestRequest(uri, cookie), response, "http://localhost:8080/");
+      assertEquals(dark, model.getModel().get("shellDark"));
+
+      if(expired) {
+         assertExpired(response);
+      }
+      else {
+         assertNull(response.getCookie(ShellDarkMode.COOKIE));
+      }
+   }
+
+   private static MockHttpServletRequest guestRequest(String uri, String cookie) {
+      String org = Organization.getDefaultOrganizationID();
+      MockHttpServletRequest request = new MockHttpServletRequest("GET", uri);
+      request.setUserPrincipal(new SRPrincipal(
+         new IdentityID(XPrincipal.ANONYMOUS, org), new IdentityID[0], new String[0], org, 0L));
+
+      if(cookie != null) {
+         request.setCookies(new Cookie(ShellDarkMode.COOKIE, cookie));
+      }
+
+      return request;
    }
 
    // An embed page lives inside a customer's own page: it renders light, and it never shows the

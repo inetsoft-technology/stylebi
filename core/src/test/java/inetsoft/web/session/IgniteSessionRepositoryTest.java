@@ -170,6 +170,22 @@ class IgniteSessionRepositoryTest {
       repository.destroy();
    }
 
+   @Test
+   void getSessionAttribute_readsWhatTheSessionStored() {
+      IgniteSessionRepository.IgniteSession session = repository.createSession();
+      IgniteSessionRepository.IgniteSession other = repository.createSession();
+      session.setAttribute("a", "value");
+      String id = session.getId();
+
+      assertEquals("value", IgniteSessionRepository.getSessionAttribute(id, "a"));
+      assertNull(IgniteSessionRepository.getSessionAttribute(id, "b"));
+      assertNull(IgniteSessionRepository.getSessionAttribute(other.getId(), "a"));
+      assertNull(IgniteSessionRepository.getSessionAttribute("unknown", "a"));
+      assertNull(IgniteSessionRepository.getSessionAttribute(null, "a"));
+      session.removeAttribute("a");
+      assertNull(IgniteSessionRepository.getSessionAttribute(id, "a"));
+   }
+
    /**
     * The confirmed, fixed gap: invalidateSession() (EM "Remove Session") previously relied
     * entirely on entryRemoved()'s downstream reaction to deregister the principal -- which the

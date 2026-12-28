@@ -101,7 +101,7 @@ public class HomePageController {
       // remembers the user's choice for the login page and the workspace chooser alone.
       boolean embed = ShellDarkMode.isEmbedUrl(request.getRequestURI(), request.getContextPath());
       ShellDarkMode.Resolution resolution =
-         embed ? null : ShellDarkMode.resolve(principal, customTheme);
+         embed ? null : ShellDarkMode.resolve(request, principal, customTheme);
       boolean shellDark = resolution != null && resolution.dark();
       Cookie shellDarkCookie =
          resolution == null ? null : ShellDarkMode.getCookieUpdate(request, resolution);

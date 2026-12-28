@@ -133,7 +133,7 @@ public class PortalController {
          .helpVisible(manager.isButtonVisible(PortalThemesManager.HELP_BUTTON))
          .aiAssistantVisible(aiAssistantVisible)
          .aiAssistantVisible(aiAssistantVisible)
-         .preferencesVisible(manager.isButtonVisible(PortalThemesManager.PREFERENCES_BUTTON))
+         .preferencesVisible(PreferencesDialogController.isAvailable(manager, principal))
          .logoutVisible(manager.isButtonVisible(PortalThemesManager.LOGOUT_BUTTON))
          .homeLink(homeLink)
          .homeVisible(manager.isButtonVisible(PortalThemesManager.HOME_BUTTON))

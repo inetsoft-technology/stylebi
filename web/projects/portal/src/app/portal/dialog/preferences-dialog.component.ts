@@ -17,6 +17,7 @@
  */
 import {
    Component,
+   ElementRef,
    EventEmitter,
    OnInit,
    Output,
@@ -53,6 +54,7 @@ export class PreferencesDialog implements OnInit {
    @Output() onCommit: EventEmitter<string> = new EventEmitter<string>();
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();
    @ViewChild("changePasswordDialog") changePasswordDialog: TemplateRef<any>;
+   @ViewChild("historyBarInput") historyBarInput: ElementRef<HTMLInputElement>;
    model: PreferencesDialogModel;
    emailControl: UntypedFormControl;
    isButtonEnabled: boolean = false;
@@ -72,6 +74,11 @@ export class PreferencesDialog implements OnInit {
 
             if(this.model.disable) {
                this.emailControl.disable();
+            }
+
+            // the Email field takes the focus when it is there, otherwise the first field does
+            if(this.model.emailHidden) {
+               setTimeout(() => this.historyBarInput?.nativeElement.focus());
             }
          },
          (error) => {

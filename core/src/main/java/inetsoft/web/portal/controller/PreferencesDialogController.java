@@ -75,35 +75,17 @@ public class PreferencesDialogController {
 
    @GetMapping(value = "/api/portal/preferences-dialog-model")
    public PreferencesDialogModel getPreferencesDialogModel(
-      Principal principal) throws Exception
+      Principal principal, HttpServletRequest request) throws Exception
    {
-      if(!portalThemesManager.isButtonVisible(PortalThemesManager.PREFERENCES_BUTTON)) {
-         Catalog catalog = Catalog.getCatalog();
-         throw new SecurityException(catalog.getString("em.common.security.no.permission",
-                                                       catalog.getString("Preferences")));
-      }
+      checkAvailable(principal);
 
       PreferencesDialogModel model = new PreferencesDialogModel();
-      SecurityProvider provider = securityEngine.getSecurityProvider();
-      IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
-      User user = provider.getUser(pId);
-      boolean editableUser = SUtil.isEditableUser(provider, pId);
 
-      if(user instanceof FSUser) {
-         FSUser fsUser = (FSUser) user;
-         String[] emails = fsUser.getEmails();
-         model.setEmail(emails == null ? null : StringUtils.join(emails, ","));
-         model.setdisable(!editableUser);
-      }
-      else if(user != null) {
-         String[] emails = user.getEmails();
-         model.setEmail(emails == null ? null : StringUtils.join(emails, ","));
-         model.setdisable(!editableUser);
+      if(ShellDarkMode.isBrowserChoice(principal)) {
+         model.setEmailHidden(true);
       }
       else {
-         String SSOName = IdentityID.getIdentityIDFromKey(principal.getName()).name; //SSO users email claim stored as name
-         model.setEmail(SSOName);
-         model.setdisable(true);
+         setEmail(model, principal);
       }
 
       model.setChangePasswordAvailable(SUtil.canChangePWD(principal));
@@ -117,7 +99,7 @@ public class PreferencesDialogController {
          model.setShellAppearanceVisible(true);
          model.setShellAppearanceLocked(ShellDarkMode.isLocked(offer.orgId()));
          model.setShellDefaultDark(ShellDarkMode.isDefaultDark(offer.orgId()));
-         String choice = ShellDarkMode.getUserChoice(principal);
+         String choice = ShellDarkMode.getUserChoice(request, principal);
          model.setShellAppearance(choice == null ? SHELL_APPEARANCE_DEFAULT : choice);
       }
 
@@ -131,15 +113,12 @@ public class PreferencesDialogController {
    {
       // the resolved mode is the server's answer, never the client's
       model.setShellDark(null);
-
-      if(!portalThemesManager.isButtonVisible(PortalThemesManager.PREFERENCES_BUTTON)) {
-         Catalog catalog = Catalog.getCatalog();
-         throw new SecurityException(catalog.getString("em.common.security.no.permission",
-                                                       catalog.getString("Preferences")));
-      }
+      checkAvailable(principal);
+      // the guest with security off: no account, so no email, and the appearance is the browser's
+      boolean browserChoice = ShellDarkMode.isBrowserChoice(principal);
 
       // a missing value is no change, an empty one clears the addresses
-      if(model.getEmail() != null) {
+      if(model.getEmail() != null && !browserChoice) {
          String email = model.getEmail().trim();
          String[] emails = StringUtils.isEmpty(email) ? new String[0] : email.split(",");
          SecurityProvider provider = securityEngine.getSecurityProvider();
@@ -170,15 +149,25 @@ public class PreferencesDialogController {
          String appearance = model.getShellAppearance();
 
          // a missing or unknown value is no change, and under the lock the choice is kept
-         if(appearance != null && SHELL_APPEARANCES.contains(appearance) &&
-            !ShellDarkMode.isLocked(offer.orgId()))
-         {
-            UserEnv.setProperty(principal, ShellDarkMode.USER_PREFERENCE,
-                                SHELL_APPEARANCE_DEFAULT.equals(appearance) ? null : appearance);
-         }
+         boolean changed = appearance != null && SHELL_APPEARANCES.contains(appearance) &&
+            !ShellDarkMode.isLocked(offer.orgId());
+         String choice = SHELL_APPEARANCE_DEFAULT.equals(appearance) ? null : appearance;
+         ShellDarkMode.Resolution resolution;
+         Cookie cookie;
 
-         ShellDarkMode.Resolution resolution = ShellDarkMode.resolve(principal, offer.themed());
-         Cookie cookie = ShellDarkMode.getCookieUpdate(request, resolution);
+         if(browserChoice) {
+            cookie = changed ? ShellDarkMode.saveBrowserChoice(request, choice) : null;
+            resolution = changed ? ShellDarkMode.resolveChoice(choice, offer.themed()) :
+               ShellDarkMode.resolve(request, principal, offer.themed());
+         }
+         else {
+            if(changed) {
+               UserEnv.setProperty(principal, ShellDarkMode.USER_PREFERENCE, choice);
+            }
+
+            resolution = ShellDarkMode.resolve(principal, offer.themed());
+            cookie = ShellDarkMode.getCookieUpdate(request, resolution);
+         }
 
          if(cookie != null) {
             response.addCookie(cookie);
@@ -188,6 +177,52 @@ public class PreferencesDialogController {
       }
 
       return model;
+   }
+
+   /**
+    * Determines whether a user has the Preferences dialog: the site shows it, and the user is not
+    * the guest of an installation with security on, whose settings would be every visitor's.
+    *
+    * @param themes    the portal themes manager.
+    * @param principal the current user, or {@code null}.
+    *
+    * @return {@code true} if the dialog is available.
+    */
+   static boolean isAvailable(PortalThemesManager themes, Principal principal) {
+      return themes.isButtonVisible(PortalThemesManager.PREFERENCES_BUTTON) &&
+         !SUtil.isSecuredGuest(principal);
+   }
+
+   private void checkAvailable(Principal principal) {
+      if(!isAvailable(portalThemesManager, principal)) {
+         Catalog catalog = Catalog.getCatalog();
+         throw new SecurityException(catalog.getString("em.common.security.no.permission",
+                                                       catalog.getString("Preferences")));
+      }
+   }
+
+   private void setEmail(PreferencesDialogModel model, Principal principal) {
+      SecurityProvider provider = securityEngine.getSecurityProvider();
+      IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
+      User user = provider.getUser(pId);
+      boolean editableUser = SUtil.isEditableUser(provider, pId);
+
+      if(user instanceof FSUser) {
+         FSUser fsUser = (FSUser) user;
+         String[] emails = fsUser.getEmails();
+         model.setEmail(emails == null ? null : StringUtils.join(emails, ","));
+         model.setdisable(!editableUser);
+      }
+      else if(user != null) {
+         String[] emails = user.getEmails();
+         model.setEmail(emails == null ? null : StringUtils.join(emails, ","));
+         model.setdisable(!editableUser);
+      }
+      else {
+         String SSOName = IdentityID.getIdentityIDFromKey(principal.getName()).name; //SSO users email claim stored as name
+         model.setEmail(SSOName);
+         model.setdisable(true);
+      }
    }
 
    /**

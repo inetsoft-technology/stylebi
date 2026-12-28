@@ -23,22 +23,24 @@
     @if (model) {
       <div class="prefernces-pane">
         <form ngNoForm class="container-fluid">
-          <div class="shell-form-group row one-col-form-flex">
-            <div class="form-floating">
-              <input class="form-control email-input-id" type="text" [(ngModel)]="model.email"
-                defaultFocus [autoSelect]="false"
-                placeholder="_#(Email)" [formControl]="emailControl"
-                [class.is-invalid]="!emailControl.valid && emailControl.dirty"/>
-              <label>_#(Email)</label>
-              @if (emailControl.getError('emailSpecialCharacters')
-                || emailControl.getError('email')) {
-                <span class="invalid-feedback invalid-feedback-content"
-                  >
-                  _#(viewer.mailto.invalidFormat)
-                </span>
-              }
+          @if (!model.emailHidden) {
+            <div class="shell-form-group row one-col-form-flex">
+              <div class="form-floating">
+                <input class="form-control email-input-id" type="text" [(ngModel)]="model.email"
+                  defaultFocus [autoSelect]="false"
+                  placeholder="_#(Email)" [formControl]="emailControl"
+                  [class.is-invalid]="!emailControl.valid && emailControl.dirty"/>
+                <label>_#(Email)</label>
+                @if (emailControl.getError('emailSpecialCharacters')
+                  || emailControl.getError('email')) {
+                  <span class="invalid-feedback invalid-feedback-content"
+                    >
+                    _#(viewer.mailto.invalidFormat)
+                  </span>
+                }
+              </div>
             </div>
-          </div>
+          }
           @if (model.changePasswordAvailable) {
             <div class="shell-form-group row one-col-form-flex">
               <div class="col">
@@ -52,7 +54,7 @@
           <div class="shell-form-group shell-form-row one-col-form-flex">
             <div class="col">
               <label class="form-check-label">
-                <input type="checkbox" class="form-check-input"
+                <input #historyBarInput type="checkbox" class="form-check-input"
                   [(ngModel)]="model.historyBarEnabled"
                   (ngModelChange)="updateOkState()"/>
                 _#(portal.history.bar.enable)

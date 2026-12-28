@@ -33,6 +33,8 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -66,6 +68,8 @@ class PreferencesDialogControllerShellTest {
 
    private CustomThemesManager themes;
    private PreferencesDialogController controller;
+   private PortalThemesManager portalThemes;
+   private SecurityEngine securityEngine;
    private MockedStatic<UserEnv> userEnv;
    private Principal savedPrincipal;
    private Principal alice;
@@ -82,9 +86,9 @@ class PreferencesDialogControllerShellTest {
                               new String[0], ORG, 1L);
       stored = null;
 
-      SecurityEngine securityEngine = mock(SecurityEngine.class);
+      securityEngine = mock(SecurityEngine.class);
       when(securityEngine.getSecurityProvider()).thenReturn(mock(SecurityProvider.class));
-      PortalThemesManager portalThemes = mock(PortalThemesManager.class);
+      portalThemes = mock(PortalThemesManager.class);
       when(portalThemes.isButtonVisible(PortalThemesManager.PREFERENCES_BUTTON)).thenReturn(true);
       themes = mock(CustomThemesManager.class);
       controller = new PreferencesDialogController(mock(AnalyticRepository.class), securityEngine,
@@ -108,6 +112,7 @@ class PreferencesDialogControllerShellTest {
    @AfterEach
    void tearDown() {
       userEnv.close();
+      SreeEnv.remove("security.enabled");
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
       SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, null);
       SreeEnv.setProperty(ORG_PROPERTY, null);
@@ -161,6 +166,7 @@ class PreferencesDialogControllerShellTest {
 
    @Test
    void defaultRemovesChoice() {
+      SreeEnv.setProperty("security.enabled", "true");
       stored = ShellDarkMode.DARK;
       MockHttpServletRequest request = new MockHttpServletRequest();
       request.setCookies(new Cookie(ShellDarkMode.COOKIE, ShellDarkMode.DARK));
@@ -175,6 +181,7 @@ class PreferencesDialogControllerShellTest {
 
    @Test
    void lightWritesChoiceAndCookie() {
+      SreeEnv.setProperty("security.enabled", "true");
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
       MockHttpServletResponse response = new MockHttpServletResponse();
       PreferencesDialogModel result =
@@ -190,6 +197,7 @@ class PreferencesDialogControllerShellTest {
 
    @Test
    void lockedIgnoresField() {
+      SreeEnv.setProperty("security.enabled", "true");
       // locked dark: nothing stored, the default offers the row
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
       SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true");
@@ -237,24 +245,216 @@ class PreferencesDialogControllerShellTest {
       assertEquals(Boolean.TRUE, result.getShellDark());
    }
 
+   // with security on the guest has no Preferences: refused like a switched-off button
    @Test
    void guestCannotWrite() throws Exception {
+      SreeEnv.setProperty("security.enabled", "true");
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
       // a named user in the same organization is offered the row
       assertTrue(get(alice).isShellAppearanceVisible(), "control: a named user");
+      post(alice, body(null), new MockHttpServletRequest(), new MockHttpServletResponse());
 
+      when(portalThemes.isButtonVisible(PortalThemesManager.PREFERENCES_BUTTON)).thenReturn(false);
+      String refusal = assertThrows(java.lang.SecurityException.class, () -> get(alice)).getMessage();
+      when(portalThemes.isButtonVisible(PortalThemesManager.PREFERENCES_BUTTON)).thenReturn(true);
+      clearInvocations(securityEngine);
+
+      for(Principal principal : new Principal[] { guest, null }) {
+         assertEquals(refusal, assertThrows(java.lang.SecurityException.class,
+                                            () -> get(principal)).getMessage());
+
+         MockHttpServletRequest request = cookieRequest(ShellDarkMode.DARK);
+         MockHttpServletResponse response = new MockHttpServletResponse();
+         PreferencesDialogModel model = body("light");
+         model.setEmail("a@b.com");
+         model.setHistoryBarEnabled(true);
+         assertEquals(refusal, assertThrows(java.lang.SecurityException.class,
+            () -> post(principal, model, request, response)).getMessage());
+         assertNoCookie(response);
+      }
+
+      userEnv.verify(() -> UserEnv.setProperty(any(), any(), any()), never());
+      verifyNoInteractions(securityEngine);
+      // the portal itself reads the status for the guest
+      assertDoesNotThrow(() -> controller.getHistoryBarStatus(guest));
+   }
+
+   // ---- the guest with security off: the choice is the browser's ----
+
+   @ParameterizedTest
+   @ValueSource(strings = { ShellDarkMode.LIGHT, ShellDarkMode.DARK })
+   void securityOffGuestSavesToTheBrowser(String choice) {
+      // the default already shows the choice: it is written all the same
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, ShellDarkMode.DARK.equals(choice) + "");
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.setContextPath("/sree");
       MockHttpServletResponse response = new MockHttpServletResponse();
-      PreferencesDialogModel result = post(guest, body("dark"), new MockHttpServletRequest(), response);
+      PreferencesDialogModel result = post(guest, body(choice), request, response);
+      assertNoAppearanceWrite();
+
+      Cookie cookie = response.getCookie(ShellDarkMode.COOKIE);
+      assertNotNull(cookie);
+      assertEquals(choice, cookie.getValue());
+      assertEquals(60 * 60 * 24 * 365, cookie.getMaxAge());
+      assertEquals(ShellDarkMode.DARK.equals(choice), result.getShellDark());
+
+      // the same attributes as a named user's, which is written with security on only
+      SreeEnv.setProperty("security.enabled", "true");
+      MockHttpServletRequest named = new MockHttpServletRequest();
+      named.setContextPath("/sree");
+      MockHttpServletResponse namedResponse = new MockHttpServletResponse();
+      post(alice, body(choice), named, namedResponse);
+      assertEquals(namedResponse.getHeader("Set-Cookie").replaceAll("Expires=[^;]*", ""),
+                   response.getHeader("Set-Cookie").replaceAll("Expires=[^;]*", ""));
+
+      SreeEnv.setProperty("security.enabled", "false");
+
+      // saved again with the cookie already there: the year starts again
+      response = new MockHttpServletResponse();
+      post(guest, body(choice), cookieRequest(choice), response);
+      assertEquals(choice, response.getCookie(ShellDarkMode.COOKIE).getValue());
+   }
+
+   // the built-in administrator can sign in with security off; saving must not cost the guest of the
+   // same browser the choice. Each row differs only in the security switch.
+   @ParameterizedTest(name = "security {0}, stored {1}, saves {2}: cookie {3}")
+   @CsvSource({
+      "false, ,      ,        kept",  "true, ,      ,        expired",
+      "false, light, ,        kept",  "true, light, ,        light",
+      "false, ,      light,   kept",  "true, ,      light,   light",
+      "false, light, default, kept",  "true, light, default, expired"
+   })
+   void namedUserSavesWithTheGuestsCookie(boolean security, String own, String saved,
+                                          String expected)
+   {
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      post(guest, body("dark"), new MockHttpServletRequest(), response);
+      String cookie = response.getCookie(ShellDarkMode.COOKIE).getValue();
+
+      SreeEnv.setProperty("security.enabled", security + "");
+      stored = own;
+      response = new MockHttpServletResponse();
+      PreferencesDialogModel result = post(alice, body(saved), cookieRequest(cookie), response);
+      assertEquals(Boolean.FALSE, result.getShellDark(), "her own choice or the default");
+      assertEquals(saved == null ? own : "default".equals(saved) ? null : saved, stored);
+
+      switch(expected) {
+      case "kept" -> assertNoCookie(response);
+      case "expired" -> assertExpired(response);
+      default -> assertEquals(expected, response.getCookie(ShellDarkMode.COOKIE).getValue());
+      }
+   }
+
+   @Test
+   void securityOffGuestDefaultExpiresTheCookie() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      PreferencesDialogModel result =
+         post(guest, body("default"), cookieRequest(ShellDarkMode.LIGHT), response);
+      assertExpired(response);
+      assertEquals(Boolean.TRUE, result.getShellDark(), "the default");
+
+      response = new MockHttpServletResponse();
+      post(guest, body("default"), new MockHttpServletRequest(), response);
+      assertNoCookie(response);
+      assertNoAppearanceWrite();
+   }
+
+   @ParameterizedTest
+   @NullSource
+   @ValueSource(strings = { "DARK", "1", "", "true", "dark; Path=/" })
+   void securityOffGuestUnknownValueIsNoChange(String value) {
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      PreferencesDialogModel result =
+         post(guest, body(value), cookieRequest(ShellDarkMode.DARK), response);
 
       assertNoAppearanceWrite();
       assertNoCookie(response);
+      assertEquals(Boolean.TRUE, result.getShellDark(), "the cookie's choice");
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "light", "default" })
+   void securityOffGuestWritesNothingUnderLockOrTheme(String value) throws Exception {
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true");
+      MockHttpServletRequest request = cookieRequest(ShellDarkMode.DARK);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      PreferencesDialogModel result = post(guest, body(value), request, response);
+      assertNoCookie(response);
+      assertEquals(Boolean.FALSE, result.getShellDark(), "the locked default");
+      PreferencesDialogModel model = get(guest, ShellDarkMode.DARK);
+      assertTrue(model.isShellAppearanceVisible());
+      assertTrue(model.isShellAppearanceLocked());
+
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, null);
+      when(themes.isCustomThemeApplied()).thenReturn(true);
+      response = new MockHttpServletResponse();
+      result = post(guest, body(value), cookieRequest(ShellDarkMode.DARK), response);
+      assertNoCookie(response);
       assertNull(result.getShellDark());
-      assertNotOffered(get(guest));
+      assertNotOffered(get(guest, ShellDarkMode.DARK));
+      assertNoAppearanceWrite();
+   }
+
+   @Test
+   void securityOffGuestReadsTheCookie() throws Exception {
+      // a value in the file every guest shares decides nothing
+      stored = ShellDarkMode.DARK;
+
+      for(String[] row : new String[][] { { null, "default" }, { "light", "light" },
+                                          { "dark", "dark" }, { "1", "default" } })
+      {
+         PreferencesDialogModel model = get(guest, row[0]);
+         assertTrue(model.isShellAppearanceVisible());
+         assertEquals(row[1], model.getShellAppearance());
+      }
+
+      assertEquals("dark", get(alice, "light").getShellAppearance(), "a named user's is stored");
+   }
+
+   @Test
+   void securityOffGuestHasNoEmail() throws Exception {
+      assertFalse(get(alice).isEmailHidden());
+      clearInvocations(securityEngine);
+
+      for(Principal principal : new Principal[] { guest, null }) {
+         PreferencesDialogModel model = get(principal);
+         assertTrue(model.isEmailHidden());
+         assertNull(model.getEmail());
+      }
+
+      SecurityProvider provider = mock(SecurityProvider.class);
+      when(securityEngine.getSecurityProvider()).thenReturn(provider);
+
+      for(Principal principal : new Principal[] { guest, null }) {
+         for(String email : new String[] { "a@b.com", "", null }) {
+            PreferencesDialogModel model = body(null);
+            model.setEmail(email);
+            post(principal, model, new MockHttpServletRequest(), new MockHttpServletResponse());
+         }
+      }
+
+      verify(provider, never()).getUser(any());
+      verify(provider, never()).getAuthenticationProvider();
+   }
+
+   @Test
+   void securityOffGuestSavesTheHistoryBar() {
+      PreferencesDialogModel model = body("dark");
+      model.setHistoryBarEnabled(true);
+      post(guest, model, new MockHttpServletRequest(), new MockHttpServletResponse());
+      userEnv.verify(() -> UserEnv.setProperty(guest, HISTORY_BAR, "true"));
+      assertNoAppearanceWrite();
+
+      userEnv.clearInvocations();
+      post(guest, body(null), new MockHttpServletRequest(), new MockHttpServletResponse());
+      userEnv.verify(() -> UserEnv.setProperty(any(), any(), any()), never());
    }
 
    // a site that never set an appearance: a named user is offered the row, Default (Light)
    @Test
    void offeredWithDefaultLight() throws Exception {
+      SreeEnv.setProperty("security.enabled", "true");
       PreferencesDialogModel model = get(alice);
       assertTrue(model.isShellAppearanceVisible());
       assertEquals("default", model.getShellAppearance());
@@ -275,12 +475,13 @@ class PreferencesDialogControllerShellTest {
 
    @Test
    void responseShellDarkIsServerResolved() {
-      // the guest, default dark
+      // the guest with security off, default dark: the resolved mode too
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
       PreferencesDialogModel model = body(null);
-      model.setShellDark(true);
-      assertNull(post(guest, model, new MockHttpServletRequest(), new MockHttpServletResponse())
-                    .getShellDark(), "the guest");
+      model.setShellDark(false);
+      assertEquals(Boolean.TRUE,
+                   post(guest, model, new MockHttpServletRequest(), new MockHttpServletResponse())
+                      .getShellDark(), "the guest");
 
       // no keys: offered, the default light
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
@@ -367,11 +568,25 @@ class PreferencesDialogControllerShellTest {
       return model;
    }
 
+   private static MockHttpServletRequest cookieRequest(String value) {
+      MockHttpServletRequest request = new MockHttpServletRequest();
+
+      if(value != null) {
+         request.setCookies(new Cookie(ShellDarkMode.COOKIE, value));
+      }
+
+      return request;
+   }
+
    private PreferencesDialogModel get(Principal principal) throws Exception {
+      return get(principal, null);
+   }
+
+   private PreferencesDialogModel get(Principal principal, String cookie) throws Exception {
       ThreadContext.setContextPrincipal(principal);
 
       try {
-         return controller.getPreferencesDialogModel(principal);
+         return controller.getPreferencesDialogModel(principal, cookieRequest(cookie));
       }
       finally {
          ThreadContext.setContextPrincipal(null);

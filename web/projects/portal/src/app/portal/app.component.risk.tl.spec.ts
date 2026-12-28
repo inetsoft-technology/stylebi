@@ -28,7 +28,8 @@
  */
 
 import { vi } from "vitest";
-import { Subject } from "rxjs";
+import { of, Subject } from "rxjs";
+import { PortalModel } from "./portal-model";
 import { PreferencesDialog } from "./dialog/preferences-dialog.component";
 import {
    beforeEachCleanup,
@@ -261,5 +262,63 @@ describe("PortalAppComponent — handleMessageEvent", () => {
       finally {
          spy.mockRestore();
       }
+   });
+});
+
+// ── Group 6: preferences requested by the URL or a page message ───────────────
+
+describe("PortalAppComponent — requested preferences follow preferencesVisible", () => {
+   const URL_PARAMS = { openDialog: "preferences" };
+   const MESSAGE = { data: { event: "openDialog", dialogName: "preferences" } } as any;
+
+   for(const visible of [true, false]) {
+      const times = visible ? 1 : 0;
+
+      it(`URL parameter before the model, preferencesVisible=${visible}`, async () => {
+         const late = new Subject<PortalModel>();
+         const { modalSvc } = await renderComponent({ queryParams: URL_PARAMS, portalModel: late });
+         expect(modalSvc.open).not.toHaveBeenCalled();
+         late.next(makePortalModel({ preferencesVisible: visible }));
+         expect(modalSvc.open).toHaveBeenCalledTimes(times);
+      });
+
+      it(`URL parameter after the model, preferencesVisible=${visible}`, async () => {
+         const params = new Subject<Record<string, string>>();
+         const { modalSvc } = await renderComponent({
+            queryParams$: params, portalModel: of(makePortalModel({ preferencesVisible: visible })),
+         });
+         expect(modalSvc.open).not.toHaveBeenCalled();
+         params.next(URL_PARAMS);
+         expect(modalSvc.open).toHaveBeenCalledTimes(times);
+      });
+
+      it(`page message, before or after the model, preferencesVisible=${visible}`, async () => {
+         const late = new Subject<PortalModel>();
+         const { comp, modalSvc } = await renderComponent({ portalModel: late });
+         comp.handleMessageEvent(MESSAGE);
+         expect(modalSvc.open).not.toHaveBeenCalled();
+         late.next(makePortalModel({ preferencesVisible: visible }));
+         expect(modalSvc.open).toHaveBeenCalledTimes(times);
+
+         modalSvc.open.mockClear();
+         comp.handleMessageEvent(MESSAGE);
+         expect(modalSvc.open).toHaveBeenCalledTimes(times);
+      });
+   }
+
+   it("opens one dialog for two requests before the model", async () => {
+      const late = new Subject<PortalModel>();
+      const { comp, modalSvc } = await renderComponent({ queryParams: URL_PARAMS, portalModel: late });
+      comp.handleMessageEvent(MESSAGE);
+      late.next(makePortalModel());
+      expect(modalSvc.open).toHaveBeenCalledTimes(1);
+   });
+
+   it("opens nothing when the model never arrives", async () => {
+      const { comp, modalSvc } = await renderComponent({
+         queryParams: URL_PARAMS, portalModel: new Subject<PortalModel>(),
+      });
+      expect(() => comp.handleMessageEvent(MESSAGE)).not.toThrow();
+      expect(modalSvc.open).not.toHaveBeenCalled();
    });
 });

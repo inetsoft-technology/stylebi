@@ -17,6 +17,8 @@
  */
 export interface PreferencesDialogModel {
    email: string;
+   // the guest has no email; absent from an older server, which shows the field
+   emailHidden?: boolean;
    changePasswordAvailable: boolean;
    historyBarEnabled: boolean;
    disable?: boolean;

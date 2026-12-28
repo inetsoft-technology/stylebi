@@ -1450,6 +1450,19 @@ public class SUtil {
    }
 
    /**
+    * Determines whether a user is the anonymous (guest) user of an installation with security
+    * enabled. A missing user counts as the guest.
+    *
+    * @param principal the user, or {@code null}.
+    *
+    * @return {@code true} if security is enabled and there is no named user.
+    */
+   public static boolean isSecuredGuest(Principal principal) {
+      return (principal == null || XPrincipal.isAnonymous(principal)) &&
+         SecurityEngine.getSecurity().isSecurityEnabled();
+   }
+
+   /**
     * Check if security is turned on.
     * @return <tt>true</tt> if it's turned on, false otherwise.
     */
