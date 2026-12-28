@@ -39,7 +39,8 @@ public final class ViewsheetRefreshTimes {
 
    /**
     * Records that the data of a viewsheet was read from the source. An earlier time than the
-    * recorded one is ignored.
+    * recorded one is ignored. A time in the future is recorded as the current time, because a
+    * record is never lowered and would reject all results cached until then.
     *
     * @param entry the viewsheet, ignored if it is not a saved viewsheet.
     * @param time  when the read completed.
@@ -48,6 +49,8 @@ public final class ViewsheetRefreshTimes {
       if(time <= 0 || !isRecordable(entry)) {
          return;
       }
+
+      time = Math.min(time, System.currentTimeMillis());
 
       try {
          Map<String, Long> times = getTimes();

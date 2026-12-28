@@ -126,8 +126,16 @@ public class DataCache<K, V> {
    /**
     * Add a data item to the cache.
     */
-   public synchronized CacheEntry<K, V> put(K key, V data, long timeout) {
-      CacheEntry<K, V> entry = new CacheEntry<>(key, data, timeout);
+   public CacheEntry<K, V> put(K key, V data, long timeout) {
+      return put(key, data, timeout, System.currentTimeMillis());
+   }
+
+   /**
+    * Add a data item to the cache.
+    * @param created when the data was created, which may be before it is added to this cache.
+    */
+   protected synchronized CacheEntry<K, V> put(K key, V data, long timeout, long created) {
+      CacheEntry<K, V> entry = new CacheEntry<>(key, data, timeout, created);
       CacheEntry<K, V> oentry = cachemap.get(key);
 
       if(oentry != null) {
@@ -357,13 +365,17 @@ public class DataCache<K, V> {
       }
 
       public CacheEntry(K key, V data, long timeout) {
+         this(key, data, timeout, System.currentTimeMillis());
+      }
+
+      private CacheEntry(K key, V data, long timeout, long created) {
          super();
 
          this.key = key;
          this.data = data;
          this.timeout = timeout;
          this.ts = System.currentTimeMillis();
-         this.its = ts;
+         this.its = created;
       }
 
       public void touch() {
@@ -414,13 +426,6 @@ public class DataCache<K, V> {
          return its;
       }
 
-      /**
-       * Sets when the data was created, for data that existed before this entry.
-       */
-      public void setCreationTime(long time) {
-         this.its = time;
-      }
-
       public int getAndIncrement() {
          return counter.getAndIncrement();
       }
@@ -446,7 +451,7 @@ public class DataCache<K, V> {
       private final AtomicInteger counter = new AtomicInteger();
       private final long timeout;
       private long ts;
-      private long its;
+      private final long its;
    }
 
    /**

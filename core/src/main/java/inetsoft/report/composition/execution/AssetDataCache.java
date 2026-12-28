@@ -638,13 +638,6 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
    }
 
    /**
-    * Caches data that was created before, keeping its creation time.
-    */
-   private synchronized void putCreatedAt(DataKey key, TableLens data, long created) {
-      put(key, data, -1L).setCreationTime(created);
-   }
-
-   /**
     * A table lens and the time its data was cached.
     */
    public record CachedTable(TableLens lens, long created) {
@@ -725,7 +718,7 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
                   data = stored == null ? null : stored.lens();
 
                   if(data != null) {
-                     putCreatedAt(key, data, stored.created());
+                     put(key, data, -1L, stored.created());
 
                      // the caller gets a copy, as from the cache (bug #78200)
                      if(data instanceof TableFilter2) {
@@ -1491,9 +1484,10 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
    }
 
    @Override
-   public synchronized CacheEntry<DataKey, TableLens> put(DataKey key, TableLens data, long timeout)
+   protected synchronized CacheEntry<DataKey, TableLens> put(DataKey key, TableLens data,
+                                                             long timeout, long created)
    {
-      CacheEntry<DataKey, TableLens> entry = super.put(key, data, timeout);
+      CacheEntry<DataKey, TableLens> entry = super.put(key, data, timeout, created);
       lockEntries.get().monitor(entry);
       recordPrincipal(key);
       return entry;

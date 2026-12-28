@@ -28,12 +28,10 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.io.*;
-import java.lang.reflect.Field;
 import java.time.Instant;
 import java.util.*;
 import java.util.zip.GZIPOutputStream;
@@ -50,14 +48,13 @@ import static org.mockito.Mockito.*;
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
                                   LibManagerTestConfiguration.class },
                       initializers = ConfigurationContextInitializer.class)
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome
 @Tag("core")
 class DistributedTableCacheStoreCreationTimeTest {
    @BeforeEach
    @SuppressWarnings("unchecked")
    void setUp() throws Exception {
-      BlobStorage<Metadata> storage = mock(BlobStorage.class);
+      storage = mock(BlobStorage.class);
       when(storage.exists(anyString())).thenReturn(false);
       when(storage.beginTransaction()).thenAnswer(inv -> {
          BlobTransaction<Metadata> tx = mock(BlobTransaction.class);
@@ -95,6 +92,28 @@ class DistributedTableCacheStoreCreationTimeTest {
    }
 
    @Test
+   void aBlobOlderThanTheLocalDataIsReplaced() throws Exception {
+      flush(1000);
+      when(storage.exists(anyString())).thenReturn(true);
+      blob.reset();
+
+      flush(FLUSHED + 1000);
+
+      assertEquals(FLUSHED + 1000, store.get(key, -1).created());
+   }
+
+   @Test
+   void aBlobWrittenAfterTheLocalDataIsKept() {
+      when(storage.exists(anyString())).thenReturn(true);
+      when(local.getLocalEntries())
+         .thenReturn(Map.of(key, new AssetDataCache.CachedTable(lens(), FLUSHED)));
+
+      store.flushLocalCache();
+
+      assertEquals(0, blob.size());
+   }
+
+   @Test
    void aBlobWithoutCreationTimeUsesItsOwnTime() throws Exception {
       try(ObjectOutputStream out = new ObjectOutputStream(new GZIPOutputStream(blob))) {
          out.writeObject(lens());
@@ -123,17 +142,17 @@ class DistributedTableCacheStoreCreationTimeTest {
    @SuppressWarnings("unchecked")
    void localEntriesCarryTheTimeTheyWereCached() throws Exception {
       AssetDataCache cache = new AssetDataCache(
-         mock(DataSourceRegistry.class), mock(ObjectProvider.class));
+         mock(DataSourceRegistry.class), mock(ObjectProvider.class))
+      {
+         // the validity checks need an entry cached by a query
+         @Override
+         public TableLens getCachedData(DataKey key, long ts) {
+            return get(key, ts);
+         }
+      };
       long before = System.currentTimeMillis();
-      // the cache holds TableFilter2 and hands out clones of it
-      TableFilter2 table = mock(TableFilter2.class);
-      when(table.clone()).thenReturn(table);
-      cache.put(key, table, -1L);
+      cache.put(key, lens(), -1L);
       long after = System.currentTimeMillis();
-      // without a dependence record the cache treats the entry as invalid
-      Field field = AssetDataCache.class.getDeclaredField("dependenceMap");
-      field.setAccessible(true);
-      ((Map<DataKey, String>) field.get(cache)).put(key, "source");
       Thread.sleep(50);
 
       long created = cache.getLocalEntries().get(key).created();
@@ -155,6 +174,7 @@ class DistributedTableCacheStoreCreationTimeTest {
 
    private static final long FLUSHED = 5000;
    private final ByteArrayOutputStream blob = new ByteArrayOutputStream();
+   private BlobStorage<Metadata> storage;
    private DistributedTableCacheStore store;
    private AssetDataCache local;
    private DataKey key;

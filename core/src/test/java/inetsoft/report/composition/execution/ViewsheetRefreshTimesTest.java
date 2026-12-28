@@ -24,13 +24,13 @@ import inetsoft.uql.viewsheet.Viewsheet;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -45,7 +45,6 @@ import static org.mockito.Mockito.verify;
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
                                   LibManagerTestConfiguration.class },
                       initializers = ConfigurationContextInitializer.class)
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome
 @Tag("core")
 class ViewsheetRefreshTimesTest {
@@ -89,6 +88,14 @@ class ViewsheetRefreshTimesTest {
       ViewsheetRefreshTimes.record(entry("a"), -1);
       assertEquals(0, Cluster.getInstance()
          .getReplicatedMap(ViewsheetRefreshTimes.MAP_NAME).size());
+   }
+
+   @Test
+   void aFutureTimeIsRecordedAsTheCurrentTime() {
+      long before = System.currentTimeMillis();
+      ViewsheetRefreshTimes.record(entry("a"), Long.MAX_VALUE);
+      long time = ViewsheetRefreshTimes.get(entry("a"));
+      assertTrue(time >= before && time <= System.currentTimeMillis(), "recorded " + time);
    }
 
    @Test

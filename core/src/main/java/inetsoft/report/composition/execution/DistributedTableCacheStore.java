@@ -252,7 +252,8 @@ public class DistributedTableCacheStore implements MessageListener, SmartLifecyc
          {
             table.lens().moreRows(XTable.EOT);
             oos.writeObject(table.lens());
-            // read by get(), older versions ignore it
+            // read by get(), older versions ignore it. It must stay after the table for them, so
+            // get() has to read the whole table before it can reject it
             oos.writeLong(table.created());
          }
 
@@ -345,12 +346,18 @@ public class DistributedTableCacheStore implements MessageListener, SmartLifecyc
                ThreadContext.setContextPrincipal(principal);
             }
 
-            if(exists(dataKey)) {
+            String key = getKey(dataKey);
+            BlobStorage<Metadata> storage = getStorage();
+
+            // a blob written before the local data was created holds older data, replace it
+            if(storage.exists(key) &&
+               storage.getLastModified(key).toEpochMilli() >= entry.getValue().created())
+            {
                skippedExists++;
                continue;
             }
 
-            put(getKey(dataKey), getStorage(), entry.getValue());
+            put(key, storage, entry.getValue());
             written++;
          }
          catch(Exception ex) {
