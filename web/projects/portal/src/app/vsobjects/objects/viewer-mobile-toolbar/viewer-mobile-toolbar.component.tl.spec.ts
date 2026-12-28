@@ -26,8 +26,6 @@
  *                       the overlay permanently open or permanently closed. Also pins down
  *                       the fix for the unresponsive mobile sandwich menu: the options must
  *                       not pin a z-index, or the menu sits below the paging control
- *   Group 3 [Risk 1] — allowedActionsNum: defaultButtons increments by 1 when hasMenuAction
- *                       is true; arithmetic error shows too many or too few toolbar actions
  *   Group 4 [Risk 2] — disabled sandwich menu items (Bug #85042): aria-disabled, click does not
  *                       run the action, and the menu button still opens the menu afterwards
  *
@@ -174,85 +172,6 @@ describe("ViewerMobileToolbarComponent — showMobileSandwichDropdown", () => {
 
       const options = DROPDOWN_SERVICE_MOCK.open.mock.calls[0][1] as any;
       expect(options.zIndex).toBeUndefined();
-   });
-});
-
-// ---------------------------------------------------------------------------
-// Group 3: allowedActionsNum — defaultButtons calculation
-// ---------------------------------------------------------------------------
-
-describe("ViewerMobileToolbarComponent — allowedActionsNum", () => {
-
-   // 🔁 Regression-sensitive: defaultButtons is 1 (close button) with no menu action,
-   // 2 when hasMenuAction is true. The sandwich menu slot must be reserved or released
-   // correctly; wrong value hides toolbar actions or leaves gaps.
-   it("should reserve 1 slot (close button only) when hasMenuAction is false", async () => {
-      vi.stubGlobal("innerWidth", 460);
-      try {
-         const { comp } = await renderComp(makeActions([]));
-         // hasMenuAction is false (no visible menu actions)
-         // Math.floor(460 / 46) - 1 = 10 - 1 = 9
-         expect(comp.allowedActionsNum()).toBe(
-            Math.floor(460 / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) - 1
-         );
-      } finally {
-         vi.unstubAllGlobals();
-      }
-   });
-
-   it("should reserve 2 slots (close + sandwich) when hasMenuAction is true", async () => {
-      vi.stubGlobal("innerWidth", 460);
-      try {
-         const visibleGroup = new AssemblyActionGroup([{ id: () => "a", label: () => "a",
-         visible: () => true, enabled: () => true } as any]);
-         const { comp } = await renderComp(makeActions([visibleGroup]));
-         // hasMenuAction is true → defaultButtons = 2
-         // Math.floor(460 / 46) - 2 = 10 - 2 = 8
-         expect(comp.allowedActionsNum()).toBe(
-            Math.floor(460 / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) - 2
-         );
-      } finally {
-         vi.unstubAllGlobals();
-      }
-   });
-});
-
-describe("ViewerMobileToolbarComponent — allowedActionsNum row cap", () => {
-   function act(id: string): any {
-      return { id: () => id, visible: () => true, enabled: () => true, label: () => id,
-               icon: () => "x-icon", action: () => null };
-   }
-
-   function withActions(ids: string[]) {
-      return { ...makeActions(), toolbarActions: [new AssemblyActionGroup(ids.map(act))] };
-   }
-
-   it("should keep a short list entirely in the row", async () => {
-      vi.stubGlobal("innerWidth", 460);
-      try {
-         const { comp } = await renderComp(withActions(["chart brush", "chart zoom", "chart refresh"]));
-         expect(comp.allowedActionsNum()).toBe(
-            Math.floor(460 / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) - 1);
-      } finally {
-         vi.unstubAllGlobals();
-      }
-   });
-
-   it("should keep only enlarge, clear brush and clear zoom in the row of a long list", async () => {
-      vi.stubGlobal("innerWidth", 460);
-      try {
-         const { comp } = await renderComp(withActions(["chart drill-down", "chart drill-up",
-            "chart brush", "chart zoom", "chart open-max-mode", "chart clear-brush"]));
-         // two primary actions + the "..." button
-         expect(comp.allowedActionsNum()).toBe(3);
-         const showing = comp.showingActions.reduce((l, g) => l.concat(g.actions), []);
-         expect(showing.map(a => a.id())).toEqual(["chart open-max-mode", "chart clear-brush"]);
-         const more = comp.moreActions.reduce((l, g) => l.concat(g.actions), []);
-         expect(more.map(a => a.id())).toEqual(["chart drill-down", "chart drill-up",
-            "chart brush", "chart zoom"]);
-      } finally {
-         vi.unstubAllGlobals();
-      }
    });
 });
 
@@ -523,4 +442,48 @@ describe("ViewerMobileToolbarComponent — clear filters while enlarged", () => 
 
          expect(button).toBeNull();
       });
+});
+
+describe("ViewerMobileToolbarComponent — icon alone only where it is widely read", () => {
+   const render = async (ids: string[], model: any = {}) => {
+      const actions: any = makeActions();
+      actions.getModel = () => model;
+      actions.toolbarActions = [new AssemblyActionGroup(ids.map(id => ({
+         id: () => id, label: () => "L:" + id, icon: () => "icon",
+         visible: () => true, enabled: () => true, action: () => {}
+      })))];
+      const { comp, fixture } = await renderComp(actions);
+      const el: HTMLElement = fixture.nativeElement;
+      const texts = Array.from(el.querySelectorAll(".button-text")).map(e => e.textContent);
+      const ids_ = (groups: AssemblyActionGroup[]) => groups.reduce(
+         (list, g) => list.concat(g.actions.map(a => a.id())), [] as string[]);
+
+      return { row: ids_(comp.showingActions), menu: ids_(comp.moreActions), texts, el };
+   };
+
+   it("keeps known icons on the row, names what a state needs, and lists the rest", async () => {
+      const { row, menu, texts } = await render(["table show-details", "table open-max-mode",
+         "table export", "table multi-select", "table selection-apply", "chart show-data",
+         "selection-list sort", "selection-list unselect"]);
+
+      expect(row.slice(0, 2)).toEqual(["table open-max-mode", "table export"]);
+      expect(row).toContain("table show-details");
+      expect(menu).toEqual(["table multi-select", "chart show-data", "selection-list sort"]);
+      expect(texts).toEqual(["L:table show-details", "L:table selection-apply",
+         "L:selection-list unselect"]);
+   });
+
+   it("says Done selecting while multi-select is on", async () => {
+      const { row, texts } = await render(["table multi-select"], {multiSelect: true});
+
+      expect(row).toEqual(["table multi-select"]);
+      expect(texts[0]).toContain("Done selecting");
+   });
+
+   it("keeps a Close button when every action is in the menu", async () => {
+      const { row, el } = await render(["selection-list sort"]);
+
+      expect(row).toEqual([]);
+      expect(el.querySelector("button[aria-label=Close]")).not.toBeNull();
+   });
 });

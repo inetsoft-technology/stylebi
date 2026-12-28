@@ -100,16 +100,13 @@
   }
 }
 
-// an icon alone did not say what it does, so this one has its name. !important: the phone
+// A button that is named rather than an icon takes the width of its name. !important: the phone
 // toolbar sizes every button from the global stylesheet.
-.mobile-toolbar .toolbar-button.clear-filters-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.mobile-toolbar .toolbar-button.text-button {
   width: auto !important;
   padding: 0 8px;
 
-  .clear-filters-label {
+  .button-text {
     font-size: 13px;
     white-space: nowrap;
   }

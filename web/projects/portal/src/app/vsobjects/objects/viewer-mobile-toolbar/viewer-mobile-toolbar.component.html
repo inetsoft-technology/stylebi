@@ -18,10 +18,9 @@
 <div class="mobile-toolbar btn-toolbar viewer-left-toolbar h-100" role="toolbar"
   aria-label="Component Toolbar">
   @if (enlargedStates.length > 0) {
-    <button type="button" class="btn btn-sm toolbar-button clear-filters-button"
+    <button type="button" class="btn btn-sm toolbar-button text-button clear-filters-button"
       (click)="clearFilters.emit(enlargedStates)">
-      <i class="filter-active-icon" aria-hidden="true"></i>
-      <span class="clear-filters-label">_#(Clear filters)</span>
+      <span class="button-text">_#(Clear filters)</span>
     </button>
   }
   @if (!!showingActions) {
@@ -30,11 +29,18 @@
         <div class="btn-group" role="group">
           @for (action of group.actions; track $index) {
             @if (action.visible()) {
-              <button type="button" class="btn btn-sm toolbar-button"
-                [disabled]="!action.enabled()" (click)="action.action()">
-                <i [class]="action.icon()" aria-hidden="true"></i>
-                <span class="visually-hidden" [innerHTML]="action.label()"></span>
-              </button>
+              @if (buttonText(action); as text) {
+                <button type="button" class="btn btn-sm toolbar-button text-button"
+                  [disabled]="!action.enabled()" (click)="action.action($event)">
+                  <span class="button-text" [innerHTML]="text"></span>
+                </button>
+              } @else {
+                <button type="button" class="btn btn-sm toolbar-button"
+                  [disabled]="!action.enabled()" (click)="action.action($event)">
+                  <i [class]="action.icon()" aria-hidden="true"></i>
+                  <span class="visually-hidden" [innerHTML]="action.label()"></span>
+                </button>
+              }
             }
           }
         </div>

@@ -34,10 +34,13 @@ import { ActiveStateModel, distinctStates } from "../../interaction-states";
     styleUrls: ["viewer-mobile-toolbar.component.scss"]
 })
 export class ViewerMobileToolbarComponent {
-   /** Up to this many visible actions all stay in the row. */
-   private static readonly ROW_LIMIT = 4;
-   private static readonly PRIMARY =
-      /(^| )(open-max-mode|close-max-mode|export|clear-brush|clear-zoom)$/;
+   // An icon stands alone only where it is widely read the same way. Anything else is named: on
+   // the row while it matters to the state on screen, and otherwise in the "..." menu.
+   private static readonly ICON_ONLY =
+      /(^| )(open-max-mode|close-max-mode|export|search|refresh)$/;
+   /** Named on the row, while the component offers them. */
+   private static readonly NAMED_IN_ROW =
+      /[ -](show-details|apply|reset|clear|unselect|unselect-all|clear-brush|clear-zoom)$/;
    /**
     * These lead the row in this order, so what a selection adds comes after them and never moves
     * them.
@@ -145,71 +148,52 @@ export class ViewerMobileToolbarComponent {
       return rank < 0 ? ViewerMobileToolbarComponent.LEADING.length : rank;
    }
 
-   allowedActionsNum(): number {
-      let defaultButtons = 1;
-
-      if(this.hasMenuAction) {
-         defaultButtons++;
-      }
-
-      const byWidth = Math.floor(window.innerWidth / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) -
-         defaultButtons;
-      const groups = this.rowActions();
-
-      if(groups[0].actions.filter(a => a.visible()).length <=
-         ViewerMobileToolbarComponent.ROW_LIMIT)
-      {
-         return byWidth;
-      }
-
-      const primary = groups[0].actions.filter(a => a.visible() &&
-         this.isPrimary(a)).length;
-
-      // one more slot is the "..." button itself
-      return Math.min(byWidth, primary + 1);
-   }
-
-   /**
-    * The row's actions as one group, the leading ones first. A few all stay in the row. Of a long
-    * list only the primary ones do, while they apply, and the rest go in the "..." text menu: no
-    * icon has to be recognised to be found.
-    */
-   private rowActions(): AssemblyActionGroup[] {
-      const visible = ToolbarActionsHandler.getVisibleToolbarActions(this.actions?.toolbarActions)
+   /** The visible toolbar actions, the leading ones first. */
+   private visibleActions(): AssemblyAction[] {
+      return ToolbarActionsHandler.getVisibleToolbarActions(this.actions?.toolbarActions)
          .reduce((list, group) => list.concat(group.actions), [] as AssemblyAction[])
          .sort((a, b) => this.rowRank(a) - this.rowRank(b));
-
-      if(visible.length <= ViewerMobileToolbarComponent.ROW_LIMIT) {
-         return [new AssemblyActionGroup(visible)];
-      }
-
-      const primary = visible.filter(a => this.isPrimary(a));
-      const rest = visible.filter(a => !this.isPrimary(a));
-
-      return [new AssemblyActionGroup(primary.concat(rest))];
    }
 
-   /** Whether an action keeps its place in the row when the others go to the "..." menu. */
-   private isPrimary(action: AssemblyAction): boolean {
-      // the multi-select toggle stays while the mode is on, so the mode is not hidden in the menu
-      return ViewerMobileToolbarComponent.PRIMARY.test(action.id()) ||
-         action.id().endsWith(" multi-select") && !!this.actions?.getModel?.()?.["multiSelect"];
+   private inRow(action: AssemblyAction): boolean {
+      // Clear filters stands for these two while it is shown
+      if(/ clear-(brush|zoom)$/.test(action.id())) {
+         return this.enlargedStates.length === 0;
+      }
+
+      return ViewerMobileToolbarComponent.ICON_ONLY.test(action.id()) ||
+         ViewerMobileToolbarComponent.NAMED_IN_ROW.test(action.id()) ||
+         this.isMultiSelecting(action);
+   }
+
+   private isMultiSelecting(action: AssemblyAction): boolean {
+      return action.id().endsWith(" multi-select") &&
+         !!this.actions?.getModel?.()?.["multiSelect"];
+   }
+
+   /** The name beside or instead of the icon, or null for a button that is its icon alone. */
+   buttonText(action: AssemblyAction): string {
+      if(ViewerMobileToolbarComponent.ICON_ONLY.test(action.id())) {
+         return null;
+      }
+
+      return this.isMultiSelecting(action) ? "_#(js:Done selecting)" : action.label();
    }
 
    get showingActions(): AssemblyActionGroup[] {
-      const actions = ToolbarActionsHandler.getShowingActions(this.rowActions(),
-         this.allowedActionsNum());
-      ToolbarActionsHandler.copyActions(actions, this.showing);
-      this.hasToolbarActions = actions.some(group =>
-         group.actions.filter(action => action.visible()).length > 0);
+      const visible = this.visibleActions();
+      this.hasToolbarActions = visible.length > 0;
+      ToolbarActionsHandler.copyActions(
+         [new AssemblyActionGroup(visible.filter(a => this.inRow(a)))], this.showing);
 
       return this.showing;
    }
 
    get moreActions(): AssemblyActionGroup[] {
-      const actions = ToolbarActionsHandler.getMoreActions(this.rowActions(),
-         this.allowedActionsNum());
-      ToolbarActionsHandler.copyActions(actions, this.more);
+      // a clear-brush or clear-zoom that Clear filters stands for is in neither place
+      const rest = this.visibleActions().filter(
+         a => !this.inRow(a) && !/ clear-(brush|zoom)$/.test(a.id()));
+      ToolbarActionsHandler.copyActions([new AssemblyActionGroup(rest)], this.more);
 
       return this.more;
    }
