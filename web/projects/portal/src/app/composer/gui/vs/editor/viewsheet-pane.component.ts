@@ -212,6 +212,7 @@ const COLLECT_PARAMS_URI = "/events/vs/collectParameters";
 })
 export class VSPane extends CommandProcessor implements OnInit, OnDestroy, AfterViewInit {
    _vs: Viewsheet;
+   private _active = true;
    @Input() set vs(vs: Viewsheet) {
       this._vs = vs;
       this.aiAssistantDialogService.setViewsheetScriptContext(vs);
@@ -231,6 +232,8 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
    @Input() vsScroll: Point = new Point();
    @Input() containerView: any;
    @Input() set active(active: boolean) {
+      this._active = active;
+
       if(active) {
          if(this.vsPaneBounds == null && this.vsPane) {
             this.vsPaneBounds = this.vsPane.nativeElement.getBoundingClientRect();
@@ -1094,6 +1097,7 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
     */
    private processAddVSObjectCommand(command: AddVSObjectCommand): void {
       this.applyAddVSObjectCommand(command);
+      this.renderWhileInactive();
    }
 
    private applyAddVSObjectCommand(command: AddVSObjectCommand): void {
@@ -1210,6 +1214,20 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
     */
    private processRefreshVSObjectCommand(command: RefreshVSObjectCommand): void {
       this.applyRefreshVSObjectCommand(command);
+      this.renderWhileInactive();
+   }
+
+   /**
+    * An inactive pane is detached from change detection, but the data commands that
+    * follow are addressed to the object's own component and are not replayed, so
+    * create or rebind that component now (Bug #85522).
+    */
+   private renderWhileInactive(): void {
+      // === false: commands can be handled in super(), before _active is initialized.
+      // vsPane: don't force the first render of a pane that has never been shown.
+      if(this._active === false && this.vsPane) {
+         this.changeDetectorRef.detectChanges();
+      }
    }
 
    private applyRefreshVSObjectCommand(command: RefreshVSObjectCommand): void {
