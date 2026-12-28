@@ -1,0 +1,72 @@
+<!--
+  ~ This file is part of StyleBI.
+  ~ Copyright (C) 2026  InetSoft Technology
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+  -->
+<div class="start-page">
+  <h2 class="start-title">_#(Start building)</h2>
+  @if (showCards) {
+    <p class="start-lead">_#(Create something new, or drag an item from the tree onto this page to edit it.)</p>
+    <div class="start-cards">
+      @if (viewsheetPermission) {
+        <div class="start-card start-card-dashboard">
+          <div class="start-tile"><i class="viewsheet-icon icon-size-large" aria-hidden="true"></i></div>
+          <h3 class="start-card-title">_#(Dashboard)</h3>
+          <p class="start-card-copy">{{dashboardDescription}}</p>
+          <button type="button" class="btn btn-default start-card-action"
+                  (click)="onNewViewsheet.emit()">_#(New dashboard)</button>
+        </div>
+      }
+      @if (worksheetPermission) {
+        <div class="start-card start-card-worksheet">
+          <div class="start-tile"><i class="worksheet-icon icon-size-large" aria-hidden="true"></i></div>
+          <h3 class="start-card-title">_#(Data Worksheet)</h3>
+          <p class="start-card-copy">{{worksheetDescription}}</p>
+          <button type="button" class="btn btn-default start-card-action"
+                  (click)="onNewWorksheet.emit()">_#(New Worksheet)</button>
+        </div>
+      }
+      @if (showDataSource) {
+        <div class="start-card start-card-datasource">
+          <div class="start-tile"><i class="database-icon icon-size-large" aria-hidden="true"></i></div>
+          <h3 class="start-card-title">_#(Data Source)</h3>
+          <p class="start-card-copy">_#(Connect a database, file or web service.)</p>
+          <button type="button" class="btn btn-default start-card-action"
+                  (click)="newDataSource()">_#(New data source)</button>
+        </div>
+      }
+    </div>
+  }
+  @else {
+    <p class="start-lead">_#(Drag an item from the tree onto this page to edit it.)</p>
+  }
+  @if (recentEnabled && recent.length > 0) {
+    <section class="start-recent">
+      <h3 class="start-recent-title">_#(Recent)</h3>
+      <ul class="start-recent-list">
+        @for (row of recent; track row.entry.identifier) {
+          <li>
+            <button type="button" class="start-recent-row" (click)="open(row)">
+              <i class="{{row.icon}} icon-size-small" aria-hidden="true"></i>
+              <span class="start-recent-name" [attr.title]="row.name">{{row.name}}</span>
+              <span class="start-recent-type">{{row.label}}</span>
+              <span class="start-recent-folder" [attr.title]="row.folder">{{row.folder}}</span>
+            </button>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+</div>

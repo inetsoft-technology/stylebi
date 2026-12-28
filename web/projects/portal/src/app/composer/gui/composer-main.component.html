@@ -336,6 +336,10 @@
              </ng-template>
              <composer-empty-editor
                (onOpenSheet)="openSheet($event)" (onOpenLibraryAsset)="openLibraryAsset($event)"
+               [viewsheetPermission]="viewsheetPermission && !deployed"
+               [worksheetPermission]="worksheetPermission && !deployed && !wizComposer"
+               [dataSourcesEnabled]="!deployed && !wizComposer" [recentEnabled]="!deployed"
+               (onNewViewsheet)="newViewsheet()" (onNewWorksheet)="openNewWorksheet()"
                *ngIf="openedTabs?.length === 0">
              </composer-empty-editor>
            </div>
