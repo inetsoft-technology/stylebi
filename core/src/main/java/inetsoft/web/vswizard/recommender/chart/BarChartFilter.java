@@ -108,10 +108,20 @@ public class BarChartFilter extends ChartTypeFilter {
       return comb.getInside().stream().anyMatch(index -> isDimension(index));
    }
 
-   // show horizontal bar by default, except:
+   // An axis pinned by the user decides the orientation. Otherwise show horizontal bar by
+   // default, except:
    // 1. x dim is ordinal (date or number)
    // 2. x dimension cardinality is small
    protected boolean shouldRotate(ChartRefCombination comb) {
+      // the combination has dimensions on x and measures on y, rotation swaps them
+      boolean upright = hasPinned("x", comb.getX()) || hasPinned("y", comb.getY());
+      boolean rotated = hasPinned("y", comb.getX()) || hasPinned("x", comb.getY());
+
+      // no pin on an axis, or pins that no orientation can satisfy together
+      if(upright != rotated) {
+         return rotated;
+      }
+
       if(getDimCount() > 0) {
          if(dateDimCount > 0) {
             return false;
@@ -131,6 +141,11 @@ public class BarChartFilter extends ChartTypeFilter {
       }
 
       return true;
+   }
+
+   private boolean hasPinned(String slot, IntList indexes) {
+      List<ChartRef> refs = ChartCombinationUtil.getAllRefs(temp);
+      return indexes.intStream().anyMatch(i -> isPinnedTo(slot, refs.get(i)));
    }
 
    @Override
