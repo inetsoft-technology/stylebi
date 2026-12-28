@@ -95,6 +95,7 @@ export class DatabaseDataModelBrowserComponent implements OnDestroy, OnInit {
    rootLabel: string = "_#(js:Data Model)";
    fetchChildren = (item) => this.getChildren(item);
    private enterprise: boolean;
+   private listRequestId = 0;
    private subscriptions: Subscription = new Subscription();
    private columns: ListColumn[]  = [
       {
@@ -289,13 +290,23 @@ export class DatabaseDataModelBrowserComponent implements OnDestroy, OnInit {
     * @param query   the query to search for
     */
    private refreshSearchBrowser(path: string, query: string) {
+      const requestId = this.listRequestId;
+
       this.httpClient.post(SEARCH_DATA_MODEL_URI,
          new SearchCommand(query, path || "/", 0, this.databaseName))
          .subscribe((data: DatabaseDataModelBrowserModel) => {
+               if(requestId !== this.listRequestId) {
+                  return;
+               }
+
                this.pageModel = data;
                this.models = this.listModel?.items ? <DatabaseAsset[]> this.listModel?.items : [];
             },
             () => {
+               if(requestId !== this.listRequestId) {
+                  return;
+               }
+
                this.models = [];
                this.notifications.danger("_#(js:data.datasets.searchError)");
             });
@@ -397,10 +408,17 @@ export class DatabaseDataModelBrowserComponent implements OnDestroy, OnInit {
     * Send request to refresh vpms.
     */
    protected refreshModels(folder?: string): void {
-      this.updateModels(folder);
+      // Bug #84909, only the response to the latest request may fill the list
+      this.listRequestId++;
 
       if(this.searchView) {
+         // The search response is a complete browser model, so the unfiltered folder
+         // list isn't requested here. It would replace the search results.
+         this.currentFolderPathString = this.folderName;
          this.refreshSearchBrowser(this.currentFolderPathString, this.currentSearchQuery);
+      }
+      else {
+         this.updateModels(folder);
       }
    }
 
@@ -416,9 +434,15 @@ export class DatabaseDataModelBrowserComponent implements OnDestroy, OnInit {
          params = params.set("folder", this.folderName);
       }
 
+      const requestId = this.listRequestId;
+
       this.httpClient.get<DatabaseDataModelBrowserModel>(DATABASE_DATA_MODEL_URI, { params: params })
          .subscribe(
             data => {
+               if(requestId !== this.listRequestId) {
+                  return;
+               }
+
                if(data.listModel != null && data.listModel.items != null) {
                   for(let item of data.listModel.items) {
                      item.createdDateLabel = DateTypeFormatter.getLocalTime(item.createdDate, data.dateFormat);

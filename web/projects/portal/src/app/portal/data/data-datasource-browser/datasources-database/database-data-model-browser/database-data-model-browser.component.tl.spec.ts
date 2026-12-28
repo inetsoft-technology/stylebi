@@ -971,7 +971,7 @@ describe("DatabaseDataModelBrowserComponent - refreshList - user-requested refre
       httpMock.expectOne(r => r.url.includes("dataModel/browse")).flush({});
    });
 
-   it("should also refresh the search results when the search view is active", async () => {
+   it("should refresh only the search results when the search view is active", async () => {
       const { fixture, httpMock } = await renderBrowser();
       const comp = fixture.componentInstance;
       comp.databaseName = "TestDB";
@@ -980,7 +980,7 @@ describe("DatabaseDataModelBrowserComponent - refreshList - user-requested refre
 
       comp.refreshList();
 
-      httpMock.expectOne(r => r.url.includes("dataModel/browse")).flush({});
+      httpMock.expectNone(r => r.url.includes("dataModel/browse"));
       const search = httpMock.expectOne(r => r.url.includes("search/dataModel"));
       expect(search.request.body.query).toBe("abc");
       search.flush({});
@@ -996,5 +996,142 @@ describe("DatabaseDataModelBrowserComponent - refreshList - user-requested refre
       toolbar.triggerEventHandler("onRefresh", null);
 
       expect(spy).toHaveBeenCalledTimes(1);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 18 - list request ordering [Bug #84909]
+// ---------------------------------------------------------------------------
+
+describe("DatabaseDataModelBrowserComponent - list request ordering [Group 18]", () => {
+
+   afterEach(() => {
+      TestBed.inject(HttpTestingController).verify();
+   });
+
+   const listResponse = (...names: string[]) => ({
+      listModel: { items: names.map(name => createPhysical({ name })), editable: true },
+      dbEditable: true,
+      dateFormat: "yyyy-MM-dd HH:mm:ss",
+   });
+
+   const browseRequests = (httpMock: HttpTestingController) =>
+      httpMock.match(r => r.url.includes("dataModel/browse"));
+   const searchRequests = (httpMock: HttpTestingController) =>
+      httpMock.match(r => r.url.includes("search/dataModel"));
+
+   async function renderList() {
+      const rendered = await renderBrowserControlled();
+      const comp = rendered.fixture.componentInstance;
+      const route = (params: Record<string, string>) =>
+         rendered.routeSubject.next(convertToParamMap({ databaseName: "TestDB", ...params }));
+      const names = () => comp.models.map(m => m.name);
+      const text = () => {
+         rendered.fixture.detectChanges();
+         return rendered.container.textContent;
+      };
+
+      return { ...rendered, comp, route, names, text };
+   }
+
+   /** Answer the pending requests in the order which used to lose the filter. */
+   function answerSearchThenBrowse(httpMock: HttpTestingController) {
+      const browse = browseRequests(httpMock);
+      const search = searchRequests(httpMock);
+      search.forEach(r => r.flush(listResponse("zz_check")));
+      browse.forEach(r => r.flush(listResponse("zz_check", "Other")));
+   }
+
+   it("should keep the list filtered when Refresh is used in the search view", async () => {
+      const { comp, route, names, text, httpMock } = await renderList();
+      route({ query: "zz_check" });
+      answerSearchThenBrowse(httpMock);
+
+      comp.refreshList();
+      answerSearchThenBrowse(httpMock);
+
+      expect(names()).toEqual(["zz_check"]);
+      expect(text()).toContain("data.datasets.searchResults");
+   });
+
+   it("should keep the list filtered on an automatic refresh in the search view", async () => {
+      const { changedSubject, route, names, httpMock } = await renderList();
+      route({ query: "zz_check" });
+      answerSearchThenBrowse(httpMock);
+
+      changedSubject.next();
+      answerSearchThenBrowse(httpMock);
+
+      expect(names()).toEqual(["zz_check"]);
+   });
+
+   it("should ignore a search response which arrives after the search was closed", async () => {
+      const { route, names, text, httpMock } = await renderList();
+      route({ query: "zz_check" });
+      const staleBrowse = browseRequests(httpMock);
+      const staleSearch = searchRequests(httpMock);
+
+      route({});
+      browseRequests(httpMock).forEach(r => r.flush(listResponse("zz_check", "Other")));
+      staleBrowse.forEach(r => r.flush(listResponse("zz_check", "Other")));
+      staleSearch.forEach(r => r.flush(listResponse("zz_check")));
+
+      expect(names()).toEqual(["Other", "zz_check"]);
+      expect(text()).not.toContain("data.datasets.searchResults");
+   });
+
+   it("should ignore an older search response which arrives after a newer query's", async () => {
+      const { route, names, httpMock } = await renderList();
+      route({ query: "old" });
+      browseRequests(httpMock).forEach(r => r.flush(listResponse("oldItem", "newItem")));
+      const older = searchRequests(httpMock);
+
+      route({ query: "new" });
+      browseRequests(httpMock).forEach(r => r.flush(listResponse("oldItem", "newItem")));
+      searchRequests(httpMock).forEach(r => r.flush(listResponse("newItem")));
+      older.forEach(r => r.flush(listResponse("oldItem")));
+
+      expect(names()).toEqual(["newItem"]);
+   });
+
+   it("should ignore an older search failure which arrives after a newer result", async () => {
+      const { comp, route, names, httpMock } = await renderList();
+      comp.notifications = { danger: vi.fn(), success: vi.fn() } as any;
+      route({ query: "zz_check" });
+      browseRequests(httpMock).forEach(r => r.flush(listResponse()));
+      const older = searchRequests(httpMock);
+
+      comp.refreshList();
+      browseRequests(httpMock).forEach(r => r.flush(listResponse()));
+      searchRequests(httpMock).forEach(r => r.flush(listResponse("zz_check")));
+      older.forEach(r => r.flush("Error", { status: 500, statusText: "Internal Server Error" }));
+
+      expect(names()).toEqual(["zz_check"]);
+      expect(comp.notifications.danger).not.toHaveBeenCalled();
+   });
+
+   it("should ignore an older folder response which arrives after a newer folder's", async () => {
+      const { comp, route, names, httpMock } = await renderList();
+      route({ folderName: "A" });
+      const older = browseRequests(httpMock);
+
+      route({ folderName: "B" });
+      browseRequests(httpMock).forEach(r => r.flush(listResponse("inB")));
+      older.forEach(r => r.flush(listResponse("inA")));
+
+      expect(names()).toEqual(["inB"]);
+      expect(comp.currentFolderPathString).toBe("B");
+   });
+
+   it("should search the folder named in the header when the search view is opened directly", async () => {
+      const { route, text, httpMock } = await renderList();
+
+      route({ folderName: "A", query: "zz_check" });
+      browseRequests(httpMock).forEach(r => r.flush(listResponse()));
+      const search = searchRequests(httpMock);
+
+      expect(search.map(r => r.request.body.path)).toEqual(["A"]);
+      search[0].flush(listResponse("zz_check"));
+      expect(text()).toContain("data.datasets.searchIn) A");
    });
 });
