@@ -753,9 +753,17 @@ public class QueryGraphModelService {
    }
 
    private String getTableType(AssetEntry entry, String database) {
+      String type = entry.getProperty(XSourceInfo.TABLE_TYPE);
+
+      if(!Tool.isEmptyString(type)) {
+         return type;
+      }
+
       String ppath = entry.getParentPath();
 
-      if(Tool.isEmptyString(ppath)) {
+      // Bug #85673, the path is not always rooted at the data source name, e.g. an additional
+      // connection roots it at the connection name
+      if(Tool.isEmptyString(ppath) || !ppath.startsWith(database + "/")) {
          return null;
       }
 
