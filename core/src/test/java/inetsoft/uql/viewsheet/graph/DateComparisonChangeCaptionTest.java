@@ -19,6 +19,7 @@ package inetsoft.uql.viewsheet.graph;
 
 import inetsoft.graph.EGraph;
 import inetsoft.graph.aesthetic.ColorFrame;
+import inetsoft.graph.data.DataSet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.test.*;
@@ -49,7 +50,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * A value-and-change Date Comparison draws the change of a measure on the secondary axis. When the
  * measure has a caption (a field title), the change series and its axis must still say that they
- * show a change, or both axes and both legend entries read the same.
+ * show a change, or both axes and both legend entries read the same. This is also so for a
+ * change-only comparison, and for a stored axis title that is only the name of the measure.
  *
  * <p>With custom periods the color legend is the date field, and its title must stay the caption
  * of that field after the data is queried.</p>
@@ -62,6 +64,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @SreeHome
 @Tag("core")
 class DateComparisonChangeCaptionTest {
+   private static final String NAME = "Number of orders";
+
    private final DcInMemoryViewsheetFixture fixture = new DcInMemoryViewsheetFixture();
 
    @BeforeEach
@@ -90,13 +94,128 @@ class DateComparisonChangeCaptionTest {
 
    @Test
    void changeAxisOfACaptionedMeasureIsTitledAsAChange() throws Exception {
-      EGraph graph = chart("Number of orders").getEGraph();
+      EGraph graph = chart(NAME).getEGraph();
       String valueTitle = graph.getYTitleSpec().getLabel();
       String changeTitle = graph.getY2TitleSpec().getLabel();
 
       assertEquals("Number of orders", valueTitle);
       assertTrue(changeTitle.startsWith("% Change from "), changeTitle);
       assertTrue(changeTitle.endsWith(": Number of orders"), changeTitle);
+   }
+
+   @ParameterizedTest
+   @ValueSource(ints = { DateComparisonInfo.CHANGE, DateComparisonInfo.PERCENT })
+   void changeOnlyAxisOfACaptionedMeasureIsTitledAsAChange(int option) throws Exception {
+      EGraph graph = graph(sheet(NAME, null, option));
+
+      assertChangeTitle(option, graph.getYTitleSpec().getLabel());
+   }
+
+   @ParameterizedTest
+   @ValueSource(ints = { DateComparisonInfo.CHANGE, DateComparisonInfo.PERCENT })
+   void storedAxisTitleThatIsTheMeasureNameDoesNotHideTheChange(int option) throws Exception {
+      DcInMemoryViewsheetFixture.Sheet sheet = sheet(NAME, null, option);
+      titles(sheet).getYTitleDescriptor().setTitleValue(NAME);
+
+      assertChangeTitle(option, graph(sheet).getYTitleSpec().getLabel());
+      assertEquals(NAME, titles(sheet).getYTitleDescriptor().getTitle());
+   }
+
+   @Test
+   void storedAxisTitleOfTheUsersOwnWordingIsKept() throws Exception {
+      DcInMemoryViewsheetFixture.Sheet sheet = sheet(NAME, null, DateComparisonInfo.CHANGE);
+      titles(sheet).getYTitleDescriptor().setTitleValue("Orders (thousands)");
+
+      assertEquals("Orders (thousands)", graph(sheet).getYTitleSpec().getLabel());
+   }
+
+   @Test
+   void changeAxisOfAMeasureDesignedOnTheSecondaryAxisIsTitledAsAChange() throws Exception {
+      DcInMemoryViewsheetFixture.Sheet sheet = sheet(NAME, null, DateComparisonInfo.PERCENT_VALUE);
+      ((VSChartAggregateRef) chartInfo(sheet).getYField(0)).setSecondaryY(true);
+      titles(sheet).getY2TitleDescriptor().setTitleValue(NAME);
+      EGraph graph = graph(sheet);
+
+      assertEquals(NAME, graph.getYTitleSpec().getLabel());
+      assertChangeTitle(DateComparisonInfo.PERCENT, graph.getY2TitleSpec().getLabel());
+   }
+
+   @Test
+   void changeOnXAxisIsTitledAsAChange() throws Exception {
+      DcInMemoryViewsheetFixture.Sheet sheet = sheet(NAME, null, DateComparisonInfo.CHANGE);
+      VSChartInfo info = chartInfo(sheet);
+      ChartRef date = info.getXField(0);
+      ChartRef measure = info.getYField(0);
+      info.removeXFields();
+      info.removeYFields();
+      info.addXField(measure);
+      info.addYField(date);
+      titles(sheet).getXTitleDescriptor().setTitleValue(NAME);
+
+      assertChangeTitle(DateComparisonInfo.CHANGE, graph(sheet).getXTitleSpec().getLabel());
+   }
+
+   @Test
+   void clearingTheComparisonRestoresTheTitle() throws Exception {
+      DcInMemoryViewsheetFixture.Sheet sheet = sheet(NAME, null, DateComparisonInfo.CHANGE);
+      titles(sheet).getYTitleDescriptor().setTitleValue(NAME);
+      assertChangeTitle(DateComparisonInfo.CHANGE, graph(sheet).getYTitleSpec().getLabel());
+
+      ViewsheetSandbox box = sheet.box();
+      ((ChartVSAssemblyInfo) assembly(sheet).getVSAssemblyInfo()).setDateComparisonInfo(null);
+      box.updateAssembly(DcInMemoryViewsheetFixture.CHART);
+      box.clearGraph(DcInMemoryViewsheetFixture.CHART);
+
+      assertEquals(NAME, graph(sheet).getYTitleSpec().getLabel());
+      assertEquals(NAME, ((VSChartAggregateRef) chartInfo(sheet).getYField(0)).getCaption());
+      assertEquals(NAME, titles(sheet).getYTitleDescriptor().getTitle());
+   }
+
+   @Test
+   void chartWithoutAComparisonKeepsItsStoredTitle() throws Exception {
+      DcInMemoryViewsheetFixture.Sheet sheet = sheet(NAME, null, DateComparisonInfo.CHANGE);
+      ((ChartVSAssemblyInfo) assembly(sheet).getVSAssemblyInfo()).setDateComparisonInfo(null);
+      titles(sheet).getYTitleDescriptor().setTitleValue("Stored title");
+
+      assertEquals("Stored title", graph(sheet).getYTitleSpec().getLabel());
+   }
+
+   // the caption of the change must not reach the column headers of the result
+   @Test
+   void dataHeaderOfACaptionedChangeIsUnchanged() throws Exception {
+      DataSet data = sheet(NAME, null, DateComparisonInfo.CHANGE).box()
+         .getVGraphPair(DcInMemoryViewsheetFixture.CHART).getData();
+      List<String> headers = new ArrayList<>();
+
+      for(int i = 0; i < data.getColCount(); i++) {
+         headers.add(data.getHeader(i));
+      }
+
+      assertTrue(headers.contains("Change from previous range of Date: Sum(Paid)"),
+                 headers.toString());
+   }
+
+   private static void assertChangeTitle(int option, String title) {
+      String prefix = option == DateComparisonInfo.PERCENT ? "% Change from " : "Change from ";
+
+      assertTrue(title.startsWith(prefix), title);
+      assertTrue(title.endsWith(": " + NAME), title);
+   }
+
+   private static EGraph graph(DcInMemoryViewsheetFixture.Sheet sheet) throws Exception {
+      return sheet.box().getVGraphPair(DcInMemoryViewsheetFixture.CHART).getEGraph();
+   }
+
+   private static ChartVSAssembly assembly(DcInMemoryViewsheetFixture.Sheet sheet) {
+      return (ChartVSAssembly) sheet.vs().getAssembly(DcInMemoryViewsheetFixture.CHART);
+   }
+
+   private static VSChartInfo chartInfo(DcInMemoryViewsheetFixture.Sheet sheet) {
+      return assembly(sheet).getVSChartInfo();
+   }
+
+   private static TitlesDescriptor titles(DcInMemoryViewsheetFixture.Sheet sheet) {
+      return assembly(sheet).getChartDescriptor().getTitlesDescriptor();
    }
 
    private static Set<String> colorLegendTitles(EGraph graph) {

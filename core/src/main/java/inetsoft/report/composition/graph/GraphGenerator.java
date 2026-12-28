@@ -34,6 +34,7 @@ import inetsoft.report.StyleConstants;
 import inetsoft.report.composition.execution.VSAQuery;
 import inetsoft.report.composition.graph.calc.AbstractColumn;
 import inetsoft.report.composition.graph.calc.ChangeColumn;
+import inetsoft.report.composition.graph.calc.ChangeCalc;
 import inetsoft.report.composition.region.ChartArea;
 import inetsoft.report.filter.*;
 import inetsoft.report.internal.GraphColumns;
@@ -6038,6 +6039,8 @@ public abstract class GraphGenerator {
       }
 
       List<String> labels = new ArrayList<>();
+      // measures named in the title of this axis
+      List<ChartAggregateRef> aggs = new ArrayList<>();
 
       if(type.equals("x")) {
          if(xdims.size() > 0 && xconsumed) {
@@ -6061,6 +6064,7 @@ public abstract class GraphGenerator {
             if(!isHiddenTitleLabel(label)) {
                label = xmeasurelabels.get(label) == null ? label : xmeasurelabels.get(label);
                labels.add(label);
+               aggs.add(agg);
             }
          }
 
@@ -6093,6 +6097,7 @@ public abstract class GraphGenerator {
                if(!isHiddenTitleLabel(label)) {
                   label = xmeasurelabels.get(label) == null ? label : xmeasurelabels.get(label);
                   labels.add(label);
+                  aggs.add(agg);
                }
             }
          }
@@ -6122,6 +6127,7 @@ public abstract class GraphGenerator {
                label = ymeasurelabels.get(label) == null ? label :
                   ymeasurelabels.get(label);
                labels.add(label);
+               aggs.add(agg);
             }
          }
 
@@ -6143,6 +6149,7 @@ public abstract class GraphGenerator {
             label = getRefLabel(ymeasures.get(i));
             label = ymeasurelabels.get(label) == null ? label : ymeasurelabels.get(label);
             labels.add(label);
+            aggs.add(agg);
          }
 
          textId = localMap.get("Secondary Y Axis Title");
@@ -6150,7 +6157,7 @@ public abstract class GraphGenerator {
 
       boolean titleOK = labels.size() > 0;
 
-      if((title != null && title.length() > 0) &&
+      if((title != null && title.length() > 0) && !isNameOfChangeMeasure(title, aggs) &&
          ((!maxMode && titleDesc.isVisible()) || (maxMode && titleDesc.isMaxModeVisible())))
       {
          boolean isfmt  = Pattern.matches(".*\\{[0-9]+\\}.*", title);
@@ -6191,6 +6198,22 @@ public abstract class GraphGenerator {
       tSpec.setLabelGap(titleDesc.getLabelGap());
 
       return tSpec;
+   }
+
+   /**
+    * Check if a stored axis title is only the name of a measure that the axis shows as a date
+    * comparison change. Such a title would read like the value of the measure, so the title is
+    * built from the measure labels instead.
+    */
+   private boolean isNameOfChangeMeasure(String title, List<ChartAggregateRef> aggs) {
+      if(!(info instanceof VSChartInfo) || !((VSChartInfo) info).isAppliedDateComparison()) {
+         return false;
+      }
+
+      return aggs.stream().anyMatch(
+         agg -> agg.getCalculator() instanceof ChangeCalc && agg instanceof VSChartAggregateRef &&
+            (agg.getCalculator().getPrefixView() + Tool.localize(title))
+               .equals(((VSChartAggregateRef) agg).getCaption()));
    }
 
    /**
