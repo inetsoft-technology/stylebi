@@ -796,6 +796,95 @@ describe("DateFieldComponent", () => {
    });
 });
 
+describe("DateFieldComponent editing one end of a range", () => {
+   let fixture: ComponentFixture<DateFieldComponent>;
+   let commits: DateFieldCommit[];
+
+   const settle = async () => {
+      await new Promise(r => setTimeout(r, 30));
+      TestBed.inject(ApplicationRef).tick();
+      fixture.detectChanges();
+   };
+
+   const open = async (over: any = {}) => {
+      fixture = TestBed.createComponent(DateFieldComponent);
+      fixture.componentInstance.model = makeModel(
+         {selectedStart: "2024-09-03", selectedEnd: "2024-09-09", ...over});
+      commits = [];
+      fixture.componentInstance.commit.subscribe(c => commits.push(c));
+      fixture.detectChanges();
+      document.body.appendChild(fixture.nativeElement);
+      await settle();
+      (fixture.nativeElement.querySelector(".df-box") as HTMLElement).click();
+      await settle();
+   };
+
+   const q = (sel: string) => document.querySelector("date-field-panel " + sel) as HTMLElement;
+   const input = (role: string) => q("[data-role=\"" + role + "\"]") as HTMLInputElement;
+   const day = (iso: string) => q("[data-day=\"" + iso + "\"]:not(.dfp-cell--outside)");
+
+   const pickFrom = async (role: "start" | "end" | null, iso: string) => {
+      if(role) {
+         input(role).focus();
+      }
+
+      day(iso).focus();
+      day(iso).click();
+      await settle();
+   };
+
+   beforeEach(async () => {
+      await TestBed.configureTestingModule({imports: [DateFieldComponent]}).compileComponents();
+   });
+
+   afterEach(() => {
+      fixture.destroy();
+      fixture.nativeElement.remove();
+   });
+
+   it("commits the new end with the old start on one click", async () => {
+      await open();
+      await pickFrom("end", "2024-09-12");
+      expect(commits.map(c => c.value)).toEqual(
+         [{start: "2024-09-03", end: "2024-09-12", token: null}]);
+   });
+
+   it("commits the new start with the old end on one click", async () => {
+      await open();
+      await pickFrom("start", "2024-09-05");
+      expect(commits.map(c => c.value)).toEqual(
+         [{start: "2024-09-05", end: "2024-09-09", token: null}]);
+   });
+
+   it("starts a new range when no input was entered", async () => {
+      await open();
+      await pickFrom(null, "2024-09-12");
+      expect(commits.length).toBe(0);
+      expect(input("start").value).not.toBe("");
+      expect(input("end").value).toBe("");
+      expect(q(".dfp-input--active")).toBeNull();
+   });
+
+   it("moves to the cleared input and keeps it marked", async () => {
+      await open();
+      await pickFrom("start", "2024-09-12");
+      expect(commits.length).toBe(0);
+      expect(input("end").value).toBe("");
+      expect(input("end").classList).toContain("dfp-input--active");
+      await pickFrom(null, "2024-09-14");
+      expect(commits.map(c => c.value)).toEqual(
+         [{start: "2024-09-12", end: "2024-09-14", token: null}]);
+   });
+
+   it("with Submit on Change off keeps the panel open for Apply", async () => {
+      await open({submitOnChange: false});
+      await pickFrom("end", "2024-09-12");
+      expect(commits.length).toBe(0);
+      expect(input("end").classList).toContain("dfp-input--active");
+      expect((q(".dfp-apply") as HTMLButtonElement).disabled).toBe(false);
+   });
+});
+
 describe("DateFieldComponent quick ranges (Bug #85489)", () => {
    const BUILT_INS = ["today", "yesterday", "last7days", "last28days", "last30days", "thisMonth",
       "lastMonth", "thisQuarter", "lastQuarter", "thisFiscalQuarter", "lastFiscalQuarter",

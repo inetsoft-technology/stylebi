@@ -35,7 +35,8 @@ import {
 import {
    arrowState, canApply, DateValue, EMPTY_VALUE, initialFocusDay, initialViewMonth, isComplete,
    isLimited,
-   moveFocus, pickDay, sameValue, selectedRow, viewFor
+   moveFocus, pickDay, RangeEnd, sameValue, selectedRow,
+   viewFor
 } from "./date-field-state";
 import { VSCalendarModel } from "../../model/calendar/vs-calendar-model";
 
@@ -127,6 +128,8 @@ export class DateFieldPanelComponent
    quickFocus: string = null;
    startText = "";
    endText = "";
+   /** the input whose date the next day pick replaces; null until the user enters an input */
+   activeEnd: RangeEnd = null;
    private lastValid = {start: "", end: ""};
    invalid = {start: false, end: false};
    errorMessage: string = null;
@@ -338,9 +341,14 @@ export class DateFieldPanelComponent
       const monthCount = this.layout?.months || 1;
       const today = this.model.today;
       const p = this.pending;
-      const hover = !this.singleDate && p.start && !p.end ? this.hoverDay : null;
-      const lo = p.start && p.end ? p.start : p.start && hover && hover >= p.start ? p.start : null;
-      const hi = p.start && p.end ? p.end : lo ? hover : null;
+      const hover = this.singleDate ? null : this.hoverDay;
+      // the hover preview runs from the end already set towards the one the next pick sets
+      const forward = !!p.start && !p.end && !!hover && this.activeEnd !== "start" &&
+         hover >= p.start;
+      const backward = !p.start && !!p.end && !!hover && this.activeEnd === "start" &&
+         hover <= p.end;
+      const lo = p.start && p.end || forward ? p.start : backward ? hover : null;
+      const hi = p.start && p.end || backward ? p.end : forward ? hover : null;
       this.weekdays = weekdayNames(this.firstDayOfWeek, this.locale);
       this.months = [];
 
@@ -356,7 +364,7 @@ export class DateFieldPanelComponent
             const isEnd = !!p.end && iso === p.end && !this.singleDate;
             const cap = isStart || isEnd || this.singleDate && !!p.start && iso === p.start;
             const between = !!lo && !!hi && iso > lo && iso < hi;
-            const previewing = !p.end && !!hover && !!lo;
+            const previewing = forward || backward;
             const inPreview = previewing && iso >= lo && iso <= hi;
             const cell: DayCell = {
                iso, n: parts.day,
@@ -371,7 +379,7 @@ export class DateFieldPanelComponent
                bandStart: !!lo && !!hi && lo !== hi && iso === lo,
                bandEnd: !!lo && !!hi && lo !== hi && iso === hi,
                preview: inPreview,
-               previewEnd: previewing && iso === hover && iso !== lo,
+               previewEnd: previewing && iso === hover && lo !== hi,
                limited,
                focus: iso === this.focusDay
             };
@@ -510,8 +518,14 @@ export class DateFieldPanelComponent
 
    private pick(day: IsoDay): void {
       this.clearMessages();
-      const result = pickDay(this.pending, day, this.singleDate);
+      const result = pickDay(this.pending, day, this.singleDate, this.activeEnd);
       this.pending = result.value;
+
+      // the pick cleared the other end, or there was none: it is the one to pick next
+      if(this.activeEnd && !result.complete) {
+         this.activeEnd = this.pending.start ? "end" : "start";
+      }
+
       this.hoverDay = null;
       this.syncInputs();
       this.rebuild();
@@ -532,6 +546,7 @@ export class DateFieldPanelComponent
 
       this.clearMessages();
       this.editToken = null;
+      this.activeEnd = null;
       this.quickFocus = item.key;
 
       if(item.custom) {
@@ -563,6 +578,7 @@ export class DateFieldPanelComponent
    /** Clear removes the dates and the token and commits at once; the panel stays open. */
    onClear(): void {
       this.clearMessages();
+      this.activeEnd = null;
       this.pending = {...EMPTY_VALUE};
       this.syncInputs();
       this.setInvalid(false, false);
@@ -596,6 +612,14 @@ export class DateFieldPanelComponent
    }
 
    // ---------------------------------------------------------------- typing
+
+   /** Entering an input of a range makes the day picks edit that end only. */
+   onInputFocus(role: RangeEnd): void {
+      if(!this.singleDate) {
+         this.activeEnd = role;
+         this.rebuild();
+      }
+   }
 
    onInput(role: "start" | "end", event: Event): void {
       const text = (event.target as HTMLInputElement).value;
@@ -877,8 +901,8 @@ export class DateFieldPanelComponent
       this.focusDay = day;
       this.viewMonth = viewFor(day, this.viewMonth, this.layout?.months || 1);
 
-      // arrowing after the first pick shows the hover preview
-      if(!this.singleDate && this.pending.start && !this.pending.end) {
+      // arrowing with one end of a range set shows the hover preview
+      if(!this.singleDate && !this.pending.start !== !this.pending.end) {
          this.hoverDay = day;
       }
 

@@ -681,6 +681,16 @@
     border-color: var(--dfp-hover-border);
   }
 
+  // the end the next day pick replaces, still marked when the focus is on the day
+  &--active,
+  &--active:hover {
+    border-color: var(--inet-primary-color, #D97A1A);
+  }
+
+  &--active:not(:focus-visible) {
+    box-shadow: 0 0 0 1px var(--inet-primary-color, #D97A1A);
+  }
+
   &--invalid,
   &--invalid:hover {
     border-color: var(--dfp-error-border);
@@ -740,6 +750,11 @@
   .dfp-input:focus-visible,
   .dfp-apply:focus-visible {
     @include dfp-ring-forced;
+  }
+
+  .dfp-input--active {
+    border-color: Highlight;
+    outline: 1px solid Highlight;
   }
 
   .dfp-cell--cap .dfp-num {

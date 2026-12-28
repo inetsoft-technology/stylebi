@@ -46,6 +46,22 @@ describe("date field picking and Apply rules (G8, C11, H3, F2)", () => {
       expect(r.value).toEqual({start: "2024-09-03", end: "2024-09-09", token: null});
    });
 
+   it("an active Start or End replaces that end and keeps the other", () => {
+      const done = {start: "2024-09-03", end: "2024-09-09", token: "last7days"};
+      expect(pickDay(done, "2024-09-05", false, "start")).toEqual(
+         {value: {start: "2024-09-05", end: "2024-09-09", token: null}, complete: true});
+      expect(pickDay(done, "2024-09-12", false, "end")).toEqual(
+         {value: {start: "2024-09-03", end: "2024-09-12", token: null}, complete: true});
+   });
+
+   it("a pick past the other end clears it instead of swapping", () => {
+      const done = {start: "2024-09-03", end: "2024-09-09", token: null};
+      expect(pickDay(done, "2024-09-12", false, "start")).toEqual(
+         {value: {start: "2024-09-12", end: null, token: null}, complete: false});
+      expect(pickDay(done, "2024-09-01", false, "end")).toEqual(
+         {value: {start: null, end: "2024-09-01", token: null}, complete: false});
+   });
+
    it("G9 a hand pick drops the quick range token", () => {
       const live = {start: "2024-09-10", end: "2024-09-16", token: "last7days"};
       expect(pickDay(live, "2024-09-12", false).value.token).toBeNull();
