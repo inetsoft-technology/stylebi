@@ -38,8 +38,11 @@ final class ContextPool extends ObjectPool<LdapContext> {
    protected LdapContext create() throws Exception {
       LdapContext context;
 
-      // this runs under the pool lock; fail at once if the directory just proved unreachable
-      provider.checkRecentCommunicationFailure();
+      // this runs under the pool lock; fail at once if the directory just proved unreachable.
+      // The first load must really connect, it is what finds out that the directory is back.
+      if(!provider.isFirstLoadThread()) {
+         provider.checkRecentCommunicationFailure();
+      }
 
       try {
          context = provider.createContext();

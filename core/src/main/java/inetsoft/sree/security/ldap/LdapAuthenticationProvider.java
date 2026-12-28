@@ -34,7 +34,6 @@ import javax.naming.directory.SearchControls;
 import javax.naming.ldap.LdapContext;
 import java.text.MessageFormat;
 import java.util.*;
-import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
@@ -838,7 +837,8 @@ public abstract class LdapAuthenticationProvider
       cacheLock.lock();
 
       try {
-         LdapAuthenticationCache cache = isIgnoreCache() ? this.cache : getCache();
+         // refresh() loads, don't wait for the first load while holding the lock it needs
+         LdapAuthenticationCache cache = isIgnoreCache() ? this.cache : getCache(false);
 
          if(cache != null) {
             cache.refresh();
@@ -1055,6 +1055,18 @@ public abstract class LdapAuthenticationProvider
     * @throws Exception if a context could not be created.
     */
    protected LdapContext borrowContext() throws Exception {
+      LdapAuthenticationCache current = cache;
+
+      // Until the first load, lookups go to the directory. If it has proved unreachable, refuse
+      // them here rather than have them queue on the pool lock behind a connect attempt
+      // (Bug #85647). The cache retries in the background.
+      if(current != null && lastCommunicationFailure != 0L && getFailureRetryInterval() > 0L &&
+         !LdapAuthenticationCache.isLoadThread() && !current.isInitialized())
+      {
+         current.ensureRetry();
+         throw unreachableException();
+      }
+
       return contextPool.borrowObject();
    }
 
@@ -1116,7 +1128,7 @@ public abstract class LdapAuthenticationProvider
       }
    }
 
-   private static long getFailureRetryInterval() {
+   static long getFailureRetryInterval() {
       try {
          return Long.parseLong(SreeEnv.getProperty(
             FAILURE_RETRY_INTERVAL_PROPERTY, Long.toString(DEFAULT_FAILURE_RETRY_INTERVAL)).trim());
@@ -1135,10 +1147,50 @@ public abstract class LdapAuthenticationProvider
       long interval = getFailureRetryInterval();
 
       if(failed != 0L && interval > 0L && System.currentTimeMillis() - failed < interval) {
-         throw new CommunicationException(
-            "LDAP directory " + getHost() + ':' + getPort() + " is unreachable (" +
-            lastCommunicationFailureMessage + "); retrying after the failure retry interval");
+         throw unreachableException();
       }
+   }
+
+   private CommunicationException unreachableException() {
+      return new CommunicationException(
+         "LDAP directory " + getHost() + ':' + getPort() + " is unreachable (" +
+         lastCommunicationFailureMessage + "); retrying after the failure retry interval");
+   }
+
+   boolean isFirstLoadThread() {
+      LdapAuthenticationCache current = cache;
+      return current != null && LdapAuthenticationCache.isLoadThread() && !current.isInitialized();
+   }
+
+   boolean hasCommunicationFailure() {
+      return lastCommunicationFailure != 0L;
+   }
+
+   /**
+    * Connects to the directory again if the last connection failed with a communication error,
+    * outside of the pool lock, and forgets the failure if the directory answers.
+    *
+    * @return false if the directory is still unreachable.
+    */
+   boolean probeConnection() {
+      if(!hasCommunicationFailure()) {
+         return true;
+      }
+
+      try {
+         createContext().close();
+      }
+      catch(CommunicationException e) {
+         recordCommunicationFailure(e);
+         return false;
+      }
+      catch(NamingException e) {
+         // the directory answered, the load reports the problem
+         LOG.debug("LDAP directory {}:{} is reachable again", getHost(), getPort(), e);
+      }
+
+      clearCommunicationFailure();
+      return true;
    }
 
    void recordCommunicationFailure(CommunicationException exc) {
@@ -1209,10 +1261,11 @@ public abstract class LdapAuthenticationProvider
       }
 
       // This needs to be run outside of the lock to prevent a deadlock when the cluster singleton
-      // is this instance. Any concurrent calls are handled by the debouncer in the cluster
-      // singleton handling of the load call, so possible race conditions here are not a concern.
-      if(initialize && !isInitialized(result) && !result.isLoading()) {
-         result.load();
+      // is this instance, so don't wait if the caller already holds it.
+      if(initialize && !isInitialized(result) && !result.isLoading() &&
+         !cacheLock.isHeldByCurrentThread())
+      {
+         result.awaitFirstLoad();
       }
 
       return result;
@@ -1258,8 +1311,8 @@ public abstract class LdapAuthenticationProvider
    private String userRolesSearch = null;
    private String ldapAdministrator = "cn=manager";
    private String[] systemAdministratorRoles = new String[0];
-   private final Lock cacheLock = new ReentrantLock();
-   private LdapAuthenticationCache cache;
+   private final ReentrantLock cacheLock = new ReentrantLock();
+   private volatile LdapAuthenticationCache cache;
    private final ThreadLocal<Boolean> ignoreCache = ThreadLocal.withInitial(() -> false);
 
    private static final String ENTRYDN_ATTRIBUTE = "entrydn";
