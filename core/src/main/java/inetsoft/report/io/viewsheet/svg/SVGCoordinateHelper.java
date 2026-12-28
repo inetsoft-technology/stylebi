@@ -154,6 +154,7 @@ public class SVGCoordinateHelper extends CoordinateHelper {
 
          // remove the top-left margin
          svgGraphics.translate(-left, -top);
+         imageOrigin = new Point(left, top);
 
          // Set background color
          TableDataPath path = new TableDataPath(-1, TableDataPath.OBJECT);
@@ -176,6 +177,16 @@ public class SVGCoordinateHelper extends CoordinateHelper {
          getGraphics().fillRect(-MARGIN, -MARGIN,
                svgBounds.width + left + 2 * MARGIN, svgBounds.height + top + 2 * MARGIN);
       }
+   }
+
+   /**
+    * Gets the viewsheet position drawn at the top-left pixel of the image. It is not (0, 0):
+    * the empty area left of and above the assemblies is trimmed, down to a small margin.
+    * @return the position, which may be negative, or <tt>null</tt> if no viewsheet has been
+    *         processed. With several exported states it is that of the last one.
+    */
+   public Point getImageOrigin() {
+      return imageOrigin == null ? null : new Point(imageOrigin);
    }
 
    /**
@@ -408,5 +419,6 @@ public class SVGCoordinateHelper extends CoordinateHelper {
    private Shape savedClip;
    private boolean roundCornerClipped;
    private final Rectangle svgBounds;
+   private Point imageOrigin;
    private static final Logger LOG = LoggerFactory.getLogger(SVGCoordinateHelper.class);
 }

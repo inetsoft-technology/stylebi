@@ -719,6 +719,14 @@ public class SVGVSExporter extends AbstractVSExporter {
    }
 
    /**
+    * Gets the viewsheet position drawn at the top-left pixel of the image.
+    * @see SVGCoordinateHelper#getImageOrigin()
+    */
+   public Point getImageOrigin() {
+      return helper.getImageOrigin();
+   }
+
+   /**
     * Check if all the assemblies are hidden.
     */
    private boolean isAllHidden(Viewsheet viewsheet, ViewsheetSandbox box) {
