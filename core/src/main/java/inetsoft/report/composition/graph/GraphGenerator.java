@@ -3620,14 +3620,14 @@ public abstract class GraphGenerator {
 
          elements.add(area);
 
-         if(desc.getPlotDescriptor().isPointLine()) {
-            PointElement point = new PointElement();
-            String markerShape = desc.getPlotDescriptor().getMarkerShape();
-            int markerSize = desc.getPlotDescriptor().getMarkerSize();
+         String markerShape = desc.getPlotDescriptor().getMarkerShape();
+         int markerSize = desc.getPlotDescriptor().getMarkerSize();
 
-            if(markerShape != null) {
-               point.setShapeFrame(new StaticShapeFrame(mapMarkerShape(markerShape)));
-            }
+         // the point line flag alone adds no points to an area chart, it may be left over from
+         // a line or point chart (#84841). only an explicitly chosen marker does.
+         if(desc.getPlotDescriptor().isPointLine() && (markerShape != null || markerSize > 0)) {
+            PointElement point = new PointElement();
+            point.setShapeFrame(new StaticShapeFrame(mapMarkerShape(markerShape)));
 
             if(markerSize > 0) {
                point.setSizeFrame(new StaticSizeFrame(markerSize));
