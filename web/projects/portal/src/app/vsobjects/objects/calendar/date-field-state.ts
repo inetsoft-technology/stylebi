@@ -34,15 +34,33 @@ export interface PickResult {
    complete: boolean;
 }
 
+/** The input of a Date range the user is editing. */
+export type RangeEnd = "start" | "end";
+
 /**
  * The picking rules. Single date: the pick is the value. Date range: the first click is the
  * begin, the second the end (a second click on an earlier day makes it the begin and the old
  * begin the end); a click after a complete range starts a new range (begin = that day, end
  * cleared). Every hand pick drops the token.
+ *
+ * With an `end` (the user is in that input) the pick replaces only that end. A pick on the far
+ * side of the other end clears the other end instead of swapping the two.
  */
-export function pickDay(value: DateValue, day: IsoDay, singleDate: boolean): PickResult {
+export function pickDay(value: DateValue, day: IsoDay, singleDate: boolean,
+                        end: RangeEnd = null): PickResult
+{
    if(singleDate) {
       return {value: {start: day, end: null, token: null}, complete: true};
+   }
+
+   if(end === "start") {
+      const kept = value.end && day <= value.end ? value.end : null;
+      return {value: {start: day, end: kept, token: null}, complete: !!kept};
+   }
+
+   if(end === "end") {
+      const kept = value.start && day >= value.start ? value.start : null;
+      return {value: {start: kept, end: day, token: null}, complete: !!kept};
    }
 
    if(value.start && !value.end) {
