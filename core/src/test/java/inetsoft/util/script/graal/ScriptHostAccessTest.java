@@ -344,6 +344,8 @@ class ScriptHostAccessTest {
          Arguments.of("inetsoft.report.composition.execution.AssetDataCache", "getCache"),
          Arguments.of("inetsoft.report.composition.execution.DistributedTableCacheStore",
                       "getInstance"),
+         Arguments.of("inetsoft.report.composition.execution.ViewsheetRefreshTimes", "record"),
+         Arguments.of("inetsoft.report.composition.execution.ViewsheetRefreshTimes", "get"),
          Arguments.of("inetsoft.uql.asset.sync.RenameTransformHandler", "getTransformHandler"),
          Arguments.of("inetsoft.uql.asset.UpdateAssetDependenciesHandler", "getInstance"),
          Arguments.of("inetsoft.uql.asset.DependencyHandler", "getInstance"),

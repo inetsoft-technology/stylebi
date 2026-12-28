@@ -126,8 +126,16 @@ public class DataCache<K, V> {
    /**
     * Add a data item to the cache.
     */
-   public synchronized CacheEntry<K, V> put(K key, V data, long timeout) {
-      CacheEntry<K, V> entry = new CacheEntry<>(key, data, timeout);
+   public CacheEntry<K, V> put(K key, V data, long timeout) {
+      return put(key, data, timeout, System.currentTimeMillis());
+   }
+
+   /**
+    * Add a data item to the cache.
+    * @param created when the data was created, which may be before it is added to this cache.
+    */
+   protected synchronized CacheEntry<K, V> put(K key, V data, long timeout, long created) {
+      CacheEntry<K, V> entry = new CacheEntry<>(key, data, timeout, created);
       CacheEntry<K, V> oentry = cachemap.get(key);
 
       if(oentry != null) {
@@ -205,6 +213,14 @@ public class DataCache<K, V> {
       }
 
       return null;
+   }
+
+   /**
+    * Gets when the data of a key was created, or -1 if the key is not cached.
+    */
+   protected synchronized long getCreationTime(K key) {
+      CacheEntry<K, V> entry = cachemap.get(key);
+      return entry == null ? -1 : entry.getCreationTime();
    }
 
    /**
@@ -349,13 +365,17 @@ public class DataCache<K, V> {
       }
 
       public CacheEntry(K key, V data, long timeout) {
+         this(key, data, timeout, System.currentTimeMillis());
+      }
+
+      private CacheEntry(K key, V data, long timeout, long created) {
          super();
 
          this.key = key;
          this.data = data;
          this.timeout = timeout;
          this.ts = System.currentTimeMillis();
-         this.its = ts;
+         this.its = created;
       }
 
       public void touch() {
@@ -400,6 +420,10 @@ public class DataCache<K, V> {
 
       public long getLastAccess() {
          return ts;
+      }
+
+      public long getCreationTime() {
+         return its;
       }
 
       public int getAndIncrement() {
