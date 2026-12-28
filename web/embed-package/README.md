@@ -67,7 +67,10 @@ dark look:
 - The value wins over the dashboard's own setting, for that element only. It is applied to the
   element's own running copy of the dashboard and is never saved to the stored dashboard. Export,
   email, and scheduled runs of the stored dashboard are not affected.
-- Without the attribute nothing changes: the element follows the dashboard.
+- Without the attribute nothing changes: the element follows the dashboard. A dashboard whose
+  theme is "Follow portal" is stored with the light look, so an element embedded without `theme`
+  shows it light, whatever the portal's own light or dark setting is. Use `theme="dark"` to get
+  the dark look.
 - Any other value (for example `auto` or `blue`) is ignored and the element follows the dashboard.
   The browser console shows
   `inetsoft element: theme="<value>" is not supported; use "light" or "dark". Following the dashboard.`
