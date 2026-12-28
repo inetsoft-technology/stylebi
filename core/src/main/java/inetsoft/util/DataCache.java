@@ -212,7 +212,7 @@ public class DataCache<K, V> {
     */
    protected synchronized long getCreationTime(K key) {
       CacheEntry<K, V> entry = cachemap.get(key);
-      return entry == null ? -1 : entry.its;
+      return entry == null ? -1 : entry.getCreationTime();
    }
 
    /**

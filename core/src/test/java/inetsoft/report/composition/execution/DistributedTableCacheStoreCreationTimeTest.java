@@ -33,6 +33,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.io.*;
+import java.lang.reflect.Field;
 import java.time.Instant;
 import java.util.*;
 import java.util.zip.GZIPOutputStream;
@@ -116,6 +117,28 @@ class DistributedTableCacheStoreCreationTimeTest {
       assertNotNull(cache.getOrMarkExecutingOrWait(key, -1));
       assertNotNull(cache.get(key, 1000));
       assertNull(cache.get(key, 2000));
+   }
+
+   @Test
+   @SuppressWarnings("unchecked")
+   void localEntriesCarryTheTimeTheyWereCached() throws Exception {
+      AssetDataCache cache = new AssetDataCache(
+         mock(DataSourceRegistry.class), mock(ObjectProvider.class));
+      long before = System.currentTimeMillis();
+      // the cache holds TableFilter2 and hands out clones of it
+      TableFilter2 table = mock(TableFilter2.class);
+      when(table.clone()).thenReturn(table);
+      cache.put(key, table, -1L);
+      long after = System.currentTimeMillis();
+      // without a dependence record the cache treats the entry as invalid
+      Field field = AssetDataCache.class.getDeclaredField("dependenceMap");
+      field.setAccessible(true);
+      ((Map<DataKey, String>) field.get(cache)).put(key, "source");
+      Thread.sleep(50);
+
+      long created = cache.getLocalEntries().get(key).created();
+
+      assertTrue(created >= before && created <= after, created + " not in " + before + ".." + after);
    }
 
    private void flush(long created) {

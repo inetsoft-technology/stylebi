@@ -31,7 +31,11 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /**
  * Bug #85613: a new sandbox of a viewsheet starts with the last time its data was read from the
@@ -108,6 +112,20 @@ class ViewsheetRefreshTimesTest {
          ViewsheetRefreshTimes.record(entry("a"), 100);
          assertEquals(-1, ViewsheetRefreshTimes.get(entry("a")));
       }
+   }
+
+   @Test
+   void readingDoesNotCreateTheMap() {
+      Cluster missing = mock(Cluster.class);
+
+      try(MockedStatic<Cluster> cluster = mockStatic(Cluster.class)) {
+         cluster.when(Cluster::getInstance).thenReturn(missing);
+
+         assertEquals(-1, ViewsheetRefreshTimes.get(entry("a")));
+      }
+
+      verify(missing).mapExists(ViewsheetRefreshTimes.MAP_NAME);
+      verify(missing, never()).getReplicatedMap(anyString());
    }
 
    @Test

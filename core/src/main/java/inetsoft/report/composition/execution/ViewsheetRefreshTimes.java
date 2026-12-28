@@ -75,6 +75,12 @@ public final class ViewsheetRefreshTimes {
       }
 
       try {
+         // opening a viewsheet must not be what creates the cluster cache: that exchanges
+         // partitions, which is refused inside a lock or transaction
+         if(!Cluster.getInstance().mapExists(MAP_NAME)) {
+            return -1;
+         }
+
          Long time = getTimes().get(getKey(entry));
          return time == null ? -1 : time;
       }
