@@ -351,16 +351,15 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
-    * Merge where clause.
-    * @return <tt>true</tt> if fully merged, <tt>false</tt> otherwise.
+    * Separate a condition list into the groups between its top level junctions. If every
+    * junction is AND each item is its own group.
+    *
+    * @param conds the condition list.
+    *
+    * @return the index ranges (from, to) of the items of each group, <tt>null</tt> if the
+    * list cannot be separated because a junction of its top level is OR.
     */
-   protected boolean mergeWhere(VariableTable vars) throws Exception {
-      ColumnSelection columns = getTable().getColumnSelection();
-      ConditionList conds = getPreConditionList();
-      ConditionList oldConds = conds.clone();
-      ConditionList newConds = new ConditionList();
-
-      boolean mergeSuccess = true;
+   static List<int[]> getTopLevelGroups(ConditionList conds) {
       boolean allAnd = true;
       int minLevel = Integer.MAX_VALUE;
 
@@ -372,36 +371,51 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          }
       }
 
-      // The list can be separated if the junctions of its top level are all AND. An OR
-      // nested inside a group (e.g. the range of a composite slider) does not matter, the
-      // group is kept or removed as a whole. Bug #83806.
-      boolean onlyAndJunction = true;
-
       for(int i = 1; i < conds.getSize(); i += 2) {
          if(conds.getItem(i).getLevel() == minLevel &&
             conds.getJunction(i) == JunctionOperator.OR)
          {
-            onlyAndJunction = false;
-            break;
+            return null;
          }
       }
+
+      List<int[]> groups = new ArrayList<>();
+      int groupStart = 0;
+
+      // a group is the items between two top level junctions
+      for(int i = 1; i <= conds.getSize(); i += 2) {
+         if(i == conds.getSize() ||
+            allAnd || conds.getItem(i).getLevel() == minLevel)
+         {
+            groups.add(new int[] { groupStart, i - 1 });
+            groupStart = i + 1;
+         }
+      }
+
+      return groups;
+   }
+
+   /**
+    * Merge where clause.
+    * @return <tt>true</tt> if fully merged, <tt>false</tt> otherwise.
+    */
+   protected boolean mergeWhere(VariableTable vars) throws Exception {
+      ColumnSelection columns = getTable().getColumnSelection();
+      ConditionList conds = getPreConditionList();
+      ConditionList oldConds = conds.clone();
+      ConditionList newConds = new ConditionList();
+
+      boolean mergeSuccess = true;
+
+      // The list can be separated if the junctions of its top level are all AND. An OR
+      // nested inside a group (e.g. the range of a composite slider) does not matter, the
+      // group is kept or removed as a whole. Bug #83806.
+      List<int[]> groups = getTopLevelGroups(conds);
+      boolean onlyAndJunction = groups != null;
 
       // Only separates the condition list if it has no top level OR junctions
       if(onlyAndJunction) {
          SQLHelper sqlHelper = getSQLHelper(getUniformSQL());
-         List<int[]> groups = new ArrayList<>();
-         int groupStart = 0;
-
-         // a group is the items between two top level junctions; if every junction is
-         // an AND each item is its own group
-         for(int i = 1; i <= conds.getSize(); i += 2) {
-            if(i == conds.getSize() ||
-               allAnd || conds.getItem(i).getLevel() == minLevel)
-            {
-               groups.add(new int[] { groupStart, i - 1 });
-               groupStart = i + 1;
-            }
-         }
 
          // from the last group so the indexes of the other groups stay valid
          List<List<HierarchyItem>> removed = new ArrayList<>();
