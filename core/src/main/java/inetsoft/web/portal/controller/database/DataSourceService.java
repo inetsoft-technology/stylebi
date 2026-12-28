@@ -459,7 +459,7 @@ public class DataSourceService {
          if(!allChild && Tool.equals(folderName, folder) ||
             // for search
             allChild && (isRootDataModelFolder(folder) ||
-            StringUtils.startsWith(folderName, folder)))
+            isInDataModelFolder(folderName, folder)))
          {
             entry.setProperty("prefix", database);
             entry.setProperty("folder", folderName);
@@ -503,6 +503,18 @@ public class DataSourceService {
     */
    public boolean isRootDataModelFolder(String folderName) {
       return folderName == null || "".equals(folderName) || "/".equals(folderName);
+   }
+
+   /**
+    * Determines if a data model item is in a folder or in one of its subfolders. A folder whose
+    * name only starts with the name of the folder is not one of its subfolders.
+    *
+    * @param folderName the folder of the item, <tt>null</tt> if it is not in a folder.
+    * @param folder     the folder, not the root folder.
+    */
+   private boolean isInDataModelFolder(String folderName, String folder) {
+      return Tool.equals(folderName, folder) ||
+         folderName != null && folderName.startsWith(folder + "/");
    }
 
    public boolean checkDataModelFolderPermission(String folderFullPath,
@@ -634,7 +646,7 @@ public class DataSourceService {
          if(!allChild && (root || Tool.equals(folderName, folder)) ||
             // for search
             allChild && (isRootDataModelFolder(folder) ||
-            StringUtils.startsWith(folderName, folder)))
+            isInDataModelFolder(folderName, folder)))
          {
             String path = database + "/" + name;
             AssetEntry entry = new AssetEntry(AssetRepository.QUERY_SCOPE,

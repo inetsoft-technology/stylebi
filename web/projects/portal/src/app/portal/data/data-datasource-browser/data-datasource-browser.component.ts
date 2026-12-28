@@ -107,6 +107,10 @@ export class DataDatasourceBrowserComponent extends CommandProcessor implements 
    updatingStatus = false;
    private composedDashboard = false;
    private requests = new Subscription();
+   // identifies the latest list request, responses to earlier ones are ignored
+   private listRequestId = 0;
+   // the folder of the latest list request, currentFolderPathString follows when it is answered
+   private requestedPath: string = "";
    private attemptingConnectionStatus: string = "_#(js:data.datasources.attemptingToConnectToDataSource)";
    private failedConnectionStatus: string = "_#(js:data.datasources.problemRetrievingDataSourceStatus)";
    searchFunc: (text: Observable<string>) => Observable<any> = (text: Observable<string>) =>
@@ -202,7 +206,7 @@ export class DataDatasourceBrowserComponent extends CommandProcessor implements 
       this.repositoryClient.connect();
       this.viewsheetClient.connect();
       this.subscriptions.add(this.repositoryClient.dataChanged
-         .subscribe(() => this.refreshAllData(this.currentFolderPathString)));
+         .subscribe(() => this.refreshAllData(this.requestedPath)));
       this.subscriptions.add(this.datasourceService.getPhysicalTablePermission()
          .subscribe(hasPermison => this.physicalTablePermission = hasPermison));
 
@@ -258,25 +262,37 @@ export class DataDatasourceBrowserComponent extends CommandProcessor implements 
     * Send request to refresh list of data sources and the data source types available.
     */
    private refreshAllData(path: string): void {
-      this.updateDataSources(path);
+      const requestId = ++this.listRequestId;
+      this.requestedPath = path;
+      this.updateDataSources(path, requestId);
 
       if(this.searchView) {
-         this.refreshSearchBrowser(path, this.currentSearchQuery);
+         this.refreshSearchBrowser(path, this.currentSearchQuery, requestId);
       }
    }
 
-   private updateDataSources(path: string) {
+   private updateDataSources(path: string, requestId: number) {
       this.httpClient.get<DataSourceBrowserModel>(DATASOURCE_BROWSER_URI, {
          params: !!path ? new HttpParams().set("path", path) : null
       })
          .subscribe(model => {
+            if(requestId !== this.listRequestId) {
+               return;
+            }
+
             this.newDatasourceEnabled = model.newDatasourceEnabled;
             this.newVpmEnabled = model.newVpmEnabled;
+            this.currentFolderPathString = path;
+
+            // in the search view the list is filled by the search response
+            if(this.searchView) {
+               return;
+            }
+
             this.datasources = this.sortDataSources(model.dataSourceList, this.sortOptions);
             this.multiObjectSelectList.setObjectsKeepSelection(this.datasources);
             this.updateSelectedItems(this.datasources);
             this.fetchDataSourceStatuses(this.datasources, false);
-            this.currentFolderPathString = path;
          });
    }
 
@@ -358,18 +374,29 @@ export class DataDatasourceBrowserComponent extends CommandProcessor implements 
     * Refresh contents of folder search browser with the given path.
     * @param path    the folder path to get browser content from
     * @param query   the query to search for
+    * @param requestId  the id of the list request
     */
-   private refreshSearchBrowser(path: string, query: string) {
+   private refreshSearchBrowser(path: string, query: string, requestId: number) {
       this.httpClient.post(DATASOURCE_SEARCH_URI,
          new SearchCommand(query, path || "/", +this.currentFolderScope))
          .subscribe((data: SearchDataSourceResultsModel) => {
+               if(requestId !== this.listRequestId) {
+                  return;
+               }
+
                this.datasources = data.dataSourceInfos;
                this.multiObjectSelectList.setObjectsKeepSelection(this.datasources);
+               this.updateSelectedItems(this.datasources);
                this.sortOptions = new SortOptions([], SortTypes.ASCENDING);
                this.fetchDataSourceStatuses(this.datasources, false);
             },
             () => {
+               if(requestId !== this.listRequestId) {
+                  return;
+               }
+
                this.datasources = [];
+               this.selectedItems = [];
                this.multiObjectSelectList.setObjectsKeepSelection(this.datasources);
                this.dataNotifications.notifications.danger("_#(js:data.datasets.searchError)");
             });
@@ -554,7 +581,7 @@ export class DataDatasourceBrowserComponent extends CommandProcessor implements 
                .subscribe(
                   () => {
                      this.dataNotifications.notifications.success(config.addFolderSuccess);
-                     this.refreshAllData(this.currentFolderPathString);
+                     this.refreshAllData(this.requestedPath);
                      this.datasourceService.refreshTree();
                   },
                   () => this.dataNotifications.notifications.danger(config.addFolderError));
@@ -590,7 +617,7 @@ export class DataDatasourceBrowserComponent extends CommandProcessor implements 
    renameFolder(datasource: DataSourceInfo): void {
       this.datasourceService.renameDataSourceFolder(datasource, this.currentFolderPathString,
          () => {
-            this.refreshAllData(this.currentFolderPathString);
+            this.refreshAllData(this.requestedPath);
             this.datasourceService.refreshTree();
          });
    }
@@ -602,7 +629,7 @@ export class DataDatasourceBrowserComponent extends CommandProcessor implements 
 
       this.datasourceService.moveDataSource(datasource, this.currentFolderPathString,
          () => {
-            this.refreshAllData(this.currentFolderPathString);
+            this.refreshAllData(this.requestedPath);
             this.datasourceService.refreshTree();
          },
          (error) => {
@@ -620,7 +647,7 @@ export class DataDatasourceBrowserComponent extends CommandProcessor implements 
       }
 
       this.datasourceService.moveSelected(this.selectedItems, this.currentFolderPathString, () => {
-            this.refreshAllData(this.currentFolderPathString);
+            this.refreshAllData(this.requestedPath);
             this.datasourceService.refreshTree();
             this.selectedItems = [];
          },
@@ -705,7 +732,7 @@ export class DataDatasourceBrowserComponent extends CommandProcessor implements 
    handleResponse(type: string, message: string): void {
       if(type == "success") {
          // refresh current folder data
-         this.refreshAllData(this.currentFolderPathString);
+         this.refreshAllData(this.requestedPath);
          this.datasourceService.refreshTree();
          this.dataNotifications.notifications.success(message);
       }
@@ -907,7 +934,7 @@ export class DataDatasourceBrowserComponent extends CommandProcessor implements 
             {
                if(buttonClicked === "ok") {
                   this.datasourceService.moveDataSourcesToFolder(datasources, targetFolder,
-                     () => this.refreshAllData(this.currentFolderPathString));
+                     () => this.refreshAllData(this.requestedPath));
                }
             });
          };
