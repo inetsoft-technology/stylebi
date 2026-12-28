@@ -19,7 +19,9 @@ package inetsoft.report.composition.execution;
 
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.QueryTreeModel.QueryNode;
+import inetsoft.report.internal.XNodeMetaTable;
 import inetsoft.report.internal.table.XTableLens;
+import inetsoft.report.lens.FailedQueryInspector;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.*;
@@ -87,13 +89,20 @@ public class UnpivotQuery extends AssetQuery {
          return null;
       }
 
+      // the rows are copied below, which drops the mark of a failed source query (bug #85001)
+      String failedCause = FailedQueryInspector.findFailedQueryCause(lens);
       lens = AssetQuery.shuckOffFormat(lens);
       int hcol = table.getHeaderColumns();
       XSwappableTable data = AssetUtil.unpivot(lens, hcol);
       XEmbeddedTable embedded = new XEmbeddedTable(data);
       applyChangedColumnsType(data, embedded);
-      lens = new XTableLens(embedded);
-      return lens;
+      XTableLens result = new XTableLens(embedded);
+
+      if(failedCause != null) {
+         result.setProperty(XNodeMetaTable.FAILED_QUERY_PROPERTY, failedCause);
+      }
+
+      return result;
    }
 
    private void applyChangedColumnsType(XSwappableTable data, XEmbeddedTable embedded)

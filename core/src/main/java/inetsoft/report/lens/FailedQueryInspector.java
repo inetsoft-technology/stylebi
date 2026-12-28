@@ -68,7 +68,7 @@ public final class FailedQueryInspector {
    /**
     * The cause of the first failed-query fallback table anywhere in the lens chain: null when
     * none is found, an empty string when one is found but no cause was captured. Looks through
-    * table and crosstab filter wrappers.
+    * table and crosstab filter wrappers and every member of a set operation.
     */
    public static String findFailedQueryCause(XTable lens) {
       if(lens == null) {
@@ -83,6 +83,18 @@ public final class FailedQueryInspector {
 
          if(cause != null) {
             return cause;
+         }
+
+         // a set operation keeps its third and later members outside its left and right tables,
+         // the only ones listed above
+         if(t instanceof SetTableLens set) {
+            for(int i = 2; i < set.getTableCount(); i++) {
+               cause = findFailedQueryCause(set.getTable(i));
+
+               if(cause != null) {
+                  return cause;
+               }
+            }
          }
       }
 
