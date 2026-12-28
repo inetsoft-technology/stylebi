@@ -21,5 +21,6 @@
   right: 0px;
   width: 600px;
   max-width: 40%;
-  z-index: 10000;
+  // above .modal (10500), so a message raised while a dialog is open stays visible
+  z-index: 10600;
 }
