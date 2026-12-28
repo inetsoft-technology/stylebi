@@ -38,6 +38,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.springframework.mock.web.*;
 import org.springframework.test.context.ContextConfiguration;
@@ -589,6 +590,41 @@ class ShellDarkServerPagesTest {
                assertNull(response.getCookie(ShellDarkMode.COOKIE), url);
                assertTrue(response.getHeaders("Set-Cookie").isEmpty(), url);
             }
+         }
+      }
+   }
+
+   // the guest's pages follow the choice in the cookie, or the default, and never touch the cookie
+   @ParameterizedTest(name = "security {0}")
+   @ValueSource(booleans = { true, false })
+   void guestPagesNeverWriteTheCookie(boolean security) throws Exception {
+      when(securityEngine.isSecurityEnabled()).thenReturn(security);
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      View view = mock(View.class);
+      MockMvc mvc = MockMvcBuilders
+         .standaloneSetup(signupController, sessionErrorController, errorController,
+                          adminPageController)
+         .setCustomArgumentResolvers(new RemainingPathResolver(), new LinkUriArgumentResolver())
+         .setViewResolvers((name, locale) -> view)
+         .build();
+
+      for(String url : new String[] { "/signup.html", "/signupDetail.html", "/em", "/common/error",
+                                      "/error/sessions-exceeded" })
+      {
+         for(String cookie : new String[] { null, ShellDarkMode.LIGHT, ShellDarkMode.DARK }) {
+            MockHttpServletRequestBuilder request = get(url).session(signupSession())
+               .principal(guest).header("Sec-Fetch-Dest", "document");
+
+            if(cookie != null) {
+               request.cookie(new Cookie(ShellDarkMode.COOKIE, cookie));
+            }
+
+            MockHttpServletResponse response = mvc.perform(request)
+               .andExpect(status().isOk())
+               .andExpect(model().attribute("shellDark", !ShellDarkMode.LIGHT.equals(cookie)))
+               .andReturn().getResponse();
+            assertNull(response.getCookie(ShellDarkMode.COOKIE), url);
+            assertTrue(response.getHeaders("Set-Cookie").isEmpty(), url);
          }
       }
    }

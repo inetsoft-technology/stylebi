@@ -68,17 +68,17 @@ import java.util.List;
  * portal and the composer are both converted. With the property off and no user preference
  * stored, the class is never written.</p>
  *
- * <p>With security on, the {@link #COOKIE} cookie keeps the user's own choice only, for the pages shown before the
- * user is known. It is written when the preference decided the mode, never when a custom theme, the
- * lock or the property did, so those pages read the lock and the property at the time of the
- * request. Without a stored preference no page writes it.</p>
+ * <p>With security on, the {@link #COOKIE} cookie keeps the user's own choice only, for the pages
+ * shown before the user is known. It is written when the preference decided the mode, never when a
+ * custom theme, the lock or the property did, so those pages read the lock and the property at the
+ * time of the request. Without a stored preference no page writes it.</p>
  *
  * <p>With security off the cookie is the guest's choice itself: only the guest saving the
  * Preferences dialog writes it, and no page expires a valid one, also when a named user such as the
- * built-in administrator is signed in. The login page then follows the guest's choice. Code that has the user but no request, such as
- * a dashboard opened over the WebSocket, reads a copy kept in the browser's own HTTP session,
- * written at the WebSocket handshake ({@link #rememberBrowserChoice}) and when the dialog is
- * saved.</p>
+ * built-in administrator is signed in. The login page then follows the guest's choice. Code that
+ * has the user but no request, such as a dashboard opened over the WebSocket, reads a copy kept in
+ * the browser's own HTTP session, written at the WebSocket handshake
+ * ({@link #rememberBrowserChoice}) and when the dialog is saved.</p>
  */
 public final class ShellDarkMode {
    /**
@@ -109,11 +109,11 @@ public final class ShellDarkMode {
 
    /**
     * With security on, remembers the user's own choice, {@link #LIGHT} or {@link #DARK}, so the
-    * login page, which cannot read the user's preference, can match it. It never holds the organization default, and
-    * a locked mode is never remembered: under the lock the next portal page expires it, and the
-    * login page reads the lock before it. Any other value, such as the {@code 1} of earlier
-    * versions, is ignored and expired by the next portal page. A display hint only: it grants
-    * nothing and identifies no one.
+    * login page, which cannot read the user's preference, can match it. It never holds the
+    * organization default, and a locked mode is never remembered: under the lock the next portal
+    * page expires it, and the login page reads the lock before it. Any other value, such as the
+    * {@code 1} of earlier versions, is ignored and expired by the next portal page. A display hint
+    * only: it grants nothing and identifies no one.
     *
     * <p>With security off it is the only store of the guest's choice, so a valid value is kept by
     * every page and for every user, also under the lock or a custom theme, which are read before

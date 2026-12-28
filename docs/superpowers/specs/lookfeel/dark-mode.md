@@ -223,8 +223,8 @@ How it works (Feature #80673):
   stored nowhere else; a save under either writes nothing. With security off the cookie is the
   guest's whoever is signed in: a named user (the built-in `admin` can sign in) neither writes nor
   expires a valid one, by a page load or by Preferences, OK. Their own choice stays in `UserEnv` and
-  decides their own pages, and the login page follows the guest's choice. The dialog has no Email field for the
-  guest. The history bar setting stays shared, in `UserEnv`.
+  decides their own pages, and the login page follows the guest's choice. The dialog has no Email
+  field for the guest. The history bar setting stays shared, in `UserEnv`.
   A Follow portal dashboard is opened over the WebSocket, with a user but no request, so the
   handshake (`RequestAttributeHandshakeInterceptor`) and Preferences, OK copy the choice to an
   attribute of the browser's own HTTP session, where `ShellDarkMode.resolve(Principal, boolean)`
