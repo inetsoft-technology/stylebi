@@ -42,9 +42,10 @@ describe("BaseTable last column in an enlarged table", () => {
 });
 
 describe("BaseTable cell selection around the enlarged view", () => {
-   const run = (method: string, mobileDevice: boolean) => {
+   const run = (method: string, mobileDevice: boolean, maxMode: boolean = false) => {
       const table: any = {
          mobileDevice,
+         model: {maxMode},
          clearSelection: vi.fn(),
          clearSelectionOnPhone: (BaseTable.prototype as any).clearSelectionOnPhone,
          // stop at the next step; only what comes before it is under test
@@ -59,6 +60,10 @@ describe("BaseTable cell selection around the enlarged view", () => {
    it("is dropped on a phone, entering and leaving", () => {
       expect(run("openMaxMode", true)).toHaveBeenCalled();
       expect(run("closeMaxMode", true)).toHaveBeenCalled();
+   });
+
+   it("is kept when an enlarged table is measured again", () => {
+      expect(run("openMaxMode", true, true)).not.toHaveBeenCalled();
    });
 
    it("is kept elsewhere", () => {

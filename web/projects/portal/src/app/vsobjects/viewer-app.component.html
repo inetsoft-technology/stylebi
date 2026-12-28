@@ -36,21 +36,6 @@
     </div>
   </div>
 </ng-container>
-<ng-container *ngIf="mobileDevice && isPageControlVisible()">
-  <paging-control [enabled]="pagingControlModel?.enabled"
-                  [assemblyName]="pagingControlModel?.assemblyName"
-                  [viewportWidth]="pagingControlModel?.viewportWidth"
-                  [viewportHeight]="pagingControlModel?.viewportHeight"
-                  [contentWidth]="pagingControlModel?.contentWidth"
-                  [contentHeight]="pagingControlModel?.contentHeight"
-                  [scrollTop]="pagingControlModel?.scrollTop"
-                  [scrollLeft]="pagingControlModel?.scrollLeft"
-                  [startX]="pageControlStartX"
-                  [startY]="pageControlStartY"
-                  (scrollTopChange)="updateScrollTop($event)"
-                  (scrollLeftChange)="updateScrollLeft($event)">
-  </paging-control>
-</ng-container>
 <div #viewerContainer class="viewer-container unhighlightable"
      *ngIf="!cancelled; else cancelledOverlay"
      [class.viewer-container-preview]="preview"

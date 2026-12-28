@@ -86,6 +86,7 @@
   <div
     #chartContainer
     class="chart-container unhighlightable"
+    [class.swipe-scroll]="mobileDevice"
     [style.cursor]="currentCursor"
     [style.z-index]="zIndex"
     [style.top.px]="chartContainerTop"
@@ -101,6 +102,14 @@
     (onMousemove)="onMove($event)" (onDragover)="dragOver($event)"
     (dragleave)="dragLeave($event)" (drop)="onDrop($event)"
     (contextmenu)="clearSelectionOnBackground($event)">
+    @if (swipePosition.x; as at) {
+      <div class="swipe-position swipe-position--x" aria-hidden="true"
+        [style.left.%]="at.start" [style.width.%]="at.size"></div>
+    }
+    @if (swipePosition.y; as at) {
+      <div class="swipe-position swipe-position--y" aria-hidden="true"
+        [style.top.%]="at.start" [style.height.%]="at.size"></div>
+    }
     <div class="chart-area__background" [style.background]="backgroundColor"
       [style.border-radius.px]="vsChartModel.objectFormat.roundCorner">
       <div class="chart-border">

@@ -245,7 +245,6 @@ import { EnterClickDirective } from "../widget/directive/enter-click.directive";
 import { DefaultFocusDirective } from "../widget/directive/default-focus.directive";
 import { OutOfZoneDirective } from "../widget/directive/out-of-zone.directive";
 import { fitToolbar, TOOLBAR_COMPACT_CLASSES } from "./viewer-toolbar-fit";
-import { PagingControlComponent } from "../widget/scroll/paging-control.component";
 import { ChartPaletteService } from "../widget/color-picker/chart-palette.service";
 
 declare const window: any;
@@ -374,7 +373,7 @@ export interface EmbedShellState {
         ViewDataService,
         FirstDayOfWeekService,
     ],
-    imports: [NgIf, NgTemplateOutlet, PagingControlComponent, OutOfZoneDirective, VsToolbarButtonDirective, FixedDropdownDirective, DefaultFocusDirective, EnterClickDirective, NgFor, BlockMouseDirective, ViewerMobileToolbarComponent, VsBookmarkPaneComponent, InteractContainerDirective, ViewerFormatPane, VSObjectContainer, StatusBar, VSLoadingDisplay, ExportDialog, EmailDialog, ScheduleDialog, BookmarkPropertyDialog, VariableInputDialog, ShareEmailDialogComponent, ShareGoogleChatDialog, ShareSlackDialog, ShareLinkDialog, RemoveBookmarksDialog, NotificationsComponent, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, ConnectToClaudeComponent]
+    imports: [NgIf, NgTemplateOutlet, OutOfZoneDirective, VsToolbarButtonDirective, FixedDropdownDirective, DefaultFocusDirective, EnterClickDirective, NgFor, BlockMouseDirective, ViewerMobileToolbarComponent, VsBookmarkPaneComponent, InteractContainerDirective, ViewerFormatPane, VSObjectContainer, StatusBar, VSLoadingDisplay, ExportDialog, EmailDialog, ScheduleDialog, BookmarkPropertyDialog, VariableInputDialog, ShareEmailDialogComponent, ShareGoogleChatDialog, ShareSlackDialog, ShareLinkDialog, RemoveBookmarksDialog, NotificationsComponent, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, ConnectToClaudeComponent]
 })
 export class ViewerAppComponent extends CommandProcessor implements OnInit, AfterViewInit,
    AfterViewChecked, AfterContentInit, OnDestroy
@@ -5240,20 +5239,6 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             ViewerAppComponent.MOBILE_PRIMARY_ACTIONS.includes(a.id())).length, 0);
 
       return Math.min(byWidth, primary + 1);
-   }
-
-   isPageControlVisible(): boolean {
-      return this.selectedAssemblies && this.selectedAssemblies.length > 0 &&
-         this.usePagingControl(this.selectedAssemblies[this.selectedAssemblies.length - 1]);
-   }
-
-   usePagingControl(selectedAssembly: number): boolean {
-      if(this.vsObjects.length > selectedAssembly) {
-         let current: VSObjectModel = this.vsObjects[selectedAssembly];
-         return ["VSChart", "VSTable", "VSCrosstab", "VSCalcTable"].includes(current.objectType);
-      }
-
-      return false;
    }
 
    updateScrollTop(changed: number): void {

@@ -571,7 +571,11 @@ export abstract class BaseTable<T extends BaseTableModel> extends AbstractVSObje
    }
 
    openMaxMode(): void {
-      this.clearSelectionOnPhone();
+      // also run to re-measure an enlarged table after a resize, which keeps the selection
+      if(!this.model.maxMode) {
+         this.clearSelectionOnPhone();
+      }
+
       this.resetScroll();
       let maxTableEvent = new MaxTableEvent(this.model, true, this.container);
       this.viewsheetClient.sendEvent(TABLE_MAX_MODE_URL, maxTableEvent);

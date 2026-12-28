@@ -872,7 +872,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
       const box = GuiTool.getChartMaxBox(
          GuiTool.getMaxModeSize(this.container), this.model.originalWidth,
-         this.model.originalHeight, this.getMaxBoxReserve());
+         this.model.originalHeight, this.getMaxBoxReserve(), this.mobileDevice);
       // the offset of the box on screen is kept until a model of the new size arrives
       box.applied = this.model.maxBox?.applied;
       box.tileSize = this.model.maxBox?.tileSize;
@@ -985,7 +985,22 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       }, ms);
    }
 
+   /**
+    * A tap selects a data point easily and unnoticed on a phone, and a selection changes the
+    * toolbar, so it is not carried into or out of the enlarged view.
+    */
+   private clearSelectionOnPhone(): void {
+      if(this.mobileDevice) {
+         this.clearSelection();
+      }
+   }
+
    openMaxMode(): void {
+      // also run to re-measure an enlarged chart after a resize, which keeps the selection
+      if(!this.model.maxMode) {
+         this.clearSelectionOnPhone();
+      }
+
       this.markMaxToggleRequested();
       // make sure dom is fully initialized so the max-size is correct.
       setTimeout(() => {
@@ -1005,6 +1020,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    }
 
    closeMaxMode(): void {
+      this.clearSelectionOnPhone();
       this.markMaxToggleRequested();
       let chartEvent = new VSChartEvent(this.model, false, this.container);
       this.viewsheetClient.sendEvent(CHART_MAX_MODE_URL, chartEvent);

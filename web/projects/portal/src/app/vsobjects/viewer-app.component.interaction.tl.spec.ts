@@ -36,7 +36,6 @@
  *   Group 10 [Risk 2] — closeViewsheet() inTabs: emits closeCurrentTab without any HTTP call
  *   Group 11 [baseline] — mobileToolbarVisible: requires touchDevice AND selectedActions
  *   Group 12 [baseline] — scrollLeft / scrollTop: return 0 when maxMode=true
- *   Group 13 [baseline] — isPageControlVisible: objectType gating
  *   Group 14 [baseline] — isPreviousPageVisible + isPreviousPageDisabled
  *   Group 15 [baseline] — isNextPageVisible + isNextPageDisabled
  *   Group 16 [baseline] — isExportVisible: exportTypes gate + permission check
@@ -744,34 +743,6 @@ describe("ViewerAppComponent — scrollLeft / scrollTop", () => {
       comp.maxMode = false;
 
       expect(comp.scrollTop).toBe(80);
-   });
-});
-
-// ---------------------------------------------------------------------------
-// Group 13 — usePagingControl / isPageControlVisible [baseline]
-// ---------------------------------------------------------------------------
-
-describe("ViewerAppComponent — usePagingControl() / isPageControlVisible()", () => {
-   it("usePagingControl should return true for VSCrosstab objectType", async () => {
-      const { comp } = await renderComponent();
-      comp.vsObjects = [{ objectType: "VSCrosstab", absoluteName: "Crosstab1" } as any];
-
-      expect(comp.usePagingControl(0)).toBe(true);
-   });
-
-   it("usePagingControl should return false for VSGauge objectType", async () => {
-      const { comp } = await renderComponent();
-      comp.vsObjects = [{ objectType: "VSGauge", absoluteName: "Gauge1" } as any];
-
-      expect(comp.usePagingControl(0)).toBe(false);
-   });
-
-   it("isPageControlVisible should return true when a paging-enabled assembly is selected", async () => {
-      const { comp } = await renderComponent();
-      comp.vsObjects = [{ objectType: "VSTable", absoluteName: "Table1" } as any];
-      comp.selectedAssemblies = [0];
-
-      expect(comp.isPageControlVisible()).toBe(true);
    });
 });
 

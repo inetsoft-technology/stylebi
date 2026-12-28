@@ -264,3 +264,28 @@
   vertical-align: middle;
   text-align: center;
 }
+
+// a phone swipes the chart, and its scrollbars would lie over the data: a thin line at the edge
+// shows the position instead. The wrappers still keep the parts scrolled together.
+.chart-container.swipe-scroll .horizontal-scroll-wrapper,
+.chart-container.swipe-scroll .vertical-scroll-wrapper {
+  visibility: hidden !important;
+}
+
+.swipe-position {
+  position: absolute;
+  z-index: 1;
+  border-radius: 2px;
+  background: rgba(128, 128, 128, .5);
+  pointer-events: none;
+
+  &--x {
+    bottom: 1px;
+    height: 3px;
+  }
+
+  &--y {
+    right: 1px;
+    width: 3px;
+  }
+}
