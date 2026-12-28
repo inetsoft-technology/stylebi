@@ -1073,6 +1073,12 @@ public final class XUtil {
                                          KeywordProvider provider,
                                          Function<String, Boolean> checkSpecial)
    {
+      // don't quote embedded variable as the text in embedded variable should
+      // be inserted to sql as is (same as quoteAlias)
+      if(name.startsWith("$(@")) {
+         return name;
+      }
+
       provider = provider == null ? new SQLHelper() : provider;
       String quote = provider.getQuote();
       boolean isSpecial = isSpecialName(name, quoteKeyword, provider) ||
@@ -1107,6 +1113,12 @@ public final class XUtil {
     */
    public static String quoteName(String name, boolean quoteKeyword,
                                   KeywordProvider provider) {
+      // don't quote embedded variable as the text in embedded variable should
+      // be inserted to sql as is (same as quoteAlias)
+      if(name.startsWith("$(@")) {
+         return name;
+      }
+
       provider = provider == null ? new SQLHelper() : provider;
       String quote = provider.getQuote();
 
