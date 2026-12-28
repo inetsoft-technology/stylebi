@@ -211,6 +211,34 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
                       getStoredUserGroups(userName), getRoles(userName), "", "");
    }
 
+   @Override
+   public String getCredentialStamp(IdentityID userIdentity) {
+      if(userIdentity == null || userQuery.isEmpty()) {
+         return null;
+      }
+
+      IdentityID[] users = getUsers();
+      IdentityID storedID = getStoredUserID(userIdentity, users);
+
+      // not a user of this provider, as in getUser. Do not run the users query: under a
+      // case-insensitive collation it may return the row of another user
+      if(storedID == null && users.length > 0) {
+         return null;
+      }
+
+      try {
+         // the user list may be empty because its query failed, so ask with the requested id
+         // then: the users query itself fails loudly
+         return dao.getUserCredential(storedID == null ? userIdentity : storedID)
+            .map(c -> digestCredential(null, c.salt(), c.password()))
+            .orElse(null);
+      }
+      catch(Exception e) {
+         throw new IllegalStateException(
+            "Failed to query the credential of user " + userIdentity.convertToKey(), e);
+      }
+   }
+
    /**
     * Gets the groups of a stored user. A group member row always matches the stored id
     * exactly. When user names are not case sensitive, a member row that is not itself a
@@ -279,14 +307,14 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
     * to a different user than the one whose password is checked (Bug #77081).
     */
    private IdentityID getStoredUserID(IdentityID userIdentity) {
-      if(userIdentity == null) {
-         return null;
-      }
+      return userIdentity == null ? null : getStoredUserID(userIdentity, getUsers());
+   }
 
+   private IdentityID getStoredUserID(IdentityID userIdentity, IdentityID[] users) {
       IdentityID match = null;
       boolean ambiguous = false;
 
-      for(IdentityID userName : getUsers()) {
+      for(IdentityID userName : users) {
          if(userIdentity.equals(userName)) {
             return userName;
          }
