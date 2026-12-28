@@ -119,6 +119,10 @@ export interface RenderOpts {
    composerOpen?: boolean;
    portalTabs?: PortalTab[];
    queryParams?: Record<string, string>;
+   // instead of queryParams, for a parameter that changes later
+   queryParams$?: Observable<Record<string, string>>;
+   // the portal model's response, for a model that arrives late or never
+   portalModel?: Observable<PortalModel>;
    // directives to compile the template with (the default is the pipe and the dropdown and keyboard directives the template references)
    componentImports?: any[];
 }
@@ -137,7 +141,8 @@ export interface AppComponentMocks {
 
 export async function renderComponent(opts: RenderOpts = {}): Promise<AppComponentMocks> {
    const httpMock = {
-      get:  vi.fn(() => of(makePortalModel())),
+      get:  vi.fn((url?: string) => opts.portalModel && url?.endsWith("/get-portal-model") ?
+         opts.portalModel : of(makePortalModel())),
       post: vi.fn(() => of(null)),
    };
 
@@ -165,7 +170,7 @@ export async function renderComponent(opts: RenderOpts = {}): Promise<AppCompone
          { provide: AiAssistantDialogService, useValue: {} },
          { provide: NgbModal,                 useValue: modalSvc },
          { provide: NgbDatepickerConfig,      useValue: { minDate: null, maxDate: null, firstDayOfWeek: 1 } },
-         { provide: ActivatedRoute,           useValue: { queryParams: of(opts.queryParams ?? {}) } },
+         { provide: ActivatedRoute,           useValue: { queryParams: opts.queryParams$ ?? of(opts.queryParams ?? {}) } },
          { provide: Router,                   useValue: routerMock },
          { provide: PortalTabsService,        useValue: {
                getPortalTabs: vi.fn(() => of(opts.portalTabs ?? [])),

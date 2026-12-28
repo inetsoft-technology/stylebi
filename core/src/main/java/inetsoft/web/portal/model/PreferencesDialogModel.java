@@ -26,6 +26,18 @@ public class PreferencesDialogModel {
       this.email = email;
    }
 
+   /**
+    * @return {@code true} if the dialog has no Email field, because the user is the guest and has
+    *         no account to store it in. Set by the server.
+    */
+   public boolean isEmailHidden() {
+      return emailHidden;
+   }
+
+   public void setEmailHidden(boolean emailHidden) {
+      this.emailHidden = emailHidden;
+   }
+
    public boolean isChangePasswordAvailable() {
       return changePasswordAvailable;
    }
@@ -114,6 +126,7 @@ public class PreferencesDialogModel {
    }
 
    private String email;
+   private boolean emailHidden;
    private boolean changePasswordAvailable;
    private Boolean historyBarEnabled;
    private boolean disable = false;

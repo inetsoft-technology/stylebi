@@ -914,6 +914,19 @@ public class IgniteSessionRepository
       return new SessionAttributeMap(attributes, sessionId);
    }
 
+   /**
+    * Gets an attribute of an HTTP session by the session's ID, for code that has no request.
+    *
+    * @param sessionId the session ID.
+    * @param name      the name the attribute was set with on the session.
+    *
+    * @return the value, or {@code null} if the session is unknown or has no such attribute.
+    */
+   public static Object getSessionAttribute(String sessionId, String name) {
+      DistributedMap<String, Object> map = getSessionAttributeMap(sessionId);
+      return map == null ? null : map.get(IgniteSession.getAttributeKey(name));
+   }
+
    private String sessionMapName = DEFAULT_SESSION_MAP_NAME;
    private FlushMode flushMode = FlushMode.ON_SAVE;
    private SaveMode saveMode = SaveMode.ON_SET_ATTRIBUTE;
@@ -1128,7 +1141,7 @@ public class IgniteSessionRepository
          }
       }
 
-      private String getAttributeKey(String attributeName) {
+      private static String getAttributeKey(String attributeName) {
          return ATTR_PREFIX + attributeName;
       }
 

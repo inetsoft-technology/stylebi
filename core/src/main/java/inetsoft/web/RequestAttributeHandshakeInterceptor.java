@@ -17,7 +17,9 @@
  */
 package inetsoft.web;
 
+import inetsoft.web.portal.ShellDarkMode;
 import inetsoft.web.viewsheet.service.LinkUriArgumentResolver;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.server.*;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.server.HandshakeInterceptor;
@@ -34,8 +36,11 @@ public class RequestAttributeHandshakeInterceptor implements HandshakeIntercepto
       String uri;
 
       if(request instanceof ServletServerHttpRequest) {
-         uri = LinkUriArgumentResolver.getLinkUri(
-            ((ServletServerHttpRequest) request).getServletRequest());
+         HttpServletRequest servletRequest =
+            ((ServletServerHttpRequest) request).getServletRequest();
+         uri = LinkUriArgumentResolver.getLinkUri(servletRequest);
+         // a dashboard opened over this connection has no page request to read the cookie from
+         ShellDarkMode.rememberBrowserChoice(servletRequest);
       }
       else {
          uri = request.getURI().toString();

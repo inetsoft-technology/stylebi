@@ -74,6 +74,7 @@ class ShellDarkModeTest {
    @AfterEach
    void tearDown() {
       userEnv.close();
+      SreeEnv.remove("security.enabled");
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
       SreeEnv.setProperty(ORG_PROPERTY, null);
       SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, null);
@@ -320,10 +321,11 @@ class ShellDarkModeTest {
 
    @Test
    void appearanceOffered() {
+      SreeEnv.setProperty("security.enabled", "true");
       SreeEnv.setProperty(ORG_PROPERTY, "true");
       assertFalse(ShellDarkMode.isAppearanceOffered(null, ORG, false));
 
-      // with security off every visitor is the guest, so a guest's choice would be everyone's
+      // with security on the guest has no choice
       for(String name : new String[] { "anonymous~;~" + ORG, "anonymous" }) {
          Principal guest = () -> name;
          assertFalse(ShellDarkMode.isAppearanceOffered(guest, ORG, false), name);
@@ -345,6 +347,22 @@ class ShellDarkModeTest {
          Principal guest = () -> name;
          assertFalse(ShellDarkMode.isAppearanceOffered(guest, ORG, false), name);
       }
+   }
+
+   // with security off every visitor is the guest, whose choice is the browser's
+   @Test
+   void appearanceOfferedToGuestWithSecurityOff() {
+      for(Principal guest : new Principal[] { () -> "anonymous~;~" + ORG, () -> "anonymous", null }) {
+         assertTrue(ShellDarkMode.isBrowserChoice(guest));
+         assertTrue(ShellDarkMode.isAppearanceOffered(guest, ORG, false));
+         assertFalse(ShellDarkMode.isAppearanceOffered(guest, ORG, true));
+      }
+
+      assertFalse(ShellDarkMode.isBrowserChoice(user));
+      assertFalse(ShellDarkMode.isBrowserChoice(() -> "Anonymous1~;~" + ORG));
+      SreeEnv.setProperty("security.enabled", "true");
+      assertFalse(ShellDarkMode.isBrowserChoice(() -> "anonymous"));
+      assertFalse(ShellDarkMode.isBrowserChoice(null));
    }
 
    // (guard) the release flips no default: with no keys anywhere the shell is light, no cookie

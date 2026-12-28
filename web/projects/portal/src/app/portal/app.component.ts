@@ -89,6 +89,7 @@ export class PortalAppComponent implements OnInit, OnDestroy {
    tabBodyHeight: number;
    securityEnabled = false;
    private routeSubscription: Subscription;
+   private preferencesPending = false;
    private readonly dashboardTabState = inject(DashboardTabStateService);
    private licenseInfo: LicenseInfo;
    private readonly ACCESSIBILITY_CLASS: string = "accessible";
@@ -165,7 +166,7 @@ export class PortalAppComponent implements OnInit, OnDestroy {
             }
 
             if(params["openDialog"] && params["openDialog"] === "preferences") {
-               this.showPreferences();
+               this.requestPreferences();
             }
          });
 
@@ -189,6 +190,11 @@ export class PortalAppComponent implements OnInit, OnDestroy {
             const entry: AssetEntry = createAssetEntry(title);
             this.bodyTitle.setTitle(entry ? entry.path : title);
             this.logoutService.setLogoutUrl(model.logoutUrl);
+
+            if(this.preferencesPending) {
+               this.preferencesPending = false;
+               this.requestPreferences();
+            }
          });
 
       this.http.get<SecurityEnabledEvent>(SECURITY_ENABLED_URI)
@@ -302,6 +308,19 @@ export class PortalAppComponent implements OnInit, OnDestroy {
          .subscribe(() => {
             this.model.profiling = !this.model.profiling;
          });
+   }
+
+   /**
+    * Opens the preferences dialog for a URL parameter or page message, if the user has it. Only the
+    * model tells, so a request that comes before it waits.
+    */
+   private requestPreferences(): void {
+      if(!this.model) {
+         this.preferencesPending = true;
+      }
+      else if(this.model.preferencesVisible) {
+         this.showPreferences();
+      }
    }
 
    showPreferences(): void {
@@ -510,7 +529,7 @@ export class PortalAppComponent implements OnInit, OnDestroy {
 
       if(event.data.event === "openDialog") {
          if(event.data.dialogName === "preferences") {
-            this.showPreferences();
+            this.requestPreferences();
          }
       }
    }

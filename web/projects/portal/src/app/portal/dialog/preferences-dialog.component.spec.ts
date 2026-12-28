@@ -20,7 +20,7 @@ import { HttpClientTestingModule } from "@angular/common/http/testing";
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { NgbModule } from "@ng-bootstrap/ng-bootstrap";
-import { Observable, of, throwError } from "rxjs";
+import { asapScheduler, Observable, observeOn, of, throwError } from "rxjs";
 import { ModelService } from "../../widget/services/model.service";
 import { PreferencesDialogModel } from "./preferences-dialog-model";
 import { PreferencesDialog } from "./preferences-dialog.component";
@@ -111,6 +111,47 @@ describe("PreferencesDialog: Appearance", () => {
       expect(text(form)).toContain("_#(Change Password)");
       expect(text(form)).toContain("_#(portal.history.bar.enable)");
       expect(text(form)).not.toContain("_#(Appearance)");
+   });
+
+   // the guest with security off: no account, so no email
+   it("emailHidden: no Email field, the dialog saves, the first field has the focus", async () => {
+      vi.useFakeTimers();
+
+      try {
+         loaded = offered({ email: null, emailHidden: true, changePasswordAvailable: false });
+         fixture = TestBed.createComponent(PreferencesDialog);
+         dialog = fixture.componentInstance;
+         document.body.appendChild(fixture.nativeElement);
+         fixture.detectChanges();
+         vi.runAllTimers();
+         const el: HTMLElement = fixture.nativeElement;
+
+         expect(el.querySelector("input.email-input-id")).toBeNull();
+         expect(document.activeElement).toBe(el.querySelector("input[type=checkbox]"));
+         const ok = el.querySelector("button.btn-primary") as HTMLButtonElement;
+         expect(ok.disabled).toBe(false);
+         ok.click();
+         expect(sent().email).toBeNull();
+         expect(sent().shellAppearance).toBeNull();
+
+         modelService.sendModel.mockClear();
+         choose(el, "dark");
+         ok.click();
+         expect(sent().email).toBeNull();
+         expect(sent().shellAppearance).toBe("dark");
+      }
+      finally {
+         vi.useRealTimers();
+      }
+   });
+
+   it("emailDisabled: a named user whose email is not editable still sees it", async () => {
+      // as over HTTP, the model arrives after the form control is there
+      modelService.getModel = vi.fn(() => of(loaded).pipe(observeOn(asapScheduler)));
+      const el = await open({ ...baseModel(), disable: true });
+      const email = el.querySelector("input.email-input-id") as HTMLInputElement;
+      expect(email).not.toBeNull();
+      expect(email.disabled).toBe(true);
    });
 
    it("hiddenNeverReloads: a hidden row never reloads, whatever the response says", async () => {

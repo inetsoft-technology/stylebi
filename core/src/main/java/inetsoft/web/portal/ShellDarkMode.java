@@ -17,6 +17,7 @@
  */
 package inetsoft.web.portal;
 
+import inetsoft.sree.ClientInfo;
 import inetsoft.sree.PropertiesEngine;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
@@ -26,9 +27,13 @@ import inetsoft.sree.security.*;
 import inetsoft.sree.UserEnv;
 import inetsoft.uql.XPrincipal;
 import inetsoft.util.Tool;
+import inetsoft.web.session.IgniteSessionRepository;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.security.Principal;
 import java.util.Arrays;
@@ -48,7 +53,10 @@ import java.util.List;
  *        with the dark tokens gives unpredictable contrast.</li>
  *    <li>The admin lock ({@link #LOCK_PROPERTY}): when it is on, the {@link #PROPERTY} default
  *        applies to everyone and the user's preference is ignored, but kept.</li>
- *    <li>The user's preference ({@link #USER_PREFERENCE}, {@code light} or {@code dark}).</li>
+ *    <li>The user's choice, {@code light} or {@code dark}. A named user's is stored
+ *        ({@link #USER_PREFERENCE}). With security off every visitor is the same guest user, so the
+ *        guest's is kept in the browser, in the {@link #COOKIE} cookie (see
+ *        {@link #isBrowserChoice}). With security on the guest has none.</li>
  *    <li>The {@link #PROPERTY} property, organization scoped with a fallback to the site value.</li>
  * </ol>
  *
@@ -64,6 +72,12 @@ import java.util.List;
  * user is known. It is written when the preference decided the mode, never when a custom theme, the
  * lock or the property did, so those pages read the lock and the property at the time of the
  * request. Without a stored preference no page writes it.</p>
+ *
+ * <p>For the guest with security off the cookie is the choice itself: only saving the Preferences
+ * dialog writes it, and no page expires a valid one. Code that has the user but no request, such as
+ * a dashboard opened over the WebSocket, reads a copy kept in the browser's own HTTP session,
+ * written at the WebSocket handshake ({@link #rememberBrowserChoice}) and when the dialog is
+ * saved.</p>
  */
 public final class ShellDarkMode {
    /**
@@ -99,6 +113,9 @@ public final class ShellDarkMode {
     * login page reads the lock before it. Any other value, such as the {@code 1} of earlier
     * versions, is ignored and expired by the next portal page. A display hint only: it grants
     * nothing and identifies no one.
+    *
+    * <p>For the guest with security off it is the only store of the choice, so a valid value is
+    * kept by every page, also under the lock or a custom theme, which are read before it.</p>
     */
    public static final String COOKIE = "inetsoft.shellDark";
 
@@ -184,7 +201,8 @@ public final class ShellDarkMode {
    }
 
    /**
-    * Resolves the shell mode for a portal, viewer or composer page, with what decided it.
+    * Resolves the shell mode where there is no page request, with what decided it. A choice kept
+    * in the browser is read from the copy in the user's HTTP session.
     *
     * @param principal          the current user, or {@code null}.
     * @param customThemeApplied {@code true} when the page links a custom theme style sheet.
@@ -192,6 +210,35 @@ public final class ShellDarkMode {
     * @return the resolution.
     */
    public static Resolution resolve(Principal principal, boolean customThemeApplied) {
+      return resolveChoice(isBrowserChoice(principal) ?
+         getSessionChoice(principal) : getUserPreference(principal), customThemeApplied);
+   }
+
+   /**
+    * Resolves the shell mode for a portal, viewer or composer page, with what decided it. A choice
+    * kept in the browser is read from the request's cookie.
+    *
+    * @param request            the page request.
+    * @param principal          the current user, or {@code null}.
+    * @param customThemeApplied {@code true} when the page links a custom theme style sheet.
+    *
+    * @return the resolution.
+    */
+   public static Resolution resolve(HttpServletRequest request, Principal principal,
+                                    boolean customThemeApplied)
+   {
+      return resolveChoice(getUserChoice(request, principal), customThemeApplied);
+   }
+
+   /**
+    * Resolves the shell mode for a known choice, with what decided it.
+    *
+    * @param choice             {@link #LIGHT} or {@link #DARK}, anything else is no choice.
+    * @param customThemeApplied {@code true} when the page links a custom theme style sheet.
+    *
+    * @return the resolution.
+    */
+   public static Resolution resolveChoice(String choice, boolean customThemeApplied) {
       if(customThemeApplied) {
          return Resolution.THEME;
       }
@@ -200,13 +247,11 @@ public final class ShellDarkMode {
          return isScopedTrue(PROPERTY) ? Resolution.LOCKED_DARK : Resolution.LOCKED_LIGHT;
       }
 
-      String preference = getUserPreference(principal);
-
-      if(DARK.equals(preference)) {
+      if(DARK.equals(choice)) {
          return Resolution.USER_DARK;
       }
 
-      if(LIGHT.equals(preference)) {
+      if(LIGHT.equals(choice)) {
          return Resolution.USER_LIGHT;
       }
 
@@ -417,10 +462,22 @@ public final class ShellDarkMode {
    }
 
    /**
+    * Determines whether a user's choice is kept in the browser instead of {@link UserEnv}: the
+    * guest with security off, who is every visitor, so a stored choice would be everyone's.
+    *
+    * @param principal the current user, or {@code null}.
+    *
+    * @return {@code true} if the choice is in the {@link #COOKIE} cookie.
+    */
+   public static boolean isBrowserChoice(Principal principal) {
+      return (principal == null || XPrincipal.isAnonymous(principal)) &&
+         !SUtil.isSecuredGuest(principal);
+   }
+
+   /**
     * Determines whether the Preferences dialog offers the user the Appearance choice: a named
-    * user (never the guest, whose choice would be every visitor's with security off) on a portal
-    * with no custom theme (where the shell is never dark). The organization default, light or dark,
-    * does not decide it.
+    * user, or the guest with security off, on a portal with no custom theme (where the shell is
+    * never dark). The organization default, light or dark, does not decide it.
     *
     * @param principal the current user, or {@code null}.
     * @param orgId     unused since the release: the organization default no longer decides it. Kept
@@ -431,7 +488,7 @@ public final class ShellDarkMode {
     * @return {@code true} if the choice is offered.
     */
    public static boolean isAppearanceOffered(Principal principal, String orgId, boolean themed) {
-      return principal != null && !XPrincipal.isAnonymous(principal) && !themed;
+      return !themed && !SUtil.isSecuredGuest(principal);
    }
 
    /**
@@ -444,6 +501,85 @@ public final class ShellDarkMode {
    public static String getUserChoice(Principal principal) {
       String preference = getUserPreference(principal);
       return DARK.equals(preference) || LIGHT.equals(preference) ? preference : null;
+   }
+
+   /**
+    * Gets the user's choice for a request: the {@link #COOKIE} cookie's when it is kept in the
+    * browser, otherwise the stored one.
+    *
+    * @param request   the current request.
+    * @param principal the user, or {@code null}.
+    *
+    * @return {@link #LIGHT} or {@link #DARK}, or {@code null} if there is no choice.
+    */
+   public static String getUserChoice(HttpServletRequest request, Principal principal) {
+      return isBrowserChoice(principal) ? getCookieChoice(request) : getUserChoice(principal);
+   }
+
+   private static String getCookieChoice(HttpServletRequest request) {
+      Boolean remembered = readCookie(request);
+      return remembered == null ? null : remembered ? DARK : LIGHT;
+   }
+
+   /**
+    * Reads the copy of the browser's choice from the user's HTTP session. The session is found by
+    * the ID in the client information, which a principal restored from a saved sheet still has.
+    */
+   private static String getSessionChoice(Principal principal) {
+      ClientInfo client = principal instanceof SRPrincipal srp ? srp.getUser() : null;
+      Object choice = client == null ? null :
+         IgniteSessionRepository.getSessionAttribute(client.getSession(), COOKIE);
+      return DARK.equals(choice) ? DARK : LIGHT.equals(choice) ? LIGHT : null;
+   }
+
+   /**
+    * Copies the choice kept in the browser from the request's cookie to the HTTP session, where
+    * code without a request finds it. Does nothing for a user whose choice is stored.
+    *
+    * @param request the WebSocket handshake request.
+    */
+   public static void rememberBrowserChoice(HttpServletRequest request) {
+      if(isBrowserChoice(request.getUserPrincipal())) {
+         setSessionChoice(request, getCookieChoice(request));
+      }
+   }
+
+   /**
+    * Saves the choice of a user whose choice is kept in the browser (see {@link #isBrowserChoice}).
+    *
+    * @param request the current request.
+    * @param choice  {@link #LIGHT} or {@link #DARK}, or {@code null} for the organization default.
+    *
+    * @return the cookie to add to the response, or {@code null} if none is needed. A choice is
+    *         always written, so that saving it again renews the cookie.
+    */
+   public static Cookie saveBrowserChoice(HttpServletRequest request, String choice) {
+      setSessionChoice(request, choice);
+
+      if(choice != null) {
+         return createCookie(request, choice, COOKIE_MAX_AGE);
+      }
+
+      return hasCookie(request) ? createCookie(request, "", 0) : null;
+   }
+
+   private static void setSessionChoice(HttpServletRequest request, String choice) {
+      HttpSession session = request.getSession(false);
+
+      if(session == null) {
+         return;
+      }
+
+      try {
+         // the attributes are replicated to every node, so write only a change
+         if(!Tool.equals(choice, session.getAttribute(COOKIE))) {
+            session.setAttribute(COOKIE, choice);
+         }
+      }
+      catch(IllegalStateException e) {
+         // the session has just ended, the next handshake copies the choice to the new one
+         LOG.debug("Could not keep the shell appearance in the session", e);
+      }
    }
 
    private static boolean isOrgTrue(String orgId, String property) {
@@ -461,7 +597,8 @@ public final class ShellDarkMode {
    }
 
    static String getUserPreference(Principal principal) {
-      if(principal == null) {
+      // the guest's file is shared by every visitor, so a value in it is nobody's choice
+      if(principal == null || XPrincipal.isAnonymous(principal)) {
          return null;
       }
 
@@ -543,6 +680,24 @@ public final class ShellDarkMode {
    }
 
    /**
+    * Gets the cookie to send with a portal, viewer or composer page. A valid choice of a user whose
+    * choice is kept in the browser is never touched, because it is stored nowhere else. Otherwise
+    * see {@link #getCookieUpdate(HttpServletRequest, Resolution)}.
+    *
+    * @param request    the page request.
+    * @param principal  the current user, or {@code null}.
+    * @param resolution the resolved mode for this page.
+    *
+    * @return the cookie to add to the response, or {@code null} if none is needed.
+    */
+   public static Cookie getCookieUpdate(HttpServletRequest request, Principal principal,
+                                        Resolution resolution)
+   {
+      return isBrowserChoice(principal) && readCookie(request) != null ? null :
+         getCookieUpdate(request, resolution);
+   }
+
+   /**
     * Gets the cookie to send with a page response so the login page can follow the user's choice.
     * Only a mode the user's preference decided is remembered. Under a custom theme, the lock or the
     * default nothing is written, and any cookie the browser holds, whatever its value, is
@@ -592,4 +747,6 @@ public final class ShellDarkMode {
 
       return cookie;
    }
+
+   private static final Logger LOG = LoggerFactory.getLogger(ShellDarkMode.class);
 }
