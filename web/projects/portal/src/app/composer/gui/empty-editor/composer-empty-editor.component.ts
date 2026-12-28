@@ -29,6 +29,8 @@ import { ComposerRecentService } from "../composer-recent.service";
 import { OpenLibraryAssetEvent } from "../../data/open-libraryAsset-event";
 import { GuiTool } from "../../../common/util/gui-tool";
 import { OutOfZoneDirective } from "../../../widget/directive/out-of-zone.directive";
+import { isModernLeftPanel } from "../modern-left-panel";
+import { ComposerStartPage } from "./composer-start-page.component";
 
 const COMPOSER_CUSTOM_MESSAGE_URI: string = "../api/composer/customMessage";
 
@@ -36,9 +38,15 @@ const COMPOSER_CUSTOM_MESSAGE_URI: string = "../api/composer/customMessage";
     selector: "composer-empty-editor",
     templateUrl: "composer-empty-editor.component.html",
     styleUrls: ["composer-empty-editor.component.scss"],
-    imports: [OutOfZoneDirective]
+    imports: [OutOfZoneDirective, ComposerStartPage]
 })
 export class ComposerEmptyEditor implements OnInit {
+   @Input() viewsheetPermission: boolean;
+   @Input() worksheetPermission: boolean;
+   @Input() dataSourcesEnabled = false;
+   @Input() recentEnabled = true;
+   @Output() onNewViewsheet = new EventEmitter<void>();
+   @Output() onNewWorksheet = new EventEmitter<void>();
    @Output() onOpenSheet = new EventEmitter<OpenSheetEvent>();
    @Output() onOpenLibraryAsset = new EventEmitter<OpenLibraryAssetEvent>();
    customMessageModel: ComposerCustomMessageModel;
@@ -46,6 +54,11 @@ export class ComposerEmptyEditor implements OnInit {
    constructor(private dragService: DragService, private modelService: ModelService,
                private composerRecentService: ComposerRecentService)
    {
+   }
+
+   /** Read on every change detection: viz-shell arrives after the first check. */
+   get modern(): boolean {
+      return isModernLeftPanel();
    }
 
    get createVSMessage(): string {

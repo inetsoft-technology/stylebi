@@ -16,6 +16,19 @@
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
 <div outOfZone (onDragover)="$event.preventDefault()">
+ @if (modern) {
+  <composer-start-page [customMessageModel]="customMessageModel"
+                       [viewsheetPermission]="viewsheetPermission"
+                       [worksheetPermission]="worksheetPermission"
+                       [dataSourcesEnabled]="dataSourcesEnabled"
+                       [recentEnabled]="recentEnabled"
+                       (onNewViewsheet)="onNewViewsheet.emit()"
+                       (onNewWorksheet)="onNewWorksheet.emit()"
+                       (onOpenSheet)="onOpenSheet.emit($event)"
+                       (onOpenLibraryAsset)="onOpenLibraryAsset.emit($event)">
+  </composer-start-page>
+ }
+ @else {
  <div class="hint-container">
 
   <ul class="hint-menu">
@@ -35,4 +48,5 @@
     </li>
   </ul>
  </div>
+ }
 </div>

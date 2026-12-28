@@ -1,0 +1,219 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+:host {
+  display: block;
+  height: 100%;
+  overflow: auto;
+  container-type: inline-size;
+}
+
+.start-page {
+  width: min(760px, 100%);
+  margin: 0 auto;
+  padding: 48px 16px;
+  box-sizing: content-box;
+  max-width: calc(100% - 32px);
+  text-align: center;
+}
+
+.start-title {
+  margin-bottom: 10px;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--inet-text-color);
+}
+
+.start-lead {
+  margin-bottom: 24px;
+  font-size: 13px;
+  color: var(--inet-text-muted-color);
+}
+
+.start-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  text-align: left;
+}
+
+.start-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 20px 18px 18px;
+  border: 1px solid var(--inet-default-border-color);
+  border-radius: var(--inet-radius-lg);
+  background: var(--inet-shell-surface-default);
+  box-shadow: var(--inet-shadow-low);
+}
+
+// the Portal welcome page's three tile hues (Bug #84906): decorative, one per card
+.start-card-dashboard {
+  --inet-start-tile-bg: #E6EFFA;
+  --inet-start-tile-fg: #2F6FB5;
+}
+
+.start-card-worksheet {
+  --inet-start-tile-bg: #E3F3EA;
+  --inet-start-tile-fg: #2E8B57;
+}
+
+.start-card-datasource {
+  --inet-start-tile-bg: #EFE8F9;
+  --inet-start-tile-fg: #8A5CC2;
+}
+
+.start-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+  background-color: var(--inet-start-tile-bg);
+  color: var(--inet-start-tile-fg);
+
+  i {
+    color: var(--inet-start-tile-fg);
+  }
+}
+
+:host-context(html.shell-dark) {
+  .start-card-dashboard {
+    --inet-start-tile-fg: #8FB8EE;
+  }
+
+  .start-card-worksheet {
+    --inet-start-tile-fg: #7FD1A0;
+  }
+
+  .start-card-datasource {
+    --inet-start-tile-fg: #C3A3EE;
+  }
+
+  .start-card {
+    --inet-start-tile-bg: color-mix(in srgb, var(--inet-start-tile-fg) 16%, transparent);
+  }
+}
+
+.start-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--inet-text-color);
+}
+
+.start-card-copy {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  color: var(--inet-text-muted-color);
+}
+
+.start-card-action {
+  align-self: flex-start;
+  margin-top: auto;
+  font-size: 12px;
+
+  &:focus-visible {
+    outline: var(--inet-focus-ring-outline);
+    box-shadow: var(--inet-focus-ring);
+  }
+}
+
+.start-recent {
+  margin-top: 32px;
+  text-align: left;
+}
+
+.start-recent-title {
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--inet-text-color);
+}
+
+.start-recent-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--inet-default-border-color);
+  border-radius: var(--inet-radius-lg);
+  background: var(--inet-shell-surface-default);
+
+  li + li {
+    border-top: 1px solid var(--inet-default-border-color);
+  }
+}
+
+.start-recent-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 130px 160px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 14px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  text-align: left;
+  color: var(--inet-text-color);
+  cursor: pointer;
+
+  i {
+    color: var(--inet-icon-color);
+  }
+
+  &:hover {
+    background: var(--inet-list-hover-bg-color);
+  }
+
+  &:focus-visible {
+    // above the next row, whose top border would paint over the ring's bottom edge
+    position: relative;
+    outline: var(--inet-focus-ring-outline);
+    box-shadow: var(--inet-focus-ring);
+  }
+}
+
+.start-recent-name,
+.start-recent-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start-recent-type,
+.start-recent-folder {
+  font-size: 12px;
+  color: var(--inet-text-muted-color);
+}
+
+@container (max-width: 560px) {
+  .start-recent-row {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+
+  .start-recent-type,
+  .start-recent-folder {
+    display: none;
+  }
+}
