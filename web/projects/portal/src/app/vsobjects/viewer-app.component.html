@@ -205,58 +205,66 @@
     <input #fileSelector class="hidden-input" type="file" id="xlsInput" name="xlsInput"
            aria-hidden="true" accept=".xls,.xlsx" (change)="importExcelFile($event)"/>
     <ng-template #shareDropdown>
+      <!-- A disabled item stops its click so a keyboard or scripted activation leaves the menu open -->
       <ul role="menu" class="dropdown-pane share-menu" [class.mobile-dropdown]="mobileDevice">
         <li class="dropdown-item" [class.disabled]="isShareEmailDisabled()"
+            role="menuitem" [attr.aria-disabled]="isShareEmailDisabled() ? 'true' : null"
             tabindex="0" aria-labelledby="share-email" defaultFocus [autoSelect]="false" [preventScroll]="true"
-            (click)="shareEmail()" enterClick>
+            (click)="isShareEmailDisabled() ? $event.stopPropagation() : shareEmail()" enterClick>
           <div>
             <i class="email-icon"></i>
             <span id="share-email">_#(em.settings.share.email)</span>
           </div>
         </li>
         <li class="dropdown-item" [class.disabled]="isShareFacebookDisabled()"
+            role="menuitem" [attr.aria-disabled]="isShareFacebookDisabled() ? 'true' : null"
             tabindex="0" aria-labelledby="share-facebook"
-            (click)="shareFacebook()" enterClick>
+            (click)="isShareFacebookDisabled() ? $event.stopPropagation() : shareFacebook()" enterClick>
           <div>
             <i class="share-facebook-icon"></i>
             <span id="share-facebook">_#(em.settings.share.facebook)</span>
           </div>
         </li>
         <li class="dropdown-item" [class.disabled]="isShareHangoutsDisabled()"
+            role="menuitem" [attr.aria-disabled]="isShareHangoutsDisabled() ? 'true' : null"
             tabindex="0" aria-labelledby="share-google-chat"
-            (click)="shareHangouts()" enterClick>
+            (click)="isShareHangoutsDisabled() ? $event.stopPropagation() : shareHangouts()" enterClick>
           <div>
             <i class="share-google-chat-icon"></i>
             <span id="share-google-chat">_#(em.settings.share.googleChat)</span>
           </div>
         </li>
         <li class="dropdown-item" [class.disabled]="isShareLinkedInDisabled()"
+            role="menuitem" [attr.aria-disabled]="isShareLinkedInDisabled() ? 'true' : null"
             tabindex="0" aria-labelledby="share-linkedin"
-            (click)="shareLinkedin()" enterClick>
+            (click)="isShareLinkedInDisabled() ? $event.stopPropagation() : shareLinkedin()" enterClick>
           <div>
             <i class="share-linkedin-icon"></i>
             <span id="share-linkedin">_#(em.settings.share.linkedin)</span>
           </div>
         </li>
         <li class="dropdown-item" [class.disabled]="isShareSlackDisabled()"
+            role="menuitem" [attr.aria-disabled]="isShareSlackDisabled() ? 'true' : null"
             tabindex="0" aria-labelledby="share-slack"
-            (click)="shareSlack()" enterClick>
+            (click)="isShareSlackDisabled() ? $event.stopPropagation() : shareSlack()" enterClick>
           <div>
             <i class="share-slack-icon"></i>
             <span id="share-slack">_#(em.settings.share.slack)</span>
           </div>
         </li>
         <li class="dropdown-item" [class.disabled]="isShareTwitterDisabled()"
+            role="menuitem" [attr.aria-disabled]="isShareTwitterDisabled() ? 'true' : null"
             tabindex="0" aria-labelledby="share-twitter"
-            (click)="shareTwitter()" enterClick>
+            (click)="isShareTwitterDisabled() ? $event.stopPropagation() : shareTwitter()" enterClick>
           <div>
             <i class="share-twitter-icon"></i>
             <span id="share-twitter">_#(em.settings.share.twitter)</span>
           </div>
         </li>
         <li class="dropdown-item" [class.disabled]="isShareLinkDisabled()"
+            role="menuitem" [attr.aria-disabled]="isShareLinkDisabled() ? 'true' : null"
             tabindex="0" aria-labelledby="share-link"
-            (click)="shareLink()" enterClick>
+            (click)="isShareLinkDisabled() ? $event.stopPropagation() : shareLink()" enterClick>
           <div>
             <i class="share-link-icon"></i>
             <span id="share-link">_#(em.settings.share.link)</span>
