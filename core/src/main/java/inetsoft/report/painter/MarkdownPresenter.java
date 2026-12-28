@@ -25,9 +25,11 @@ import java.awt.*;
 import java.awt.font.FontRenderContext;
 import java.awt.font.GlyphVector;
 import java.awt.image.BufferedImage;
+import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -251,20 +253,30 @@ public class MarkdownPresenter implements ExpandablePresenter {
          boolean bullet = block.type() == MarkdownModel.BlockType.BULLET;
          int size = heading ? bodySize + Math.max(1, 5 - block.level()) : bodySize;
          int textX = bullet ? BULLET_INDENT : 0;
-         Run marker = bullet ? new Run("•", deriveFont(true, false, bodySize), accentColor, false) : null;
+         Run marker = bullet ?
+            new Run("•", deriveFont(true, false, bodySize), accentColor, false, false) : null;
 
-         // Flatten spans into styled words; spaceBefore marks a single inter-word gap.
+         // Flatten spans into styled words, cut where a line may break inside them; spaceBefore
+         // marks a single inter-word gap.
          List<Run> words = new ArrayList<>();
-         boolean firstWord = true;
+         String prevSpan = "";
 
          for(MarkdownModel.Span span : block.spans()) {
             Font font = deriveFont(heading || span.bold(), span.italic(), size);
             Color color = heading ? accentColor : bodyColor;
+            boolean glued = isGlued(prevSpan, span.text());
 
             for(String word : splitWords(span.text())) {
-               words.add(new Run(word, font, color, !firstWord));
-               firstWord = false;
+               boolean spaceBefore = !words.isEmpty();
+
+               for(String piece : splitPieces(word, font, width - textX)) {
+                  words.add(new Run(piece, font, color, spaceBefore, glued));
+                  spaceBefore = false;
+                  glued = false;
+               }
             }
+
+            prevSpan = span.text();
          }
 
          y = wrapBlock(lines, words, marker, heading, textX, width, y);
@@ -290,13 +302,15 @@ public class MarkdownPresenter implements ExpandablePresenter {
          height = mfm.getHeight();
       }
 
-      for(Run word : words) {
+      for(int i = 0; i < words.size(); i++) {
+         Run word = words.get(i);
          FontMetrics fm = metrics(word.font);
          float wordW = advance(word.font, word.text);
          boolean spaceBefore = word.spaceBefore && !cur.isEmpty();
          float spaceW = spaceBefore ? advance(word.font, " ") : 0;
+         float gluedW = gluedWidth(words, i, wordW, width - textX);
 
-         if(!cur.isEmpty() && cx + spaceW + wordW > width) {
+         if(!cur.isEmpty() && cx + spaceW + wordW + gluedW > width) {
             lines.add(new Line(y, height, ascent, textX, markerOnThisLine ? marker : null, heading,
                                cur));
             y += height;
@@ -309,7 +323,7 @@ public class MarkdownPresenter implements ExpandablePresenter {
             spaceW = 0;
          }
 
-         cur.add(new Run(word.text, word.font, word.color, spaceBefore));
+         cur.add(new Run(word.text, word.font, word.color, spaceBefore, false));
          cx += spaceW + wordW;
          ascent = Math.max(ascent, fm.getAscent());
          height = Math.max(height, fm.getHeight());
@@ -322,6 +336,21 @@ public class MarkdownPresenter implements ExpandablePresenter {
       }
 
       return y;
+   }
+
+   /**
+    * Width of the runs that have to stay on the line of the run at {@code index}, or 0 if they do
+    * not fit on one line together.
+    */
+   private float gluedWidth(List<Run> words, int index, float wordW, float available) {
+      float glued = 0;
+
+      for(int i = index + 1; i < words.size() && words.get(i).glued; i++) {
+         Run word = words.get(i);
+         glued += (word.spaceBefore ? advance(word.font, " ") : 0) + advance(word.font, word.text);
+      }
+
+      return wordW + glued <= available ? glued : 0;
    }
 
    /**
@@ -373,6 +402,71 @@ public class MarkdownPresenter implements ExpandablePresenter {
       return words;
    }
 
+   /**
+    * Cut a word where a line may break inside it: next to CJK characters, and between any two
+    * characters if a piece is still wider than a whole line (Bug #85679).
+    */
+   private List<String> splitPieces(String word, Font font, float available) {
+      List<String> pieces = new ArrayList<>();
+
+      for(String piece : split(word, BreakIterator.getLineInstance(Locale.ROOT), true)) {
+         if(advance(font, piece) > available) {
+            pieces.addAll(split(piece, BreakIterator.getCharacterInstance(Locale.ROOT), false));
+         }
+         else {
+            pieces.add(piece);
+         }
+      }
+
+      return pieces;
+   }
+
+   private static List<String> split(String text, BreakIterator breaks, boolean cjkOnly) {
+      List<String> pieces = new ArrayList<>();
+      int start = 0;
+      breaks.setText(text);
+
+      for(int end = breaks.next(); end != BreakIterator.DONE; end = breaks.next()) {
+         if(!cjkOnly || end == text.length() || isNextToCJK(text, end)) {
+            pieces.add(text.substring(start, end));
+            start = end;
+         }
+      }
+
+      return pieces;
+   }
+
+   /**
+    * True if no line may break where two spans meet, e.g. before the comma after a bold lead. Only
+    * CJK text is checked; other text keeps breaking between spans.
+    */
+   private static boolean isGlued(String prev, String next) {
+      if(prev.isEmpty() || next.isEmpty()) {
+         return false;
+      }
+
+      String text = prev + next;
+      BreakIterator breaks = BreakIterator.getLineInstance(Locale.ROOT);
+      breaks.setText(text);
+      return !Character.isWhitespace(text.codePointBefore(prev.length())) &&
+         !Character.isWhitespace(text.codePointAt(prev.length())) &&
+         isNextToCJK(text, prev.length()) && !breaks.isBoundary(prev.length());
+   }
+
+   private static boolean isNextToCJK(String text, int index) {
+      return isCJK(text.codePointBefore(index)) || isCJK(text.codePointAt(index));
+   }
+
+   /** Scripts written without spaces between words, and their punctuation. */
+   private static boolean isCJK(int cp) {
+      Character.UnicodeScript script = Character.UnicodeScript.of(cp);
+      Character.UnicodeBlock block = Character.UnicodeBlock.of(cp);
+      return script == Character.UnicodeScript.HAN || script == Character.UnicodeScript.HIRAGANA ||
+         script == Character.UnicodeScript.KATAKANA ||
+         block == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION ||
+         block == Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS;
+   }
+
    private Font deriveFont(boolean bold, boolean italic, int size) {
       int style = (bold ? Font.BOLD : 0) | (italic ? Font.ITALIC : 0);
       return baseFont.deriveFont(style, size);
@@ -389,7 +483,8 @@ public class MarkdownPresenter implements ExpandablePresenter {
       });
    }
 
-   private record Run(String text, Font font, Color color, boolean spaceBefore) {
+   /** {@code glued} marks a run that may not start a line. */
+   private record Run(String text, Font font, Color color, boolean spaceBefore, boolean glued) {
    }
 
    private record Line(int top, int height, int ascent, int startX, Run marker, boolean heading,
