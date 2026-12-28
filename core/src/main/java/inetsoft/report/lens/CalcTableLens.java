@@ -140,6 +140,37 @@ public class CalcTableLens extends DefaultTableLens {
    }
 
    /**
+    * Set whether a formula that looks up a column the data does not have, through
+    * data[...] or field[...], or with a data[...] condition that cannot be evaluated, is
+    * an error. Default is off, such a lookup reads as blank. Used to verify a formula as it
+    * is authored. The values and errors computed so far are dropped. A table processed from
+    * this one has the same setting.
+    */
+   public void setStrictLookup(boolean strictLookup) {
+      this.strictLookup = strictLookup;
+      tableScope = null;
+      formulaCache = null;
+      formulaErrors = null;
+   }
+
+   /**
+    * Check if a lookup of a missing column is an error.
+    */
+   public boolean isStrictLookup() {
+      return strictLookup;
+   }
+
+   /**
+    * Get the message of the error the formula with this text raised while this table
+    * evaluated it, or null if it did not. A cell that only reads the error text of another
+    * cell raised none.
+    */
+   public String getFormulaError(String formula) {
+      Map<String, String> errors = formulaErrors;
+      return errors == null || formula == null ? null : errors.get(formula);
+   }
+
+   /**
     * Set option to fill blank cell with zero. By default blank cells
     * are left blank. If this is true, the blank cells are filled with zero.
     * @param fill true to fill blank cell with zero.
@@ -227,6 +258,7 @@ public class CalcTableLens extends DefaultTableLens {
       super.invalidate();
       tableScope = null;
       formulaCache = null;
+      formulaErrors = null;
       // the stopped formulas of this table's cache are dropped with it, a runtime table keeps
       // them in place of their cells (bug #77949)
       stopped = stopped && keepsValuesInPlace();
@@ -571,6 +603,7 @@ public class CalcTableLens extends DefaultTableLens {
                throw se;
             }
 
+            addFormulaError(expr.getFormula(), se.getMessage());
             obj = "ERROR: " + se.getMessage();
          }
          finally {
@@ -591,6 +624,14 @@ public class CalcTableLens extends DefaultTableLens {
       }
 
       return obj;
+   }
+
+   private void addFormulaError(String formula, String message) {
+      if(formulaErrors == null) {
+         formulaErrors = new java.util.concurrent.ConcurrentHashMap<>();
+      }
+
+      formulaErrors.putIfAbsent(formula, String.valueOf(message));
    }
 
    /**
@@ -1161,8 +1202,7 @@ public class CalcTableLens extends DefaultTableLens {
                   setDataTable(table);
                   TableArray arr = new TableArray(table);
                   arr.setCalcArray(true);
-                  // a column that is not in the data table is a formula error, not a null
-                  arr.setStrictMissing(true);
+                  arr.setStrictMissing(strictLookup);
                   scope.putMember("data", arr);
 
                   if(elem instanceof TableElementDef) {
@@ -1172,7 +1212,7 @@ public class CalcTableLens extends DefaultTableLens {
                         for(int i = 0; i < tables.length; i++) {
                            arr = new TableArray(tables[i]);
                            arr.setCalcArray(true);
-                           arr.setStrictMissing(true);
+                           arr.setStrictMissing(strictLookup);
                            scope.putMember(String.format("data%d", i + 1), arr);
                         }
                      }
@@ -3625,6 +3665,8 @@ public class CalcTableLens extends DefaultTableLens {
    // set when a formula of this table was stopped by a script timeout or cancel (bug #77949)
    private transient volatile boolean stopped;
    private transient boolean cancelled = false;
+   private transient boolean strictLookup;
+   private transient Map<String, String> formulaErrors;
    private transient TableLens dataTable;
    private boolean fillwithzero = false;
    private int appliedMaxRows = -1;

@@ -57,8 +57,9 @@ public class CalcTableScope extends PropertyScriptable implements DynamicScope, 
 
       field = new TableRow(table, 0);
       // the default field is the calc table's own row, so a miss means the formula
-      // referenced a source column that is not in scope; fail loud, not undefined/0
-      field.setStrictMissing(true);
+      // referenced a source column that is not in scope. An error if the table is strict,
+      // otherwise it reads as blank
+      field.setStrictMissing(table.isStrictLookup());
       addProperty("field", field);
 
       if(table instanceof RuntimeCalcTableLens) {
