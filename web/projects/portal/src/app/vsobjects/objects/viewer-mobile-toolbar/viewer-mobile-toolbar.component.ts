@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
-   Component, EventEmitter, Input, Output, ElementRef, ViewChild,
+   Component, EventEmitter, Input, Output, ElementRef, ViewChild, OnDestroy,
 } from "@angular/core";
 import { AbstractVSActions } from "../../action/abstract-vs-actions";
 import { FixedDropdownService } from "../../../widget/fixed-dropdown/fixed-dropdown.service";
@@ -33,7 +33,7 @@ import { ActiveStateModel, distinctStates } from "../../interaction-states";
     templateUrl: "viewer-mobile-toolbar.component.html",
     styleUrls: ["viewer-mobile-toolbar.component.scss"]
 })
-export class ViewerMobileToolbarComponent {
+export class ViewerMobileToolbarComponent implements OnDestroy {
    // An icon stands alone only where it is widely read the same way. Anything else is named: on
    // the row while it matters to the state on screen, and otherwise in the "..." menu.
    private static readonly ICON_ONLY =
@@ -55,8 +55,8 @@ export class ViewerMobileToolbarComponent {
       new EventEmitter<ActiveStateModel[]>();
    @ViewChild("mobileSandwichButton") mobileSandwichElement: ElementRef;
    @ViewChild("closeButton") closeButtonElement: ElementRef;
-   /** The menu was open when the button was pressed; see onMenuButtonDown(). */
-   private menuWasOpen: boolean = false;
+   /** Takes the tap that closes the menu; see coverPage(). */
+   private backdrop: HTMLElement = null;
    mobileSandwichRef: DropdownRef;
    hasToolbarActions: boolean;
    showing: AssemblyActionGroup[] = [];
@@ -103,24 +103,62 @@ export class ViewerMobileToolbarComponent {
          a => ViewerMobileToolbarComponent.EXIT_MAX_MODE.test(a.id()) && a.visible()));
    }
 
-   /**
-    * The dropdown closes itself on the document's mousedown, before the button's click, so what
-    * the click should do is read here, ahead of that.
-    */
-   onMenuButtonDown(): void {
-      this.menuWasOpen = this.menuOpen;
-   }
-
    /** Asks the dropdown, which also closes on its own, instead of remembering what was done. */
    private get menuOpen(): boolean {
       return !!this.mobileSandwichRef && !this.mobileSandwichRef.closed;
    }
 
-   showMobileSandwichDropdown(component: any): void {
-      const wasOpen = this.menuWasOpen || this.menuOpen;
-      this.menuWasOpen = false;
+   /**
+    * The dropdown closes as soon as a finger lands outside it, and the same tap would then go on
+    * to whatever is there, selecting or deselecting. A see-through layer under the menu takes the
+    * tap instead. It goes away with the tap's click, or with the menu when it closes otherwise.
+    */
+   private coverPage(): void {
+      this.uncoverPage();
+      const layer = document.createElement("div");
+      layer.className = "viewer-mobile-menu-backdrop";
+      // just under .fixed-dropdown
+      layer.style.cssText = "position:fixed;inset:0;z-index:999899;touch-action:none";
+      let touched = false;
+      const uncover = () => layer.remove();
+      layer.addEventListener("touchstart", () => touched = true, {passive: true});
+      layer.addEventListener("mousedown", () => touched = true);
+      layer.addEventListener("click", event => {
+         event.stopPropagation();
+         uncover();
+      });
+      // a drag or a long press ends without a click
+      layer.addEventListener("touchcancel", uncover);
+      layer.addEventListener("touchend", () => setTimeout(uncover, 400));
+      document.body.appendChild(layer);
+      this.backdrop = layer;
+      this.mobileSandwichRef.dropdownInstance?.onClose.subscribe(() => {
+         if(!touched) {
+            uncover();
+         }
+      });
+   }
 
-      if(!wasOpen) {
+   closeMenu(): void {
+      this.mobileSandwichRef.close();
+      this.uncoverPage();
+   }
+
+   private uncoverPage(): void {
+      this.backdrop?.remove();
+      this.backdrop = null;
+   }
+
+   ngOnDestroy(): void {
+      if(this.menuOpen) {
+         this.mobileSandwichRef.close();
+      }
+
+      this.uncoverPage();
+   }
+
+   showMobileSandwichDropdown(component: any): void {
+      if(!this.menuOpen) {
          const bounds = this.mobileSandwichElement.nativeElement.getBoundingClientRect();
          let options: DropdownOptions = {
             position: {
@@ -137,9 +175,10 @@ export class ViewerMobileToolbarComponent {
             // hit-tested to the control instead and were silently swallowed.
          } as DropdownOptions;
          this.mobileSandwichRef = this.dropdownService.open(component, options);
+         this.coverPage();
       }
       else {
-         this.mobileSandwichRef.close();
+         this.closeMenu();
       }
    }
 

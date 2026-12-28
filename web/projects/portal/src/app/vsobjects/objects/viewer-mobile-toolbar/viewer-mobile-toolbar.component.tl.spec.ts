@@ -304,24 +304,41 @@ describe("ViewerMobileToolbarComponent — disabled sandwich menu items", () => 
       expect(menuItems()).toHaveLength(1);
    });
 
-   // a real tap is mousedown then click, and the dropdown closes itself on the mousedown
-   const tap = async (click: (e: HTMLElement) => Promise<void>, element: HTMLElement) => {
-      element.dispatchEvent(new MouseEvent("mousedown", {bubbles: true}));
-      await click(element);
-   };
+   // a phone's tap: the contextmenu kind of dropdown closes on touchstart, then the click goes to
+   // whatever is on top, which must be the layer and not the page or the button under it
+   const layer = () => document.body.querySelector<HTMLElement>(".viewer-mobile-menu-backdrop");
 
-   it("opens on the first tap after a tap outside closed it", async () => {
-      const { click, menuButton } = await renderMenu(true);
-      await tap(click, document.body);
+   it("takes the tap that closes the menu, so nothing under it gets it", async () => {
+      const { click } = await renderMenu(true);
+      const page = vi.fn();
+      document.body.addEventListener("click", page);
+      const cover = layer();
+      expect(cover).not.toBeNull();
+
+      cover.dispatchEvent(new Event("touchstart", {bubbles: true}));
+      await click(cover);
+      document.body.removeEventListener("click", page);
+
       expect(menuItems()).toHaveLength(0);
-      await tap(click, menuButton);
-      expect(menuItems()).toHaveLength(1);
+      expect(page).not.toHaveBeenCalled();
+      expect(layer()).toBeNull();
    });
 
-   it("closes on a second tap on the button", async () => {
+   it("opens again after being closed that way", async () => {
       const { click, menuButton } = await renderMenu(true);
-      await tap(click, menuButton);
-      expect(menuItems()).toHaveLength(0);
+      layer().dispatchEvent(new Event("touchstart", {bubbles: true}));
+      await click(layer());
+      await click(menuButton);
+
+      expect(menuItems()).toHaveLength(1);
+      await click(layer());
+   });
+
+   it("leaves no layer behind after an item is chosen", async () => {
+      const { click } = await renderMenu(true);
+      await click(menuItems()[0]);
+
+      expect(layer()).toBeNull();
    });
 });
 

@@ -49,7 +49,7 @@
   }
   @if (menuGroups.length > 0) {
     <button #mobileSandwichButton type="button" class="btn btn-sm toolbar-button mobile-menu-button"
-      (mousedown)="onMenuButtonDown()" (click)="showMobileSandwichDropdown(mobileSandwichDropdown)">
+      (click)="showMobileSandwichDropdown(mobileSandwichDropdown)">
       <i class="menu-horizontal-icon align-middle" aria-hidden="true"></i>
       <span class="visually-hidden">_#(More)</span>
     </button>
@@ -63,7 +63,7 @@
             <a role="menuitem" class="dropdown-item"
               [class.disable-link]="!action.enabled()"
               [attr.aria-disabled]="!action.enabled() ? 'true' : null"
-              (click)="action.enabled() && action.action($event); mobileSandwichRef.close()"
+              (click)="action.enabled() && action.action($event); closeMenu()"
               [innerHTML]="action.label()"></a>
           }
         }
