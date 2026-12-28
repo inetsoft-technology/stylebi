@@ -25,6 +25,8 @@ import inetsoft.uql.viewsheet.VSAggregateRef;
 import inetsoft.uql.viewsheet.VSDimensionRef;
 import inetsoft.uql.viewsheet.graph.*;
 
+import java.util.ArrayList;
+
 /**
  * Utility methods for vs wizard's crosstab recommender.
  *
@@ -94,6 +96,10 @@ public class CrosstabRecommenderUtil {
       dim.setRankingOptionValue(odim.getRankingOptionValue());
       dim.setRankingNValue(odim.getRankingNValue());
       dim.setRankingColValue(odim.getRankingColValue());
+
+      if(odim.getManualOrderList() != null) {
+         dim.setManualOrderList(new ArrayList<>(odim.getManualOrderList()));
+      }
 
       if(brandNewColumn && XSchema.isDateType(dim.getDataType())) {
          dim.setTimeSeries(false);
