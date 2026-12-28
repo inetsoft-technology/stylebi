@@ -1069,7 +1069,13 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
             else {
                const rowIdx = voRegion != null ? voRegion.rowIdx : null;
                const colIdx = voRegion != null ? ChartTool.colIdx(this.model, voRegion) : null;
-               this.inlineSvgTiles?.forEach(d => d.highlightElement(rowIdx, colIdx));
+               if(voRegion == null) {
+                  this.restHighlight();
+               }
+               else {
+                  this.inlineSvgTiles?.forEach(d => d.highlightElement(rowIdx, colIdx));
+               }
+
                this.tailAnchor = rowIdx != null ? this.markAnchor(rowIdx, colIdx, voRegion) : null;
 
                // Line tiles dim by series color (highlightElement is a no-op there); voRegion
@@ -1306,10 +1312,8 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
       }
 
       if(this.inlineSvg) {
-         this.inlineSvgTiles?.forEach(d => {
-            d.highlightElement(null, null);
-            d.highlightSnapSeries([]);
-         });
+         this.restHighlight();
+         this.inlineSvgTiles?.forEach(d => d.highlightSnapSeries([]));
          this.tailAnchor = null;
       }
    }
@@ -1437,6 +1441,27 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
 
          CanvasOverlays.drawn(context.canvas);
       }
+
+      // a phone keeps the other marks faded for as long as the selection, not just the tap
+      if(this.inlineSvg && this.mobile) {
+         this.restHighlight();
+      }
+   }
+
+   /**
+    * What stays highlighted with nothing hovered: nothing on a desktop, where the outline shows
+    * the selection. A phone's hover ends with the next touch anywhere, and an outline alone is
+    * easily missed at its size, so there the selected marks stay highlighted.
+    */
+   private restHighlight(): void {
+      const selection = this.chartSelection;
+      const marks = !this.mobile || !selection?.regions ||
+         selection.chartObject !== this.chartObject ? [] : selection.regions
+            .filter(r => r && r.rowIdx >= 0 && ChartTool.colIdx(this.model, r) >= 0)
+            .map(r => ({row: r.rowIdx, col: ChartTool.colIdx(this.model, r)}));
+
+      this.inlineSvgTiles?.forEach(d => marks.length ?
+         d.highlightElements(marks) : d.highlightElement(null, null));
    }
 
    protected scaleChanged(): void {
