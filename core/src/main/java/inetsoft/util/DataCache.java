@@ -208,6 +208,14 @@ public class DataCache<K, V> {
    }
 
    /**
+    * Gets when the data of a key was created, or -1 if the key is not cached.
+    */
+   protected synchronized long getCreationTime(K key) {
+      CacheEntry<K, V> entry = cachemap.get(key);
+      return entry == null ? -1 : entry.its;
+   }
+
+   /**
     * Check if the entry is already older than the expiration date.
     */
    protected boolean isOutOfDate(CacheEntry<K, V> entry) {
@@ -402,6 +410,17 @@ public class DataCache<K, V> {
          return ts;
       }
 
+      public long getCreationTime() {
+         return its;
+      }
+
+      /**
+       * Sets when the data was created, for data that existed before this entry.
+       */
+      public void setCreationTime(long time) {
+         this.its = time;
+      }
+
       public int getAndIncrement() {
          return counter.getAndIncrement();
       }
@@ -427,7 +446,7 @@ public class DataCache<K, V> {
       private final AtomicInteger counter = new AtomicInteger();
       private final long timeout;
       private long ts;
-      private final long its;
+      private long its;
    }
 
    /**

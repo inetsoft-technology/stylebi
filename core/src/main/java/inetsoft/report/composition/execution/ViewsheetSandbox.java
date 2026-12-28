@@ -163,6 +163,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       this.user = user;
       this.rid = boxRid != null ? boxRid : XSessionService.getService().createSessionID(XSessionService.VIEWSHEET, null);
       this.parentVsIds = parentVsIds;
+      // before any query, so results cached before the last source read are not accepted
+      this.touchTS = ViewsheetRefreshTimes.get(entry);
       setViewsheet(vs, true);
 
       if(reset) {

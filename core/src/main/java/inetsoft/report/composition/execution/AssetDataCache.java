@@ -621,18 +621,33 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
     * store on node shutdown or in response to a {@link TableCacheReplicationRequest} from a new
     * node. Cancelled, changed, or already-evicted entries are excluded.
     */
-   public Map<DataKey, TableLens> getLocalEntries() {
-      Map<DataKey, TableLens> result = new LinkedHashMap<>();
+   public Map<DataKey, CachedTable> getLocalEntries() {
+      Map<DataKey, CachedTable> result = new LinkedHashMap<>();
 
       for(DataKey key : keySet()) {
+         // read before the data, so a concurrent put cannot make the data look newer than it is
+         long created = getCreationTime(key);
          TableLens data = getCachedData(key, -1);
 
          if(data != null) {
-            result.put(key, data);
+            result.put(key, new CachedTable(data, created));
          }
       }
 
       return result;
+   }
+
+   /**
+    * Caches data that was created before, keeping its creation time.
+    */
+   private synchronized void putCreatedAt(DataKey key, TableLens data, long created) {
+      put(key, data, -1L).setCreationTime(created);
+   }
+
+   /**
+    * A table lens and the time its data was cached.
+    */
+   public record CachedTable(TableLens lens, long created) {
    }
 
    /**
@@ -706,10 +721,11 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
 
             if(store.exists(key)) {
                try {
-                  data = store.get(key, touchTime);
+                  CachedTable stored = store.get(key, touchTime);
+                  data = stored == null ? null : stored.lens();
 
                   if(data != null) {
-                     put(key, data);
+                     putCreatedAt(key, data, stored.created());
 
                      // the caller gets a copy, as from the cache (bug #78200)
                      if(data instanceof TableFilter2) {
