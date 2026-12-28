@@ -3636,6 +3636,14 @@ public abstract class GraphGenerator {
             point.setHint("_show_point_", "true");
             point.setHint(GraphElement.HINT_ALPHA, 1);
             point.setHint(GraphElement.HINT_SHINE, "false");
+
+            // stack the values as the area does, so the points are on the area edges
+            if(GraphTypes.isStack(chartType)) {
+               point.setCollisionModifier(GraphElement.MOVE_NONE);
+               point.setStackGroup(true);
+               point.setStackValue(true);
+            }
+
             elements.add(point);
          }
       }
@@ -3961,7 +3969,7 @@ public abstract class GraphGenerator {
                !GraphTypes.isPoint(chartType) && !GraphTypes.isLine(chartType)) &&
             elem.getHint("_sparkline_point_") == null &&
             // show point stack setting handled in creation logic already. (52519)
-            !(showPoint && elem instanceof PointElement))
+            !((showPoint || GraphTypes.isArea(chartType)) && elem instanceof PointElement))
          {
             // if as one line, don't stack values. otherwise the values will accumulate like
             // a running total. this will only draw line across one point on each x tick. (62520)
