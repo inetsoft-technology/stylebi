@@ -92,6 +92,13 @@ public class FileAuthenticationProvider extends AbstractEditableAuthenticationPr
       });
    }
 
+   @Override
+   public String getCredentialStamp(IdentityID userIdentity) {
+      User user = getUser(userIdentity);
+      return user == null ? null : digestCredential(
+         user.getPasswordAlgorithm(), user.getPasswordSalt(), user.getPassword());
+   }
+
    /**
     * {@inheritDoc}
     */

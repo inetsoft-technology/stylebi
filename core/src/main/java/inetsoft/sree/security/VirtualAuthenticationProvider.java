@@ -194,6 +194,13 @@ public class VirtualAuthenticationProvider
    }
 
    @Override
+   public String getCredentialStamp(IdentityID userIdentity) {
+      User user = getUser(userIdentity);
+      return user == null ? null : digestCredential(
+         user.getPasswordAlgorithm(), user.getPasswordSalt(), user.getPassword());
+   }
+
+   @Override
    public Organization getOrganization(String id) {
       if(Organization.getDefaultOrganizationID().equals(id)) {
          return Organization.getDefaultOrganization();

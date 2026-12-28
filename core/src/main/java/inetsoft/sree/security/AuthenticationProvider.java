@@ -45,6 +45,20 @@ public interface AuthenticationProvider extends JsonConfigurableProvider, Cachab
    User getUser(IdentityID userIdentity);
 
    /**
+    * Gets an opaque digest that changes when the user's stored password changes, so that a
+    * sign-in that outlives a request can tell that the password it was made with is gone.
+    *
+    * @param userIdentity the unique identifier of the user.
+    *
+    * @return the digest, or {@code null} if this provider cannot tell.
+    *
+    * @throws RuntimeException if the provider can tell but the lookup failed.
+    */
+   default String getCredentialStamp(IdentityID userIdentity) {
+      return null;
+   }
+
+   /**
     * Get a list of all users in the system.
     *
     * @return list of users.

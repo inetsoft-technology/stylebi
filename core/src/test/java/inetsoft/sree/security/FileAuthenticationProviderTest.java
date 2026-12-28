@@ -78,6 +78,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.storage.KeyValueStorage;
 import inetsoft.test.*;
 import inetsoft.util.PasswordEncryption;
@@ -986,4 +987,28 @@ public class FileAuthenticationProviderTest {
    }
 
    private FileAuthenticationProvider provider;
+
+   @Test
+   void credentialStampChangesOnlyWithThePassword() {
+      IdentityID id = new IdentityID("stamp_user", "host-org");
+      FSUser user = new FSUser(id);
+      SUtil.setPassword(user, "Password1!");
+      provider.addUser(user);
+      String stamp = provider.getCredentialStamp(id);
+
+      assertNotNull(stamp);
+      assertFalse(stamp.contains(user.getPassword()));
+
+      FSUser edited = (FSUser) provider.getUser(id).clone();
+      edited.setAlias("renamed");
+      provider.setUser(id, edited);
+      assertEquals(stamp, provider.getCredentialStamp(id));
+
+      FSUser changed = (FSUser) provider.getUser(id).clone();
+      SUtil.setPassword(changed, "Password2!");
+      provider.setUser(id, changed);
+      assertNotEquals(stamp, provider.getCredentialStamp(id));
+
+      assertNull(provider.getCredentialStamp(new IdentityID("nobody", "host-org")));
+   }
 }

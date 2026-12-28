@@ -211,6 +211,27 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
                       getStoredUserGroups(userName), getRoles(userName), "", "");
    }
 
+   @Override
+   public String getCredentialStamp(IdentityID userIdentity) {
+      if(userIdentity == null || userQuery.isEmpty()) {
+         return null;
+      }
+
+      // the user list may be empty because its query failed, so ask with the requested id
+      // then: the users query itself fails loudly
+      IdentityID storedID = getStoredUserID(userIdentity);
+
+      try {
+         return dao.getUserCredential(storedID == null ? userIdentity : storedID)
+            .map(c -> digestCredential(null, c.salt(), c.password()))
+            .orElse(null);
+      }
+      catch(Exception e) {
+         throw new IllegalStateException(
+            "Failed to query the credential of user " + userIdentity.convertToKey(), e);
+      }
+   }
+
    /**
     * Gets the groups of a stored user. A group member row always matches the stored id
     * exactly. When user names are not case sensitive, a member row that is not itself a
