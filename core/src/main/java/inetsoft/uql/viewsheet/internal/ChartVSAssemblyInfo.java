@@ -1411,6 +1411,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
                info.tipOptionValue = (DynamicValue2) tipOptionValue.clone();
             }
 
+            if(flyoverValue != null) {
+               info.flyoverValue = flyoverValue.clone();
+            }
+
             if(tipViewValue != null) {
                info.tipViewValue = tipViewValue.clone();
             }
