@@ -26,11 +26,12 @@
  *   Group 4 [Risk 3] - graphViewChange subscription teardown
  */
 
-import { HttpClient, HttpParams, provideHttpClient } from "@angular/common/http";
+import { HttpClient, HttpErrorResponse, HttpParams, provideHttpClient } from "@angular/common/http";
 import { TestBed } from "@angular/core/testing";
-import { Subject, of } from "rxjs";
+import { Subject, of, throwError } from "rxjs";
 
 import { Rectangle } from "../../../../../../../../common/data/rectangle";
+import { ComponentTool } from "../../../../../../../../common/util/component-tool";
 import { DataQueryModelService } from "../../../data-query-model.service";
 import { QueryLinkGraphPaneComponent } from "./query-link-graph-pane.component";
 
@@ -71,6 +72,7 @@ function createComponent() {
    const comp = new QueryLinkGraphPaneComponent(
       TestBed.inject(HttpClient),
       TestBed.inject(DataQueryModelService),
+      {} as any,
    );
    comp.datasource = "Orders";
    comp.runtimeId = "runtime-1";
@@ -101,6 +103,40 @@ describe("QueryLinkGraphPaneComponent - single pass", () => {
          expect(comp.loadingGraphPane).toBe(false);
          expect(comp.graphPaneModel).toBe(model);
          expect(editingSpy).toHaveBeenCalledWith(true);
+      });
+   });
+
+   describe("Group 1b - graph loading failure (Bug #85673)", () => {
+      const failure = () => new HttpErrorResponse({
+         status: 500, error: { error: "messageException", message: "bad table" }
+      });
+
+      it("should clear the loading mask and show the server message", () => {
+         const { comp, http } = createComponent();
+         vi.spyOn(http, "post").mockReturnValue(throwError(failure));
+         const msgSpy = vi.spyOn(ComponentTool, "showMessageDialog")
+            .mockReturnValue(Promise.resolve("ok"));
+
+         comp.onRefreshGraph();
+
+         expect(comp.loadingGraphPane).toBe(false);
+         expect(msgSpy).toHaveBeenCalledWith(expect.anything(), "_#(js:Error)", "bad table");
+      });
+
+      it("should not report the failure of an older request", () => {
+         const { comp, http } = createComponent();
+         const first = new Subject<any>();
+         vi.spyOn(http, "post")
+            .mockReturnValueOnce(first)
+            .mockReturnValueOnce(new Subject<any>());
+         const msgSpy = vi.spyOn(ComponentTool, "showMessageDialog");
+
+         comp.onRefreshGraph();
+         comp.onRefreshGraph();
+         first.error(failure());
+
+         expect(msgSpy).not.toHaveBeenCalled();
+         expect(comp.loadingGraphPane).toBe(true);
       });
    });
 
