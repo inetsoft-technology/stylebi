@@ -32,6 +32,7 @@
  *   Group 5 [Risk 3] - drag/drop: target filtering and empty-pane/non-folder drop behavior.
  *   Group 6 [Risk 2] - action guards: direct method calls must honor disabled UI contracts.
  *   Group 7 [Risk 3] - search result location: full parent path must be preserved.
+ *   Group 8 [Risk 3] - list request ordering: only the latest request may write the view.
  *
  * KEY contracts:
  *   Folder rows are navigable/move targets; data source rows are not move targets.
@@ -41,7 +42,7 @@
 
 import { type Mock } from "vitest";
 import { NgClass } from "@angular/common";
-import { provideHttpClient } from "@angular/common/http";
+import { HttpInterceptorFn, provideHttpClient, withInterceptors } from "@angular/common/http";
 import { Component, Directive, Input, NO_ERRORS_SCHEMA } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, convertToParamMap, ParamMap, Router } from "@angular/router";
@@ -49,6 +50,7 @@ import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { render, waitFor } from "@testing-library/angular";
 import { http, HttpResponse } from "msw";
 import { BehaviorSubject, EMPTY, of, Subject } from "rxjs";
+import { finalize } from "rxjs/operators";
 import { AssetEntry } from "../../../../../../shared/data/asset-entry";
 import { AssetType } from "../../../../../../shared/data/asset-type";
 import { DataSourceInfo } from "../model/data-source-info";
@@ -200,6 +202,10 @@ async function renderComponent(options: RenderOptions = {}) {
    const browserRequests: URL[] = [];
    const statusRequests: any[] = [];
    const moveCheckRequests: any[] = [];
+   // URLs of the requests whose response has been fully handled by the component
+   const handledRequests: string[] = [];
+   const trackHandled: HttpInterceptorFn = (request, next) =>
+      next(request).pipe(finalize(() => handledRequests.push(request.url)));
 
    currentNotifications = makeNotifications();
 
@@ -267,7 +273,7 @@ async function renderComponent(options: RenderOptions = {}) {
          DataNotificationsStubComponent
       ],
       providers: [
-         provideHttpClient(),
+         provideHttpClient(withInterceptors([trackHandled])),
          {
             provide: StompClientService,
             useValue: {
@@ -308,6 +314,7 @@ async function renderComponent(options: RenderOptions = {}) {
       browserRequests,
       statusRequests,
       moveCheckRequests,
+      handledRequests,
       onCreateEvent
    };
 }
@@ -719,5 +726,252 @@ describe("DataDatasourceBrowserComponent - search result location [Group 7, Risk
          path: "root/folder",
          scope: 0
       });
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 8 - list request ordering (Bug #85674) [Risk 3]
+// ---------------------------------------------------------------------------
+
+// vi.waitFor, not the testing-library waitFor: that one runs change detection on every DOM
+// mutation, which never settles once the result rows are rendered.
+interface HeldRequest {
+   key: string;
+   respond: (rows: DataSourceInfo[]) => Promise<void>;
+   fail: () => Promise<void>;
+}
+
+/**
+ * Renders the component, then holds every browse and search request until the test answers it,
+ * so that the order of the responses is chosen by the test.
+ */
+async function renderWithHeldRequests() {
+   const rendered = await renderComponent();
+   const browse: HeldRequest[] = [];
+   const search: HeldRequest[] = [];
+   const handled = (suffix: string) =>
+      rendered.handledRequests.filter(url => url.endsWith(suffix)).length;
+
+   function hold(requests: HeldRequest[], key: string, suffix: string,
+                 toBody: (rows: DataSourceInfo[]) => any): Promise<HttpResponse<any>>
+   {
+      return new Promise(resolve => {
+         const answer = async (response: HttpResponse<any>) => {
+            const before = handled(suffix);
+            resolve(response);
+            await vi.waitFor(() => expect(handled(suffix)).toBe(before + 1));
+         };
+
+         requests.push({
+            key,
+            respond: rows => answer(HttpResponse.json(toBody(rows))),
+            fail: () => answer(HttpResponse.json({ message: "failed" }, { status: 500 }))
+         });
+      });
+   }
+
+   server.use(
+      http.get("*/api/data/datasources/browser", ({ request }) =>
+         hold(browse, new URL(request.url).searchParams.get("path") ?? "",
+            "/datasources/browser", rows => makeBrowserModel(rows))),
+      http.post("*/api/data/search/dataSources", async ({ request }) => {
+         const command: any = await request.json();
+         return hold(search, command.query, "/search/dataSources",
+            rows => ({ dataSourceInfos: rows }));
+      })
+   );
+
+   const route = (params: Record<string, string>) =>
+      rendered.queryParamSubject.next(convertToParamMap(params));
+   const requested = async (requests: HeldRequest[], count: number) => {
+      await vi.waitFor(() => expect(requests).toHaveLength(count));
+      return requests[count - 1];
+   };
+   const names = () => rendered.comp.datasources.map(ds => ds.name);
+
+   return { ...rendered, browse, search, route, requested, names };
+}
+
+describe("DataDatasourceBrowserComponent - list request ordering [Group 8, Risk 3]", () => {
+   const match = () => makeDataSource("match", "deep/match");
+   const zeta = () => makeDataSource("zeta match", "deep/zeta match");
+   const other = () => makeDataSource("Other", "Other");
+
+   it("should keep the search results when browse answers after search", async () => {
+      const { comp, browse, search, route, requested, names } = await renderWithHeldRequests();
+      comp.newDatasourceEnabled = false;
+      comp.newVpmEnabled = false;
+
+      route({ query: "match", path: "root" });
+      await (await requested(search, 1)).respond([zeta(), match()]);
+      await (await requested(browse, 1)).respond([other()]);
+
+      // relevance order is kept, the folder listing is not shown
+      expect(names()).toEqual(["zeta match", "match"]);
+      // the browse response is still the source of the permissions and the current folder
+      expect(comp.newDatasourceEnabled).toBe(true);
+      expect(comp.newVpmEnabled).toBe(true);
+      expect(comp.currentFolderPathString).toBe("root");
+   });
+
+   it.each([
+      ["a repository change", (r: any) => r.repositoryDataChanged.next()],
+      ["a folder delete", (r: any) => r.comp.handleResponse("success", "deleted")]
+   ])("should keep the search results on the refresh after %s", async (_label, refresh) => {
+      const rendered = await renderWithHeldRequests();
+      const { browse, search, route, requested, names } = rendered;
+
+      route({ query: "match" });
+      await (await requested(browse, 1)).respond([other()]);
+      await (await requested(search, 1)).respond([match()]);
+
+      refresh(rendered);
+      await (await requested(search, 2)).respond([match()]);
+      await (await requested(browse, 2)).respond([match(), other()]);
+
+      expect(names()).toEqual(["match"]);
+   });
+
+   it("should ignore a search response that arrives after the search was left", async () => {
+      const { comp, browse, search, route, requested, names } = await renderWithHeldRequests();
+
+      route({ query: "match" });
+      const lateSearch = await requested(search, 1);
+      route({});
+      await (await requested(browse, 2)).respond([other()]);
+      await lateSearch.respond([match()]);
+
+      expect(comp.searchView).toBe(false);
+      expect(names()).toEqual(["Other"]);
+   });
+
+   it("should ignore a search error that arrives after the search was left", async () => {
+      const { browse, search, route, requested, names, notifications } =
+         await renderWithHeldRequests();
+
+      route({ query: "match" });
+      const lateSearch = await requested(search, 1);
+      route({});
+      await (await requested(browse, 2)).respond([other()]);
+      await lateSearch.fail();
+
+      expect(names()).toEqual(["Other"]);
+      expect(notifications.danger).not.toHaveBeenCalled();
+   });
+
+   it("should show the results of the latest search", async () => {
+      const { search, route, requested, names } = await renderWithHeldRequests();
+
+      route({ query: "aaa" });
+      const first = await requested(search, 1);
+      route({ query: "bbb" });
+      await (await requested(search, 2)).respond([makeDataSource("bbb", "bbb")]);
+      await first.respond([makeDataSource("aaa", "aaa")]);
+
+      expect(names()).toEqual(["bbb"]);
+   });
+
+   it("should show the folder that was opened last", async () => {
+      const { comp, browse, route, requested, names } = await renderWithHeldRequests();
+
+      route({ path: "a" });
+      const first = await requested(browse, 1);
+      route({ path: "b" });
+      await (await requested(browse, 2)).respond([makeDataSource("in b", "b/x")]);
+      await first.respond([makeDataSource("in a", "a/x")]);
+
+      expect(names()).toEqual(["in b"]);
+      expect(comp.currentFolderPathString).toBe("b");
+   });
+
+   it.each([
+      ["a repository change", (r: any) => r.repositoryDataChanged.next()],
+      ["a folder delete", (r: any) => r.comp.handleResponse("success", "deleted")],
+      ["moving the selection", (r: any) => r.comp.moveSelected()],
+      ["renaming a folder", (r: any) => {
+         r.comp.renameFolder(makeDataSource("F", "F", PortalDataType.DATA_SOURCE_FOLDER));
+         r.datasourceService.renameDataSourceFolder.mock.calls[0][2]();
+      }],
+      ["moving a data source", (r: any) => {
+         r.comp.moveDataSource(makeDataSource("DS", "DS"));
+         r.datasourceService.moveDataSource.mock.calls[0][2]();
+      }],
+      ["a drag and drop move", async (r: any) => {
+         vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+         r.dragService.getDragData.mockReturnValue({
+            dragDataSources: JSON.stringify([makeDataSource("S", "source/S")])
+         });
+         r.comp.dropAssets({ stopPropagation: vi.fn() } as any as DragEvent,
+            makeDataSource("T", "T", PortalDataType.DATA_SOURCE_FOLDER));
+         await vi.waitFor(() =>
+            expect(r.datasourceService.moveDataSourcesToFolder).toHaveBeenCalled());
+         r.datasourceService.moveDataSourcesToFolder.mock.calls[0][2]();
+      }],
+      ["adding a folder", async (r: any) => {
+         let commit: (name: string) => void;
+         vi.spyOn(ComponentTool, "showDialog").mockImplementation(
+            (_modal: any, _type: any, onCommit: any) => {
+               commit = onCommit;
+               return {} as any;
+            });
+         server.use(http.post("*/api/data/datasources/browser/folder/add",
+            () => HttpResponse.json({})));
+         r.comp.newDatasourceEnabled = true;
+         r.comp.addFolder();
+         commit("new folder");
+      }]
+   ])("should refresh the folder being opened after %s", async (_label, refresh) => {
+      const rendered = await renderWithHeldRequests();
+      const { comp, browse, requested, names } = rendered;
+
+      // a click on a folder does not change the route
+      comp.clickItem(makeDataSource("a", "a", PortalDataType.DATA_SOURCE_FOLDER));
+      const navigation = await requested(browse, 1);
+
+      await refresh(rendered);
+      const after = await requested(browse, 2);
+      expect(after.key).toBe("a");
+
+      await after.respond([makeDataSource("new in a", "a/new")]);
+      await navigation.respond([makeDataSource("old in a", "a/old")]);
+
+      expect(names()).toEqual(["new in a"]);
+      expect(comp.currentFolderPathString).toBe("a");
+   });
+
+   it("should keep the selection by path across a search refresh", async () => {
+      const { comp, browse, search, route, requested, repositoryDataChanged } =
+         await renderWithHeldRequests();
+
+      route({ query: "match" });
+      await (await requested(browse, 1)).respond([other()]);
+      await (await requested(search, 1)).respond([match()]);
+      comp.selectedItems = [comp.datasources[0]];
+      comp.updateAssetSelection(comp.datasources[0], {} as MouseEvent);
+
+      repositoryDataChanged.next();
+      await (await requested(search, 2)).respond([match(), zeta()]);
+      await (await requested(browse, 2)).respond([other()]);
+
+      expect(comp.selectedItems).toHaveLength(1);
+      expect(comp.selectedItems[0]).toBe(comp.datasources[0]);
+      expect(() => comp.updateAssetSelection(comp.datasources[1], {} as MouseEvent)).not.toThrow();
+   });
+
+   it("should clear the selection when a search refresh fails", async () => {
+      const { comp, browse, search, route, requested, repositoryDataChanged, names } =
+         await renderWithHeldRequests();
+
+      route({ query: "match" });
+      await (await requested(browse, 1)).respond([other()]);
+      await (await requested(search, 1)).respond([match()]);
+      comp.selectedItems = [comp.datasources[0]];
+
+      repositoryDataChanged.next();
+      await (await requested(search, 2)).fail();
+      await (await requested(browse, 2)).respond([match(), other()]);
+
+      expect(names()).toEqual([]);
+      expect(comp.selectedItems).toEqual([]);
    });
 });
