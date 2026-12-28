@@ -97,13 +97,17 @@ public class AuthenticationChain
    /**
     * The stamp of the provider that owns the user. Unlike {@link #getUser}, a failing earlier
     * provider is not skipped: whether it owns the user is unknown, and another provider's stamp
-    * would read as a changed password.
+    * would read as a changed password. Each provider is asked for the stamp first, because
+    * {@link #getUser} of a provider whose store is down may answer "no such user".
     */
    @Override
    public String getCredentialStamp(IdentityID userIdentity) {
       for(AuthenticationProvider p : getProviders()) {
-         if(p.getUser(userIdentity) != null) {
-            return p.getCredentialStamp(userIdentity);
+         String stamp = p.getCredentialStamp(userIdentity);
+
+         // an owner that cannot tell ends the search too
+         if(stamp != null || p.getUser(userIdentity) != null) {
+            return stamp;
          }
       }
 

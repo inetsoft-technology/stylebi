@@ -74,6 +74,22 @@ class VirtualAuthenticationProviderWriteFailureTest {
    }
 
    @Test
+   void credentialStampChangesWithTheAdminPassword() throws Exception {
+      SecurityEngine engine = SecurityEngine.getSecurity();
+      AuthenticationProvider live = engine.getSecurityProvider().getAuthenticationProvider();
+      IdentityID admin = new IdentityID("admin", Organization.getDefaultOrganizationID());
+
+      engine.changePassword(null, SAVED_PASSWORD);
+      String stamp = live.getCredentialStamp(admin);
+      assertNotNull(stamp);
+      assertEquals(stamp, new VirtualAuthenticationProvider().getCredentialStamp(admin));
+
+      engine.changePassword(null, NEW_PASSWORD);
+      assertNotEquals(stamp, live.getCredentialStamp(admin));
+      assertNull(live.getCredentialStamp(new IdentityID("nobody", admin.orgID)));
+   }
+
+   @Test
    void emChangePasswordControllerReportsFailedWriteAndKeepsSavedPassword() throws Exception {
       SecurityEngine engine = SecurityEngine.getSecurity();
       AuthenticationProvider live = engine.getSecurityProvider().getAuthenticationProvider();

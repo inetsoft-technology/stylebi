@@ -986,8 +986,6 @@ public class FileAuthenticationProviderTest {
       assertNull(provider.getUser(new IdentityID("u1", orgId)));
    }
 
-   private FileAuthenticationProvider provider;
-
    @Test
    void credentialStampChangesOnlyWithThePassword() {
       IdentityID id = new IdentityID("stamp_user", "host-org");
@@ -1011,4 +1009,26 @@ public class FileAuthenticationProviderTest {
 
       assertNull(provider.getCredentialStamp(new IdentityID("nobody", "host-org")));
    }
+   @Test
+   void credentialStampOfAnUnloadedStorageThrows() throws Exception {
+      IdentityID id = new IdentityID("stamp_user", "host-org");
+      Field field = FileAuthenticationProvider.class.getDeclaredField("userStorage");
+      field.setAccessible(true);
+      provider.getUsers(); // opens the storages
+      Object real = field.get(provider);
+      KeyValueStorage<?> unloaded = Mockito.mock(KeyValueStorage.class);
+      field.set(provider, unloaded);
+
+      try {
+         assertThrows(IllegalStateException.class, () -> provider.getCredentialStamp(id));
+
+         Mockito.when(unloaded.isLoaded()).thenReturn(true);
+         assertNull(provider.getCredentialStamp(id));
+      }
+      finally {
+         field.set(provider, real);
+      }
+   }
+
+   private FileAuthenticationProvider provider;
 }

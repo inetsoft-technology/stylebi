@@ -268,7 +268,7 @@ public abstract class AbstractAuthenticationProvider
     *
     * @return the digest, or {@code null} if there is no stored password.
     */
-   protected static String digestCredential(String algorithm, String salt, String password) {
+   public static String digestCredential(String algorithm, String salt, String password) {
       if(password == null || password.isEmpty()) {
          return null;
       }

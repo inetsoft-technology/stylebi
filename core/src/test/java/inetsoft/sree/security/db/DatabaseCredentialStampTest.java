@@ -17,7 +17,8 @@
  */
 package inetsoft.sree.security.db;
 
-import inetsoft.sree.security.IdentityID;
+import inetsoft.sree.SreeEnv;
+import inetsoft.sree.security.*;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
@@ -29,6 +30,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.lang.reflect.Field;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -48,6 +50,8 @@ class DatabaseCredentialStampTest {
 
    @BeforeEach
    void setUp() throws Exception {
+      // the provider reads this when it is created
+      SreeEnv.setProperty("security.cache", "false");
       DatabaseAuthenticationProvider real = new DatabaseAuthenticationProvider();
       real.setUserQuery("SELECT NAME, PW, SALT FROM U WHERE NAME=?");
       dao = mock(AuthenticationDAO.class);
@@ -61,6 +65,7 @@ class DatabaseCredentialStampTest {
    @AfterEach
    void tearDown() {
       provider.tearDown();
+      SreeEnv.remove("security.cache");
    }
 
    @Test
@@ -95,5 +100,57 @@ class DatabaseCredentialStampTest {
       when(dao.getUserCredential(any())).thenThrow(new SQLException("down"));
 
       assertThrows(RuntimeException.class, () -> provider.getCredentialStamp(USER));
+   }
+
+   @Test
+   void userThatIsNotListedHasNoStamp() throws Exception {
+      // the row a case-insensitive collation returns belongs to another user
+      IdentityID other = new IdentityID("ALICE", "host-org");
+      when(dao.getUserCredential(any()))
+         .thenReturn(Optional.of(new UserCredential("hash1", "salt")));
+
+      assertNull(provider.getCredentialStamp(other));
+      verify(dao, never()).getUserCredential(any());
+   }
+
+   @Test
+   void failedUserListStillAsksForTheRow() throws Exception {
+      failUserList();
+      when(dao.getUserCredential(USER))
+         .thenReturn(Optional.of(new UserCredential("hash1", "salt")));
+
+      assertNull(provider.getUser(USER));
+      assertNotNull(provider.getCredentialStamp(USER));
+   }
+
+   @Test
+   void chainReportsAnUnreachableDatabase() throws Exception {
+      failUserList();
+      when(dao.getUserCredential(any())).thenThrow(new SQLException("down"));
+      // also has a user of that name
+      AuthenticationProvider later = mock(AuthenticationProvider.class);
+      when(later.getUser(USER)).thenReturn(new User(USER));
+      when(later.getCredentialStamp(USER)).thenReturn("later");
+
+      assertNull(provider.getUser(USER));
+      assertThrows(IllegalStateException.class,
+                   () -> chainOf(provider).getCredentialStamp(USER));
+      assertThrows(IllegalStateException.class,
+                   () -> chainOf(provider, later).getCredentialStamp(USER));
+   }
+
+   private static AuthenticationChain chainOf(AuthenticationProvider... providers) {
+      AuthenticationChain chain = mock(AuthenticationChain.class);
+      when(chain.getProviders()).thenReturn(List.of(providers));
+      when(chain.getCredentialStamp(any())).thenCallRealMethod();
+      return chain;
+   }
+
+   /**
+    * Makes the user list query fail as AuthenticationDAO reports it: logged, with no users.
+    */
+   private void failUserList() {
+      when(dao.getUsers()).thenReturn(new QueryResult<>(new IdentityID[0], true));
+      doCallRealMethod().when(provider).getUsers();
    }
 }

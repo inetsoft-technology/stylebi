@@ -23,7 +23,6 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 /**
@@ -41,8 +40,33 @@ class AuthenticationChainCredentialStampTest {
       when(owner.getUser(USER)).thenReturn(new User(USER));
       when(owner.getCredentialStamp(USER)).thenReturn("stamp");
 
-      assertEquals("stamp", chainOf(other, owner).getCredentialStamp(USER));
-      verify(other, never()).getCredentialStamp(any());
+      AuthenticationProvider later = mock(AuthenticationProvider.class);
+
+      assertEquals("stamp", chainOf(other, owner, later).getCredentialStamp(USER));
+      verifyNoInteractions(later);
+   }
+
+   @Test
+   void ownerThatCannotTellEndsTheSearch() {
+      AuthenticationProvider owner = mock(AuthenticationProvider.class);
+      when(owner.getUser(USER)).thenReturn(new User(USER));
+      AuthenticationProvider later = mock(AuthenticationProvider.class);
+      when(later.getCredentialStamp(USER)).thenReturn("stamp");
+
+      assertNull(chainOf(owner, later).getCredentialStamp(USER));
+      verifyNoInteractions(later);
+   }
+
+   @Test
+   void failingStampOfAnEarlierProviderPropagates() {
+      // its getUser answers null, like a database provider whose user list query failed
+      AuthenticationProvider failing = mock(AuthenticationProvider.class);
+      when(failing.getCredentialStamp(USER)).thenThrow(new IllegalStateException("down"));
+      AuthenticationProvider later = mock(AuthenticationProvider.class);
+      when(later.getCredentialStamp(USER)).thenReturn("stamp");
+      AuthenticationChain chain = chainOf(failing, later);
+
+      assertThrows(IllegalStateException.class, () -> chain.getCredentialStamp(USER));
    }
 
    @Test
