@@ -211,6 +211,8 @@
                   </span>
                 }
               </div>
+              <!-- Classic: the first shown row takes the focus. Modern: menuKeyboard focuses the
+                   first row, so only Preferences keeps its default focus (Bug #85712). -->
               @if (model.preferencesVisible) {
                 <li class="dropdown-item" (click)="showPreferences()"
                   aria-label="_#(Preferences)" enterClick [attr.tabindex]="modern ? -1 : 0"
@@ -226,7 +228,9 @@
                 <li class="dropdown-item"
                   (click)="profiling()" enterClick [attr.tabindex]="modern ? -1 : 0"
                   [attr.role]="modern ? 'menuitem' : 'link'"
-                  [attr.aria-label]="model.profile ? '_#(Log In)' : '_#(Log In)'">
+                  [attr.aria-label]="model.profile ? '_#(Log In)' : '_#(Log In)'"
+                  defaultFocus [autoSelect]="false"
+                  [defaultFocusEnabled]="!modern && !model.preferencesVisible">
                   <i class="profile-icon icon-size-medium"></i>
                   <a class="p-2">
                     @if (!model.profiling) {
@@ -242,7 +246,9 @@
                 <li class="dropdown-item"
                   (click)="logOut()" enterClick [attr.tabindex]="modern ? -1 : 0"
                   [attr.role]="modern ? 'menuitem' : 'link'"
-                  [attr.aria-label]="model.currentUser.anonymous ? '_#(Log In)' : '_#(Log Out)'">
+                  [attr.aria-label]="model.currentUser.anonymous ? '_#(Log In)' : '_#(Log Out)'"
+                  defaultFocus [autoSelect]="false"
+                  [defaultFocusEnabled]="!modern && !model.preferencesVisible && !model.profile">
                   <!-- TODO probably want to change this to a log in icon for guests -->
                   <i class="logout-icon icon-size-medium"></i>
                   <a class="p-2">
