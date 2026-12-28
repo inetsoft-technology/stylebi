@@ -22,6 +22,7 @@ import inetsoft.sree.SreeEnv;
 import inetsoft.test.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.jdbc.ClickhouseHelper;
 import inetsoft.util.Tool;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -130,6 +131,16 @@ class MVGroupCaseFoldTest {
       // case sensitive source: only a group computed in memory follows the global setting
       assertArrayEquals(new boolean[] { false, true, false },
                         MVQueryBuilder.getFoldGroups(false, Boolean.TRUE, strings, i -> i == 0));
+   }
+
+   @Test
+   void clickhouseSourceKeepsDbColumnGroupsApart() {
+      // Bug #85420, ClickHouse GROUP BY is case sensitive whatever the global setting is
+      BoundTableAssembly table = mock(BoundTableAssembly.class);
+      when(table.getSource()).thenReturn("ds");
+      Boolean source = MVConditionListHandler.getLikeCaseSensitivity(table, new ClickhouseHelper());
+      assertArrayEquals(new boolean[] { false },
+         MVQueryBuilder.getFoldGroups(false, source, new boolean[] { true }, i -> true));
    }
 
    @Test
