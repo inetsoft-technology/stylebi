@@ -521,10 +521,7 @@ export class DateFieldPanelComponent
       const result = pickDay(this.pending, day, this.singleDate, this.activeEnd);
       this.pending = result.value;
 
-      // the pick cleared the other end, or there was none: it is the one to pick next
-      if(this.activeEnd && !result.complete) {
-         this.activeEnd = this.pending.start ? "end" : "start";
-      }
+      this.advanceToMissingEnd();
 
       this.hoverDay = null;
       this.syncInputs();
@@ -676,6 +673,7 @@ export class DateFieldPanelComponent
             this.pending = {...this.pending, end: null};
             this.lastValid = {...this.lastValid, end: ""};
             this.setInvalid(this.invalid.start, false);
+            this.advanceToMissingEnd();
             this.rebuild();
             return true;
          }
@@ -685,6 +683,7 @@ export class DateFieldPanelComponent
             this.pending = {start: null, end: this.singleDate ? null : this.pending.end, token: null};
             this.lastValid = {...this.lastValid, start: ""};
             this.setInvalid(false, this.invalid.end);
+            this.advanceToMissingEnd();
             this.rebuild();
             return true;
          }
@@ -711,6 +710,7 @@ export class DateFieldPanelComponent
       this.clampMessage = norm.message;
       next = {start: norm.start, end: norm.end, token: null};
       this.pending = next;
+      this.advanceToMissingEnd();
       this.setInvalid(role === "start" ? false : this.invalid.start,
                       role === "end" ? false : this.invalid.end);
       const shown = next.start || next.end;
@@ -750,6 +750,16 @@ export class DateFieldPanelComponent
 
    onInputBlur(role: "start" | "end"): void {
       this.parseInput(role);
+   }
+
+   /**
+    * After a pick or a typed date left one end of the range empty, in one-end mode, the next day
+    * pick fills that end rather than replacing the one just set.
+    */
+   private advanceToMissingEnd(): void {
+      if(this.activeEnd && !isComplete(this.pending, false)) {
+         this.activeEnd = this.pending.start ? "end" : "start";
+      }
    }
 
    private setInvalid(start: boolean, end: boolean): void {

@@ -876,6 +876,26 @@ describe("DateFieldComponent editing one end of a range", () => {
          [{start: "2024-09-12", end: "2024-09-14", token: null}]);
    });
 
+   for(const enter of [false, true]) {
+      it("keeps a typed start when the end is then clicked" + (enter ? " after Enter" : ""),
+         async () =>
+      {
+         await open({selectedStart: null, selectedEnd: null});
+         const start = input("start");
+         start.focus();
+         start.value = "2024-09-03";
+         start.dispatchEvent(new Event("input", {bubbles: true}));
+
+         if(enter) {
+            start.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
+         }
+
+         await pickFrom(null, "2024-09-09");
+         expect(commits.map(c => c.value)).toEqual(
+            [{start: "2024-09-03", end: "2024-09-09", token: null}]);
+      });
+   }
+
    it("with Submit on Change off keeps the panel open for Apply", async () => {
       await open({submitOnChange: false});
       await pickFrom("end", "2024-09-12");

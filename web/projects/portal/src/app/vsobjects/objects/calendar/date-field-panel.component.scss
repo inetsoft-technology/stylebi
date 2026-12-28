@@ -687,7 +687,7 @@
     border-color: var(--inet-primary-color, #D97A1A);
   }
 
-  &--active:not(:focus-visible) {
+  &--active:not(:focus-visible):not(.dfp-input--invalid) {
     box-shadow: 0 0 0 1px var(--inet-primary-color, #D97A1A);
   }
 
