@@ -619,20 +619,27 @@ public class BlobIndexedStorage extends AbstractIndexedStorage {
                continue;
             }
 
+            boolean favoritesChanged = false;
+
             if(entry.isFolder() && data instanceof AssetFolder folder) {
                for(AssetEntry folderEntry : folder.getEntries()) {
-                  for(String favoriteUser : folderEntry.getFavoritesUsers()) {
+                  // a copy, the favorite users are changed while iterating
+                  for(String favoriteUser : new ArrayList<>(folderEntry.getFavoritesUsers())) {
                      if(favoriteUser.startsWith(oname + IdentityID.KEY_DELIMITER)) {
                         String newFavoriteUser = favoriteUser.replace(oname + IdentityID.KEY_DELIMITER,
                                                                       nname + IdentityID.KEY_DELIMITER);
                         folderEntry.deleteFavoritesUser(favoriteUser);
                         folderEntry.addFavoritesUser(newFavoriteUser);
+                        favoritesChanged = true;
                      }
                   }
                }
             }
 
-            putXMLSerializable(entry.toIdentifier(), data);
+            // Bug #85509, don't save a folder in which the renamed user has no favorite
+            if(favoritesChanged) {
+               putXMLSerializable(entry.toIdentifier(), data);
+            }
          }
       }
 
