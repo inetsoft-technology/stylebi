@@ -193,20 +193,26 @@ public class ClipboardControllerService {
          for(Assembly value : assemblies) {
             if(value instanceof VSAssembly vsAssembly) {
                String name = vsAssembly.getName();
+               String oname = null;
 
                copyImage(viewsheet, vsAssembly);
 
                if(viewsheet.getAssembly(name) != null) {
-                  String oname = name;
+                  oname = name;
                   final int assemblyType = vsAssembly.getAssemblyType();
 
                   name = AssetUtil.getNextName(viewsheet, assemblyType);
                   vsAssembly.getVSAssemblyInfo().setName(name);
-                  fixScript(vsAssembly, oname, name);
                   namemap.put(oname, name);
                }
 
                viewsheet.addAssembly(vsAssembly, true, true);
+
+               // the copy's references to itself follow its new name. this is done after it is
+               // added, since the renaming looks up the component in the viewsheet
+               if(oname != null) {
+                  vsAssembly.renameDepended(oname, name);
+               }
             }
          }
 
@@ -546,16 +552,6 @@ public class ClipboardControllerService {
                target.addUploadedImage(imgname, buf);
             }
          }
-      }
-   }
-
-   /**
-    * Fix script for the created assembly by paste action.
-    */
-   private void fixScript(VSAssembly assembly, String oname, String nname) {
-      if(assembly.containsScript()) {
-         String script = ((AbstractVSAssembly) assembly).getScript();
-         ((AbstractVSAssembly) assembly).setScript(script.replaceAll(oname, nname));
       }
    }
 

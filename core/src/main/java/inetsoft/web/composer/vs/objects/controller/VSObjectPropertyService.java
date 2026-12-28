@@ -410,6 +410,13 @@ public class VSObjectPropertyService {
       int hint = 0;
 
       hint = assembly.setVSAssemblyInfo(info);
+
+      // info was cloned before the rename, so it restored the old name in this component's
+      // references to itself
+      if(renamed) {
+         assembly.renameDepended(oldName, newName);
+      }
+
       rvs.bumpWriteRevision();
       // if script contains binding change, re-process data
       hint = assembly instanceof SelectionVSAssembly ? (hint | hintScript) : hint;
