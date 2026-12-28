@@ -118,7 +118,7 @@ public abstract class TargetStrategyWrapper implements Serializable {
       sb.append("<values>");
 
       for(DynamicValue d : values) {
-         sb.append("<value val=\"").append(d).append("\"/>");
+         sb.append("<value val=\"").append(Tool.encodeHTMLAttribute("" + d)).append("\"/>");
       }
 
       sb.append("</values>");

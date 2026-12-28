@@ -602,25 +602,25 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
 
       if(getMeasure() != null && getMeasure().length() > 0) {
          writer.print("<measure>");
-         writer.print("<![CDATA[" + getMeasure() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(getMeasure()) + "]]>");
          writer.println("</measure>");
       }
 
       if(measureValue.getDValue() != null) {
          writer.print("<measureValue>");
-         writer.print("<![CDATA[" + measureValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(measureValue.getDValue()) + "]]>");
          writer.println("</measureValue>");
       }
 
       if(formulaValue.getDValue() != null) {
          writer.print("<formulaValue>");
-         writer.print("<![CDATA[" + formulaValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(formulaValue.getDValue()) + "]]>");
          writer.println("</formulaValue>");
       }
 
       if(search2 != null && search2.length() != 0) {
          writer.print("<search2>");
-         writer.print("<![CDATA[" + search2 + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(search2) + "]]>");
          writer.println("</search2>");
       }
    }

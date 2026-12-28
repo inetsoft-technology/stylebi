@@ -186,7 +186,7 @@ public class ConfidenceIntervalWrapper extends TargetStrategyWrapper {
     */
    @Override
    public String generateXmlContents() {
-      return "<confidenceLevel val=\"" + confidenceLevel + "\"/>";
+      return "<confidenceLevel val=\"" + Tool.encodeHTMLAttribute("" + confidenceLevel) + "\"/>";
    }
 
    @Override

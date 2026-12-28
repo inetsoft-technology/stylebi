@@ -69,11 +69,11 @@ public class FeatureMapping implements XMLSerializable, Cloneable, Serializable 
 
       for(Map.Entry<String, String> entry : mappings.entrySet()) {
          writer.println("<mapping>");
-         writer.println("<value>");
-         writer.println("<![CDATA[" + entry.getKey() + "]]>");
+         writer.println("<value" + Tool.cdataDataAttr(entry.getKey()) + ">");
+         writer.println("<![CDATA[" + Tool.cdataData(entry.getKey()) + "]]>");
          writer.println("</value>");
-         writer.println("<geoCode>");
-         writer.println("<![CDATA[" + entry.getValue() + "]]>");
+         writer.println("<geoCode" + Tool.cdataDataAttr(entry.getValue()) + ">");
+         writer.println("<![CDATA[" + Tool.cdataData(entry.getValue()) + "]]>");
          writer.println("</geoCode>");
          writer.println("</mapping>");
       }
@@ -86,11 +86,12 @@ public class FeatureMapping implements XMLSerializable, Cloneable, Serializable 
             String name = keys.next();
 
             List<String> values = dupMapping.get(name);
-            writer.println("<dupmapping><![CDATA[" + name + "]]>");
+            writer.println("<dupmapping" + Tool.cdataDataAttr(name) + "><![CDATA[" +
+                              Tool.cdataData(name) + "]]>");
 
             for(String value:values) {
-               writer.print("<value>");
-               writer.print("<![CDATA[" + value + "]]>");
+               writer.print("<value" + Tool.cdataDataAttr(value) + ">");
+               writer.print("<![CDATA[" + Tool.cdataData(value) + "]]>");
                writer.print("</value>");
             }
 
@@ -118,9 +119,9 @@ public class FeatureMapping implements XMLSerializable, Cloneable, Serializable 
       for(int i = 0; i < list.getLength(); i++) {
          Element node = (Element) list.item(i);
          Element valueNode = Tool.getChildNodeByTagName(node, "value");
-         String value = valueNode == null ? null : Tool.getValue(valueNode);
+         String value = valueNode == null ? null : Tool.getCDATAData(valueNode);
          Element codeNode = Tool.getChildNodeByTagName(node, "geoCode");
-         String geoCode = codeNode == null ? null : Tool.getValue(codeNode);
+         String geoCode = codeNode == null ? null : Tool.getCDATAData(codeNode);
 
          value = value == null ? Tool.getAttribute(node, "value") : value;
          geoCode = geoCode == null ? Tool.getAttribute(node, "geoCode") :
@@ -139,13 +140,13 @@ public class FeatureMapping implements XMLSerializable, Cloneable, Serializable 
 
       for(int i = 0; i < list.getLength(); i++) {
          Element dnode = (Element) list.item(i);
-         String name = Tool.getValue(dnode);
+         String name = Tool.getCDATAData(dnode);
          List<String> values = new ArrayList<>();
          NodeList vnodes = Tool.getChildNodesByTagName(dnode, "value");
 
          for(int j = 0; j < vnodes.getLength(); j++) {
             Element vnode = (Element) vnodes.item(j);
-            values.add(Tool.getValue(vnode));
+            values.add(Tool.getCDATAData(vnode));
          }
 
          dupMapping.put(name, values);

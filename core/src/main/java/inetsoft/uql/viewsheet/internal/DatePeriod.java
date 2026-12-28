@@ -81,10 +81,10 @@ public class DatePeriod implements XMLSerializable, Cloneable {
    @Override
    public void writeXML(PrintWriter writer) {
       writer.print("<startDate>");
-      writer.print("<![CDATA[" + start.getDValue() + "]]>");
+      writer.print("<![CDATA[" + Tool.cdataText(start.getDValue()) + "]]>");
       writer.print("</startDate>");
       writer.print("<endDate>");
-      writer.print("<![CDATA[" + end.getDValue() + "]]>");
+      writer.print("<![CDATA[" + Tool.cdataText(end.getDValue()) + "]]>");
       writer.print("</endDate>");
    }
 

@@ -165,8 +165,8 @@ public class EmbeddedTableVSAssembly extends TableVSAssembly {
             ref.writeXML(writer);
 
             String val = Tool.getDataString(obj);
-            writer.print("<value>");
-            writer.print("<![CDATA[" + val + "]]>");
+            writer.print("<value" + Tool.cdataDataAttr(val) + ">");
+            writer.print("<![CDATA[" + Tool.cdataData(val) + "]]>");
             writer.println("</value>");
 
             writer.print("</cell>");
@@ -200,7 +200,7 @@ public class EmbeddedTableVSAssembly extends TableVSAssembly {
             Element vnode = Tool.getChildNodeByTagName(cnode, "value");
             CellRef ref = new CellRef();
             ref.parseXML(rnode);
-            String val = Tool.getValue(vnode);
+            String val = Tool.getCDATAData(vnode);
             DataRef nref = columns.getAttribute(ref.getCol());
 
             if(nref == null && tcolumns != null) {
