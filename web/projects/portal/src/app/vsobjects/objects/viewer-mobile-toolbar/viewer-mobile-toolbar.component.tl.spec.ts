@@ -431,7 +431,7 @@ describe("ViewerMobileToolbarComponent — close button while enlarged", () => {
    });
 });
 
-describe("ViewerMobileToolbarComponent — clear filters while enlarged", () => {
+describe("ViewerMobileToolbarComponent — clear filters", () => {
    const state = {kind: "drill", text: "Category = Seating", scope: "dashboard"};
    const render = async (maxMode: boolean, activeStates: any[]) => {
       const actions: any = makeActions();
@@ -442,7 +442,7 @@ describe("ViewerMobileToolbarComponent — clear filters while enlarged", () => 
       return { comp, button };
    };
 
-   it("offers a named button that clears the enlarged component's states", async () => {
+   it("offers a named button that clears the component's states", async () => {
       const { comp, button } = await render(true, [state]);
       const cleared = vi.fn();
       comp.clearFilters.subscribe(cleared);
@@ -453,12 +453,17 @@ describe("ViewerMobileToolbarComponent — clear filters while enlarged", () => 
       expect(cleared).toHaveBeenCalledWith([state]);
    });
 
-   it.each([["not enlarged", false, [state]], ["nothing to clear", true, []]])(
-      "has no such button when %s", async (_name, maxMode, states) => {
-         const { button } = await render(maxMode as boolean, states as any[]);
+   it("offers it in the dashboard view too, not only enlarged", async () => {
+      const { button } = await render(false, [state]);
 
-         expect(button).toBeNull();
-      });
+      expect(button).not.toBeNull();
+   });
+
+   it("has no such button when there is nothing to clear", async () => {
+      const { button } = await render(true, []);
+
+      expect(button).toBeNull();
+   });
 });
 
 describe("ViewerMobileToolbarComponent — icon alone only where it is widely read", () => {

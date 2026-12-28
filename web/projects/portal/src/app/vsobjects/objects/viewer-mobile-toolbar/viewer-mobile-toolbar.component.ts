@@ -50,7 +50,7 @@ export class ViewerMobileToolbarComponent implements OnDestroy {
 
    _actions: AbstractVSActions<any>;
    @Output() closeMobileToolbar: EventEmitter<any> = new EventEmitter<any>();
-   /** The states to clear, of the enlarged component. */
+   /** The states to clear, of the selected component. */
    @Output() clearFilters: EventEmitter<ActiveStateModel[]> =
       new EventEmitter<ActiveStateModel[]>();
    @ViewChild("mobileSandwichButton") mobileSandwichElement: ElementRef;
@@ -86,12 +86,12 @@ export class ViewerMobileToolbarComponent implements OnDestroy {
     * enlarged under the dashboard's toolbar, so the shrink button is the one way out.
     */
    /**
-    * The drill filter, brush and zoom on an enlarged component. The dashboard toolbar, which
-    * clears them otherwise, is not on screen then.
+    * The drill filter, brush and zoom on the selected component. The dashboard toolbar, which
+    * clears them otherwise, is not on screen while this one is.
     */
-   get enlargedStates(): ActiveStateModel[] {
+   get componentStates(): ActiveStateModel[] {
       const model: any = this.actions?.getModel?.();
-      return model?.maxMode && model.vizModern ? distinctStates([model]) : [];
+      return model?.vizModern ? distinctStates([model]) : [];
    }
 
    get showCloseButton(): boolean {
@@ -197,7 +197,7 @@ export class ViewerMobileToolbarComponent implements OnDestroy {
    private inRow(action: AssemblyAction): boolean {
       // Clear filters stands for these two while it is shown
       if(/ clear-(brush|zoom)$/.test(action.id())) {
-         return this.enlargedStates.length === 0;
+         return this.componentStates.length === 0;
       }
 
       return ViewerMobileToolbarComponent.ICON_ONLY.test(action.id()) ||
