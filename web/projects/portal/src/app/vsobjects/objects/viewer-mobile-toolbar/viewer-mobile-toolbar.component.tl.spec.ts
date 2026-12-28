@@ -509,3 +509,40 @@ describe("ViewerMobileToolbarComponent — icon alone only where it is widely re
       expect(el.querySelector("button[aria-label=Close]")).not.toBeNull();
    });
 });
+
+describe("ViewerMobileToolbarComponent — a row that does not fit", () => {
+   let width: PropertyDescriptor;
+
+   beforeEach(() => width = Object.getOwnPropertyDescriptor(window, "innerWidth"));
+
+   afterEach(() => {
+      if(width) {
+         Object.defineProperty(window, "innerWidth", width);
+      }
+      else {
+         delete (window as any).innerWidth;
+      }
+   });
+
+   it("puts what does not fit in the menu, and keeps the way out of the enlarged view", async () => {
+      Object.defineProperty(window, "innerWidth", {configurable: true, value: 360});
+      const actions: any = makeActions();
+      actions.getModel = () => ({multiSelect: true, vizModern: true,
+         activeStates: [{kind: "drill", text: "x", scope: "dashboard"}]});
+      actions.toolbarActions = [new AssemblyActionGroup(["table close-max-mode",
+         "table show-details", "table multi-select", "table selection-apply"].map(id => ({
+            id: () => id, label: () => "Show Details", icon: () => "icon",
+            visible: () => true, enabled: () => true, action: () => {}
+         })))];
+      const { comp } = await renderComp(actions);
+      const ids = (groups: AssemblyActionGroup[]) => groups.reduce(
+         (list, g) => list.concat(g.actions.map(a => a.id())), [] as string[]);
+      const row = ids(comp.showingActions);
+      const menu = ids(comp.moreActions);
+
+      expect(row[0]).toBe("table close-max-mode");
+      expect(menu.length).toBeGreaterThan(0);
+      expect(row.concat(menu).sort()).toEqual(["table close-max-mode", "table multi-select",
+         "table selection-apply", "table show-details"]);
+   });
+});

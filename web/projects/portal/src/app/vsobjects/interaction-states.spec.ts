@@ -70,6 +70,13 @@ describe("interaction states (#83893)", () => {
          .toEqual([]);
    });
 
+   it("clears a brush from a chart inside an embedded viewsheet by its name", () => {
+      const client: any = { sendEvent: vi.fn() };
+      clearState(client, [], { ...brush, source: "Viewsheet1.Chart1" });
+      expect(client.sendEvent).toHaveBeenCalledTimes(1);
+      expect(client.sendEvent.mock.calls[0][1].chartName).toBe("Viewsheet1.Chart1");
+   });
+
    it("ignores a brush whose source chart is gone", () => {
       const client: any = { sendEvent: vi.fn() };
       clearState(client, [], brush);

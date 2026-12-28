@@ -47,6 +47,7 @@ export class ViewerMobileToolbarComponent implements OnDestroy {
     */
    private static readonly LEADING = [/(^| )(open|close)-max-mode$/, /(^| )export$/];
    private static readonly EXIT_MAX_MODE = /close-max-mode$/;
+   private static readonly ICON_WIDTH = 46;
 
    _actions: AbstractVSActions<any>;
    @Output() closeMobileToolbar: EventEmitter<any> = new EventEmitter<any>();
@@ -82,10 +83,6 @@ export class ViewerMobileToolbarComponent implements OnDestroy {
    }
 
    /**
-    * The close button only clears the selection. Over an enlarged component that would leave it
-    * enlarged under the dashboard's toolbar, so the shrink button is the one way out.
-    */
-   /**
     * The drill filter, brush and zoom on the selected component. The dashboard toolbar, which
     * clears them otherwise, is not on screen while this one is.
     */
@@ -94,6 +91,10 @@ export class ViewerMobileToolbarComponent implements OnDestroy {
       return model?.vizModern ? distinctStates([model]) : [];
    }
 
+   /**
+    * The close button only clears the selection. Over an enlarged component that would leave it
+    * enlarged under the dashboard's toolbar, so the shrink button is the one way out.
+    */
    get showCloseButton(): boolean {
       return (this.hasMenuAction || this.hasToolbarActions) && !this.hasEnlargedExit;
    }
@@ -130,7 +131,8 @@ export class ViewerMobileToolbarComponent implements OnDestroy {
       // a drag or a long press ends without a click
       layer.addEventListener("touchcancel", uncover);
       layer.addEventListener("touchend", () => setTimeout(uncover, 400));
-      document.body.appendChild(layer);
+      // where the menu itself goes: in full screen, nothing outside that element is hit
+      (this.dropdownService.container || document.body).appendChild(layer);
       this.backdrop = layer;
       this.mobileSandwichRef.dropdownInstance?.onClose.subscribe(() => {
          if(!touched) {
@@ -210,6 +212,29 @@ export class ViewerMobileToolbarComponent implements OnDestroy {
          !!this.actions?.getModel?.()?.["multiSelect"];
    }
 
+   /** A button's width, near enough to decide what fits; a CJK character is about twice as wide. */
+   private buttonWidth(text: string): number {
+      return !text ? ViewerMobileToolbarComponent.ICON_WIDTH :
+         Array.from(text).reduce((w, ch) => w + (ch.charCodeAt(0) > 0x2e80 ? 13 : 7), 18);
+   }
+
+   /**
+    * The actions that are on the row. It cannot scroll and grows off the left edge, so what does
+    * not fit beside Clear filters, "..." and Close goes to the menu, where it is named anyway.
+    */
+   private rowContents(): AssemblyAction[] {
+      let room = window.innerWidth - 8 - 2 * ViewerMobileToolbarComponent.ICON_WIDTH -
+         (this.componentStates.length ? this.buttonWidth("_#(js:Clear filters)") : 0);
+
+      return this.visibleActions().filter(a => this.inRow(a)).filter(a => {
+         const width = this.buttonWidth(this.buttonText(a));
+         const fits = width <= room || /close-max-mode$/.test(a.id());
+         room -= fits ? width : 0;
+
+         return fits;
+      });
+   }
+
    /** The name beside or instead of the icon, or null for a button that is its icon alone. */
    buttonText(action: AssemblyAction): string {
       if(ViewerMobileToolbarComponent.ICON_ONLY.test(action.id())) {
@@ -223,15 +248,16 @@ export class ViewerMobileToolbarComponent implements OnDestroy {
       const visible = this.visibleActions();
       this.hasToolbarActions = visible.length > 0;
       ToolbarActionsHandler.copyActions(
-         [new AssemblyActionGroup(visible.filter(a => this.inRow(a)))], this.showing);
+         [new AssemblyActionGroup(this.rowContents())], this.showing);
 
       return this.showing;
    }
 
    get moreActions(): AssemblyActionGroup[] {
       // a clear-brush or clear-zoom that Clear filters stands for is in neither place
+      const row = new Set(this.rowContents().map(a => a.id()));
       const rest = this.visibleActions().filter(
-         a => !this.inRow(a) && !/ clear-(brush|zoom)$/.test(a.id()));
+         a => !row.has(a.id()) && (this.inRow(a) || !/ clear-(brush|zoom)$/.test(a.id())));
       ToolbarActionsHandler.copyActions([new AssemblyActionGroup(rest)], this.more);
 
       return this.more;

@@ -1580,7 +1580,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.selectedPopComponent = this.popComponentService.getPopComponent() == name ? name : null;
       this.selectedDataTipView = this.dataTipService.dataTipName == name ? name : null;
 
-      if(this.mobileDevice) {
+      // no event: an embedded viewsheet re-announcing its selection after a refresh, not a tap
+      if(this.mobileDevice && event) {
          this.clearOtherPhoneSelections(name);
       }
 
@@ -4728,7 +4729,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    }
 
    clearStatesOf(states: ActiveStateModel[]): void {
-      clearStates(this.viewsheetClient, this.vsInfo.vsObjects, states);
+      // the selected component may be inside an embedded viewsheet, and not among vsObjects
+      const selected = this.selectedActions?.getModel?.();
+      clearStates(this.viewsheetClient,
+         selected ? [...this.vsInfo.vsObjects, selected] : this.vsInfo.vsObjects, states);
    }
 
    isEditVisible(): boolean {
