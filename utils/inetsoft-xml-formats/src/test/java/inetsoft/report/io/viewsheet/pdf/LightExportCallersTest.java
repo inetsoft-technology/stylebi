@@ -17,31 +17,47 @@
  */
 package inetsoft.report.io.viewsheet.pdf;
 
+import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.LibManagerProvider;
+import inetsoft.report.Margin;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.io.viewsheet.AbstractVSExporter;
 import inetsoft.report.io.viewsheet.VSExporter;
+import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.sree.schedule.ViewsheetAction;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.test.*;
 import inetsoft.uql.VariableTable;
+import inetsoft.uql.asset.AbstractSheet;
+import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.VSChartChromeDefaults;
 import inetsoft.uql.viewsheet.internal.VSObjectChromeDefaults;
 import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.vslayout.*;
+import inetsoft.util.DataSpace;
+import inetsoft.util.FileSystemService;
+import inetsoft.util.XPortalHelper;
 import inetsoft.web.composer.vs.controller.ExportControllerService;
+import inetsoft.web.service.BinaryTransferService;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
-import inetsoft.web.viewsheet.service.VSEmailService;
+import inetsoft.web.viewsheet.service.*;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
-import java.awt.Color;
+import java.awt.*;
 import java.io.*;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -54,6 +70,8 @@ import java.util.regex.Pattern;
 import java.util.zip.InflaterInputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /**
  * Feature #85033: the light PDF of a saved dark dashboard is the same from the Export dialog, the
@@ -61,6 +79,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * saved in a light organization. The dashboards are read from the repository, so marks and
  * formats come from the stored XML. Each caller exports one bookmark, as a schedule has no
  * current view.
+ *
+ * <p>Feature #85586: Print and the Composer's print layout preview, which export the current view,
+ * equal the light PDF without asking for it, and leave the open sheet and its other exports dark.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(
@@ -96,6 +117,199 @@ class LightExportCallersTest {
       assertSameContent(designed, content(caller.export(rvs, false)));
    }
 
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void aPrintEqualsTheLightExport(boolean layout) throws Exception {
+      RuntimeViewsheet rvs = dark.getRuntimeViewsheet();
+
+      if(layout) {
+         addPrintLayout(rvs.getViewsheet(), VizMark.MODERN_DARK);
+      }
+
+      String designed = export(rvs, false);
+      // a print layout doesn't paint the default dark page
+      assertTrue(fills(designed).contains(layout ? DARK_LABEL : DARK_PAGE), "premise: dark");
+      assertEquals(layout, designed.contains(HEADER), "premise: the print layout is used");
+      String expected = export(rvs, true);
+
+      String printed = print(rvs, true);
+
+      assertDarkIsGone(printed);
+      assertSameContent(expected, printed);
+      assertSameContent(designed, export(rvs, false));
+      assertSameContent(printed, print(rvs, true));
+   }
+
+   @Test
+   void aPrintOfDarkContentTwoSheetsDownIsLight() throws Exception {
+      RuntimeViewsheet rvs = nested.getRuntimeViewsheet();
+      String designed = export(rvs, false);
+      assertTrue(fills(designed).contains(DARK_LABEL), "premise: dark content is embedded");
+      String expected = export(rvs, true);
+
+      String printed = print(rvs, true);
+
+      assertDarkIsGone(printed);
+      assertSameContent(expected, printed);
+      assertSameContent(designed, export(rvs, false));
+   }
+
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void aPrintOfALightDashboardIsAsDesigned(boolean layout) throws Exception {
+      RuntimeViewsheet rvs = light.getRuntimeViewsheet();
+
+      if(layout) {
+         addPrintLayout(rvs.getViewsheet(), VizMark.MODERN_LIGHT);
+      }
+
+      String designed = export(rvs, false);
+      assertEquals(layout, designed.contains(HEADER), "premise: the print layout is used");
+
+      assertSameContent(designed, print(rvs, true));
+   }
+
+   // the sheet is being edited, so the preview draws in a runtime sandbox of its own
+   @Test
+   void aPreviewInTheComposerIsLightAndLeavesTheSheetDark() throws Exception {
+      RuntimeViewsheet rvs = previewed();
+      String designed = export(rvs, false);
+      assertTrue(fills(designed).contains(DARK_LABEL), "premise: dark");
+      Viewsheet sheet = rvs.getViewsheet();
+      Map<String, String> before = look(sheet);
+
+      String preview = print(rvs, false);
+
+      assertTrue(preview.contains(HEADER), "premise: the print layout is used");
+      assertDarkIsGone(preview);
+      assertSame(sheet, rvs.getViewsheet());
+      assertSame(sheet, rvs.getViewsheetSandbox().orElseThrow().getViewsheet());
+      assertEquals(List.of(), LookDump.diff(before, look(sheet)));
+      assertSameContent(designed, export(rvs, false));
+      assertSameContent(preview, print(rvs, false));
+   }
+
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void aFailedPreviewLeavesTheSheetDark(boolean whileWriting) throws Exception {
+      RuntimeViewsheet rvs = previewed();
+      String designed = export(rvs, false);
+      Viewsheet sheet = rvs.getViewsheet();
+      Map<String, String> before = look(sheet);
+      IOException failure = new IOException("disk full");
+      List<Boolean> lights = new ArrayList<>();
+
+      try(MockedStatic<AbstractVSExporter> exporters =
+             mockStatic(AbstractVSExporter.class, CALLS_REAL_METHODS))
+      {
+         exporters.when(() -> AbstractVSExporter.getVSExporter(
+            anyInt(), any(), any(), anyBoolean(), any())).thenAnswer(inv -> new PDFVSExporter(
+               libManagerProvider, cluster, fileSystemService, dataSpace, inv.getArgument(2))
+            {
+               @Override
+               public void export(ViewsheetSandbox box, String name, XPortalHelper helper)
+                  throws Exception
+               {
+                  super.export(box, name, helper);
+                  lights.add(isLightExport());
+
+                  if(!whileWriting) {
+                     throw failure;
+                  }
+               }
+
+               @Override
+               public void write() throws IOException {
+                  super.write();
+                  throw failure;
+               }
+            });
+
+         assertSame(failure, assertThrows(IOException.class, () -> print(rvs, false)));
+      }
+
+      assertEquals(List.of(true), lights, "premise: it was drawn light");
+      assertSame(sheet, rvs.getViewsheet());
+      assertSame(sheet, rvs.getViewsheetSandbox().orElseThrow().getViewsheet());
+      assertEquals(List.of(), LookDump.diff(before, look(sheet)));
+      assertSameContent(designed, export(rvs, false));
+   }
+
+   private static Map<String, String> look(Viewsheet sheet) {
+      Map<String, String> look = LookDump.of(sheet);
+      // the refresh of every export gives a selection list a new swap file, and a preview copies
+      // the dark border to or from the values of a selection, as designed too. A light border stays
+      look.keySet().removeIf(path -> path.endsWith(".prefix"));
+      look.values().removeIf(DARK_BORDER::equals);
+      return look;
+   }
+
+   private RuntimeViewsheet previewed() {
+      RuntimeViewsheet rvs = design.getRuntimeViewsheet();
+      assertEquals(AbstractSheet.SHEET_DESIGN_MODE,
+                   rvs.getViewsheetSandbox().orElseThrow().getMode(), "premise: being edited");
+      addPrintLayout(rvs.getViewsheet(), VizMark.MODERN_DARK);
+      return rvs;
+   }
+
+   /** What Print (match) and the print layout preview request. */
+   private String print(RuntimeViewsheet rvs, boolean match) throws Exception {
+      return request(rvs, match, true, false);
+   }
+
+   /** What the export dialog requests for a PDF of the current view. */
+   private String export(RuntimeViewsheet rvs, boolean light) throws Exception {
+      return request(rvs, true, false, light);
+   }
+
+   private String request(RuntimeViewsheet rvs, boolean match, boolean print, boolean light)
+      throws Exception
+   {
+      BinaryTransferService transfers = new BinaryTransferService(fileSystemService);
+      ExportControllerService.ViewsheetExportResult result =
+         new ExportControllerService(viewsheetService, coreLifecycleService, transfers)
+            .exportViewsheet(rvs.getID(), FileFormatInfo.EXPORT_TYPE_PDF, null, false, match,
+                             false, true, print, false, new String[0], false, false, light, null,
+                             rvs.getUser());
+
+      try(InputStream in = transfers.getInputStream(result.getData())) {
+         return content(in.readAllBytes());
+      }
+   }
+
+   private static void addPrintLayout(Viewsheet vs, VizMark mark) {
+      TextVSAssembly header = new TextVSAssembly(vs, "Header");
+      header.getVSAssemblyInfo().setVizMark(mark);
+      header.initDefaultFormat();
+      header.setTextValue(HEADER);
+      List<VSAssemblyLayout> items = new ArrayList<>();
+
+      for(Assembly assembly : vs.getAssemblies()) {
+         if(!(assembly instanceof Viewsheet)) {
+            Point pos = assembly.getPixelOffset();
+            items.add(new VSAssemblyLayout(
+               assembly.getName(), new Point(pos.x / 2, pos.y / 2), assembly.getPixelSize()));
+         }
+      }
+
+      PrintInfo page = new PrintInfo();
+      page.setUnit("inches");
+      page.setMargin(new Margin(1, 0.5, 0.5, 0.5));
+      page.setHeaderFromEdge(0.25f);
+      PrintLayout layout = new PrintLayout();
+      layout.setPrintInfo(page);
+      layout.setHeaderLayouts(new ArrayList<>(List.of(new VSEditableAssemblyLayout(
+         header.getVSAssemblyInfo(), "Header", new Point(), new Dimension(200, 20)))));
+      layout.setVSAssemblyLayouts(items);
+      vs.getLayoutInfo().setPrintLayout(layout);
+   }
+
+   private static void assertDarkIsGone(String content) {
+      Set<Color> dark = fills(content);
+      dark.retainAll(Set.of(DARK_PAGE, DARK_LABEL));
+      assertEquals(Set.of(), dark);
+   }
+
    private static RuntimeViewsheet bookmarked(RuntimeViewsheetExtension sheet) throws Exception {
       RuntimeViewsheet rvs = sheet.getRuntimeViewsheet();
       rvs.addBookmark(BOOKMARK, VSBookmarkInfo.PRIVATE,
@@ -104,9 +318,13 @@ class LightExportCallersTest {
    }
 
    private static OpenViewsheetEvent open(String name) {
+      return open(name, true);
+   }
+
+   private static OpenViewsheetEvent open(String name, boolean viewer) {
       OpenViewsheetEvent event = new OpenViewsheetEvent();
       event.setEntryId("1^128^__NULL__^lightexport/" + name + "^host-org");
-      event.setViewer(true);
+      event.setViewer(viewer);
       return event;
    }
 
@@ -238,10 +456,28 @@ class LightExportCallersTest {
    @RegisterExtension
    RuntimeViewsheetExtension nested = new RuntimeViewsheetExtension(open("E2"));
 
+   @RegisterExtension
+   RuntimeViewsheetExtension design = new RuntimeViewsheetExtension(open("DK", false));
+   @Autowired
+   ViewsheetService viewsheetService;
+   @Autowired
+   CoreLifecycleService coreLifecycleService;
+   @Autowired
+   FileSystemService fileSystemService;
+   @Autowired
+   LibManagerProvider libManagerProvider;
+   @Autowired
+   Cluster cluster;
+   @Autowired
+   DataSpace dataSpace;
+
    private static final String BOOKMARK = "State";
+   private static final String HEADER = "HEADERTEXT";
    private static final VizContext DARK = VizContext.of(VizMark.MODERN_DARK);
    private static final Color DARK_PAGE = VSObjectChromeDefaults.pageBackground(DARK);
    private static final Color DARK_LABEL = VSChartChromeDefaults.labelColor(DARK);
+   private static final String DARK_BORDER =
+      Integer.toHexString(VSObjectChromeDefaults.objectBorderColor(DARK).getRGB());
    private static final Pattern FILL = Pattern.compile("([\\d.]+) ([\\d.]+) ([\\d.]+) rg\\b");
    private static final Pattern STREAM =
       Pattern.compile("stream\r?\n(.*?)\r?\n?endstream", Pattern.DOTALL);

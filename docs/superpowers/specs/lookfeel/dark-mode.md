@@ -80,7 +80,8 @@ Decision: **exports follow the stamp.**
 - Print layouts and legacy reports skip the dark substitution (`VsToReportConverter`).
 - A print layout does not paint the default dark page, so a dark chart exported as designed stands on
   white paper. Its light text is faint there, and since #85036 so are the highest values of a Teal or
-  Amber ramp. Use the light PDF export for paper. A page colour the author set is painted.
+  Amber ramp. Print and the Composer's print layout preview draw dark content light since #85586; for
+  an exported file, choose the light PDF. A page colour the author set is painted.
 - Scheduled and emailed output uses the same exporters (`ViewsheetAction` has no mark or gate reads
   of its own), so it follows the stamp too.
 - This keeps the guarantee the resolvers are built on: live view and every export resolve the same
@@ -90,8 +91,10 @@ Decision: **exports follow the stamp.**
 
 Dark print output is uncomfortable, so a PDF export has a choice of **as designed** (default, follows
 the stamp) or **light**. It is offered in the PDF export dialog, the viewer's Email dialog and the
-scheduler's email action. The Print button and the scheduler's Save to Disk stay as designed, and
-every other format ignores the choice (`VSExporter.setLightExport`, `supportsLightExport()`).
+scheduler's email action. The viewer's Print and the Composer's print layout preview have no choice:
+they are always light when there is dark content (#85586). The scheduler's Save to Disk stays as
+designed, and every other format ignores the choice (`VSExporter.setLightExport`,
+`supportsLightExport()`).
 
 How it works:
 
@@ -105,7 +108,10 @@ How it works:
   place, the stored ramps, dimension colours and author-set (USER or CSS tier) colours stay, so the
   option does not promise an all-white page. The stops a Teal or Amber draws follow the mark, so the
   copy draws the light ones.
-- `VizModernizeUtil.hasDarkContent` decides whether the export and Email dialogs offer the choice.
+- `VizModernizeUtil.hasDarkContent` decides whether the export and Email dialogs offer the choice, and
+  whether Print and the print layout preview are light (`ExportControllerService.isLightExport`, from
+  `previewPrintLayout`, after the refresh). `VSExportService` has no such rule, as none of its callers
+  sets `previewPrintLayout`.
 
 What a change to seeding or export must keep:
 
@@ -130,9 +136,11 @@ What a change to seeding or export must keep:
    writes its default label colour again. `applyLightForExport` moves it.
 
 The viewer's Print button is a server PDF export
-(`/export/viewsheet/<id>?match=true&current=true&previewPrintLayout=true`), so it follows the stamp
-like any export. The portal styles contain no `@media print` rules: browser printing of a dark shell
-drops the backgrounds and darkens light text by default (Chrome), which stays readable.
+(`/export/viewsheet/<id>?match=true&current=true&previewPrintLayout=true`), which the server draws
+light when the dashboard has dark content (#85586), without a print layout too. As designed is
+available from the export dialog. `lightExport=false` does not turn it off. The portal styles contain
+no `@media print` rules: browser printing of a dark shell drops the backgrounds and darkens light text
+by default (Chrome), which stays readable.
 
 ## Shell dark (portal and composer converted; released in PR22: EM Look and Feel and Preferences)
 

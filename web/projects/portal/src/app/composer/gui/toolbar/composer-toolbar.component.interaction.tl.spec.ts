@@ -39,6 +39,7 @@
  *   Group 8  [baseline] — simple emitters: cut / copy / paste / snapToGridChanged /
  *                          snapToObjectsChanged / openViewsheetWizard / newWorksheet / refresh
  *   Group 9  [baseline] — pasteEnabled: worksheet isCompositeView blocks paste (Bug #17173)
+ *   Group 10 [Risk 2]  — preview of a print layout opens the preview URL within the click (#85586)
  *
  * Confirmed bugs (it.fails): none in this pass
  *
@@ -681,5 +682,32 @@ describe("ComposerToolbarComponent — pasteEnabled: worksheet composite view (B
       vi.spyOn(ws, "isCompositeView").mockReturnValue(true);
       comp.sheet = ws;
       expect(comp.pasteEnabled()).toBe(false);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 10: preview of a print layout (Risk 2)
+// ---------------------------------------------------------------------------
+
+describe("ComposerToolbarComponent — preview of a print layout (#85586)", () => {
+   // the server draws dark content light because of previewPrintLayout
+   it("should open the preview URL within the click, without a request", async () => {
+      const vs = new Viewsheet();
+      vs.runtimeId = "rt-1";
+      vs.currentLayout = { printLayout: true } as any;
+      const { comp, mocks } = await renderComponent();
+      comp.sheet = vs;
+      expect(comp.isPrintLayout).toBe(true);
+      const previewSpy = vi.fn();
+      comp.onPreviewViewsheet.subscribe(previewSpy);
+      mocks.modelService.getModel.mockClear();
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+
+      comp.preview();
+
+      expect(open.mock.calls).toEqual(
+         [["../export/viewsheet/rt-1?match=false&current=true&previewPrintLayout=true", "_blank"]]);
+      expect(mocks.modelService.getModel).not.toHaveBeenCalled();
+      expect(previewSpy).not.toHaveBeenCalled();
    });
 });

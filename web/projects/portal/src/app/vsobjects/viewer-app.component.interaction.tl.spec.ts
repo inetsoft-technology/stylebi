@@ -62,6 +62,7 @@
  *     isShowAnnotationsVisible, showingActions, all toolbar *ngIf display conditions
  */
 
+import { HttpClient } from "@angular/common/http";
 import { waitFor } from "@testing-library/angular";
 import { of } from "rxjs";
 
@@ -1554,6 +1555,51 @@ describe("ViewerAppComponent — #85033 lightExport request parameter", () => {
       expect(opened).toEqual(
          ["//../export/viewsheet/rt-1?match=true&current=true&previewPrintLayout=true"]);
    });
+
+   // #85586: the server decides about light colors, so nothing is asked before the tab opens, which
+   // would take it out of the click and into the popup blocker
+   it.each(["toolbar button", "mobile menu item", "iframe toolbar action"])(
+      "#85586: the %s opens the Print URL within the click, without a request", async (control) => {
+         const { comp, fixture } = await renderComponent();
+         comp.runtimeId = "rt-1";
+         const http = vi.spyOn(fixture.debugElement.injector.get(HttpClient), "request");
+         const press = printControl(control, comp, fixture);
+         MODEL_SERVICE_MOCK.getModel.mockClear();
+         const opened = browserUrls();
+
+         press();
+
+         expect(opened).toEqual(
+            ["//../export/viewsheet/rt-1?match=true&current=true&previewPrintLayout=true"]);
+         expect(MODEL_SERVICE_MOCK.getModel).not.toHaveBeenCalled();
+         expect(http).not.toHaveBeenCalled();
+      });
+
+   function printControl(control: string, comp: any, fixture: any): () => void {
+      if(control === "toolbar button") {
+         fixture.detectChanges();
+         const button = fixture.nativeElement.querySelector(".printer-icon")?.closest("button");
+         expect(button).toBeTruthy();
+         return () => button.click();
+      }
+
+      if(control === "mobile menu item") {
+         comp.mobileDevice = true;
+         comp.setMobileToolbarActions();
+         const item = comp.mobileToolbarActions[0].actions
+            .find((action: any) => action.id() === "mobile print");
+         return () => item.action(null);
+      }
+
+      const service = comp.viewerToolbarMessageService;
+      const refresh = vi.spyOn(service, "refreshButtonDefinitions").mockImplementation(() => {});
+      comp.shareConfig = {};
+      comp.isIframe = true;
+      comp.setViewerToolbarDefinitions();
+      const print = (refresh.mock.calls[0][0] as any[])
+         .find(button => button.name === "_#(js:Print Viewsheet)");
+      return () => print.action();
+   }
 });
 
 // ---------------------------------------------------------------------------

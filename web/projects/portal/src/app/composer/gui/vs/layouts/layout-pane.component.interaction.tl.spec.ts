@@ -34,6 +34,7 @@
  *   Group 11 — getNextObjectName (private): generates unique prefixed names
  *   Group 12 — processUpdateLayoutUndoStateCommand (private): emits when id matches runtimeId
  *   Group 13 — dashboardActions: the canvas's dashboard-wide entries follow Print in the menu
+ *   Group 15 — Print opens the preview URL within the click (#85586)
  */
 
 import { LayoutPane } from "./layout-pane.component";
@@ -568,5 +569,22 @@ describe("LayoutPane — snap grid colour", () => {
 
       comp.guideLineColor = "#ffffff";
       expect(comp.getSnapGridStyle()["background-image"]).toContain("%23999");
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 15: Print [Risk 2]
+// ---------------------------------------------------------------------------
+
+describe("LayoutPane — Print (#85586)", () => {
+   // the server draws dark content light because of previewPrintLayout
+   it("opens the preview URL within the click", () => {
+      const { comp } = makeComponent();
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+
+      comp.menuActions[0].actions[0].action(null);
+
+      expect(open.mock.calls).toEqual(
+         [["../export/viewsheet/rt1?match=false&current=true&previewPrintLayout=true", "_blank"]]);
    });
 });
