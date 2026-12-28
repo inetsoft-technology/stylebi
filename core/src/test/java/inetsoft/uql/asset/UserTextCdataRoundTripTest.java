@@ -17,10 +17,17 @@
  */
 package inetsoft.uql.asset;
 
+import inetsoft.report.Hyperlink;
+import inetsoft.report.TableCellBinding;
+import inetsoft.report.TableDataPath;
+import inetsoft.report.composition.graph.GraphTarget;
+import inetsoft.report.composition.graph.PercentageWrapper;
+import inetsoft.report.filter.SumFormula;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.storage.BlobStorageManager;
 import inetsoft.test.*;
 import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.XConstants;
 import inetsoft.uql.asset.internal.AssetFolder;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.schema.XSchema;
@@ -34,9 +41,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.w3c.dom.Element;
 
+import java.io.ByteArrayInputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -420,6 +430,289 @@ class UserTextCdataRoundTripTest {
       assertTrue(back.containsEntry(viewsheetEntry("sibling")));
    }
 
+   // Bug #85688: more writers concatenated user expressions, names and data values into CDATA
+
+   @Test
+   void viewsheetFormatColorExpressions() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TextVSAssembly text = new TextVSAssembly(vs, "Text1");
+      text.getVSAssemblyInfo().getFormat().getUserDefinedFormat().setForegroundValue(JS);
+      text.getVSAssemblyInfo().getFormat().getUserDefinedFormat().setBackgroundValue(JS);
+      vs.addAssembly(text);
+
+      Viewsheet back = (Viewsheet) roundTrip(viewsheetEntry("vs85688f"), vs);
+
+      VSFormat format = back.getAssembly("Text1").getVSAssemblyInfo().getFormat()
+         .getUserDefinedFormat();
+      assertEquals(JS, format.getForegroundValue());
+      assertEquals(JS, format.getBackgroundValue());
+   }
+
+   @Test
+   void viewsheetCalendarAndComboBoxDateRange() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      CalendarVSAssembly calendar = new CalendarVSAssembly(vs, "Calendar1");
+      CalendarVSAssemblyInfo cinfo = (CalendarVSAssemblyInfo) calendar.getVSAssemblyInfo();
+      cinfo.setMinValue(JS + "+1");
+      cinfo.setMaxValue(JS + "+2");
+      vs.addAssembly(calendar);
+      ComboBoxVSAssembly combo = new ComboBoxVSAssembly(vs, "ComboBox1");
+      ComboBoxVSAssemblyInfo binfo = (ComboBoxVSAssemblyInfo) combo.getVSAssemblyInfo();
+      binfo.setMinDateValue(JS + "+3");
+      binfo.setMaxDateValue(JS + "+4");
+      vs.addAssembly(combo);
+
+      Viewsheet back = (Viewsheet) roundTrip(viewsheetEntry("vs85688c"), vs);
+
+      // the user defined range has no getter for the design value, so check what is rewritten
+      String xml = xml(back.getAssembly("Calendar1").getVSAssemblyInfo()::writeXML);
+      Element range = (Element) parse(xml).getElementsByTagName("userDefinedRange").item(0);
+      assertEquals(JS + "+1", Tool.getChildValueByTagName(range, "min"));
+      assertEquals(JS + "+2", Tool.getChildValueByTagName(range, "max"));
+      ComboBoxVSAssemblyInfo bback =
+         (ComboBoxVSAssemblyInfo) back.getAssembly("ComboBox1").getVSAssemblyInfo();
+      assertEquals(JS + "+3", bback.getMinDateValue());
+      assertEquals(JS + "+4", bback.getMaxDateValue());
+   }
+
+   @Test
+   void viewsheetGaugeImageSelectionAndSliderValues() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      GaugeVSAssembly gauge = new GaugeVSAssembly(vs, "Gauge1");
+      ((GaugeVSAssemblyInfo) gauge.getVSAssemblyInfo()).setValueFillColorValue(JS);
+      vs.addAssembly(gauge);
+      ImageVSAssembly image = new ImageVSAssembly(vs, "Image1");
+      ((ImageVSAssemblyInfo) image.getVSAssemblyInfo()).setImageValue(JS);
+      vs.addAssembly(image);
+      SelectionListVSAssembly list = new SelectionListVSAssembly(vs, "List1");
+      SelectionListVSAssemblyInfo linfo = (SelectionListVSAssemblyInfo) list.getVSAssemblyInfo();
+      linfo.setMeasureValue(JS);
+      linfo.setFormulaValue(JS);
+      linfo.setSearchString("x]]>y");
+      vs.addAssembly(list);
+      SelectionTreeVSAssembly tree = new SelectionTreeVSAssembly(vs, "Tree1");
+      SelectionTreeVSAssemblyInfo tinfo = (SelectionTreeVSAssemblyInfo) tree.getVSAssemblyInfo();
+      tinfo.setParentIDValue(JS + "+1");
+      tinfo.setIDValue(JS + "+2");
+      tinfo.setLabelValue(JS + "+3");
+      vs.addAssembly(tree);
+      SliderVSAssembly slider = new SliderVSAssembly(vs, "Slider1");
+      SliderVSAssemblyInfo sinfo = (SliderVSAssemblyInfo) slider.getVSAssemblyInfo();
+      sinfo.getFormat().getUserDefinedFormat().setFormatValue(XConstants.DECIMAL_FORMAT);
+      sinfo.getFormat().getUserDefinedFormat().setFormatExtentValue("0']]>'");
+      vs.addAssembly(slider);
+
+      Viewsheet back = (Viewsheet) roundTrip(viewsheetEntry("vs85688g"), vs);
+
+      assertEquals(JS, ((GaugeVSAssemblyInfo) back.getAssembly("Gauge1").getVSAssemblyInfo())
+         .getValueFillColorValue());
+      assertEquals(JS, ((ImageVSAssemblyInfo) back.getAssembly("Image1").getVSAssemblyInfo())
+         .getImageValue());
+      SelectionListVSAssemblyInfo lback =
+         (SelectionListVSAssemblyInfo) back.getAssembly("List1").getVSAssemblyInfo();
+      assertEquals(JS, lback.getMeasureValue());
+      assertEquals(JS, lback.getFormulaValue());
+      SelectionTreeVSAssemblyInfo tback =
+         (SelectionTreeVSAssemblyInfo) back.getAssembly("Tree1").getVSAssemblyInfo();
+      assertEquals(JS + "+1", tback.getParentIDValue());
+      assertEquals(JS + "+2", tback.getIDValue());
+      assertEquals(JS + "+3", tback.getLabelValue());
+   }
+
+   @Test
+   void viewsheetHyperlinkParameterValues() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TextVSAssembly text = new TextVSAssembly(vs, "Text1");
+      TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
+      Hyperlink link = new Hyperlink();
+      link.setLink("http://localhost/x");
+      link.setLinkType(Hyperlink.WEB_LINK);
+      link.setParameterField("constant", "a]]>b");
+      link.setParameterType("constant", XSchema.STRING);
+      link.setParameterField("bound", "col");
+      info.setHyperlinkValue(link);
+      info.setHyperlink(link);
+      ScalarBindingInfo binding = new ScalarBindingInfo();
+      binding.setColumnValue("col");
+      binding.setColumn(new ColumnRef(new AttributeRef("col")));
+      info.setScalarBindingInfo(binding);
+      info.setValue("x]]>y");
+      vs.addAssembly(text);
+
+      roundTrip(viewsheetEntry("vs85688h"), vs);
+
+      Hyperlink.Ref ref = info.getHyperlinkRef();
+      assertEquals("x]]>y", ref.getParameter("bound"));
+      Hyperlink.Ref rback = new Hyperlink.Ref();
+      rback.parseXML(parse(xml(ref::writeXML)));
+      assertEquals("a]]>b", rback.getParameter("constant"));
+      assertEquals("x]]>y", rback.getParameter("bound"));
+   }
+
+   @Test
+   void viewsheetChartTargetValuesAndAestheticName() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "Chart1");
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+      GraphTarget target = new GraphTarget();
+      target.setStrategy(new PercentageWrapper(
+         new String[] { "=\"5\"", "=1<2 ? 5 : 6", "=true && 5" }, new SumFormula()));
+      target.setLabelFormats(new String[] { JS });
+      info.getChartDescriptor().addTarget(target);
+      VSChartDimensionRef dim = new VSChartDimensionRef(new AttributeRef("c]]>"));
+      dim.setGroupColumnValue("c]]>");
+      VSAestheticRef color = new VSAestheticRef();
+      color.setDataRef(dim);
+      info.getVSChartInfo().setColorField(color);
+      vs.addAssembly(chart);
+
+      Viewsheet back = (Viewsheet) roundTrip(viewsheetEntry("vs85688tg"), vs);
+
+      GraphTarget tback = ((ChartVSAssemblyInfo) back.getAssembly("Chart1").getVSAssemblyInfo())
+         .getChartDescriptor().getTarget(0);
+      assertEquals(Arrays.asList("=\"5\"", "=1<2 ? 5 : 6", "=true && 5"),
+                   tback.getStrategy().getDynamicValues().stream()
+                      .map(DynamicValue::getDValue).filter(v -> v.startsWith("="))
+                      .collect(java.util.stream.Collectors.toList()));
+      assertEquals(JS, tback.getLabelFormats()[0].getDValue());
+   }
+
+   @Test
+   void viewsheetEmbeddedTableCellValue() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      EmbeddedTableVSAssembly table = new EmbeddedTableVSAssembly(vs, "Table1");
+      ColumnSelection columns = new ColumnSelection();
+      columns.addAttribute(new ColumnRef(new AttributeRef("col")));
+      table.setColumnSelection(columns);
+      Map<CellRef, Object> data = new HashMap<>();
+      data.put(new CellRef("col", 1), "a]]>b");
+      data.put(new CellRef("col", 2), "c\u0001d");
+      table.setStateDataMap(data);
+      vs.addAssembly(table);
+
+      Viewsheet back = (Viewsheet) roundTrip(viewsheetEntry("vs85688e"), vs);
+
+      EmbeddedTableVSAssembly tback = (EmbeddedTableVSAssembly) back.getAssembly("Table1");
+      assertEquals(data, tback.getStateDataMap());
+
+      EmbeddedTableVSAssembly restored = new EmbeddedTableVSAssembly(vs, "Table1");
+      restored.setColumnSelection(columns);
+      restored.parseState(parse(xml(out -> table.writeState(out, true))));
+      assertEquals(data, restored.getStateDataMap());
+   }
+
+   @Test
+   void viewsheetCrosstabHiddenColumnAndViewsheetIds() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, "Crosstab1");
+      CrosstabVSAssemblyInfo info = (CrosstabVSAssemblyInfo) crosstab.getVSAssemblyInfo();
+      info.addHiddenColumn(0, new inetsoft.report.lens.DefaultTableLens(
+         new Object[][] { { "col]]>1" }, { 1 } }));
+      VSCrosstabInfo cinfo = new VSCrosstabInfo();
+      cinfo.setColTotalVisibleValue(JS);
+      cinfo.setRowTotalVisibleValue(JS);
+      cinfo.setPercentageByValue(JS);
+      crosstab.setVSCrosstabInfo(cinfo);
+      vs.addAssembly(crosstab);
+      vs.getViewsheetInfo().setFilterID("c]]>1", "id]]>1");
+      vs.getViewsheetInfo().setLocalID("t]]>1", "text]]>1");
+
+      Viewsheet back = (Viewsheet) roundTrip(viewsheetEntry("vs85688x"), vs);
+
+      CrosstabVSAssemblyInfo iback =
+         (CrosstabVSAssemblyInfo) back.getAssembly("Crosstab1").getVSAssemblyInfo();
+      assertEquals(xml(info::writeHiddenColumns), xml(iback::writeHiddenColumns));
+      VSCrosstabInfo cback =
+         ((CrosstabVSAssembly) back.getAssembly("Crosstab1")).getVSCrosstabInfo();
+      assertEquals(JS, cback.getColTotalVisibleValue());
+      assertEquals(JS, cback.getRowTotalVisibleValue());
+      assertEquals(JS, cback.getPercentageByValue());
+      assertEquals("id]]>1", back.getViewsheetInfo().getFilterID("c]]>1"));
+      assertEquals("text]]>1", back.getViewsheetInfo().getLocalID("t]]>1"));
+   }
+
+   @Test
+   void viewsheetCurrentSelectionValues() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      CurrentSelectionVSAssembly current = new CurrentSelectionVSAssembly(vs, "Current1");
+      CurrentSelectionVSAssemblyInfo info =
+         (CurrentSelectionVSAssemblyInfo) current.getVSAssemblyInfo();
+      info.setOutSelectionValue("n]]>1", "t]]>1", "v]]>1");
+      vs.addAssembly(current);
+
+      Viewsheet back = (Viewsheet) roundTrip(viewsheetEntry("vs85688cs"), vs);
+
+      CurrentSelectionVSAssemblyInfo iback = (CurrentSelectionVSAssemblyInfo) back
+         .getAssembly("Current1").getVSAssemblyInfo();
+      assertArrayEquals(new String[] { "n]]>1" }, iback.getOutSelectionNames());
+      assertArrayEquals(new String[] { "t]]>1" }, iback.getOutSelectionTitles());
+      assertArrayEquals(new String[] { "v]]>1" }, iback.getOutSelectionValues());
+   }
+
+   @Test
+   void dateComparisonDynamicValues() throws Exception {
+      StandardPeriods standard = new StandardPeriods();
+      standard.setPreCountValue(JS + "+1");
+      standard.setDateLevelValue(JS + "+2");
+      standard.setEndDateValue(JS + "+3");
+      StandardPeriods sback = new StandardPeriods();
+      sback.parseXML(parse("<p>" + xml(standard::writeXML) + "</p>"));
+      assertEquals(JS + "+1", sback.getPreCountValue());
+      assertEquals(JS + "+2", sback.getDateLevelValue());
+      assertEquals(JS + "+3", sback.getEndDateValue());
+
+      DatePeriod period = new DatePeriod();
+      period.setStartValue(JS + "+1");
+      period.setEndValue(JS + "+2");
+      DatePeriod pback = new DatePeriod();
+      pback.parseXML(parse("<p>" + xml(period::writeXML) + "</p>"));
+      assertEquals(JS + "+1", pback.getStartValue());
+      assertEquals(JS + "+2", pback.getEndValue());
+
+      DateComparisonInterval interval = new DateComparisonInterval();
+      interval.setLevelValue(JS + "+1");
+      interval.setGranularityValue(JS + "+2");
+      interval.setContextLevelValue(JS + "+3");
+      interval.setIntervalEndDateValue(JS + "+4");
+      DateComparisonInterval iback = new DateComparisonInterval();
+      iback.parseXML(parse("<p>" + xml(interval::writeXML) + "</p>"));
+      assertEquals(JS + "+1", iback.getLevelValue());
+      assertEquals(JS + "+2", iback.getGranularityValue());
+      assertEquals(JS + "+3", iback.getContextLevelValue());
+      assertEquals(JS + "+4", iback.getIntervalEndDateValue());
+   }
+
+   @Test
+   void tableDataPathCellBindingAndGeoMapping() throws Exception {
+      TableDataPath path = new TableDataPath(-1, TableDataPath.DETAIL, XSchema.STRING,
+                                             new String[] { "col]]>1", "c\u0001d" });
+      TableDataPath pback = new TableDataPath();
+      pback.parseXML(parse(xml(path::writeXML)));
+      assertArrayEquals(path.getPath(), pback.getPath());
+
+      TableCellBinding cell = new TableCellBinding();
+      cell.setCellName("n" + NAME);
+      cell.setMergeRowGroup("mr" + NAME);
+      cell.setMergeColGroup("mc" + NAME);
+      cell.setRowGroup("r" + NAME);
+      cell.setColGroup("c" + NAME);
+      TableCellBinding cback = new TableCellBinding();
+      cback.parseXML(parse(xml(cell::writeXML)));
+      assertEquals("n" + NAME, cback.getCellName());
+      assertEquals("mr" + NAME, cback.getMergeRowGroup());
+      assertEquals("mc" + NAME, cback.getMergeColGroup());
+      assertEquals("r" + NAME, cback.getRowGroup());
+      assertEquals("c" + NAME, cback.getColGroup());
+
+      FeatureMapping mapping = new FeatureMapping();
+      mapping.setMappings(new HashMap<>(Map.of("v]]>1", "g]]>1", "c\u0001d", "e\u0001f")));
+      mapping.setDupMapping(new HashMap<>(Map.of("d]]>\u00011", List.of("w]]>1", "x\u0001y"))));
+      FeatureMapping mback = new FeatureMapping();
+      mback.parseXML(parse(xml(mapping::writeXML)));
+      assertEquals(mapping.getMappings(), mback.getMappings());
+      assertEquals(mapping.getDupMapping(), mback.getDupMapping());
+   }
+
    @Test
    void ordinaryTextIsWrittenUnchanged() {
       AssetEntry entry = viewsheetEntry("Sales [Q1] > 0");
@@ -457,6 +750,11 @@ class UserTextCdataRoundTripTest {
 
    private static String orgID() {
       return OrganizationManager.getInstance().getCurrentOrgID();
+   }
+
+   private static Element parse(String xml) throws Exception {
+      return Tool.parseXML(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)),
+                           "UTF-8", false, false).getDocumentElement();
    }
 
    private static String xml(java.util.function.Consumer<PrintWriter> writer) {

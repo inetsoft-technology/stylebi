@@ -171,11 +171,11 @@ public class StandardPeriods implements DateComparisonPeriods {
 
    @Override
    public void writeXML(PrintWriter writer) {
-      writer.println("<preCount><![CDATA[" + preCount.getDValue() + "]]></preCount>");
-      writer.println("<dateLevel><![CDATA[" + dateLevel.getDValue() + "]]></dateLevel>");
+      writer.println("<preCount><![CDATA[" + Tool.cdataText(preCount.getDValue()) + "]]></preCount>");
+      writer.println("<dateLevel><![CDATA[" + Tool.cdataText(dateLevel.getDValue()) + "]]></dateLevel>");
       writer.println("<today>" + toDate + "</today>");
       writer.println("<toDayAsEndDay>" + toDayAsEndDay + "</toDayAsEndDay>");
-      writer.println("<endDay><![CDATA[" + endDay.getDValue() + "]]></endDay>");
+      writer.println("<endDay><![CDATA[" + Tool.cdataText(endDay.getDValue()) + "]]></endDay>");
       writer.print("<inclusive>" + inclusive + "</inclusive>");
    }
 

@@ -887,11 +887,11 @@ public class ViewsheetInfo implements AssetObject {
          for(String key : idmap.keySet()) {
             writer.print("<filter>");
             writer.print("<column>");
-            writer.print("<![CDATA[" + key + "]]>");
+            writer.print("<![CDATA[" + Tool.cdataText(key) + "]]>");
             writer.print("</column>");
 
             writer.print("<id>");
-            writer.print("<![CDATA[" + idmap.get(key) + "]]>");
+            writer.print("<![CDATA[" + Tool.cdataText(idmap.get(key)) + "]]>");
             writer.print("</id>");
             writer.println("</filter>");
          }
@@ -906,11 +906,11 @@ public class ViewsheetInfo implements AssetObject {
             : VersionControlComparators.sortStringKeyMap(localMap)) {
             writer.print("<localize>");
             writer.print("<column>");
-            writer.print("<![CDATA[" + entry.getKey() + "]]>");
+            writer.print("<![CDATA[" + Tool.cdataText(entry.getKey()) + "]]>");
             writer.print("</column>");
 
             writer.print("<textId>");
-            writer.print("<![CDATA[" + entry.getValue() + "]]>");
+            writer.print("<![CDATA[" + Tool.cdataText(entry.getValue()) + "]]>");
             writer.print("</textId>");
             writer.println("</localize>");
          }

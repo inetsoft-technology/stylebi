@@ -150,7 +150,7 @@ public class GaugeVSAssemblyInfo extends RangeOutputVSAssemblyInfo implements De
 
       if(vfColorValue.getDValue() != null) {
          writer.print("<valueFill>");
-         writer.print("<![CDATA[" + vfColorValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(vfColorValue.getDValue()) + "]]>");
          writer.println("</valueFill>");
       }
    }

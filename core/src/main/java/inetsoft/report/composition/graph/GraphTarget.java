@@ -445,7 +445,7 @@ public class GraphTarget implements Cloneable, Serializable, XMLSerializable {
 
          for(DynamicValue dv : labelFormats) {
             writer.print("<label><![CDATA[");
-            writer.print(dv.getDValue() == null ? "" : dv.getDValue());
+            writer.print(dv.getDValue() == null ? "" : Tool.cdataText(dv.getDValue()));
             writer.print("]]></label>");
          }
 
