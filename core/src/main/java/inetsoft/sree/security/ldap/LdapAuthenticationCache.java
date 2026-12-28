@@ -66,6 +66,7 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
       cancelRetry();
       removeListeners();
       executor.shutdown();
+      loadExecutor.shutdown();
       debouncer.close();
    }
 
@@ -86,17 +87,37 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
    }
 
    private void refresh(boolean force, boolean reschedule) {
+      refresh(prepareLoad(force), reschedule);
+   }
+
+   /**
+    * Does the part of a load that takes the locks of the security engine, the provider chain and
+    * the provider, on the calling thread, which may already hold them. The returned load takes
+    * none of them, so it can be waited for by a thread that does.
+    */
+   private Callable<Long> prepareLoad(boolean force) {
+      try {
+         LoadCacheTask task = new LoadCacheTask(provider.getProviderName(), force);
+
+         if(!Tool.equals(cluster.getServiceOwner(prefix), cluster.getLocalMember())) {
+            return () -> cluster.submit(prefix, task).get(10L, TimeUnit.MINUTES);
+         }
+
+         LdapAuthenticationCache target = task.getProvider().getCache(false);
+         return () -> target.load(force).get();
+      }
+      catch(Exception e) {
+         return () -> {
+            throw e;
+         };
+      }
+   }
+
+   private void refresh(Callable<Long> loader, boolean reschedule) {
       long next = -1;
 
       try {
-         if(!Tool.equals(cluster.getServiceOwner(prefix), cluster.getLocalMember())) {
-            next =
-               cluster.submit(prefix, new LoadCacheTask(provider.getProviderName(), force))
-                  .get(10L, TimeUnit.MINUTES);
-         }
-         else {
-            next = new LoadCacheTask(provider.getProviderName(), force).call();
-         }
+         next = loader.call();
       }
       catch(Exception e) {
          LOG.warn("Failed to refresh LDAP authentication cache", e);
@@ -145,17 +166,31 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
             return;
          }
 
-         if(firstLoad == null || firstLoad.isDone()) {
-            try {
-               firstLoad = executor.submit(this::runFirstLoad);
-            }
-            catch(RejectedExecutionException e) {
-               LOG.debug("LDAP authentication cache closed, not loading", e);
+         attempt = firstLoad == null || firstLoad.isDone() ? null : firstLoad;
+      }
+
+      if(attempt == null) {
+         // not under firstLoadLock, this may wait for the chain lock
+         Callable<Long> loader = prepareLoad(false);
+
+         synchronized(firstLoadLock) {
+            if(closed || retry != null) {
                return;
             }
-         }
 
-         attempt = firstLoad;
+            if(firstLoad == null || firstLoad.isDone()) {
+               try {
+                  // not on the retry executor, whose tasks may wait for locks the caller holds
+                  firstLoad = loadExecutor.submit(() -> runFirstLoad(loader));
+               }
+               catch(RejectedExecutionException e) {
+                  LOG.debug("LDAP authentication cache closed, not loading", e);
+                  return;
+               }
+            }
+
+            attempt = firstLoad;
+         }
       }
 
       if(wait) {
@@ -187,9 +222,9 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
       return LOAD_THREAD.get() != null;
    }
 
-   private void runFirstLoad() {
+   private void runFirstLoad(Callable<Long> loader) {
       try {
-         refresh(false, true);
+         refresh(loader, true);
       }
       finally {
          if(!isInitialized()) {
@@ -213,7 +248,9 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
          }
 
          try {
-            retry = executor.schedule(this::retryFirstLoad, delay, TimeUnit.MILLISECONDS);
+            int generation = retryGeneration;
+            retry = executor.schedule(
+               () -> retryFirstLoad(generation), delay, TimeUnit.MILLISECONDS);
          }
          catch(RejectedExecutionException e) {
             LOG.debug("LDAP authentication cache closed, retry not scheduled", e);
@@ -221,7 +258,7 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
       }
    }
 
-   private void retryFirstLoad() {
+   private void retryFirstLoad(int generation) {
       boolean loaded = false;
 
       try {
@@ -237,10 +274,13 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
       }
       finally {
          synchronized(firstLoadLock) {
-            retry = null;
+            // a cancelled retry must not replace the one scheduled after it
+            if(generation == retryGeneration) {
+               retry = null;
 
-            if(!loaded) {
-               scheduleRetry();
+               if(!loaded) {
+                  scheduleRetry();
+               }
             }
          }
       }
@@ -248,6 +288,8 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
 
    private void cancelRetry() {
       synchronized(firstLoadLock) {
+         retryGeneration++;
+
          if(retry != null) {
             retry.cancel(false);
             retry = null;
@@ -618,6 +660,9 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
    private final Lock validateLock = new ReentrantLock();
    private final Lock listenerLock =  new ReentrantLock();
    private final Object firstLoadLock = new Object();
+   private final ExecutorService loadExecutor = Executors.newCachedThreadPool(
+      r -> new Thread(r, "LdapAuthenticationCacheLoad"));
+   private int retryGeneration;
    private Future<?> firstLoad;
    private Future<?> retry;
    private volatile boolean lastLoadFailure;

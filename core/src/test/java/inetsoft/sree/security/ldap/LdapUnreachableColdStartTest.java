@@ -34,6 +34,8 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -230,6 +232,58 @@ class LdapUnreachableColdStartTest {
    @Test
    void clearCacheDoesNotDeadlockBeforeTheFirstLoad() {
       assertTimeoutPreemptively(Duration.ofSeconds(20), provider::clearCache);
+      assertTrue(provider.getCache(false).isInitialized());
+   }
+
+   @Test
+   void aLookupUnderTheChainWriteLockCompletes() {
+      AuthenticationChain chain = new AuthenticationChain();
+      chain.setProviders(List.of(provider));
+      SecurityProvider root = mock(SecurityProvider.class);
+      when(root.getAuthenticationProvider()).thenReturn(chain);
+      doReturn(root).when(SecurityEngine.getSecurity()).getSecurityProvider();
+
+      try {
+         // as when another provider is removed from the chain
+         assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            chain.writeLock();
+
+            try {
+               assertEquals(0, provider.getRoles().length);
+            }
+            finally {
+               chain.writeUnlock();
+            }
+         });
+         assertTrue(provider.getCache(false).isInitialized());
+      }
+      finally {
+         chain.setProviders(new ArrayList<>());
+         chain.tearDown();
+      }
+   }
+
+   @Test
+   void aLookupWhileHoldingTheSecurityEngineLockCompletes() {
+      Lock engineLock = new ReentrantLock();
+      SecurityEngine engine = SecurityEngine.getSecurity();
+      SecurityProvider root = engine.getSecurityProvider();
+      doAnswer(i -> {
+         engineLock.lock();
+         engineLock.unlock();
+         return root;
+      }).when(engine).getSecurityProvider();
+
+      assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+         engineLock.lock();
+
+         try {
+            assertEquals(1, provider.getUsers().length);
+         }
+         finally {
+            engineLock.unlock();
+         }
+      });
       assertTrue(provider.getCache(false).isInitialized());
    }
 
