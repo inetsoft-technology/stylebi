@@ -24,7 +24,9 @@ package inetsoft.sree.security;
  */
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import inetsoft.mv.MVDef;
 import inetsoft.mv.MVWorksheetStorage;
+import inetsoft.mv.data.MVStorage;
 import inetsoft.report.LibManager;
 import inetsoft.uql.asset.EmbeddedTableStorage;
 import inetsoft.sree.RepletRegistry;
@@ -64,6 +66,8 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -80,11 +84,26 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class,
-                                  DependencyStorageService.class },
+                                  DependencyStorageService.class,
+                                  OrgIdChangeUnfinishedRecoveryTest.MVStorageConfig.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
 @Tag("core")
 class OrgIdChangeUnfinishedRecoveryTest {
+   @Configuration
+   static class MVStorageConfig {
+      @Bean
+      MVStorage mvStorage(BlobStorageManager blobStorageManager) {
+         return new MVStorage(blobStorageManager);
+      }
+
+      // needed to read and write a materialized view definition
+      @Bean
+      MVWorksheetStorage mvWorksheetStorage(BlobStorageManager blobStorageManager) {
+         return new MVWorksheetStorage(blobStorageManager);
+      }
+   }
+
    @Autowired private BlobStorageManager blobStorageManager;
    @Autowired private IndexedStorage indexedStorage;
    @Autowired private DataSpace dataSpace;
@@ -133,6 +152,9 @@ class OrgIdChangeUnfinishedRecoveryTest {
       putBlob("__library", "script/lost", new LibManager.Metadata());
       putBlob("__autoSave", "lost/auto", new AutoSaveUtils.Metadata());
       deleteFiles(oldId, "__indexedStorage", "__library", "__autoSave");
+      // written after the files above are removed, its definition is readable, its file is not
+      putMaterializedView();
+      deleteFiles(oldId, "__mv");
       Entry entry = journalFailedRename();
 
       List<Entry> recovered = identityService.recoverInterruptedOrganizationOperations(admin);
@@ -143,6 +165,8 @@ class OrgIdChangeUnfinishedRecoveryTest {
       assertNull(provider.getOrganization(oldId));
       assertNotNull(provider.getUser(new IdentityID("u1", newId)));
       assertFalse(indexedStorage.contains(generic.replace(oldId, newId), newId));
+      // the definition of the materialized view moved, although its file is gone
+      assertNotNull(mvManager.get("mv85358_" + newId, newId));
    }
 
    @Test
@@ -258,6 +282,47 @@ class OrgIdChangeUnfinishedRecoveryTest {
       {
          return new String(input.readAllBytes(), StandardCharsets.UTF_8);
       }
+   }
+
+   // Bug #85358, a user who is not a site administrator is not told about other organizations
+   @Test
+   void anOrganizationAdministratorIsToldOnlyAboutTheEditedOrganization() throws Exception {
+      setUpOrganization("b85358p", "b85358q");
+      journalFailedRename("not json");
+      OrgOperationJournal journal = OrgOperationJournal.getInstance();
+      Entry other = journal.begin(Type.RENAME, "b85358r", "b85358s", "not json", List.of(),
+                                  provider.getProviderName());
+      journal.markFailed(other.getOpId());
+      Principal orgUser = builder.principalOf("u1", oldId);
+      ThreadContext.setContextPrincipal(orgUser);
+      FSOrganization org = (FSOrganization) provider.getOrganization(oldId);
+      EditOrganizationPaneModel model = EditOrganizationPaneModel.builder()
+         .id(oldId).name(org.getName()).oldName(org.getName()).status(true)
+         .members(List.of(member("u1"))).build();
+
+      try {
+         identityService.setIdentity(org, model, provider, orgUser);
+      }
+      catch(Exception ignore) {
+      }
+
+      List<String> messages = Tool.peekUserMessages().stream().map(m -> m.getMessage()).toList();
+      assertTrue(messages.contains(Catalog.getCatalog(orgUser).getString(
+         "em.security.orgRecoveryFailed", oldId, newId)), () -> "messages: " + messages);
+      assertTrue(messages.stream().noneMatch(m -> m.contains("b85358r") || m.contains("b85358s")),
+                 () -> "messages: " + messages);
+   }
+
+   // a definition and its file, so that the change has a materialized view to move
+   private void putMaterializedView() throws Exception {
+      String name = "mv85358_" + oldId;
+      MVDef def = new MVDef();
+      def.setMVName(name);
+      def.setVsId(new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, "vs",
+                                 null, oldId).toIdentifier(true));
+      mvManager.add(def, false, oldId);
+      assertNotNull(mvManager.get(name, oldId));
+      putBlob("__mv", MVStorage.getFile(name), new MVStorage.Metadata());
    }
 
    private void setUpOrganization(String from, String to) throws Exception {

@@ -232,12 +232,13 @@ public class IdentityService {
             }
 
             // Bug #85358, before anything is removed or announced
-            if(type == Identity.ORGANIZATION && identityId != null &&
-               hasUnfinishedIdChange(identityId.orgID, principal))
-            {
-               warnings.add(catalog.getString("em.security.delOrgUnfinishedIdChange",
-                                              identityId.orgID));
-               continue;
+            if(type == Identity.ORGANIZATION && identityId != null) {
+               String refusal = getIdChangeDeleteRefusal(identityId.orgID, principal);
+
+               if(refusal != null) {
+                  warnings.add(catalog.getString(refusal, identityId.orgID));
+                  continue;
+               }
             }
 
             String state = IdentityInfoRecord.STATE_NONE;
@@ -358,8 +359,10 @@ public class IdentityService {
     * copy of data that was not moved, and its delete makes the observers remove what they hold of
     * it. The recovery runs first, and the delete is refused even if it finishes the change, as the
     * request was made on the state before it. A journal that cannot be read refuses the delete.
+    *
+    * @return the message key of the refusal, or null if the organization may be deleted.
     */
-   private boolean hasUnfinishedIdChange(String orgId, Principal principal) {
+   private String getIdChangeDeleteRefusal(String orgId, Principal principal) {
       try {
          boolean unfinished = OrgOperationJournal.getInstance().list().stream()
             .anyMatch(e -> e.getType() == OrgOperationJournal.Type.RENAME && e.involves(orgId));
@@ -369,12 +372,12 @@ public class IdentityService {
             recoverInterruptedOrganizationOperations(principal);
          }
 
-         return unfinished;
+         return unfinished ? "em.security.delOrgUnfinishedIdChange" : null;
       }
       catch(Exception e) {
          LOG.error("Organization {} is not deleted, failed to check for an unfinished change of " +
                    "its id", orgId, e);
-         return true;
+         return "em.security.delOrgIdChangeUnknown";
       }
    }
 
@@ -1934,7 +1937,7 @@ public class IdentityService {
          updateBlobStorageName("__pdata", oOrg.getId(), nOrg.getId(), EmbeddedTableStorage.Metadata.class, true);
          updateBlobStorageName("__autoSave", oOrg.getId(), nOrg.getId(), AutoSaveUtils.Metadata.class, true);
          updateBlobStorageName("__mvBlock", oOrg.getId(), nOrg.getId(), BlockFileStorage.Metadata.class, true);
-         mvManager.migrateStorageData(oOrg, nOrg, !rename);
+         mvManager.migrateStorageData(oOrg, nOrg, !rename, RESUMING.get() != null);
 
          addNewOrgTaskToScheduleServer(nOrg.getOrganizationID());
       }
