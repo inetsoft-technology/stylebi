@@ -22,6 +22,7 @@ import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.report.composition.execution.AbstractSelectionVSAQuery;
 import inetsoft.util.CoreTool;
 import inetsoft.util.Tool;
 import org.slf4j.Logger;
@@ -879,6 +880,15 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
       if(scriptSelectedValues != null && !sinfo.isUsingMetaData()) {
          CompositeSelectionValue cvalue = sinfo.getCompositeSelectionValue();
          cvalue = (CompositeSelectionValue) cvalue.clone();
+         List<String> scriptStrings = new ArrayList<>();
+
+         for(Object scriptSelectedValue : scriptSelectedValues) {
+            scriptStrings.add((String) Tool.getData(String.class, scriptSelectedValue));
+         }
+
+         // script values no node spells exactly, matched case insensitively
+         Set<String> folded = AbstractSelectionVSAQuery.getFoldedScriptValues(
+            scriptStrings, AbstractSelectionVSAQuery.getSelectionValues(cvalue));
 
          SelectionValueIterator iter = new SelectionValueIterator(cvalue) {
             @Override
@@ -892,7 +902,9 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
                   String value0 =
                      (String) Tool.getData(String.class, scriptSelectedValues[j]);
 
-                  if(value0.equals(val.getValue())) {
+                  if(value0.equals(val.getValue()) ||
+                     AbstractSelectionVSAQuery.matchesFolded(folded, value0, val.getValue()))
+                  {
                      val.setState(state | SelectionValue.STATE_SELECTED);
                   }
                }

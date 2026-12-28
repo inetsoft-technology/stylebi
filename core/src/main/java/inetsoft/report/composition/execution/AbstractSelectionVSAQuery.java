@@ -225,6 +225,73 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
    }
 
    /**
+    * Get the script (or saved range) strings that no item spells exactly, so they can only be
+    * matched by an item that differs from them in case (see {@link #getFoldedSelections}). The
+    * decision is per string, not per array. Empty when strings compare case sensitively.
+    */
+   public static Set<String> getFoldedScriptValues(Collection<?> scriptValues,
+                                                   Collection<?> itemValues)
+   {
+      Set<String> orphans = new HashSet<>();
+
+      if(Tool.isCaseSensitive() || scriptValues == null) {
+         return orphans;
+      }
+
+      for(Object val : scriptValues) {
+         if(val instanceof String) {
+            orphans.add((String) val);
+         }
+      }
+
+      if(itemValues != null) {
+         for(Object item : itemValues) {
+            if(orphans.isEmpty()) {
+               break;
+            }
+
+            if(item instanceof String) {
+               orphans.remove(item);
+            }
+         }
+      }
+
+      return orphans;
+   }
+
+   /**
+    * Check if an item matches a script string by the case insensitive fallback, i.e. the script
+    * string is in the set from {@link #getFoldedScriptValues} and both are strings that are equal
+    * by <code>Tool.compare(a, b, false, false)</code>.
+    */
+   public static boolean matchesFolded(Set<String> folded, Object scriptValue, Object item) {
+      return folded != null && !folded.isEmpty() && scriptValue instanceof String &&
+         item instanceof String && folded.contains(scriptValue) &&
+         Tool.compare((String) scriptValue, (String) item, false, false) == 0;
+   }
+
+   /**
+    * Collect the values of all the nodes of a selection tree.
+    */
+   public static Set<Object> getSelectionValues(CompositeSelectionValue cvalue) {
+      Set<Object> values = new HashSet<>();
+
+      try {
+         new SelectionValueIterator(cvalue) {
+            @Override
+            protected void visit(SelectionValue val, List<SelectionValue> parents) {
+               values.add(val.getValue());
+            }
+         }.iterate();
+      }
+      catch(Exception ex) {
+         LOG.error("Failed to collect the selection values", ex);
+      }
+
+      return values;
+   }
+
+   /**
     * Get the case insensitive set of all the strings of the selections (such as the selected
     * paths of a tree), or an empty set when strings compare case sensitively.
     */

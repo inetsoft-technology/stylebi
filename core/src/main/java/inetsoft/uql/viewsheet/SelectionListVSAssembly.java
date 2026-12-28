@@ -24,6 +24,7 @@ import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.report.composition.execution.AbstractSelectionVSAQuery;
 import inetsoft.util.Tool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -368,6 +369,20 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
             newList = (SelectionList) newList.clone();
 
             vals = newList.getSelectionValues();
+            List<String> scriptStrings = new ArrayList<>();
+            List<Object> items = new ArrayList<>();
+
+            for(Object scriptSelectedValue : scriptSelectedValues) {
+               scriptStrings.add(Tool.toString(scriptSelectedValue));
+            }
+
+            for(SelectionValue val : vals) {
+               items.add(val.getValue());
+            }
+
+            // script values no item spells exactly, matched case insensitively
+            Set<String> folded =
+               AbstractSelectionVSAQuery.getFoldedScriptValues(scriptStrings, items);
 
             for(SelectionValue val : vals) {
                int state = val.getState();
@@ -376,7 +391,9 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
                for(Object scriptSelectedValue : scriptSelectedValues) {
                   String value0 = Tool.toString(scriptSelectedValue);
 
-                  if(value0.equals(val.getValue())) {
+                  if(value0.equals(val.getValue()) ||
+                     AbstractSelectionVSAQuery.matchesFolded(folded, value0, val.getValue()))
+                  {
                      val.setState(state | SelectionValue.STATE_SELECTED);
                   }
                }

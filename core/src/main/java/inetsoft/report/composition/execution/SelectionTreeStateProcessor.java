@@ -138,6 +138,15 @@ public class SelectionTreeStateProcessor {
       HashMap<SelectionValue, List<SelectionValue>> parents = new HashMap<>();
       Map<String, List<SelectionValue>> selectedParentMap = new HashMap<>();
       boolean isIDMode = assembly.isIDMode();
+      List<String> scriptStrings = new ArrayList<>();
+
+      for(Object selectedValue : selectedValues) {
+         scriptStrings.add((String) Tool.getData(String.class, selectedValue));
+      }
+
+      // script values no node spells exactly, matched case insensitively
+      Set<String> folded = AbstractSelectionVSAQuery.getFoldedScriptValues(
+         scriptStrings, AbstractSelectionVSAQuery.getSelectionValues(selectionValue));
 
       // 1. select the target values.
       SelectionValueIterator iter = new SelectionValueIterator(selectionValue) {
@@ -152,7 +161,8 @@ public class SelectionTreeStateProcessor {
             for(int j = 0; j < selectedValues.length; j++) {
                String value0 = (String) Tool.getData(String.class, selectedValues[j]);
 
-               if(Objects.equals(value0, val.getValue()) &&
+               if((Objects.equals(value0, val.getValue()) ||
+                  AbstractSelectionVSAQuery.matchesFolded(folded, value0, val.getValue())) &&
                   (!singleSelection || !isIDMode || levelValues.isEmpty()))
                {
                   val.setState(state | SelectionValue.STATE_SELECTED);
