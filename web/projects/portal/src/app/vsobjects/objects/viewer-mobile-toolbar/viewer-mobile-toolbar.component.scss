@@ -99,3 +99,18 @@
     font-size: 24px;
   }
 }
+
+// an icon alone did not say what it does, so this one has its name. !important: the phone
+// toolbar sizes every button from the global stylesheet.
+.mobile-toolbar .toolbar-button.clear-filters-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto !important;
+  padding: 0 8px;
+
+  .clear-filters-label {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+}

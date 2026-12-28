@@ -4684,7 +4684,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
     * exclusion. Selection lists and parameters are left as they are.
     */
    clearAllStates(): void {
-      clearStates(this.viewsheetClient, this.vsInfo.vsObjects, this.activeStates);
+      this.clearStatesOf(this.activeStates);
+   }
+
+   clearStatesOf(states: ActiveStateModel[]): void {
+      clearStates(this.viewsheetClient, this.vsInfo.vsObjects, states);
    }
 
    isEditVisible(): boolean {
@@ -5105,7 +5109,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          },
          {
             id: () => "mobile clear all",
-            label: () => "_#(js:Clear all)",
+            label: () => "_#(js:Clear filters)",
             icon: () => "filter-active-icon",
             visible: () => this.activeStates.length > 0,
             enabled: () => true,

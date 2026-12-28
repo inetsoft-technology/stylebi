@@ -25,6 +25,7 @@ import { DropdownRef } from "../../../widget/fixed-dropdown/fixed-dropdown-ref";
 import { AssemblyAction } from "../../../common/action/assembly-action";
 import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
 import { ToolbarActionsHandler } from "../../toolbar-actions-handler";
+import { ActiveStateModel, distinctStates } from "../../interaction-states";
 
 
 @Component({
@@ -46,6 +47,9 @@ export class ViewerMobileToolbarComponent {
 
    _actions: AbstractVSActions<any>;
    @Output() closeMobileToolbar: EventEmitter<any> = new EventEmitter<any>();
+   /** The states to clear, of the enlarged component. */
+   @Output() clearFilters: EventEmitter<ActiveStateModel[]> =
+      new EventEmitter<ActiveStateModel[]>();
    @ViewChild("mobileSandwichButton") mobileSandwichElement: ElementRef;
    @ViewChild("closeButton") closeButtonElement: ElementRef;
    /** The menu was open when the button was pressed; see onMenuButtonDown(). */
@@ -78,6 +82,15 @@ export class ViewerMobileToolbarComponent {
     * The close button only clears the selection. Over an enlarged component that would leave it
     * enlarged under the dashboard's toolbar, so the shrink button is the one way out.
     */
+   /**
+    * The drill filter, brush and zoom on an enlarged component. The dashboard toolbar, which
+    * clears them otherwise, is not on screen then.
+    */
+   get enlargedStates(): ActiveStateModel[] {
+      const model: any = this.actions?.getModel?.();
+      return model?.maxMode && model.vizModern ? distinctStates([model]) : [];
+   }
+
    get showCloseButton(): boolean {
       return (this.hasMenuAction || this.hasToolbarActions) && !this.hasEnlargedExit;
    }

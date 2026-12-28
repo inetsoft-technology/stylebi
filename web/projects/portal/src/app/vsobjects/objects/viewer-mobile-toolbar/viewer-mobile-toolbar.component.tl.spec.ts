@@ -494,3 +494,33 @@ describe("ViewerMobileToolbarComponent — close button while enlarged", () => {
       expect(await row(false)).not.toContain("chart multi-select");
    });
 });
+
+describe("ViewerMobileToolbarComponent — clear filters while enlarged", () => {
+   const state = {kind: "drill", text: "Category = Seating", scope: "dashboard"};
+   const render = async (maxMode: boolean, activeStates: any[]) => {
+      const actions: any = makeActions();
+      actions.getModel = () => ({maxMode, vizModern: true, activeStates});
+      const { comp, fixture } = await renderComp(actions);
+      const button = fixture.nativeElement.querySelector(".clear-filters-button");
+
+      return { comp, button };
+   };
+
+   it("offers a named button that clears the enlarged component's states", async () => {
+      const { comp, button } = await render(true, [state]);
+      const cleared = vi.fn();
+      comp.clearFilters.subscribe(cleared);
+
+      expect(button.textContent).toContain("Clear filters");
+      button.click();
+
+      expect(cleared).toHaveBeenCalledWith([state]);
+   });
+
+   it.each([["not enlarged", false, [state]], ["nothing to clear", true, []]])(
+      "has no such button when %s", async (_name, maxMode, states) => {
+         const { button } = await render(maxMode as boolean, states as any[]);
+
+         expect(button).toBeNull();
+      });
+});

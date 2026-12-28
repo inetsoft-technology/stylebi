@@ -17,6 +17,13 @@
 -->
 <div class="mobile-toolbar btn-toolbar viewer-left-toolbar h-100" role="toolbar"
   aria-label="Component Toolbar">
+  @if (enlargedStates.length > 0) {
+    <button type="button" class="btn btn-sm toolbar-button clear-filters-button"
+      (click)="clearFilters.emit(enlargedStates)">
+      <i class="filter-active-icon" aria-hidden="true"></i>
+      <span class="clear-filters-label">_#(Clear filters)</span>
+    </button>
+  }
   @if (!!showingActions) {
     @for (group of showingActions; track $index) {
       @if (group.visible) {
