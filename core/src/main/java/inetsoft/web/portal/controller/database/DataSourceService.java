@@ -622,6 +622,12 @@ public class DataSourceService {
 
       for(String name : dataModel.getLogicalModelNames()) {
          XLogicalModel lm = dataModel.getLogicalModel(name);
+
+         // Bug #85614, another session may delete or rewrite a model after its name is read
+         if(lm == null) {
+            continue;
+         }
+
          String folderName = lm.getFolder();
          boolean root = folder == null && (folderName == null || "/".equals(folderName));
 
@@ -634,6 +640,12 @@ public class DataSourceService {
             AssetEntry entry = new AssetEntry(AssetRepository.QUERY_SCOPE,
                AssetEntry.Type.LOGIC_MODEL, path, null);
             entry = getModelAssetEntry(entry);
+
+            // Bug #85614, the model is no longer listed in the registry
+            if(entry == null) {
+               continue;
+            }
+
             entry.setProperty("prefix", database);
             entry.setProperty("folder", folderName);
 
