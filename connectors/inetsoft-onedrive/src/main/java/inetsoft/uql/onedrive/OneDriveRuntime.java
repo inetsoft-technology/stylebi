@@ -82,6 +82,15 @@ public class OneDriveRuntime extends TabularRuntime implements TabularCatalogPro
       }
 
       File dataFile = oneDriveQuery.getTempFile();
+
+      // without the file the table would hold only its header row, fail the query so the reason
+      // reaches the user instead of an empty table
+      if(dataFile == null && oneDriveQuery.getPath() != null &&
+         oneDriveQuery.getLoadFailure() != null)
+      {
+         throw new RuntimeException(oneDriveQuery.getLoadFailure());
+      }
+
       String[] originalHeaders = null;
 
       if(oneDriveQuery.isUnpivotData()) {

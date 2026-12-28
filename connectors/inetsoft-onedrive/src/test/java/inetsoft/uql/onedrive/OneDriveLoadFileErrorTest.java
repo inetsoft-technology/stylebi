@@ -164,6 +164,37 @@ class OneDriveLoadFileErrorTest {
       assertNotNull(Tool.getUserMessage());
    }
 
+   /**
+    * Bug #85675: running a query whose file can't be read returned a table with only its header
+    * row, the reason was only in the server log.
+    */
+   @Test
+   void runQueryOfAMissingFileFailsWithTheReason() {
+      OneDriveQuery query = load("missing.csv", VALID, false);
+      assertEquals("The file \"missing.csv\" was not found in OneDrive. Check the path.",
+                   query.getLoadFailure());
+
+      try(MockedStatic<OneDriveRuntime> runtime =
+             mockStatic(OneDriveRuntime.class, CALLS_REAL_METHODS))
+      {
+         runtime.when(() -> OneDriveRuntime.getFile(any()))
+            .thenThrow(new IllegalStateException("not found"));
+
+         RuntimeException error = assertThrows(
+            RuntimeException.class, () -> new OneDriveRuntime().runQuery(query, new VariableTable()));
+
+         assertEquals("Failed to load the file \"missing.csv\" from OneDrive: not found",
+                      error.getMessage());
+      }
+   }
+
+   @Test
+   void successfulLoadClearsTheFailure() {
+      OneDriveQuery query = load("ok.csv", VALID, false);
+
+      assertNull(query.getLoadFailure());
+   }
+
    @Test
    void refusedRefreshTokenAsksToReauthorize() {
       try(MockedStatic<AuthorizationClient> client = mockStatic(AuthorizationClient.class)) {

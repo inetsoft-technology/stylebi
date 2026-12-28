@@ -426,6 +426,15 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
    }
 
    /**
+    * Gets the message that says why the last {@link #loadFile()} could not read the file.
+    *
+    * @return the message, or <tt>null</tt> if the last load succeeded or none was made.
+    */
+   public String getLoadFailure() {
+      return loadFailure;
+   }
+
+   /**
     * Get the Excel sheet names.
     */
    public String[] getExcelSheetNames() {
@@ -619,6 +628,8 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
    }
 
    public void loadFile() {
+      loadFailure = null;
+
       if(temp != null) {
          temp.delete();
       }
@@ -655,9 +666,10 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
          }
 
          temp = null;
+         loadFailure = getLoadFailureMessage(e);
          // the button that calls this method can't show an exception, report the cause so that
          // it isn't taken for a file with no columns
-         Tool.addUserMessage(getLoadFailureMessage(e), ConfirmException.ERROR);
+         Tool.addUserMessage(loadFailure, ConfirmException.ERROR);
       }
    }
 
@@ -801,6 +813,7 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
 
    private String path;
    private File temp;
+   private transient String loadFailure;
    private String excelSheet = null;
    // true while excelSheet only holds the first sheet getExcelSheetNames() defaulted it to
    private transient boolean excelSheetDefaulted = false;
