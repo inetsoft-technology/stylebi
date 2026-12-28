@@ -59,6 +59,7 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
       super(lens, true);
       lens.cloneAttributes(this);
       setFillBlankWithZero(lens.isFillBlankWithZero());
+      setStrictLookup(lens.isStrictLookup());
       this.calc = lens;
    }
 
