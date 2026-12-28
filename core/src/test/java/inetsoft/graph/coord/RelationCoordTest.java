@@ -56,11 +56,18 @@ class RelationCoordTest {
    };
 
    private static VGraph plot(Object[][] rows, double x, double y, double w, double h) {
+      return plot(rows, x, y, w, h, true);
+   }
+
+   private static VGraph plot(Object[][] rows, double x, double y, double w, double h,
+                              boolean inPlot)
+   {
       EGraph graph = new EGraph();
       RelationElement elem = new RelationElement("Src", "Tgt");
       elem.setSizeFrame(new StaticSizeFrame());
       elem.setNodeSizeFrame(new StaticSizeFrame());
       elem.setAlgorithm(RelationElement.Algorithm.COMPACT_TREE);
+      elem.setInPlot(inPlot);
       graph.addElement(elem);
       RelationCoord coord = new RelationCoord();
       graph.setCoordinate(coord);
@@ -190,6 +197,29 @@ class RelationCoordTest {
    }
 
    @Test
+   @DisplayName("a tree not kept in plot is centred and not scaled")
+   void centredNotKeptInPlot() {
+      Rectangle2D natural = union(nodes(plot(TREE, 0, 0, 1200, 900)));
+
+      for(int[] size : new int[][] { { 400, 240 }, { 1200, 900 } }) {
+         Rectangle2D u = union(nodes(plot(TREE, 0, 50, size[0], size[1], false)));
+         assertEquals(size[0] / 2.0, u.getCenterX(), 1, "x of " + u);
+         assertEquals(50 + size[1] / 2.0, u.getCenterY(), 1, "y of " + u);
+         assertEquals(natural.getWidth(), u.getWidth(), 0.5);
+         assertEquals(natural.getHeight(), u.getHeight(), 0.5);
+      }
+   }
+
+   @Test
+   @DisplayName("a tree not kept in plot is not shrunk into a small area")
+   void notShrunkNotKeptInPlot() {
+      Rectangle2D natural = union(nodes(plot(TREE, 0, 0, 1200, 900)));
+      Rectangle2D u = union(nodes(plot(TREE, 0, 0, 120, 80, false)));
+      assertEquals(natural.getWidth(), u.getWidth(), 0.5);
+      assertEquals(natural.getHeight(), u.getHeight(), 0.5);
+   }
+
+   @Test
    @DisplayName("scaling down keeps the aspect ratio of the nodes")
    void aspectKept() {
       Rectangle2D big = union(nodes(plot(TREE, 0, 0, 600, 400)));
@@ -276,6 +306,16 @@ class RelationCoordTest {
    @Test
    @DisplayName("facet of trees: the nodes of each tile lie inside the plot of that tile")
    void facetOfTrees() {
+      assertFacetOfTrees(true);
+   }
+
+   @Test
+   @DisplayName("facet of trees not kept in plot: the nodes are centred in each tile")
+   void facetOfTreesNotKeptInPlot() {
+      assertFacetOfTrees(false);
+   }
+
+   private void assertFacetOfTrees(boolean inPlot) {
       Object[][] rows = {
          { "Grp", "Src", "Tgt" },
          { "g1", "R", "A" }, { "g1", "R", "B" }, { "g1", "A", "D" },
@@ -286,6 +326,7 @@ class RelationCoordTest {
       elem.setSizeFrame(new StaticSizeFrame());
       elem.setNodeSizeFrame(new StaticSizeFrame());
       elem.setAlgorithm(RelationElement.Algorithm.COMPACT_TREE);
+      elem.setInPlot(inPlot);
       graph.addElement(elem);
       CategoricalScale gs = new CategoricalScale("Grp");
       graph.setScale("Grp", gs);
@@ -304,7 +345,14 @@ class RelationCoordTest {
             Coordinate inner = tile.getCoordinates()[0];
             List<RelationVO> list = nodes(inner.getVGraph());
             assertFalse(list.isEmpty(), "tile without nodes");
-            assertInside(inner.getVGraph().getPlotBounds(), union(list), 1);
+            Rectangle2D area = inner.getVGraph().getPlotBounds();
+            Rectangle2D u = union(list);
+            assertInside(area, u, 1);
+
+            if(!inPlot) {
+               assertEquals(area.getCenterX(), u.getCenterX(), 1, u + " in " + area);
+               assertEquals(area.getCenterY(), u.getCenterY(), 1, u + " in " + area);
+            }
          }
       }
 

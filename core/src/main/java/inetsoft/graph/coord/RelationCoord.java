@@ -23,6 +23,7 @@ import inetsoft.graph.data.DataSetIndex;
 import inetsoft.graph.element.RelationElement;
 import inetsoft.graph.guide.axis.Axis;
 import inetsoft.graph.scale.Scale;
+import inetsoft.graph.visual.RelationVO;
 
 import java.awt.geom.*;
 import java.util.Map;
@@ -97,6 +98,12 @@ public class RelationCoord extends Coordinate {
             ratio = Math.min(w2 / allBounds.getWidth(), h2 / allBounds.getHeight());
          }
 
+         // a tree not kept in plot has no in-plot bounds. center it on its nodes anyway, without
+         // scaling it (allBounds stays empty)
+         if(selfBounds == null || selfBounds.isEmpty()) {
+            selfBounds = getNodeBounds(vgraph);
+         }
+
          // center nodes
          if(selfBounds != null && !selfBounds.isEmpty()) {
             double diffW = w2 - selfBounds.getWidth() * ratio;
@@ -138,6 +145,20 @@ public class RelationCoord extends Coordinate {
    @Override
    VGraph getScaledVGraph() {
       return getVGraph();
+   }
+
+   // bounds of the relation nodes, whether or not they are kept in plot
+   private static Rectangle2D getNodeBounds(VGraph vgraph) {
+      Rectangle2D nodeBounds = null;
+
+      for(int i = 0; i < vgraph.getVisualCount(); i++) {
+         if(vgraph.getVisual(i) instanceof RelationVO node) {
+            Rectangle2D bounds = node.getBounds();
+            nodeBounds = nodeBounds == null ? bounds : nodeBounds.createUnion(bounds);
+         }
+      }
+
+      return nodeBounds;
    }
 
    private Rectangle2D getVisualObjectBounds() {
