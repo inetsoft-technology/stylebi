@@ -104,7 +104,7 @@ public class HomePageController {
          embed ? null : ShellDarkMode.resolve(request, principal, customTheme);
       boolean shellDark = resolution != null && resolution.dark();
       Cookie shellDarkCookie =
-         resolution == null ? null : ShellDarkMode.getCookieUpdate(request, principal, resolution);
+         resolution == null ? null : ShellDarkMode.getCookieUpdate(request, resolution);
 
       if(shellDarkCookie != null) {
          response.addCookie(shellDarkCookie);

@@ -102,6 +102,7 @@ class ShellDarkCookieMatrixTest {
       provider = mock(SecurityProvider.class);
       SecurityEngine securityEngine = mock(SecurityEngine.class);
       when(securityEngine.getSecurityProvider()).thenReturn(provider);
+      when(securityEngine.isSecurityEnabled()).thenReturn(true);
       when(securityEngine.getOrganizations()).thenReturn(new String[] { DEFAULT_ORG, ORG });
       securityEngineStatic = mockStatic(SecurityEngine.class, CALLS_REAL_METHODS);
       securityEngineStatic.when(SecurityEngine::getSecurity).thenReturn(securityEngine);

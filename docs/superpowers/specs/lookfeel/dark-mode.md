@@ -207,7 +207,7 @@ How it works (Feature #80673):
   choice. Under the lock the row shows the enforced mode, disabled, with "Set by your administrator
   for everyone."; on a custom theme it is hidden. It is offered to a named user, and to the
   guest with security off, on a portal with no custom theme (`ShellDarkMode.isAppearanceOffered`,
-  `ShellDarkMode.java:490-492`;
+  `ShellDarkMode.java:493-495`;
   PR22 removed PR21's rollout gate, which offered it only where the org default was dark or the user
   already had a choice stored). The dialog sends a choice only when the user changed it, and
   the server takes a missing value as no change, so no client drops a stored choice. OK reloads the
@@ -216,11 +216,14 @@ How it works (Feature #80673):
 - **The guest** (#85038): with security on (`SecurityEngine.isSecurityEnabled()`, read through
   `SUtil.isSecuredGuest`) the guest has no Preferences: no menu item, the endpoint refuses, and the
   `openDialog=preferences` parameter and page message do nothing. The guest gets the default. With
-  security off every visitor is the guest, so the choice is the browser's
+  security off every visitor who doesn't sign in is the guest, so the choice is the browser's
   (`ShellDarkMode.isBrowserChoice`): Preferences, OK writes the `inetsoft.shellDark` cookie, never
   `UserEnv`, and Default expires it. A `shellAppearance` value in the guests' shared file decides
   nothing. A page load keeps a valid choice, also under the lock or a custom theme, because it is
-  stored nowhere else; a save under either writes nothing. The dialog has no Email field for the
+  stored nowhere else; a save under either writes nothing. With security off the cookie is the
+  guest's whoever is signed in: a named user (the built-in `admin` can sign in) neither writes nor
+  expires a valid one, by a page load or by Preferences, OK. Their own choice stays in `UserEnv` and
+  decides their own pages, and the login page follows the guest's choice. The dialog has no Email field for the
   guest. The history bar setting stays shared, in `UserEnv`.
   A Follow portal dashboard is opened over the WebSocket, with a user but no request, so the
   handshake (`RequestAttributeHandshakeInterceptor`) and Preferences, OK copy the choice to an
@@ -239,7 +242,7 @@ How it works (Feature #80673):
   `defaults.properties:151-152`) apply (`LookAndFeelService.java:407-416`); neither Reset touches
   `viewsheet.darkMode`.
   Lock precedence (E6): both keys are read org first, then site (`ShellDarkMode.resolve` through
-  `isScopedTrue`, `ShellDarkMode.java:241-259`, `:266-269`; `isOrgTrue`, `:585-597`), so an
+  `isScopedTrue`, `ShellDarkMode.java:243-261`, `:268-271`; `isOrgTrue`, `:585-597`), so an
   organization's own value of either key wins over the site's: its own "Allowed" overrides a site
   lock, and its own Default Appearance is what its users see, even under a site lock. A site lock
   binds the orgs that follow the site setting. On a multi-tenant site the EM's site-scope hint under
@@ -259,9 +262,9 @@ How it works (Feature #80673):
   signed in (on `/`, a signed-in user's own). Old `1` and `0` values are ignored, and expired or
   replaced at the next portal load. The Preferences Appearance row writes the preference (PR21), and
   its OK sets or expires the cookie as a portal load would. A locked mode is never remembered: under
-  the lock the portal expires a named user's cookie, and the login page and `/` read the lock before
-  the cookie. The guest's cookie with security off is the choice itself, and is kept (see "The
-  guest").
+  the lock the portal expires the cookie, and the login page and `/` read the lock before the cookie.
+  All of this is with security on. With security off the cookie is the guest's choice itself, and no
+  page or named user changes a valid one (see "The guest").
   The signup, signup detail, restricted and error pages follow the shell. A named user resolves
   like the portal. An unknown user or the guest resolves like the login page, but only on a
   top-level navigation the browser declares (`Sec-Fetch-Dest: document`). A custom theme, an embed
@@ -457,7 +460,7 @@ How it works (Feature #80673):
   CodeMirror uses the Darcula theme in a dark shell, and the portal's Profile dialog asks the server
   for a dark profiling chart (`shellDark=true`).
 - **Custom CSS is not a custom theme** (decision, PR22; user ruling 2026-11-20): only EE theme JARs and
-  org themes count (`ShellDarkMode.isPortalThemed`, `ShellDarkMode.java:420-438`), so a site that sets
+  org themes count (`ShellDarkMode.isPortalThemed`, `ShellDarkMode.java:422-440`), so a site that sets
   colours with Custom CSS is offered dark. In dark the portal sets its own navigation bar, text, link
   and some shell colours, but `:root.shell-dark` (`_shell-dark.scss:133-402`, 108 `--inet-*`
   declarations) re-declares only 35 of main's 128 `--inet-*` tokens; not re-declared are, among

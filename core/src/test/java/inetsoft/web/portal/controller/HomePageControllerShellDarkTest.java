@@ -111,6 +111,7 @@ class HomePageControllerShellDarkTest {
    @ParameterizedTest(name = "preference {0}, setting {1}")
    @CsvSource({ "dark, false", "light, true" })
    void preferenceRemembered(String preference, String setting) {
+      SreeEnv.setProperty("security.enabled", "true");
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, setting);
       MockHttpServletRequest request = new MockHttpServletRequest();
       preference(request, preference);
@@ -140,6 +141,7 @@ class HomePageControllerShellDarkTest {
    @ParameterizedTest
    @ValueSource(strings = { ShellDarkMode.DARK, ShellDarkMode.LIGHT })
    void themeExpiresPreferenceCookie(String preference) {
+      SreeEnv.setProperty("security.enabled", "true");
       when(themes.isCustomThemeApplied()).thenReturn(true);
       MockHttpServletRequest request = new MockHttpServletRequest();
       preference(request, preference);
@@ -155,6 +157,7 @@ class HomePageControllerShellDarkTest {
    @ParameterizedTest
    @ValueSource(strings = { "1", ShellDarkMode.DARK })
    void turningOffExpiresRememberedMode(String value) {
+      SreeEnv.setProperty("security.enabled", "true");
       MockHttpServletRequest request = new MockHttpServletRequest();
       preference(request, null);
       request.setCookies(new Cookie(ShellDarkMode.COOKIE, value));
@@ -185,6 +188,53 @@ class HomePageControllerShellDarkTest {
       assertGuestPage(uri, value, false, false);
       when(themes.isCustomThemeApplied()).thenReturn(false);
       assertGuestPage(uri, value, dark, false);
+   }
+
+   // the built-in administrator signs in and out in the guest's browser; each pair of rows differs
+   // only in the security switch
+   @ParameterizedTest(name = "security {0}, administrator's choice {1}: cookie {2}")
+   @CsvSource({
+      "false, ,      kept", "true, ,      expired",
+      "false, light, kept", "true, light, light"
+   })
+   void namedUserPageWithTheGuestsCookie(boolean security, String own, String expected) {
+      for(String uri : new String[] { "/app/portal", "/app/composer", "/app/viewer/view/global/D" }) {
+         SreeEnv.setProperty("security.enabled", "false");
+         assertGuestPage(uri, "dark", true, false);
+
+         SreeEnv.setProperty("security.enabled", security + "");
+         MockHttpServletRequest request = new MockHttpServletRequest("GET", uri);
+         preference(request, own);
+         request.setCookies(new Cookie(ShellDarkMode.COOKIE, "dark"));
+         MockHttpServletResponse response = new MockHttpServletResponse();
+         assertEquals(Boolean.FALSE, controller.showHomePage(request, response, "http://localhost/")
+            .getModel().get("shellDark"), "the administrator's own mode");
+
+         if("kept".equals(expected)) {
+            assertNull(response.getCookie(ShellDarkMode.COOKIE));
+            assertGuestPage(uri, "dark", true, false);
+         }
+         else if("expired".equals(expected)) {
+            assertExpired(response);
+         }
+         else {
+            assertEquals(expected, response.getCookie(ShellDarkMode.COOKIE).getValue());
+         }
+      }
+   }
+
+   // with security off a named user's choice is not put in the guest's cookie, junk is removed
+   @Test
+   void securityOffNamedUserWritesNoCookie() {
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      preference(request, "dark");
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      assertEquals(Boolean.TRUE, showHomePage(request, response).getModel().get("shellDark"));
+      assertNull(response.getCookie(ShellDarkMode.COOKIE));
+
+      request.setCookies(new Cookie(ShellDarkMode.COOKIE, "1"));
+      showHomePage(request, response);
+      assertExpired(response);
    }
 
    @ParameterizedTest

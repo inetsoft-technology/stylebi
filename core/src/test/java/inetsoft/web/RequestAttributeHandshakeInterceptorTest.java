@@ -97,6 +97,20 @@ class RequestAttributeHandshakeInterceptorTest {
       handshake(XPrincipal.ANONYMOUS, "dark", ended);
    }
 
+   @Test
+   void survivesAFailedSessionWrite() throws Exception {
+      int[] writes = { 0 };
+      MockHttpSession failing = new MockHttpSession() {
+         @Override
+         public void setAttribute(String name, Object value) {
+            writes[0]++;
+            throw new RuntimeException("cache failure");
+         }
+      };
+      handshake(XPrincipal.ANONYMOUS, "dark", failing);
+      assertEquals(1, writes[0], "the write was tried");
+   }
+
    private Object copy() {
       return session.getAttribute(ShellDarkMode.COOKIE);
    }

@@ -54,8 +54,8 @@ import java.util.List;
  *    <li>The admin lock ({@link #LOCK_PROPERTY}): when it is on, the {@link #PROPERTY} default
  *        applies to everyone and the user's preference is ignored, but kept.</li>
  *    <li>The user's choice, {@code light} or {@code dark}. A named user's is stored
- *        ({@link #USER_PREFERENCE}). With security off every visitor is the same guest user, so the
- *        guest's is kept in the browser, in the {@link #COOKIE} cookie (see
+ *        ({@link #USER_PREFERENCE}). With security off all visitors who don't sign in are the same
+ *        guest user, so the guest's is kept in the browser, in the {@link #COOKIE} cookie (see
  *        {@link #isBrowserChoice}). With security on the guest has none.</li>
  *    <li>The {@link #PROPERTY} property, organization scoped with a fallback to the site value.</li>
  * </ol>
@@ -68,13 +68,14 @@ import java.util.List;
  * portal and the composer are both converted. With the property off and no user preference
  * stored, the class is never written.</p>
  *
- * <p>The {@link #COOKIE} cookie keeps the user's own choice only, for the pages shown before the
+ * <p>With security on, the {@link #COOKIE} cookie keeps the user's own choice only, for the pages shown before the
  * user is known. It is written when the preference decided the mode, never when a custom theme, the
  * lock or the property did, so those pages read the lock and the property at the time of the
  * request. Without a stored preference no page writes it.</p>
  *
- * <p>For the guest with security off the cookie is the choice itself: only saving the Preferences
- * dialog writes it, and no page expires a valid one. Code that has the user but no request, such as
+ * <p>With security off the cookie is the guest's choice itself: only the guest saving the
+ * Preferences dialog writes it, and no page expires a valid one, also when a named user such as the
+ * built-in administrator is signed in. The login page then follows the guest's choice. Code that has the user but no request, such as
  * a dashboard opened over the WebSocket, reads a copy kept in the browser's own HTTP session,
  * written at the WebSocket handshake ({@link #rememberBrowserChoice}) and when the dialog is
  * saved.</p>
@@ -107,15 +108,16 @@ public final class ShellDarkMode {
    public static final String CSS_CLASS = "shell-dark";
 
    /**
-    * Remembers the user's own choice, {@link #LIGHT} or {@link #DARK}, so the login page, which
-    * cannot read the user's preference, can match it. It never holds the organization default, and
+    * With security on, remembers the user's own choice, {@link #LIGHT} or {@link #DARK}, so the
+    * login page, which cannot read the user's preference, can match it. It never holds the organization default, and
     * a locked mode is never remembered: under the lock the next portal page expires it, and the
     * login page reads the lock before it. Any other value, such as the {@code 1} of earlier
     * versions, is ignored and expired by the next portal page. A display hint only: it grants
     * nothing and identifies no one.
     *
-    * <p>For the guest with security off it is the only store of the choice, so a valid value is
-    * kept by every page, also under the lock or a custom theme, which are read before it.</p>
+    * <p>With security off it is the only store of the guest's choice, so a valid value is kept by
+    * every page and for every user, also under the lock or a custom theme, which are read before
+    * it.</p>
     */
    public static final String COOKIE = "inetsoft.shellDark";
 
@@ -463,7 +465,8 @@ public final class ShellDarkMode {
 
    /**
     * Determines whether a user's choice is kept in the browser instead of {@link UserEnv}: the
-    * guest with security off, who is every visitor, so a stored choice would be everyone's.
+    * guest with security off, who is every visitor who doesn't sign in, so a stored choice would be
+    * shared by all of them.
     *
     * @param principal the current user, or {@code null}.
     *
@@ -564,20 +567,17 @@ public final class ShellDarkMode {
    }
 
    private static void setSessionChoice(HttpServletRequest request, String choice) {
-      HttpSession session = request.getSession(false);
-
-      if(session == null) {
-         return;
-      }
-
       try {
+         HttpSession session = request.getSession(false);
+
          // the attributes are replicated to every node, so write only a change
-         if(!Tool.equals(choice, session.getAttribute(COOKIE))) {
+         if(session != null && !Tool.equals(choice, session.getAttribute(COOKIE))) {
             session.setAttribute(COOKIE, choice);
          }
       }
-      catch(IllegalStateException e) {
-         // the session has just ended, the next handshake copies the choice to the new one
+      catch(RuntimeException e) {
+         // the session has ended or the cluster refused the write: the cookie still has the choice,
+         // and the next handshake copies it again
          LOG.debug("Could not keep the shell appearance in the session", e);
       }
    }
@@ -680,28 +680,13 @@ public final class ShellDarkMode {
    }
 
    /**
-    * Gets the cookie to send with a portal, viewer or composer page. A valid choice of a user whose
-    * choice is kept in the browser is never touched, because it is stored nowhere else. Otherwise
-    * see {@link #getCookieUpdate(HttpServletRequest, Resolution)}.
-    *
-    * @param request    the page request.
-    * @param principal  the current user, or {@code null}.
-    * @param resolution the resolved mode for this page.
-    *
-    * @return the cookie to add to the response, or {@code null} if none is needed.
-    */
-   public static Cookie getCookieUpdate(HttpServletRequest request, Principal principal,
-                                        Resolution resolution)
-   {
-      return isBrowserChoice(principal) && readCookie(request) != null ? null :
-         getCookieUpdate(request, resolution);
-   }
-
-   /**
     * Gets the cookie to send with a page response so the login page can follow the user's choice.
     * Only a mode the user's preference decided is remembered. Under a custom theme, the lock or the
     * default nothing is written, and any cookie the browser holds, whatever its value, is
     * expired. So without a stored preference no server ever writes one.
+    *
+    * <p>With security off the cookie is the guest's choice, stored nowhere else, so whoever is
+    * signed in a valid one is neither written nor expired, only an unknown value is expired.</p>
     *
     * @param request    the page request.
     * @param resolution the resolved mode for this page.
@@ -709,8 +694,13 @@ public final class ShellDarkMode {
     * @return the cookie to add to the response, or {@code null} if none is needed.
     */
    public static Cookie getCookieUpdate(HttpServletRequest request, Resolution resolution) {
+      Boolean remembered = readCookie(request);
+
+      if(!SecurityEngine.getSecurity().isSecurityEnabled()) {
+         return remembered == null && hasCookie(request) ? createCookie(request, "", 0) : null;
+      }
+
       if(resolution.byUser()) {
-         Boolean remembered = readCookie(request);
          return remembered != null && remembered == resolution.dark() ? null :
             createCookie(request, resolution.dark() ? DARK : LIGHT, COOKIE_MAX_AGE);
       }
