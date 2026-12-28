@@ -513,12 +513,13 @@ public class TableCellBinding extends GroupableCellBinding {
       }
 
       if(source != null) {
-         writer.print("<source><![CDATA[" + source + "]]></source>");
+         writer.print("<source><![CDATA[" + Tool.cdataText(source) + "]]></source>");
          writer.print("<sourceType>" + sourceType + "</sourceType>");
 
          if(sourcePrefix != null) {
             writer.print(
-               "<sourcePrefix><![CDATA[" + sourcePrefix + "]]></sourcePrefix>");
+               "<sourcePrefix><![CDATA[" + Tool.cdataText(sourcePrefix) +
+               "]]></sourcePrefix>");
          }
       }
    }

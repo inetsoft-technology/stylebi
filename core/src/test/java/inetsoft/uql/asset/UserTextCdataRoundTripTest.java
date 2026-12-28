@@ -20,8 +20,10 @@ package inetsoft.uql.asset;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.TableCellBinding;
 import inetsoft.report.TableDataPath;
+import inetsoft.report.composition.graph.ConfidenceIntervalWrapper;
 import inetsoft.report.composition.graph.GraphTarget;
 import inetsoft.report.composition.graph.PercentageWrapper;
+import inetsoft.report.composition.graph.QuantileWrapper;
 import inetsoft.report.filter.SumFormula;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.storage.BlobStorageManager;
@@ -547,6 +549,11 @@ class UserTextCdataRoundTripTest {
       rback.parseXML(parse(xml(ref::writeXML)));
       assertEquals("a]]>b", rback.getParameter("constant"));
       assertEquals("x]]>y", rback.getParameter("bound"));
+
+      ref.setParameter("bound", "c\u0001d");
+      Hyperlink.Ref cback = new Hyperlink.Ref();
+      cback.parseXML(parse(xml(ref::writeXML)));
+      assertEquals("c\u0001d", cback.getParameter("bound"));
    }
 
    @Test
@@ -559,6 +566,12 @@ class UserTextCdataRoundTripTest {
          new String[] { "=\"5\"", "=1<2 ? 5 : 6", "=true && 5" }, new SumFormula()));
       target.setLabelFormats(new String[] { JS });
       info.getChartDescriptor().addTarget(target);
+      GraphTarget quantile = new GraphTarget();
+      quantile.setStrategy(new QuantileWrapper("=a<b ? \"4\" : 5"));
+      info.getChartDescriptor().addTarget(quantile);
+      GraphTarget confidence = new GraphTarget();
+      confidence.setStrategy(new ConfidenceIntervalWrapper("=a<b && \"90\""));
+      info.getChartDescriptor().addTarget(confidence);
       VSChartDimensionRef dim = new VSChartDimensionRef(new AttributeRef("c]]>"));
       dim.setGroupColumnValue("c]]>");
       VSAestheticRef color = new VSAestheticRef();
@@ -575,6 +588,12 @@ class UserTextCdataRoundTripTest {
                       .map(DynamicValue::getDValue).filter(v -> v.startsWith("="))
                       .collect(java.util.stream.Collectors.toList()));
       assertEquals(JS, tback.getLabelFormats()[0].getDValue());
+      ChartDescriptor desc = ((ChartVSAssemblyInfo) back.getAssembly("Chart1")
+         .getVSAssemblyInfo()).getChartDescriptor();
+      assertEquals("=a<b ? \"4\" : 5",
+                   ((QuantileWrapper) desc.getTarget(1).getStrategy()).getNumberOfQuantiles());
+      assertEquals("=a<b && \"90\"", ((ConfidenceIntervalWrapper) desc.getTarget(2)
+         .getStrategy()).getConfidenceLevel());
    }
 
    @Test
@@ -583,10 +602,12 @@ class UserTextCdataRoundTripTest {
       EmbeddedTableVSAssembly table = new EmbeddedTableVSAssembly(vs, "Table1");
       ColumnSelection columns = new ColumnSelection();
       columns.addAttribute(new ColumnRef(new AttributeRef("col")));
+      columns.addAttribute(new ColumnRef(new AttributeRef("col]]>1")));
       table.setColumnSelection(columns);
       Map<CellRef, Object> data = new HashMap<>();
       data.put(new CellRef("col", 1), "a]]>b");
       data.put(new CellRef("col", 2), "c\u0001d");
+      data.put(new CellRef("col]]>1", 1), "v");
       table.setStateDataMap(data);
       vs.addAssembly(table);
 
@@ -638,15 +659,16 @@ class UserTextCdataRoundTripTest {
       CurrentSelectionVSAssemblyInfo info =
          (CurrentSelectionVSAssemblyInfo) current.getVSAssemblyInfo();
       info.setOutSelectionValue("n]]>1", "t]]>1", "v]]>1");
+      info.setOutSelectionValue("n2", "t\u00012", "v\u00012");
       vs.addAssembly(current);
 
       Viewsheet back = (Viewsheet) roundTrip(viewsheetEntry("vs85688cs"), vs);
 
       CurrentSelectionVSAssemblyInfo iback = (CurrentSelectionVSAssemblyInfo) back
          .getAssembly("Current1").getVSAssemblyInfo();
-      assertArrayEquals(new String[] { "n]]>1" }, iback.getOutSelectionNames());
-      assertArrayEquals(new String[] { "t]]>1" }, iback.getOutSelectionTitles());
-      assertArrayEquals(new String[] { "v]]>1" }, iback.getOutSelectionValues());
+      assertArrayEquals(new String[] { "n]]>1", "n2" }, iback.getOutSelectionNames());
+      assertArrayEquals(new String[] { "t]]>1", "t\u00012" }, iback.getOutSelectionTitles());
+      assertArrayEquals(new String[] { "v]]>1", "v\u00012" }, iback.getOutSelectionValues());
    }
 
    @Test
@@ -711,6 +733,44 @@ class UserTextCdataRoundTripTest {
       mback.parseXML(parse(xml(mapping::writeXML)));
       assertEquals(mapping.getMappings(), mback.getMappings());
       assertEquals(mapping.getDupMapping(), mback.getDupMapping());
+   }
+
+   @Test
+   void cellRefColumnAndHiddenColumnWithControlCharacters() throws Exception {
+      for(String col : new String[] { "col]]>1", "c\u0001d" }) {
+         CellRef ref = new CellRef(col, 1);
+         CellRef back = new CellRef();
+         back.parseXML(parse(xml(ref::writeXML)));
+         assertEquals(ref, back);
+      }
+
+      CrosstabVSAssemblyInfo info = new CrosstabVSAssemblyInfo();
+      info.addHiddenColumn(0, new inetsoft.report.lens.DefaultTableLens(
+         new Object[][] { { "c\u0001d" }, { 1 } }));
+      String written = xml(info::writeHiddenColumns);
+      CrosstabVSAssemblyInfo back = new CrosstabVSAssemblyInfo();
+      back.parseHiddenColumns(parse("<p>" + written + "</p>"));
+      assertEquals(written, xml(back::writeHiddenColumns));
+   }
+
+   @Test
+   void variableNamesAndCellBindingSource() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.getViewsheetInfo().addDisabledVariable("d]]>1");
+      vs.getViewsheetInfo().setOrderedVariables(new ArrayList<>(List.of("o]]>1")));
+
+      Viewsheet back = (Viewsheet) roundTrip(viewsheetEntry("vs85688n"), vs);
+
+      assertArrayEquals(new String[] { "d]]>1" }, back.getViewsheetInfo().getDisabledVariables());
+      assertArrayEquals(new String[] { "o]]>1" }, back.getViewsheetInfo().getOrderedVariables());
+
+      TableCellBinding cell = new TableCellBinding();
+      cell.setSource("s" + NAME);
+      cell.setSourcePrefix("p" + NAME);
+      TableCellBinding cback = new TableCellBinding();
+      cback.parseXML(parse(xml(cell::writeXML)));
+      assertEquals("s" + NAME, cback.getSource());
+      assertEquals("p" + NAME, cback.getSourcePrefix());
    }
 
    @Test

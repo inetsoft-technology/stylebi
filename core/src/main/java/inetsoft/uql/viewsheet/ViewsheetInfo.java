@@ -942,7 +942,7 @@ public class ViewsheetInfo implements AssetObject {
       }
 
       writer.print("<cycle>");
-      writer.print("<![CDATA[" + cycle + "]]>");
+      writer.print("<![CDATA[" + Tool.cdataText(cycle) + "]]>");
       writer.println("</cycle>");
 
       if(disVariables != null && disVariables.size() > 0) {
@@ -950,7 +950,7 @@ public class ViewsheetInfo implements AssetObject {
 
          for(String disName : disVariables) {
             writer.print("<disName>");
-            writer.print("<![CDATA[" + disName + "]]>");
+            writer.print("<![CDATA[" + Tool.cdataText(disName) + "]]>");
             writer.print("</disName>");
          }
 
@@ -962,7 +962,7 @@ public class ViewsheetInfo implements AssetObject {
 
          for(String varName : orderedVariables) {
             writer.print("<varName>");
-            writer.print("<![CDATA[" + varName + "]]>");
+            writer.print("<![CDATA[" + Tool.cdataText(varName) + "]]>");
             writer.print("</varName>");
          }
 
