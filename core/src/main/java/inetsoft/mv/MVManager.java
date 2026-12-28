@@ -561,6 +561,8 @@ public final class MVManager implements MessageListener {
                         MVDef existing = get(mv.getName());
                         long current = existing == null ? previous : existing.getLastUpdateTime();
                         mv.updateLastUpdateTimeAfterCreate(previous, current); // set update ts
+                        // the build succeeded on the clone, a reused stored def may be unsuccessful
+                        mv.setSuccess(true);
                         add(mv);
                         SharedMVUtil.shareCreatedMV(mv);
                      }
