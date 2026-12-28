@@ -107,6 +107,8 @@ import { TabularQueryDialog } from "../../dialog/ws/tabular-query-dialog.compone
 import { SQLQueryDialog } from "../../../widget/dialog/sql-query-dialog/sql-query-dialog.component";
 import { ImportCSVDialog } from "../../dialog/ws/import-csv-dialog.component";
 import { ConnectToClaudeComponent } from "../wiz/connect-to-claude.component";
+import { PortalModel } from "../../../portal/portal-model";
+import { ComposerAccountMenu } from "./composer-account-menu.component";
 import { ComposerClientService } from "../composer-client.service";
 import { SqlAgentPairing } from "../wiz/editor-context";
 import { FormsModule } from "@angular/forms";
@@ -147,13 +149,14 @@ const COMPOSER_WIZARD_STATUS_URI: string = "../api/composer/wizard/status";
     templateUrl: "composer-toolbar.component.html",
     styleUrls: ["composer-toolbar.component.scss"],
     providers: [FullScreenService, NgbTooltipConfig],
-    imports: [ToolbarGroup, NgbDropdown, NgbDropdownToggle, NgbTooltip, NgbDropdownMenu, NgbDropdownItem, FormsModule, ImportCSVDialog, SQLQueryDialog, TabularQueryDialog, GroupingDialog, SelectDataSourceDialog, EmbeddedTableDialog, WorksheetPropertyDialog, VariableAssemblyDialog, VariableInputDialog, VPMPrincipalDialogComponent, NewWorksheetDialog, ConnectToClaudeComponent]
+    imports: [ToolbarGroup, NgbDropdown, NgbDropdownToggle, NgbTooltip, NgbDropdownMenu, NgbDropdownItem, FormsModule, ImportCSVDialog, SQLQueryDialog, TabularQueryDialog, GroupingDialog, SelectDataSourceDialog, EmbeddedTableDialog, WorksheetPropertyDialog, VariableAssemblyDialog, VariableInputDialog, VPMPrincipalDialogComponent, NewWorksheetDialog, ConnectToClaudeComponent, ComposerAccountMenu]
 })
 export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestroy, DoCheck {
    _sheet: Sheet;
    @Input() deployed: boolean = false;
    @Input() homeVisible: boolean = false;
    @Input() customLogo: boolean = false;
+   @Input() account: PortalModel;
    // same endpoint as the Portal bar's custom logo
    readonly logoSrc: string = "../portal/logo";
    @Input() showPaste: boolean;
@@ -1465,6 +1468,11 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    // Bug #84707: the compact Composer band (modern look, no custom theme). Same condition as the SCSS
    // gate: body.viz-shell without html.custom-theme. viz-shell arrives late (see ngDoCheck), custom-theme
    // is on the root element from the first paint; the getter is read on every change detection.
+   // modern look only; a deployed or Wiz composer belongs to its host page
+   get accountMenuVisible(): boolean {
+      return !!this.account && this.modernBand && !this.deployed && !this.wizComposer;
+   }
+
    // Bug #84912: Home leads to the landing page; compact band only, never a deployed or task window
    get homeOnBar(): boolean {
       return this.modernBand && this.homeVisible && !this.deployed;
