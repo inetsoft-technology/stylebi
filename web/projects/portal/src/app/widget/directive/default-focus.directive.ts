@@ -24,11 +24,18 @@ import { Directive, ElementRef, Input, OnInit } from "@angular/core";
 export class DefaultFocusDirective implements OnInit {
    @Input() autoSelect: boolean = true;
    @Input() preventScroll: boolean = false;
+   // opt-out (default true): false leaves the focus alone, for a row that takes it only when the
+   // rows before it are not shown (Bug #85712)
+   @Input() defaultFocusEnabled: boolean = true;
 
    constructor(private host: ElementRef) {
    }
 
    ngOnInit(): void {
+      if(!this.defaultFocusEnabled) {
+         return;
+      }
+
       this.host.nativeElement.focus({preventScroll: this.preventScroll});
 
       if(this.autoSelect && this.host.nativeElement.select) {

@@ -32,6 +32,7 @@ import {
    makePortalModel,
    renderComponent
 } from "./app.component.test-helpers";
+import { PortalModel } from "./portal-model";
 
 // the navbar's own directives; the router and the assistant panel stay out of the template
 const DIRECTIVES = [AsyncPipe, FixedDropdownDirective, EnterClickDirective, MenuKeyboardDirective,
@@ -152,6 +153,76 @@ describe("PortalAppComponent account menu of the guest", () => {
          login.click();
          expect(t.logoutSvc.logout).toHaveBeenCalledTimes(1);
          document.querySelectorAll("fixed-dropdown").forEach(e => e.remove());
+      });
+   }
+});
+
+// Bug #85712: in Classic the first shown row takes the focus, whichever rows the user gets
+describe("PortalAppComponent account menu first focus (Bug #85712)", () => {
+   afterEach(() => document.querySelectorAll("fixed-dropdown").forEach(e => e.remove()));
+
+   async function openAccountMenu(modern: boolean, rows: Partial<PortalModel>, keyboard: boolean) {
+      const t = await renderNavbar(modern);
+      t.comp.model = makePortalModel({ currentUser: { anonymous: true } as any, ...rows });
+      t.fixture.detectChanges();
+      const settings = t.link("Settings");
+
+      if(keyboard) {
+         settings.focus();
+         settings.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, bubbles: true }));
+      }
+      else {
+         settings.click();
+      }
+
+      t.fixture.detectChanges();
+      const menu = document.querySelector("ul[role=menu].portal-dropdown") as HTMLElement;
+      expect(menu).not.toBeNull();
+      return { settings, menu, items: Array.from(menu.querySelectorAll("li.dropdown-item")) };
+   }
+
+   // the icon of the first shown row; null when the menu has no row
+   const CASES: [boolean, boolean, boolean, string | null][] = [
+      [true, true, true, "setting-icon"],
+      [true, true, false, "setting-icon"],
+      [true, false, true, "setting-icon"],
+      [true, false, false, "setting-icon"],
+      [false, true, true, "profile-icon"],
+      [false, true, false, "profile-icon"],
+      [false, false, true, "logout-icon"],
+      [false, false, false, null]
+   ];
+
+   for(const [preferencesVisible, profile, logoutVisible, first] of CASES) {
+      const rows = { preferencesVisible, profile, logoutVisible };
+
+      for(const keyboard of [true, false]) {
+         it(`Classic, ${keyboard ? "Enter" : "mouse"}, ${JSON.stringify(rows)}: ${first}`, async () => {
+            const { settings, menu, items } = await openAccountMenu(false, rows, keyboard);
+
+            if(first) {
+               expect(document.activeElement).toBe(items[0]);
+               expect(items[0].querySelector("." + first)).not.toBeNull();
+            }
+            else {
+               expect(items.length).toBe(0);
+               expect(menu.contains(document.activeElement)).toBe(false);
+               expect(document.activeElement === settings).toBe(keyboard);
+            }
+         });
+      }
+
+      // menuKeyboard owns the modern keyboard focus; a mouse open focuses only Preferences
+      it(`Modern, mouse, ${JSON.stringify(rows)}: unchanged`, async () => {
+         const { menu, items } = await openAccountMenu(true, rows, false);
+
+         if(preferencesVisible) {
+            expect(document.activeElement).toBe(items[0]);
+         }
+         else {
+            expect(menu.contains(document.activeElement)).toBe(false);
+         }
       });
    }
 });
