@@ -46,8 +46,10 @@ import org.slf4j.LoggerFactory;
 
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
+import java.nio.file.NoSuchFileException;
 import java.security.Principal;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -1495,6 +1497,21 @@ public final class MVManager implements MessageListener {
    public void migrateStorageData(Organization oorg, Organization norg, boolean copy)
       throws Exception
    {
+      migrateStorageData(oorg, norg, copy, false);
+   }
+
+   /**
+    * Moves or copies the materialized views of an organization to another one.
+    *
+    * @param copy   true to keep the materialized views of the source organization.
+    * @param resume true if an interrupted id change is resumed (Bug #85358). A materialized view
+    *               file that is gone is then skipped, and one that the interrupted run already
+    *               moved is accepted.
+    */
+   public void migrateStorageData(Organization oorg, Organization norg, boolean copy,
+                                  boolean resume)
+      throws Exception
+   {
       mvs.initRoot(norg.getOrganizationID());
 
       if(mvs.isEmpty()) {
@@ -1504,9 +1521,12 @@ public final class MVManager implements MessageListener {
       String oorgId = oorg.getId();
       String norgId = norg.getId();
       Set<String> keySet = mvs.keySet(oorgId);
+      // only for a resume: the file of each definition and the file that it is moved to
+      Map<String, String> resumedFiles = resume ? new HashMap<>() : null;
 
       for(String key : keySet) {
          MVDef mvDef = mvs.get(key, oorgId);
+         String oldName = resume && mvDef != null ? mvDef.getName() : null;
          final MVDef newMVDef = mvDef != null && copy ? mvDef.deepClone() : mvDef;
 
          if(!copy) {
@@ -1515,6 +1535,10 @@ public final class MVManager implements MessageListener {
 
          final String newKey = key.substring(0, key.lastIndexOf("_") + 1) + norgId;
          updateMVDef(newMVDef, oorg, norg);
+
+         if(oldName != null) {
+            resumedFiles.put(MVStorage.getFile(oldName), MVStorage.getFile(newMVDef.getName()));
+         }
 
          if(newMVDef != null) {
             int attempts = 0;
@@ -1539,10 +1563,15 @@ public final class MVManager implements MessageListener {
          }
       }
 
-      migrateMVStorage(oorg, norg, copy);
+      migrateMVStorage(oorg, norg, copy, resumedFiles);
    }
 
-   private void migrateMVStorage(Organization oorg, Organization norg, boolean copy)
+   /**
+    * @param resumedFiles the new file of each old materialized view file if an interrupted id
+    *                     change is resumed, null if it is not resumed.
+    */
+   private void migrateMVStorage(Organization oorg, Organization norg, boolean copy,
+                                 Map<String, String> resumedFiles)
       throws Exception
    {
       String oorgId = oorg.getId();
@@ -1564,7 +1593,21 @@ public final class MVManager implements MessageListener {
          cluster.lockKey("mv.fs.update");
 
          try {
-            MV mv = (MV) mvStorage.get(file, oorgId).clone(oorgId);
+            MV source;
+
+            try {
+               source = mvStorage.get(file, oorgId);
+            }
+            catch(NoSuchFileException | FileNotFoundException e) {
+               if(resumedFiles == null) {
+                  throw e;
+               }
+
+               logLostMVFile(mvStorage, file, resumedFiles.get(file), oorgId, storeId, e);
+               continue;
+            }
+
+            MV mv = (MV) source.clone(oorgId);
             MVDef def = mv.getDef();
             def = def != null && copy ? def.deepClone() : def;
             String oldDefName = def.getName();
@@ -1577,16 +1620,28 @@ public final class MVManager implements MessageListener {
                fsys.refresh(bsys, true);
             }
 
-            if(fsys.get(oldDefName) == null) {
+            boolean found = fsys.get(oldDefName) != null;
+
+            if(!found && resumedFiles == null) {
                missing.add(oldDefName);
                continue;
             }
 
             updateMVDef(def, oorg, norg);
             defName = def.getName();
+
+            // the interrupted run may have renamed the data already and not removed the old file
+            if(!found && fsys.get(defName) == null) {
+               missing.add(oldDefName);
+               continue;
+            }
+
             mv.setDef(def);
             mv.save(MVStorage.getFile(def.getName()), storeId, false);
-            fsys.rename(oldDefName, oorgId, defName, norgId);
+
+            if(found) {
+               fsys.rename(oldDefName, oorgId, defName, norgId);
+            }
          }
          catch(IOException e) {
             throw new RuntimeException(e);
@@ -1603,6 +1658,20 @@ public final class MVManager implements MessageListener {
 
       if(!copy && idChanged) {
          mvStorage.getStorage(oorgId).deleteBlobStorage();
+      }
+   }
+
+   private void logLostMVFile(MVStorage mvStorage, String file, String newFile, String oorgId,
+                              String storeId, IOException e)
+   {
+      if(newFile != null && mvStorage.getStorage(storeId).exists(newFile)) {
+         LOG.warn("The materialized view file {} of organization {} is gone, the copy in the " +
+                  "new organization is kept", file, oorgId, e);
+      }
+      else {
+         LOG.error("The materialized view file {} of organization {} is gone and there is no " +
+                   "copy of it in the new organization, the view must be generated again",
+                   file, oorgId, e);
       }
    }
 

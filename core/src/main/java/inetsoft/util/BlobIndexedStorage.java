@@ -767,6 +767,13 @@ public class BlobIndexedStorage extends AbstractIndexedStorage {
          else if(norg instanceof Organization) {
             XMLSerializable data = getXMLSerializable(key, null, oId);
 
+            // Bug #85358, the index can list a key whose content is gone (a node that was killed),
+            // nothing to copy. Writing the null fails the whole copy, on every attempt
+            if(data == null) {
+               LOG.warn("Skip migrating the missing storage data of {}", key);
+               continue;
+            }
+
             if(entry.isFolder() && data instanceof AssetFolder) {
                List<AssetEntry> newEntries = new ArrayList<>();
                AssetFolder folder = (AssetFolder) data;
