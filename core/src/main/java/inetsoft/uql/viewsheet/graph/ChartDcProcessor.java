@@ -507,10 +507,10 @@ public class ChartDcProcessor {
                            aref.setSecondaryY(false);
                            aref = (VSChartAggregateRef) aref.clone();
                            aref.setSecondaryY(true);
-                           setChangeCaption(aref, calculator);
                         }
 
                         aref.setCalculator(calculator);
+                        setChangeCaption(aref, calculator);
                         aggs.add(aref);
                      }
                   }
