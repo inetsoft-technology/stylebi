@@ -708,6 +708,46 @@ describe("ViewerAppComponent — mobile overflow button", () => {
    });
 });
 
+describe("ViewerAppComponent — ending a selection on a phone", () => {
+   const chart = (name: string, extra: any = {}) => ({
+      objectType: "VSChart", absoluteName: name, selectedRegions: [],
+      chartSelection: {chartObject: {}, regions: [{}]}, ...extra
+   } as any);
+
+   const setup = async (...objects: any[]) => {
+      const { comp } = await renderComponent();
+      comp.mobileDevice = true;
+      comp.vsInfo = {vsObjects: objects} as any;
+
+      return comp;
+   };
+
+   it("the toolbar's Close clears it, though the last press was on a component", async () => {
+      const table: any = {objectType: "VSTable", absoluteName: "T", selectedData: new Map()};
+      const bar = chart("A");
+      const comp = await setup(bar, table);
+      (comp as any).clickOnVS = false;
+
+      comp.clearSelectedAssemblies(null, true);
+
+      expect(bar.chartSelection.regions).toEqual([]);
+      expect(table.selectedData).toBeNull();
+   });
+
+   it("tapping another component clears it, but not one that filters others", async () => {
+      const plain = chart("A");
+      const flyover = chart("B", {hasFlyovers: true});
+      const tapped = chart("C");
+      const comp = await setup(plain, flyover, tapped);
+
+      (comp as any).clearOtherPhoneSelections("C");
+
+      expect(plain.chartSelection.regions).toEqual([]);
+      expect(flyover.chartSelection.regions.length).toBe(1);
+      expect(tapped.chartSelection.regions.length).toBe(1);
+   });
+});
+
 // ---------------------------------------------------------------------------
 // Group 12 — scrollLeft / scrollTop [baseline]
 // ---------------------------------------------------------------------------

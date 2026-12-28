@@ -1039,6 +1039,10 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
          }
 
          if(this.inlineSvg) {
+            // no hover fade on a phone: it would come with a tap and go with the next one,
+            // which reads as a selection made and lost. The outline shows the selection.
+            const faded = this.mobile ? [] : this.inlineSvgTiles;
+
             // Find the hovered VO region (bar, point, etc.) by row/col presence.
             // Snap supplies the nearest bar/series so the highlight tracks it. A Gantt summary
             // bar has no data row but a negative row of its own, which its svg group carries; so
@@ -1061,7 +1065,7 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
                const pairs = this.collectColumnRegions(voRegion)
                   .map(r => ({ row: r.rowIdx, col: ChartTool.colIdx(this.model, r) }))
                   .filter(p => p.col >= 0);
-               this.inlineSvgTiles?.forEach(d => d.highlightElements(pairs));
+               faded?.forEach(d => d.highlightElements(pairs));
                // Highlight spans the column; the tip describes one segment, so anchor to that.
                this.tailAnchor = this.markAnchor(voRegion.rowIdx,
                                                  ChartTool.colIdx(this.model, voRegion), voRegion);
@@ -1069,7 +1073,7 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
             else {
                const rowIdx = voRegion != null ? voRegion.rowIdx : null;
                const colIdx = voRegion != null ? ChartTool.colIdx(this.model, voRegion) : null;
-               this.inlineSvgTiles?.forEach(d => d.highlightElement(rowIdx, colIdx));
+               faded?.forEach(d => d.highlightElement(rowIdx, colIdx));
                this.tailAnchor = rowIdx != null ? this.markAnchor(rowIdx, colIdx, voRegion) : null;
 
                // Line tiles dim by series color (highlightElement is a no-op there); voRegion
@@ -1077,7 +1081,7 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
                if(this.model && this.model.snapTooltip) {
                   const pairs = (voRegion != null && colIdx >= 0)
                      ? [{ row: rowIdx, col: colIdx }] : [];
-                  this.inlineSvgTiles?.forEach(d => d.highlightSnapSeries(pairs));
+                  faded?.forEach(d => d.highlightSnapSeries(pairs));
                }
             }
          }
