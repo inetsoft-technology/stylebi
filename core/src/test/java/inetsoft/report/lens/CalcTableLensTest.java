@@ -32,6 +32,8 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.util.*;
+
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -218,6 +220,58 @@ public class CalcTableLensTest {
       // a condition that cannot be evaluated does not filter
       Object total = boundGroupLens("sum(data[\"amt?NOPE > 1\"])").getObject(1, 1);
       Assertions.assertEquals(60.0, ((Number) total).doubleValue());
+   }
+
+   /**
+    * Bug #85714: missing columns in the detail, subtotal and grand total cells of a grouped
+    * table leave those cells blank and do not spread to the cells that sum them.
+    */
+   @Test
+   public void testMissingColumnInGroupedTableWithSubtotals() {
+      DefaultTableLens data = new DefaultTableLens(new Object[][] {
+         { "region", "id", "amt" },
+         { "East", 1, 10 }, { "East", 2, 20 }, { "West", 3, 30 } });
+      CalcTableVSAssembly assembly = new CalcTableVSAssembly();
+      assembly.setScriptTable(data);
+      assembly.setScriptEnv(new GraalJavaScriptEnv());
+
+      // row 1 is the detail, row 2 the region subtotal and row 3 the grand total
+      CalcTableLens calc = new CalcTableLens(4, 4);
+      calc.setElement(assembly);
+      calc.setFormula(1, 0, "toList(data['region'])");
+      calc.setCellName(1, 0, "region");
+      calc.setExpansion(1, 0, CalcTableLens.EXPAND_VERTICAL);
+      calc.setFormula(1, 1, "toList(data['id@region:$region'])");
+      calc.setCellName(1, 1, "id");
+      calc.setExpansion(1, 1, CalcTableLens.EXPAND_VERTICAL);
+      calc.setRowGroup(1, 1, "region");
+      calc.setFormula(1, 2, "sum(data['amt@id:$id'])");
+      calc.setCellName(1, 2, "amt");
+      calc.setRowGroup(1, 2, "id");
+      calc.setFormula(1, 3, "sum(data['amt@v:$region'])");
+      calc.setCellName(1, 3, "missing");
+      calc.setRowGroup(1, 3, "id");
+      calc.setFormula(2, 2, "sum($amt)");
+      calc.setCellName(2, 2, "subtotal");
+      calc.setRowGroup(2, 2, "region");
+      calc.setFormula(2, 3, "sum($missing)");
+      calc.setRowGroup(2, 3, "region");
+      calc.setFormula(3, 2, "sum($subtotal)");
+      calc.setFormula(3, 3, "sum(data['amt@NOPE:b'])");
+
+      RuntimeCalcTableLens table = calc.process0();
+      List<List<Object>> cells = new ArrayList<>();
+
+      for(int r = 1; table.moreRows(r); r++) {
+         cells.add(Arrays.asList(table.getObject(r, 2), table.getObject(r, 3)));
+      }
+
+      // East detail twice, East subtotal, West detail, West subtotal, grand total
+      Assertions.assertEquals(
+         Arrays.asList(Arrays.asList(10.0, null), Arrays.asList(20.0, null),
+                       Arrays.asList(30.0, null), Arrays.asList(30.0, null),
+                       Arrays.asList(30.0, null), Arrays.asList(60.0, null)),
+         cells);
    }
 
    /**
