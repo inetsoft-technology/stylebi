@@ -17,6 +17,7 @@
  */
 import { HttpClient, HttpHeaders, HttpParams } from "@angular/common/http";
 import {
+   AfterViewChecked,
    ChangeDetectionStrategy,
    ChangeDetectorRef,
    Component,
@@ -141,7 +142,7 @@ const CHART_WIZARD_CHANGE_TITLE_URL = "/events/vswizard/preview/changeDescriptio
     imports: [VSDataTipDirective, VSPopComponentDirective, TooltipDirective, VSTitle, ChartArea, OutOfZoneDirective, VSHiddenAnnotation, VSPreviewTable, VSAnnotation, VSLoadingDisplay]
 })
 export class VSChart extends AbstractVSObject<VSChartModel>
-   implements OnInit, OnDestroy, SelectableObject
+   implements OnInit, OnDestroy, AfterViewChecked, SelectableObject
 {
    @Input() container: Element;
    @Input() goToWizardVisible: boolean = false;
@@ -216,6 +217,8 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    // a redundant CHART_AREAS_URI round-trip that would briefly show stale axis positions.
    // Cleared by a setTimeout(0) after the microtask (Angular CD) runs. (Bug #74260)
    private freshChartAreas: SetChartAreasCommand = null;
+   private areasRequestPending = false;
+   private maxModeOpenPending = false;
    // Fallback timeout handle: clears loading state if chart-area's onLoad never fires
    // (e.g. during rapid max-mode transitions). (Bug #74278)
    private chartLoadingTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -238,30 +241,63 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          this.detectChanges();
       }
 
+      this.areasRequestPending = false;
+
       if(!m.sheetMaxMode || m.maxMode || this.isDataTip()) {
-         const event = new VSChartEvent(this._model, this._model.maxMode, this.container);
-
-         // If a SetChartAreasCommand already arrived in this same event-loop tick
-         // (i.e. from the server's proactive refresh paired with RefreshVSObjectCommand),
-         // apply it directly to avoid a redundant CHART_AREAS_URI round-trip that would
-         // briefly re-show stale axis positions on Pareto charts. (Bug #74260)
-         if(this.freshChartAreas?.completed) {
-            this.clearTipVersion(this._model);
-            Object.assign(this._model, this.freshChartAreas);
-            this.freshChartAreas = null;
-            // Keep chart hidden until tiles finish loading (onLoad fires). (Bug #74260)
-            this.chartLoading = true;
-            this.chartLoadingIcon = true;
-            return;
+         // the max mode size comes from the container, which measures as empty while
+         // its pane is hidden, so wait until it is shown (Bug #85522)
+         if(m.maxMode && this.isContainerHidden()) {
+            this.areasRequestPending = true;
          }
-
-         this.showChartLoading(true);
-         this.sendChartAreasEvent(event);
+         else {
+            this.requestChartAreas();
+         }
       }
    }
 
    get model(): VSChartModel {
       return this._model;
+   }
+
+   ngAfterViewChecked(): void {
+      if(this.maxModeOpenPending && !this.isContainerHidden()) {
+         this.maxModeOpenPending = false;
+
+         if(this.model.maxMode) {
+            this.openMaxMode();
+         }
+      }
+
+      if(this.areasRequestPending && !this.isContainerHidden()) {
+         this.areasRequestPending = false;
+         this.requestChartAreas();
+      }
+   }
+
+   private isContainerHidden(): boolean {
+      const element = this.container as HTMLElement;
+      return !!element && element.isConnected && element.getClientRects().length == 0;
+   }
+
+   private requestChartAreas(): void {
+      const event = new VSChartEvent(this._model, this._model.maxMode, this.container);
+
+      // If a SetChartAreasCommand already arrived in this same event-loop tick
+      // (i.e. from the server's proactive refresh paired with RefreshVSObjectCommand),
+      // apply it directly to avoid a redundant CHART_AREAS_URI round-trip that would
+      // briefly re-show stale axis positions on Pareto charts. (Bug #74260)
+      if(this.freshChartAreas?.completed) {
+         this.clearTipVersion(this._model);
+         Object.assign(this._model, this.freshChartAreas);
+         this.freshChartAreas = null;
+         // Keep chart hidden until tiles finish loading (onLoad fires). (Bug #74260)
+         this.chartLoading = true;
+         this.chartLoadingIcon = true;
+         return;
+      }
+
+      this.showChartLoading(true);
+      this.sendChartAreasEvent(event);
    }
 
    private sendChartAreasEvent(event: VSChartEvent): void {
@@ -1073,7 +1109,13 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    ngOnInit(): void {
       // this may be set in binding pane to start in max mode
       if(this.model.maxMode && !this.context.embed) {
-         this.openMaxMode();
+         // the max size can't be measured in a hidden pane (Bug #85522)
+         if(this.isContainerHidden()) {
+            this.maxModeOpenPending = true;
+         }
+         else {
+            this.openMaxMode();
+         }
       }
 
       if(this.viewerResizeService) {

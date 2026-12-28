@@ -125,7 +125,10 @@ async function setup() {
       fixture.detectChanges();
    };
 
-   return { mocks, refreshTable, loadTable, setActive };
+   const addTable = () => send(null, "AddVSObjectCommand", { name: "T1",
+      model: { absoluteName: "T1", objectType: "VSTable", objectFormat: {} } });
+
+   return { mocks, addTable, refreshTable, loadTable, setActive };
 }
 
 describe("VSPane data commands after a refresh (Bug #85522)", () => {
@@ -144,6 +147,15 @@ describe("VSPane data commands after a refresh (Bug #85522)", () => {
       const { refreshTable, loadTable, setActive } = await setup();
       setActive(false);
       refreshTable();
+      loadTable(1);
+
+      expect(loads).toEqual(["T1"]);
+   });
+
+   it("inactive pane: a table added by add receives the following LoadTableDataCommand", async () => {
+      const { addTable, loadTable, setActive } = await setup();
+      setActive(false);
+      addTable();
       loadTable(1);
 
       expect(loads).toEqual(["T1"]);

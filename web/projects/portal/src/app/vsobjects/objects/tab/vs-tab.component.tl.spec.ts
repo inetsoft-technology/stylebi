@@ -188,6 +188,26 @@ describe("VSTab - changeTab and scroll behavior", () => {
       expect(comp.rightScroll).toBe(true);
    });
 
+   it("should measure the scroll arrows once a tab updated while hidden is shown (Bug #85522)", () => {
+      const { comp, changeDetectionRef } = createComponent();
+      const host = comp.hostElement.nativeElement;
+      host.scrollWidth = 0;
+      host.offsetWidth = 0;
+
+      comp.ngOnChanges(null);
+      comp.ngAfterViewChecked();
+
+      expect(comp.rightScroll).toBe(false);
+      expect(changeDetectionRef.detectChanges).not.toHaveBeenCalled();
+
+      host.scrollWidth = 220;
+      host.offsetWidth = 100;
+      comp.ngAfterViewChecked();
+
+      expect(comp.rightScroll).toBe(true);
+      expect(changeDetectionRef.detectChanges).toHaveBeenCalledTimes(1);
+   });
+
    it("should report no change when scroll flags stay the same across calls", () => {
       const { comp } = createComponent();
       comp.hostElement.nativeElement.scrollLeft = 30;
