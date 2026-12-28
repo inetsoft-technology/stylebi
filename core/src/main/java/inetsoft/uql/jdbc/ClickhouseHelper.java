@@ -50,6 +50,19 @@ public class ClickhouseHelper extends SQLHelper {
    }
 
    /**
+    * ClickHouse compares strings case sensitively, both in LIKE and in = / IN / GROUP BY,
+    * and has no case-insensitive column collation. The MV uses this answer for its
+    * conditions and groups, so it must not fold case variants the database keeps apart
+    * (Bug #85420).
+    *
+    * @return TRUE, LIKE is case sensitive.
+    */
+   @Override
+   public Boolean getLikeCaseSensitivity() {
+      return Boolean.TRUE;
+   }
+
+   /**
     * ClickHouse decodes backslash escapes inside a '...' string literal, so a backslash in an
     * inlined value must be doubled (Bug #82304).
     */

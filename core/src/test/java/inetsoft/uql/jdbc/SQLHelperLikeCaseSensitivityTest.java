@@ -45,6 +45,8 @@ class SQLHelperLikeCaseSensitivityTest {
       assertEquals(Boolean.TRUE, new PostgreSQLHelper().getLikeCaseSensitivity());
       assertEquals(Boolean.TRUE, new DerbyHelper().getLikeCaseSensitivity());
       assertEquals(Boolean.TRUE, new H2Helper().getLikeCaseSensitivity());
+      // Bug #85420
+      assertEquals(Boolean.TRUE, new ClickhouseHelper().getLikeCaseSensitivity());
    }
 
    @Test
