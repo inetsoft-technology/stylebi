@@ -175,6 +175,34 @@ class BlobIndexedStorageUserRenameScopeTest {
    }
 
    @Test
+   void userRename_rewritesTheViewsheetsThatUseThePrivateAssetsOfTheUser() throws Exception {
+      String bound = seedViewsheet(
+         globalSheet("bound"), new Viewsheet(privateWorksheet("ws", "carol")));
+      String other = seedViewsheet(
+         globalSheet("otherBound"), new Viewsheet(privateWorksheet("ws", "dave")));
+      String otherBefore = state(other);
+
+      Viewsheet outer = sheet();
+      Viewsheet embedded = sheet();
+      embedded.getInfo().setName("Viewsheet1");
+      embedded.setEntry(privateSheet("inner", "carol"));
+      outer.addAssembly(embedded);
+      String outerKey = seedViewsheet(globalSheet("outer"), outer);
+      assertTrue(users(bound).contains("carol~;~" + ORG), users(bound).toString());
+      assertTrue(users(outerKey).contains("carol~;~" + ORG), users(outerKey).toString());
+
+      rename("carol", "carol2");
+
+      for(String key : List.of(bound, outerKey)) {
+         assertFalse(users(key).contains("carol~;~" + ORG), users(key).toString());
+         assertTrue(users(key).contains("carol2~;~" + ORG), users(key).toString());
+      }
+
+      assertEquals(otherBefore, state(other));
+      verify(dependencyHandler, never()).renameDependencies(any(), any());
+   }
+
+   @Test
    void userRename_movesTheOwnedViewsheetAndUpdatesItsDependencies() throws Exception {
       String key = seedViewsheet(privateSheet("mine", "carol"), sheet());
 
@@ -368,6 +396,23 @@ class BlobIndexedStorageUserRenameScopeTest {
 
    private static Viewsheet sheet() {
       return new Viewsheet();
+   }
+
+   private static AssetEntry privateWorksheet(String path, String user) {
+      return new AssetEntry(AssetRepository.USER_SCOPE, AssetEntry.Type.WORKSHEET, path,
+                            new IdentityID(user, ORG), ORG);
+   }
+
+   /** The owners of the assets referred to by a stored document. */
+   private List<String> users(String key) {
+      List<String> users = new ArrayList<>();
+      NodeList nodes = root(key).getElementsByTagName("user");
+
+      for(int i = 0; i < nodes.getLength(); i++) {
+         users.add(Tool.getValue((Element) nodes.item(i)));
+      }
+
+      return users;
    }
 
    private String seedViewsheet(AssetEntry entry, Viewsheet viewsheet) throws Exception {
