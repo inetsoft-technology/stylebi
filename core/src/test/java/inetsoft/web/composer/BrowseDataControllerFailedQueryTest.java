@@ -38,6 +38,8 @@ import inetsoft.util.credential.CredentialType;
 import inetsoft.web.composer.model.BrowseDataModel;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -70,6 +72,8 @@ import static org.mockito.Mockito.*;
 class BrowseDataControllerFailedQueryTest {
    private static final String CAUSE = "select secret from t (jdbc:hive2://db.invalid:10000)";
    private static volatile Mode mode;
+   // when set, only the query of this data source fails
+   private static volatile String failingSource;
    private static int seq;
 
    private enum Mode { ROWS, NO_ROWS, FAIL }
@@ -126,6 +130,7 @@ class BrowseDataControllerFailedQueryTest {
                                             inv.getArgument(3),
                                             (DataCacheVisitor) inv.getArgument(5)));
       mode = Mode.FAIL;
+      failingSource = null;
       Tool.clearUserMessage();
       // the data cache outlives a test and would answer with its result
       AssetDataCache.getCache().clear();
@@ -179,6 +184,46 @@ class BrowseDataControllerFailedQueryTest {
       assertThrows(BrowseQueryFailedException.class,
                    () -> browse(new AssetQuerySandbox(ws), "U1", true));
       assertNull(Tool.getUserMessage());
+   }
+
+   // a union keeps its third and later members outside its left and right tables
+   @ParameterizedTest
+   @ValueSource(ints = { 1, 2, 3, 4 })
+   void failedMemberOfUnionIsRefusedUntilItsSourceRecovers(int member) throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly[] members = new TableAssembly[4];
+      TableAssemblyOperator[] operators = new TableAssemblyOperator[3];
+
+      for(int i = 0; i < members.length; i++) {
+         members[i] = addTabularTable(ws, "T" + (i + 1), "c1");
+         // members defined alike would share one cached result
+         members[i].setMaxRows(100 + i);
+
+         if(i > 0) {
+            TableAssemblyOperator.Operator union = new TableAssemblyOperator.Operator();
+            union.setOperation(TableAssemblyOperator.UNION);
+            union.setLeftTable("T" + i);
+            union.setRightTable("T" + (i + 1));
+            operators[i - 1] = new TableAssemblyOperator();
+            operators[i - 1].addOperator(union);
+         }
+      }
+
+      ConcatenatedTableAssembly table =
+         new ConcatenatedTableAssembly(ws, "U1", members, operators);
+      ws.addAssembly(table);
+      ws.addAssembly(new MirrorTableAssembly(ws, "M1", table));
+      AssetQuerySandbox box = new AssetQuerySandbox(ws);
+      failingSource = "ds85001-" + (seq - members.length + member);
+
+      assertThrows(BrowseQueryFailedException.class, () -> browse(box, "U1", true));
+      assertThrows(BrowseQueryFailedException.class, () -> browse(box, "M1", true));
+      assertNull(Tool.getUserMessage());
+
+      mode = Mode.ROWS;
+
+      assertEquals(List.of("a", "b"), Arrays.asList(browse(box, "U1", true).values()));
+      assertEquals(List.of("a", "b"), Arrays.asList(browse(box, "M1", true).values()));
    }
 
    // unpivoting copies the rows into a new table, which must keep the failed-query mark
@@ -343,7 +388,20 @@ class BrowseDataControllerFailedQueryTest {
 
    private static Worksheet worksheet(boolean mirror, String... columns) {
       Worksheet ws = new Worksheet();
-      TabularTableAssembly table = new TabularTableAssembly(ws, "T1");
+      TabularTableAssembly table = addTabularTable(ws, "T1", columns);
+
+      if(mirror) {
+         ws.addAssembly(new MirrorTableAssembly(ws, "M1", table));
+      }
+
+      return ws;
+   }
+
+   // a tabular table with a data source of its own
+   private static TabularTableAssembly addTabularTable(Worksheet ws, String tableName,
+                                                       String... columns)
+   {
+      TabularTableAssembly table = new TabularTableAssembly(ws, tableName);
       TestQuery query = new TestQuery();
       TestDataSource ds = new TestDataSource();
       ds.setName("ds85001-" + (++seq));
@@ -361,19 +419,16 @@ class BrowseDataControllerFailedQueryTest {
       table.setColumnSelection(cols, false);
       table.setColumnSelection(cols.clone(), true);
       ws.addAssembly(table);
-
-      if(mirror) {
-         ws.addAssembly(new MirrorTableAssembly(ws, "M1", table));
-      }
-
-      return ws;
+      return table;
    }
 
    public static class TestRuntime extends TabularRuntime {
       @Override
       public XTableNode runQuery(TabularQuery query, VariableTable params) {
          try {
-            if(mode == Mode.FAIL) {
+            if(mode == Mode.FAIL && (failingSource == null ||
+               failingSource.equals(query.getDataSource().getFullName())))
+            {
                Tool.addUserMessage("Failed to execute query: " + CAUSE);
                throw new IOException(CAUSE);
             }
