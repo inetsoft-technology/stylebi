@@ -69,8 +69,8 @@ class ViewsheetSandboxExportViewFieldsTest {
 
    // a single value, such as a flag or the opened bookmark, is copied by assigning it
    private static final List<String> COPIED = List.of(
-      "binding", "cancelTs", "dKeyMap", "dmap", "execTS", "fgens", "fmap", "ifiltering",
-      "initScope", "isSafariOniOS", "lastOnInit", "limitInfos", "limitMessages", "mvDisabled",
+      "binding", "cancelTs", "dKeyMap", "dmap", "execTS", "exportSkippedScript", "fgens", "fmap",
+      "ifiltering", "initScope", "isSafariOniOS", "lastOnInit", "limitInfos", "limitMessages", "mvDisabled",
       "nolimit", "normalColumns", "oid", "onLoadExeced", "openedBookmark", "parametersApplied",
       "parametersAppliedAssemblies", "readTimes", "rid", "scheduleInfo", "scope",
       "scriptChangedFormSet", "selectionTS", "tmap", "touchTS", "vset");
@@ -78,7 +78,7 @@ class ViewsheetSandboxExportViewFieldsTest {
    private static final List<String> FRESH = List.of(
       "activeTempAssemblies", "bmap", "dataFreshness", "delayedVisibilityAssemblies", "disposed",
       "exportDepth", "exportFailedAssemblies", "exportFormat", "exportLoadFailure",
-      "exportScriptError", "exportSkippedScript", "exportSource", "flyoverCancelled",
+      "exportScriptError", "exportSource", "flyoverCancelled",
       "flyoverLocks", "flyoverRequests", "flyoverRunning", "graphLocks", "images", "metarep",
       "mvLock", "needRefresh", "outputNullToZero", "painters", "pairs", "qmgrs", "queryMgr",
       "refreshing", "root", "scopeLock", "vs");

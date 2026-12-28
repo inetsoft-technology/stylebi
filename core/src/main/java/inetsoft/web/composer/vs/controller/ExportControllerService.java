@@ -39,6 +39,7 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.AnnotationVSUtil;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.uql.viewsheet.internal.VizModernizeUtil;
 import inetsoft.util.*;
 import inetsoft.util.cachefs.BinaryTransfer;
 import inetsoft.web.service.BinaryTransferService;
@@ -83,7 +84,7 @@ public class ExportControllerService {
 
    /**
     * @param lightExport true to export dark content in light colors. A format that doesn't
-    *                    support it ignores it.
+    *                    support it ignores it. Always on for a print preview of dark content.
     */
    @ClusterWriteMethod
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
@@ -161,7 +162,8 @@ public class ExportControllerService {
 
          writeViewsheetExport(rvs, out, principal, format, previewPrintLayout, print, match,
                               expandSelections, current, bookmarks, onlyDataComponents,
-                              csvConfig, null, false, exportAllTabbedTables, lightExport);
+                              csvConfig, null, false, exportAllTabbedTables,
+                              isLightExport(lightExport, previewPrintLayout, vs));
          binaryTransferService.closeOutputStream(data, out);
 
          String fileName = VSExportService.getViewsheetFileName(rvs.getEntry());
@@ -185,6 +187,14 @@ public class ExportControllerService {
       }
    }
 
+
+   /**
+    * Whether to draw dark content in light colors: when the request asks for it, and always for the
+    * viewer's Print and the Composer's print layout preview, which are meant for paper (#85586).
+    */
+   static boolean isLightExport(boolean lightExport, boolean previewPrintLayout, Viewsheet vs) {
+      return lightExport || previewPrintLayout && VizModernizeUtil.hasDarkContent(vs);
+   }
 
    private void writeViewsheetExport(RuntimeViewsheet rvs, OutputStream out, Principal principal,
                                      int format, boolean previewPrintLayout, boolean print,
