@@ -55,12 +55,13 @@
   position: absolute;
 }
 
-.chart-plot-area-scroll-container, .mobile.chart-selected .chart-plot-area-scroll-container {
+.chart-plot-area-scroll-container {
   position: absolute;
   overflow: auto;
 }
 
-// mobile only touch scroll if selected, to avoid conflict with page scroll
+// a phone swipes the chart (ChartArea.swipeScroll), which shows its own position line; the
+// browser's scrolling would add a scrollbar over the data beside it
 .mobile .chart-plot-area-scroll-container {
   overflow: hidden;
 }

@@ -103,7 +103,10 @@ export function clearState(client: ViewsheetClientService, objects: VSObjectMode
       return;
    }
 
-   const chart = <VSChartModel> (objects || []).find(o => o.absoluteName === state.source);
+   // a chart inside an embedded viewsheet ("Viewsheet1.Chart1") is not in the viewer's own list,
+   // and the events only need its name
+   const chart = <VSChartModel> ((objects || []).find(o => o.absoluteName === state.source) ||
+      (state.source?.includes(".") ? {absoluteName: state.source} : null));
 
    if(!chart) {
       return;

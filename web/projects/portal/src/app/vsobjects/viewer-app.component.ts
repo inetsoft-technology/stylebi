@@ -1580,6 +1580,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.selectedPopComponent = this.popComponentService.getPopComponent() == name ? name : null;
       this.selectedDataTipView = this.dataTipService.dataTipName == name ? name : null;
 
+      // no event: an embedded viewsheet re-announcing its selection after a refresh, not a tap
+      if(this.mobileDevice && event) {
+         this.clearOtherPhoneSelections(name);
+      }
+
       if(this.isMobile() && !!this.selectedActions) {
          this.latestMobileMouseEvent = event;
          this.addMobileActionSubsciption();
@@ -1608,26 +1613,14 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          // on a selected cell, which causes the input is removed on click
          (<Element>event.target).parentElement != null && !(this.maxMode && this.mobileDevice))
       {
-         if(this.vsInfo != null && this.clickOnVS) {
+         // the phone toolbar's Close is not a press on the dashboard, so clickOnVS does not apply
+         if(this.vsInfo != null && (this.clickOnVS || mobileToolbarClose)) {
             for(let obj of this.vsInfo.vsObjects) {
-               if(obj != null && obj.objectType == "VSChart" &&
-                  (obj as VSChartModel).chartSelection != null)
-               {
+               if(obj != null) {
+                  this.clearChartSelection(obj);
 
-                  let chartModel = obj as VSChartModel;
-                  chartModel.selectedRegions = [];
-                  chartModel.titleSelected = null;
-                  chartModel.chartSelection.chartObject = null;
-                  chartModel.chartSelection.regions = [];
-
-                  if(chartModel.clearCanvasSubject) {
-                     chartModel.clearCanvasSubject.next(null);
-                  }
-
-                  if(chartModel.hasFlyovers && !!chartModel.lastFlyover) {
-                     chartModel.lastFlyover = null;
-                     const chartEvent = new VSChartFlyoverEvent(chartModel, "");
-                     this.viewsheetClient.sendEvent("/events/vschart/flyover", chartEvent);
+                  if(mobileToolbarClose) {
+                     this.clearTableSelection(obj);
                   }
                }
             }
@@ -1639,6 +1632,54 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
          this.selectedAssemblies = null;
          this.selectedActions = null;
+      }
+   }
+
+   private clearChartSelection(obj: VSObjectModel): void {
+      if(obj.objectType != "VSChart" || (obj as VSChartModel).chartSelection == null) {
+         return;
+      }
+
+      let chartModel = obj as VSChartModel;
+      chartModel.selectedRegions = [];
+      chartModel.titleSelected = null;
+      chartModel.chartSelection.chartObject = null;
+      chartModel.chartSelection.regions = [];
+
+      if(chartModel.clearCanvasSubject) {
+         chartModel.clearCanvasSubject.next(null);
+      }
+
+      if(chartModel.hasFlyovers && !!chartModel.lastFlyover) {
+         chartModel.lastFlyover = null;
+         const chartEvent = new VSChartFlyoverEvent(chartModel, "");
+         this.viewsheetClient.sendEvent("/events/vschart/flyover", chartEvent);
+      }
+   }
+
+   private clearTableSelection(obj: VSObjectModel): void {
+      if(["VSTable", "VSCrosstab", "VSCalcTable"].includes(obj.objectType)) {
+         const table = <any> obj;
+         table.selectedData = null;
+         table.selectedHeaders = null;
+         table.selectedRegions = [];
+         table.titleSelected = null;
+      }
+   }
+
+   /**
+    * On a phone, tapping another component ends what was selected elsewhere: there is little
+    * empty space to tap. A component whose selection filters others keeps it, or the tap to look
+    * at what it filtered would remove the filter.
+    */
+   private clearOtherPhoneSelections(name: string): void {
+      for(let obj of this.vsInfo.vsObjects) {
+         if(obj != null && obj.absoluteName !== name && !(<any> obj).hasFlyover &&
+            !(<any> obj).hasFlyovers)
+         {
+            this.clearChartSelection(obj);
+            this.clearTableSelection(obj);
+         }
       }
    }
 
@@ -4684,7 +4725,14 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
     * exclusion. Selection lists and parameters are left as they are.
     */
    clearAllStates(): void {
-      clearStates(this.viewsheetClient, this.vsInfo.vsObjects, this.activeStates);
+      this.clearStatesOf(this.activeStates);
+   }
+
+   clearStatesOf(states: ActiveStateModel[]): void {
+      // the selected component may be inside an embedded viewsheet, and not among vsObjects
+      const selected = this.selectedActions?.getModel?.();
+      clearStates(this.viewsheetClient,
+         selected ? [...this.vsInfo.vsObjects, selected] : this.vsInfo.vsObjects, states);
    }
 
    isEditVisible(): boolean {
@@ -5105,7 +5153,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          },
          {
             id: () => "mobile clear all",
-            label: () => "_#(js:Clear all)",
+            label: () => "_#(js:Clear filters)",
             icon: () => "filter-active-icon",
             visible: () => this.activeStates.length > 0,
             enabled: () => true,

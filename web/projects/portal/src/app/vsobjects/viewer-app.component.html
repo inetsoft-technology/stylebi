@@ -332,9 +332,12 @@
           <ng-container *ngFor="let action of group.actions">
             <button *ngIf="action.visible() && action.id() != 'mobile social sharing' && action.id() != 'mobile zoom'"
                     type="button" class="viewer-toolbar-btn bg-white1 icon-hover-bg"
+                    [class.viewer-mobile-clear-filters]="action.id() == 'mobile clear all'"
                     [disabled]="!action.enabled()" (click)="action.action()">
-              <i [class]="action.icon()" [class.icon-disabled] = "!action.enabled()" aria-hidden="true"></i>
-              <span class="visually-hidden" [innerHTML]="action.label()"></span>
+              <!-- no icon says "clear filters", so that one is its name alone -->
+              <i *ngIf="action.id() != 'mobile clear all'" [class]="action.icon()"
+                 [class.icon-disabled] = "!action.enabled()" aria-hidden="true"></i>
+              <span [class.visually-hidden]="action.id() != 'mobile clear all'" [innerHTML]="action.label()"></span>
             </button>
             <button *ngIf="action.visible() && action.id() == 'mobile social sharing'"
                     type="button" class="viewer-toolbar-btn bg-white1 icon-hover-bg"
@@ -399,6 +402,7 @@
     </ng-template>
     <viewer-mobile-toolbar *ngIf="mobileToolbarVisible && mobileDevice"
                            (closeMobileToolbar)="clearSelectedAssemblies(null, true)"
+                           (clearFilters)="clearStatesOf($event)"
                            [actions]="selectedActions">
     </viewer-mobile-toolbar>
     <div *ngIf="!mobileToolbarVisible" class="btn-group viewer-right-toolbar"

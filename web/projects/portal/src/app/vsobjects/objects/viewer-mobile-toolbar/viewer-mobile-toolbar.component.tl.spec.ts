@@ -26,8 +26,6 @@
  *                       the overlay permanently open or permanently closed. Also pins down
  *                       the fix for the unresponsive mobile sandwich menu: the options must
  *                       not pin a z-index, or the menu sits below the paging control
- *   Group 3 [Risk 1] — allowedActionsNum: defaultButtons increments by 1 when hasMenuAction
- *                       is true; arithmetic error shows too many or too few toolbar actions
  *   Group 4 [Risk 2] — disabled sandwich menu items (Bug #85042): aria-disabled, click does not
  *                       run the action, and the menu button still opens the menu afterwards
  *
@@ -177,85 +175,6 @@ describe("ViewerMobileToolbarComponent — showMobileSandwichDropdown", () => {
    });
 });
 
-// ---------------------------------------------------------------------------
-// Group 3: allowedActionsNum — defaultButtons calculation
-// ---------------------------------------------------------------------------
-
-describe("ViewerMobileToolbarComponent — allowedActionsNum", () => {
-
-   // 🔁 Regression-sensitive: defaultButtons is 1 (close button) with no menu action,
-   // 2 when hasMenuAction is true. The sandwich menu slot must be reserved or released
-   // correctly; wrong value hides toolbar actions or leaves gaps.
-   it("should reserve 1 slot (close button only) when hasMenuAction is false", async () => {
-      vi.stubGlobal("innerWidth", 460);
-      try {
-         const { comp } = await renderComp(makeActions([]));
-         // hasMenuAction is false (no visible menu actions)
-         // Math.floor(460 / 46) - 1 = 10 - 1 = 9
-         expect(comp.allowedActionsNum()).toBe(
-            Math.floor(460 / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) - 1
-         );
-      } finally {
-         vi.unstubAllGlobals();
-      }
-   });
-
-   it("should reserve 2 slots (close + sandwich) when hasMenuAction is true", async () => {
-      vi.stubGlobal("innerWidth", 460);
-      try {
-         const visibleGroup = new AssemblyActionGroup([{ id: () => "a", label: () => "a",
-         visible: () => true, enabled: () => true } as any]);
-         const { comp } = await renderComp(makeActions([visibleGroup]));
-         // hasMenuAction is true → defaultButtons = 2
-         // Math.floor(460 / 46) - 2 = 10 - 2 = 8
-         expect(comp.allowedActionsNum()).toBe(
-            Math.floor(460 / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) - 2
-         );
-      } finally {
-         vi.unstubAllGlobals();
-      }
-   });
-});
-
-describe("ViewerMobileToolbarComponent — allowedActionsNum row cap", () => {
-   function act(id: string): any {
-      return { id: () => id, visible: () => true, enabled: () => true, label: () => id,
-               icon: () => "x-icon", action: () => null };
-   }
-
-   function withActions(ids: string[]) {
-      return { ...makeActions(), toolbarActions: [new AssemblyActionGroup(ids.map(act))] };
-   }
-
-   it("should keep a short list entirely in the row", async () => {
-      vi.stubGlobal("innerWidth", 460);
-      try {
-         const { comp } = await renderComp(withActions(["chart brush", "chart zoom", "chart refresh"]));
-         expect(comp.allowedActionsNum()).toBe(
-            Math.floor(460 / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) - 1);
-      } finally {
-         vi.unstubAllGlobals();
-      }
-   });
-
-   it("should keep only enlarge, clear brush and clear zoom in the row of a long list", async () => {
-      vi.stubGlobal("innerWidth", 460);
-      try {
-         const { comp } = await renderComp(withActions(["chart drill-down", "chart drill-up",
-            "chart brush", "chart zoom", "chart open-max-mode", "chart clear-brush"]));
-         // two primary actions + the "..." button
-         expect(comp.allowedActionsNum()).toBe(3);
-         const showing = comp.showingActions.reduce((l, g) => l.concat(g.actions), []);
-         expect(showing.map(a => a.id())).toEqual(["chart open-max-mode", "chart clear-brush"]);
-         const more = comp.moreActions.reduce((l, g) => l.concat(g.actions), []);
-         expect(more.map(a => a.id())).toEqual(["chart drill-down", "chart drill-up",
-            "chart brush", "chart zoom"]);
-      } finally {
-         vi.unstubAllGlobals();
-      }
-   });
-});
-
 describe("ViewerMobileToolbarComponent — one menu", () => {
    function act(id: string, visible: boolean = true): any {
       return { id: () => id, visible: () => visible, enabled: () => true, label: () => id,
@@ -385,24 +304,41 @@ describe("ViewerMobileToolbarComponent — disabled sandwich menu items", () => 
       expect(menuItems()).toHaveLength(1);
    });
 
-   // a real tap is mousedown then click, and the dropdown closes itself on the mousedown
-   const tap = async (click: (e: HTMLElement) => Promise<void>, element: HTMLElement) => {
-      element.dispatchEvent(new MouseEvent("mousedown", {bubbles: true}));
-      await click(element);
-   };
+   // a phone's tap: the contextmenu kind of dropdown closes on touchstart, then the click goes to
+   // whatever is on top, which must be the layer and not the page or the button under it
+   const layer = () => document.body.querySelector<HTMLElement>(".viewer-mobile-menu-backdrop");
 
-   it("opens on the first tap after a tap outside closed it", async () => {
-      const { click, menuButton } = await renderMenu(true);
-      await tap(click, document.body);
+   it("takes the tap that closes the menu, so nothing under it gets it", async () => {
+      const { click } = await renderMenu(true);
+      const page = vi.fn();
+      document.body.addEventListener("click", page);
+      const cover = layer();
+      expect(cover).not.toBeNull();
+
+      cover.dispatchEvent(new Event("touchstart", {bubbles: true}));
+      await click(cover);
+      document.body.removeEventListener("click", page);
+
       expect(menuItems()).toHaveLength(0);
-      await tap(click, menuButton);
-      expect(menuItems()).toHaveLength(1);
+      expect(page).not.toHaveBeenCalled();
+      expect(layer()).toBeNull();
    });
 
-   it("closes on a second tap on the button", async () => {
+   it("opens again after being closed that way", async () => {
       const { click, menuButton } = await renderMenu(true);
-      await tap(click, menuButton);
-      expect(menuItems()).toHaveLength(0);
+      layer().dispatchEvent(new Event("touchstart", {bubbles: true}));
+      await click(layer());
+      await click(menuButton);
+
+      expect(menuItems()).toHaveLength(1);
+      await click(layer());
+   });
+
+   it("leaves no layer behind after an item is chosen", async () => {
+      const { click } = await renderMenu(true);
+      await click(menuItems()[0]);
+
+      expect(layer()).toBeNull();
    });
 });
 
@@ -492,5 +428,121 @@ describe("ViewerMobileToolbarComponent — close button while enlarged", () => {
       expect(await row(true)).toContain("chart multi-select");
       TestBed.resetTestingModule();
       expect(await row(false)).not.toContain("chart multi-select");
+   });
+});
+
+describe("ViewerMobileToolbarComponent — clear filters", () => {
+   const state = {kind: "drill", text: "Category = Seating", scope: "dashboard"};
+   const render = async (maxMode: boolean, activeStates: any[]) => {
+      const actions: any = makeActions();
+      actions.getModel = () => ({maxMode, vizModern: true, activeStates});
+      const { comp, fixture } = await renderComp(actions);
+      const button = fixture.nativeElement.querySelector(".clear-filters-button");
+
+      return { comp, button };
+   };
+
+   it("offers a named button that clears the component's states", async () => {
+      const { comp, button } = await render(true, [state]);
+      const cleared = vi.fn();
+      comp.clearFilters.subscribe(cleared);
+
+      expect(button.textContent).toContain("Clear filters");
+      button.click();
+
+      expect(cleared).toHaveBeenCalledWith([state]);
+   });
+
+   it("offers it in the dashboard view too, not only enlarged", async () => {
+      const { button } = await render(false, [state]);
+
+      expect(button).not.toBeNull();
+   });
+
+   it("has no such button when there is nothing to clear", async () => {
+      const { button } = await render(true, []);
+
+      expect(button).toBeNull();
+   });
+});
+
+describe("ViewerMobileToolbarComponent — icon alone only where it is widely read", () => {
+   const render = async (ids: string[], model: any = {}) => {
+      const actions: any = makeActions();
+      actions.getModel = () => model;
+      actions.toolbarActions = [new AssemblyActionGroup(ids.map(id => ({
+         id: () => id, label: () => "L:" + id, icon: () => "icon",
+         visible: () => true, enabled: () => true, action: () => {}
+      })))];
+      const { comp, fixture } = await renderComp(actions);
+      const el: HTMLElement = fixture.nativeElement;
+      const texts = Array.from(el.querySelectorAll(".button-text")).map(e => e.textContent);
+      const ids_ = (groups: AssemblyActionGroup[]) => groups.reduce(
+         (list, g) => list.concat(g.actions.map(a => a.id())), [] as string[]);
+
+      return { row: ids_(comp.showingActions), menu: ids_(comp.moreActions), texts, el };
+   };
+
+   it("keeps known icons on the row, names what a state needs, and lists the rest", async () => {
+      const { row, menu, texts } = await render(["table show-details", "table open-max-mode",
+         "table export", "table multi-select", "table selection-apply", "chart show-data",
+         "selection-list sort", "selection-list unselect"]);
+
+      expect(row.slice(0, 2)).toEqual(["table open-max-mode", "table export"]);
+      expect(row).toContain("table show-details");
+      expect(menu).toEqual(["table multi-select", "chart show-data", "selection-list sort"]);
+      expect(texts).toEqual(["L:table show-details", "L:table selection-apply",
+         "L:selection-list unselect"]);
+   });
+
+   it("says Done selecting while multi-select is on", async () => {
+      const { row, texts } = await render(["table multi-select"], {multiSelect: true});
+
+      expect(row).toEqual(["table multi-select"]);
+      expect(texts[0]).toContain("Done selecting");
+   });
+
+   it("keeps a Close button when every action is in the menu", async () => {
+      const { row, el } = await render(["selection-list sort"]);
+
+      expect(row).toEqual([]);
+      expect(el.querySelector("button[aria-label=Close]")).not.toBeNull();
+   });
+});
+
+describe("ViewerMobileToolbarComponent — a row that does not fit", () => {
+   let width: PropertyDescriptor;
+
+   beforeEach(() => width = Object.getOwnPropertyDescriptor(window, "innerWidth"));
+
+   afterEach(() => {
+      if(width) {
+         Object.defineProperty(window, "innerWidth", width);
+      }
+      else {
+         delete (window as any).innerWidth;
+      }
+   });
+
+   it("puts what does not fit in the menu, and keeps the way out of the enlarged view", async () => {
+      Object.defineProperty(window, "innerWidth", {configurable: true, value: 360});
+      const actions: any = makeActions();
+      actions.getModel = () => ({multiSelect: true, vizModern: true,
+         activeStates: [{kind: "drill", text: "x", scope: "dashboard"}]});
+      actions.toolbarActions = [new AssemblyActionGroup(["table close-max-mode",
+         "table show-details", "table multi-select", "table selection-apply"].map(id => ({
+            id: () => id, label: () => "Show Details", icon: () => "icon",
+            visible: () => true, enabled: () => true, action: () => {}
+         })))];
+      const { comp } = await renderComp(actions);
+      const ids = (groups: AssemblyActionGroup[]) => groups.reduce(
+         (list, g) => list.concat(g.actions.map(a => a.id())), [] as string[]);
+      const row = ids(comp.showingActions);
+      const menu = ids(comp.moreActions);
+
+      expect(row[0]).toBe("table close-max-mode");
+      expect(menu.length).toBeGreaterThan(0);
+      expect(row.concat(menu).sort()).toEqual(["table close-max-mode", "table multi-select",
+         "table selection-apply", "table show-details"]);
    });
 });

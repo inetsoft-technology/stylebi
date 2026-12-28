@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
-   Component, EventEmitter, Input, Output, ElementRef, ViewChild,
+   Component, EventEmitter, Input, Output, ElementRef, ViewChild, OnDestroy,
 } from "@angular/core";
 import { AbstractVSActions } from "../../action/abstract-vs-actions";
 import { FixedDropdownService } from "../../../widget/fixed-dropdown/fixed-dropdown.service";
@@ -25,6 +25,7 @@ import { DropdownRef } from "../../../widget/fixed-dropdown/fixed-dropdown-ref";
 import { AssemblyAction } from "../../../common/action/assembly-action";
 import { AssemblyActionGroup } from "../../../common/action/assembly-action-group";
 import { ToolbarActionsHandler } from "../../toolbar-actions-handler";
+import { ActiveStateModel, distinctStates } from "../../interaction-states";
 
 
 @Component({
@@ -32,24 +33,31 @@ import { ToolbarActionsHandler } from "../../toolbar-actions-handler";
     templateUrl: "viewer-mobile-toolbar.component.html",
     styleUrls: ["viewer-mobile-toolbar.component.scss"]
 })
-export class ViewerMobileToolbarComponent {
-   /** Up to this many visible actions all stay in the row. */
-   private static readonly ROW_LIMIT = 4;
-   private static readonly PRIMARY =
-      /(^| )(open-max-mode|close-max-mode|export|clear-brush|clear-zoom)$/;
+export class ViewerMobileToolbarComponent implements OnDestroy {
+   // An icon stands alone only where it is widely read the same way. Anything else is named: on
+   // the row while it matters to the state on screen, and otherwise in the "..." menu.
+   private static readonly ICON_ONLY =
+      /(^| )(open-max-mode|close-max-mode|export|search|refresh)$/;
+   /** Named on the row, while the component offers them. */
+   private static readonly NAMED_IN_ROW =
+      /[ -](show-details|apply|reset|clear|unselect|unselect-all|clear-brush|clear-zoom)$/;
    /**
     * These lead the row in this order, so what a selection adds comes after them and never moves
     * them.
     */
    private static readonly LEADING = [/(^| )(open|close)-max-mode$/, /(^| )export$/];
    private static readonly EXIT_MAX_MODE = /close-max-mode$/;
+   private static readonly ICON_WIDTH = 46;
 
    _actions: AbstractVSActions<any>;
    @Output() closeMobileToolbar: EventEmitter<any> = new EventEmitter<any>();
+   /** The states to clear, of the selected component. */
+   @Output() clearFilters: EventEmitter<ActiveStateModel[]> =
+      new EventEmitter<ActiveStateModel[]>();
    @ViewChild("mobileSandwichButton") mobileSandwichElement: ElementRef;
    @ViewChild("closeButton") closeButtonElement: ElementRef;
-   /** The menu was open when the button was pressed; see onMenuButtonDown(). */
-   private menuWasOpen: boolean = false;
+   /** Takes the tap that closes the menu; see coverPage(). */
+   private backdrop: HTMLElement = null;
    mobileSandwichRef: DropdownRef;
    hasToolbarActions: boolean;
    showing: AssemblyActionGroup[] = [];
@@ -75,6 +83,15 @@ export class ViewerMobileToolbarComponent {
    }
 
    /**
+    * The drill filter, brush and zoom on the selected component. The dashboard toolbar, which
+    * clears them otherwise, is not on screen while this one is.
+    */
+   get componentStates(): ActiveStateModel[] {
+      const model: any = this.actions?.getModel?.();
+      return model?.vizModern ? distinctStates([model]) : [];
+   }
+
+   /**
     * The close button only clears the selection. Over an enlarged component that would leave it
     * enlarged under the dashboard's toolbar, so the shrink button is the one way out.
     */
@@ -87,24 +104,63 @@ export class ViewerMobileToolbarComponent {
          a => ViewerMobileToolbarComponent.EXIT_MAX_MODE.test(a.id()) && a.visible()));
    }
 
-   /**
-    * The dropdown closes itself on the document's mousedown, before the button's click, so what
-    * the click should do is read here, ahead of that.
-    */
-   onMenuButtonDown(): void {
-      this.menuWasOpen = this.menuOpen;
-   }
-
    /** Asks the dropdown, which also closes on its own, instead of remembering what was done. */
    private get menuOpen(): boolean {
       return !!this.mobileSandwichRef && !this.mobileSandwichRef.closed;
    }
 
-   showMobileSandwichDropdown(component: any): void {
-      const wasOpen = this.menuWasOpen || this.menuOpen;
-      this.menuWasOpen = false;
+   /**
+    * The dropdown closes as soon as a finger lands outside it, and the same tap would then go on
+    * to whatever is there, selecting or deselecting. A see-through layer under the menu takes the
+    * tap instead. It goes away with the tap's click, or with the menu when it closes otherwise.
+    */
+   private coverPage(): void {
+      this.uncoverPage();
+      const layer = document.createElement("div");
+      layer.className = "viewer-mobile-menu-backdrop";
+      // just under .fixed-dropdown
+      layer.style.cssText = "position:fixed;inset:0;z-index:999899;touch-action:none";
+      let touched = false;
+      const uncover = () => layer.remove();
+      layer.addEventListener("touchstart", () => touched = true, {passive: true});
+      layer.addEventListener("mousedown", () => touched = true);
+      layer.addEventListener("click", event => {
+         event.stopPropagation();
+         uncover();
+      });
+      // a drag or a long press ends without a click
+      layer.addEventListener("touchcancel", uncover);
+      layer.addEventListener("touchend", () => setTimeout(uncover, 400));
+      // where the menu itself goes: in full screen, nothing outside that element is hit
+      (this.dropdownService.container || document.body).appendChild(layer);
+      this.backdrop = layer;
+      this.mobileSandwichRef.dropdownInstance?.onClose.subscribe(() => {
+         if(!touched) {
+            uncover();
+         }
+      });
+   }
 
-      if(!wasOpen) {
+   closeMenu(): void {
+      this.mobileSandwichRef.close();
+      this.uncoverPage();
+   }
+
+   private uncoverPage(): void {
+      this.backdrop?.remove();
+      this.backdrop = null;
+   }
+
+   ngOnDestroy(): void {
+      if(this.menuOpen) {
+         this.mobileSandwichRef.close();
+      }
+
+      this.uncoverPage();
+   }
+
+   showMobileSandwichDropdown(component: any): void {
+      if(!this.menuOpen) {
          const bounds = this.mobileSandwichElement.nativeElement.getBoundingClientRect();
          let options: DropdownOptions = {
             position: {
@@ -121,9 +177,10 @@ export class ViewerMobileToolbarComponent {
             // hit-tested to the control instead and were silently swallowed.
          } as DropdownOptions;
          this.mobileSandwichRef = this.dropdownService.open(component, options);
+         this.coverPage();
       }
       else {
-         this.mobileSandwichRef.close();
+         this.closeMenu();
       }
    }
 
@@ -132,71 +189,76 @@ export class ViewerMobileToolbarComponent {
       return rank < 0 ? ViewerMobileToolbarComponent.LEADING.length : rank;
    }
 
-   allowedActionsNum(): number {
-      let defaultButtons = 1;
+   /** The visible toolbar actions, the leading ones first. */
+   private visibleActions(): AssemblyAction[] {
+      return ToolbarActionsHandler.getVisibleToolbarActions(this.actions?.toolbarActions)
+         .reduce((list, group) => list.concat(group.actions), [] as AssemblyAction[])
+         .sort((a, b) => this.rowRank(a) - this.rowRank(b));
+   }
 
-      if(this.hasMenuAction) {
-         defaultButtons++;
+   private inRow(action: AssemblyAction): boolean {
+      // Clear filters stands for these two while it is shown
+      if(/ clear-(brush|zoom)$/.test(action.id())) {
+         return this.componentStates.length === 0;
       }
 
-      const byWidth = Math.floor(window.innerWidth / ToolbarActionsHandler.MOBILE_BUTTON_WIDTH) -
-         defaultButtons;
-      const groups = this.rowActions();
+      return ViewerMobileToolbarComponent.ICON_ONLY.test(action.id()) ||
+         ViewerMobileToolbarComponent.NAMED_IN_ROW.test(action.id()) ||
+         this.isMultiSelecting(action);
+   }
 
-      if(groups[0].actions.filter(a => a.visible()).length <=
-         ViewerMobileToolbarComponent.ROW_LIMIT)
-      {
-         return byWidth;
-      }
+   private isMultiSelecting(action: AssemblyAction): boolean {
+      return action.id().endsWith(" multi-select") &&
+         !!this.actions?.getModel?.()?.["multiSelect"];
+   }
 
-      const primary = groups[0].actions.filter(a => a.visible() &&
-         this.isPrimary(a)).length;
-
-      // one more slot is the "..." button itself
-      return Math.min(byWidth, primary + 1);
+   /** A button's width, near enough to decide what fits; a CJK character is about twice as wide. */
+   private buttonWidth(text: string): number {
+      return !text ? ViewerMobileToolbarComponent.ICON_WIDTH :
+         Array.from(text).reduce((w, ch) => w + (ch.charCodeAt(0) > 0x2e80 ? 13 : 7), 18);
    }
 
    /**
-    * The row's actions as one group, the leading ones first. A few all stay in the row. Of a long
-    * list only the primary ones do, while they apply, and the rest go in the "..." text menu: no
-    * icon has to be recognised to be found.
+    * The actions that are on the row. It cannot scroll and grows off the left edge, so what does
+    * not fit beside Clear filters, "..." and Close goes to the menu, where it is named anyway.
     */
-   private rowActions(): AssemblyActionGroup[] {
-      const visible = ToolbarActionsHandler.getVisibleToolbarActions(this.actions?.toolbarActions)
-         .reduce((list, group) => list.concat(group.actions), [] as AssemblyAction[])
-         .sort((a, b) => this.rowRank(a) - this.rowRank(b));
+   private rowContents(): AssemblyAction[] {
+      let room = window.innerWidth - 8 - 2 * ViewerMobileToolbarComponent.ICON_WIDTH -
+         (this.componentStates.length ? this.buttonWidth("_#(js:Clear filters)") : 0);
 
-      if(visible.length <= ViewerMobileToolbarComponent.ROW_LIMIT) {
-         return [new AssemblyActionGroup(visible)];
-      }
+      return this.visibleActions().filter(a => this.inRow(a)).filter(a => {
+         const width = this.buttonWidth(this.buttonText(a));
+         const fits = width <= room || /close-max-mode$/.test(a.id());
+         room -= fits ? width : 0;
 
-      const primary = visible.filter(a => this.isPrimary(a));
-      const rest = visible.filter(a => !this.isPrimary(a));
-
-      return [new AssemblyActionGroup(primary.concat(rest))];
+         return fits;
+      });
    }
 
-   /** Whether an action keeps its place in the row when the others go to the "..." menu. */
-   private isPrimary(action: AssemblyAction): boolean {
-      // the multi-select toggle stays while the mode is on, so the mode is not hidden in the menu
-      return ViewerMobileToolbarComponent.PRIMARY.test(action.id()) ||
-         action.id().endsWith(" multi-select") && !!this.actions?.getModel?.()?.["multiSelect"];
+   /** The name beside or instead of the icon, or null for a button that is its icon alone. */
+   buttonText(action: AssemblyAction): string {
+      if(ViewerMobileToolbarComponent.ICON_ONLY.test(action.id())) {
+         return null;
+      }
+
+      return this.isMultiSelecting(action) ? "_#(js:Done selecting)" : action.label();
    }
 
    get showingActions(): AssemblyActionGroup[] {
-      const actions = ToolbarActionsHandler.getShowingActions(this.rowActions(),
-         this.allowedActionsNum());
-      ToolbarActionsHandler.copyActions(actions, this.showing);
-      this.hasToolbarActions = actions.some(group =>
-         group.actions.filter(action => action.visible()).length > 0);
+      const visible = this.visibleActions();
+      this.hasToolbarActions = visible.length > 0;
+      ToolbarActionsHandler.copyActions(
+         [new AssemblyActionGroup(this.rowContents())], this.showing);
 
       return this.showing;
    }
 
    get moreActions(): AssemblyActionGroup[] {
-      const actions = ToolbarActionsHandler.getMoreActions(this.rowActions(),
-         this.allowedActionsNum());
-      ToolbarActionsHandler.copyActions(actions, this.more);
+      // a clear-brush or clear-zoom that Clear filters stands for is in neither place
+      const row = new Set(this.rowContents().map(a => a.id()));
+      const rest = this.visibleActions().filter(
+         a => !row.has(a.id()) && (this.inRow(a) || !/ clear-(brush|zoom)$/.test(a.id())));
+      ToolbarActionsHandler.copyActions([new AssemblyActionGroup(rest)], this.more);
 
       return this.more;
    }

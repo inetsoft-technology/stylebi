@@ -99,3 +99,22 @@
     font-size: 24px;
   }
 }
+
+// the group holding a named button keeps its width, or the name is drawn over the next button
+.mobile-toolbar .btn-group {
+  flex-shrink: 0;
+}
+
+// A button that is named rather than an icon takes the width of its name. !important: the phone
+// toolbar sizes every button from the global stylesheet.
+.mobile-toolbar .toolbar-button.text-button {
+  // the global rule fixes every button's flex basis at an icon's width, which wins over width
+  flex: 0 0 auto !important;
+  width: auto !important;
+  padding: 0 8px;
+
+  .button-text {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+}

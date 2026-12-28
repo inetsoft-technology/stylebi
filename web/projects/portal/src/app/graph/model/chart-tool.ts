@@ -764,7 +764,9 @@ export namespace ChartTool {
    }
 
    // stroke width of a drawn selection
-   const SELECTION_LINE_WIDTH = 2;
+   // heavier on a phone, where a dashboard is drawn small and the outline is all that shows a
+   // selection once the tap's hover is gone
+   const SELECTION_LINE_WIDTH = GuiTool.isMobileDevice() ? 4 : 2;
 
    // extra width of the halo drawn under a modern data selection, so the outline reads against any
    // series colour: the halo edge shows 1.5px either side of the 2px outline
