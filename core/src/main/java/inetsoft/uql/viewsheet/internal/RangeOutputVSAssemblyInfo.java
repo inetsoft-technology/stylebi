@@ -32,6 +32,7 @@ import java.awt.*;
 import java.io.PrintWriter;
 import java.text.DecimalFormat;
 import java.text.Format;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -661,11 +662,16 @@ public class RangeOutputVSAssemblyInfo extends OutputVSAssemblyInfo {
             }
 
             if(rangeValues != null) {
-               info.rangeValues = (DynamicValue[]) rangeValues.clone();
+               // renaming a component changes the elements in place
+               info.rangeValues = Arrays.stream(rangeValues)
+                  .map(value -> value == null ? null : value.clone())
+                  .toArray(DynamicValue[]::new);
             }
 
             if(rangeColorsValue != null) {
-               info.rangeColorsValue = rangeColorsValue.clone();
+               info.rangeColorsValue = Arrays.stream(rangeColorsValue)
+                  .map(value -> value == null ? null : (DynamicValue2) value.clone())
+                  .toArray(DynamicValue2[]::new);
             }
          }
 

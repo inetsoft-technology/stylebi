@@ -30,9 +30,11 @@ import inetsoft.uql.*;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.ExpressionValue;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
@@ -50,9 +52,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Color;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.security.Principal;
+import java.util.*;
 import java.util.List;
-import java.util.Optional;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -141,6 +147,209 @@ class AssemblyRenameReferenceTest {
       }
    }
 
+   /**
+    * Renaming the copy's references changes objects in place, so none of them may be shared with
+    * the pasted-from component. Every dynamic value of each type of component is made to refer
+    * to the component itself, and the original must not mention the copy after the paste.
+    */
+   @ParameterizedTest
+   @ValueSource(classes = {
+      TextVSAssembly.class, ImageVSAssembly.class, SubmitVSAssembly.class,
+      LineVSAssembly.class, OvalVSAssembly.class, RectangleVSAssembly.class,
+      GaugeVSAssembly.class, ThermometerVSAssembly.class, CylinderVSAssembly.class,
+      SlidingScaleVSAssembly.class, SliderVSAssembly.class, SpinnerVSAssembly.class,
+      CheckBoxVSAssembly.class, RadioButtonVSAssembly.class, ComboBoxVSAssembly.class,
+      TextInputVSAssembly.class, TableVSAssembly.class, CrosstabVSAssembly.class,
+      ChartVSAssembly.class, CalcTableVSAssembly.class, SelectionListVSAssembly.class,
+      SelectionTreeVSAssembly.class, TimeSliderVSAssembly.class, CalendarVSAssembly.class,
+      CurrentSelectionVSAssembly.class, TabVSAssembly.class, GroupContainerVSAssembly.class
+   })
+   void pasteSharesNothingItRenamesWithTheOriginal(Class<? extends VSAssembly> type)
+      throws Exception
+   {
+      Viewsheet vs = new Viewsheet();
+      String name = "Self1";
+      VSAssembly original = type.getConstructor(Viewsheet.class, String.class)
+         .newInstance(vs, name);
+      vs.addAssembly(original);
+      populate(original, name);
+      List<DynamicValue> values = reachable(original.getVSAssemblyInfo(), DynamicValue.class);
+      values.forEach(value -> value.setDValue("=" + name + ".value"));
+
+      assertCopyRenamesNothingOfTheOriginal(vs, original);
+   }
+
+   /**
+    * The chart types that have binding fields of their own.
+    */
+   @ParameterizedTest
+   @ValueSource(classes = {
+      CandleVSChartInfo.class, GanttVSChartInfo.class, RelationVSChartInfo.class,
+      VSMapInfo.class
+   })
+   void pasteSharesNoChartFieldWithTheOriginal(Class<? extends VSChartInfo> type)
+      throws Exception
+   {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly original = new ChartVSAssembly(vs, "Self1");
+      vs.addAssembly(original);
+      VSChartInfo cinfo = type.getConstructor().newInstance();
+
+      if(cinfo instanceof CandleVSChartInfo candle) {
+         candle.setCloseField(new VSChartAggregateRef());
+         candle.setOpenField(new VSChartAggregateRef());
+         candle.setHighField(new VSChartAggregateRef());
+         candle.setLowField(new VSChartAggregateRef());
+      }
+      else if(cinfo instanceof GanttVSChartInfo gantt) {
+         gantt.setStartField(new VSChartAggregateRef());
+         gantt.setEndField(new VSChartAggregateRef());
+         gantt.setMilestoneField(new VSChartAggregateRef());
+      }
+      else if(cinfo instanceof RelationVSChartInfo relation) {
+         relation.setSourceField(new VSChartDimensionRef());
+         relation.setTargetField(new VSChartDimensionRef());
+      }
+      else if(cinfo instanceof VSMapInfo map) {
+         VSChartGeoRef geo = new VSChartGeoRef();
+         map.addGeoField(geo);
+         map.getGeoColumns().addAttribute((VSChartGeoRef) geo.clone());
+      }
+
+      ((ChartVSAssemblyInfo) original.getVSAssemblyInfo()).setVSChartInfo(cinfo);
+      reachable(original.getVSAssemblyInfo(), DynamicValue.class)
+         .forEach(value -> value.setDValue("=Self1.value"));
+
+      assertCopyRenamesNothingOfTheOriginal(vs, original);
+   }
+
+   private void assertCopyRenamesNothingOfTheOriginal(Viewsheet vs, VSAssembly original)
+      throws Exception
+   {
+      String name = original.getName();
+      paste(vs, original);
+
+      VSAssembly copy = Arrays.stream(vs.getAssemblies())
+         .filter(a -> !a.getName().equals(name))
+         .map(VSAssembly.class::cast)
+         .findFirst()
+         .orElseThrow();
+      String copyName = copy.getName();
+      List<String> leaked = reachable(original.getVSAssemblyInfo(), String.class).stream()
+         .filter(text -> text.contains(copyName))
+         .toList();
+      assertEquals(List.of(), leaked);
+      assertTrue(reachable(copy.getVSAssemblyInfo(), String.class)
+                    .contains("=" + copyName + ".value"));
+   }
+
+   /**
+    * Add the parts of a component that are empty when it is created.
+    */
+   private static void populate(VSAssembly assembly, String name) {
+      VSAssemblyInfo info = assembly.getVSAssemblyInfo();
+      info.getFormatInfo().getFormat(VSAssemblyInfo.OBJECTPATH, false);
+
+      if(info instanceof OutputVSAssemblyInfo output) {
+         output.setScalarBindingInfo(new ScalarBindingInfo());
+         output.setHighlightGroup(highlights(name));
+         output.setPreConditionList(conditions(name));
+      }
+
+      if(info instanceof RangeOutputVSAssemblyInfo range) {
+         range.setRangeValues(new Object[] { "1", "2" });
+         range.setRangeColorsValue(new Color[] { Color.RED, Color.BLUE });
+      }
+
+      if(info instanceof TableDataVSAssemblyInfo table) {
+         TableHighlightAttr attr = new TableHighlightAttr();
+         attr.setHighlight(new TableDataPath(-1, TableDataPath.DETAIL), highlights(name));
+         table.setHighlightAttr(attr);
+         table.setPreConditionList(conditions(name));
+         table.setFlyoverViewsValue(new String[] { name });
+      }
+
+      if(assembly instanceof CrosstabVSAssembly crosstab) {
+         VSCrosstabInfo cinfo = new VSCrosstabInfo();
+         cinfo.setDesignRowHeaders(new DataRef[] { new VSDimensionRef() });
+         cinfo.setDesignColHeaders(new DataRef[] { new VSDimensionRef() });
+         cinfo.setDesignAggregates(new DataRef[] { new VSAggregateRef() });
+         crosstab.setVSCrosstabInfo(cinfo);
+      }
+
+      if(info instanceof ChartVSAssemblyInfo chart) {
+         VSChartInfo cinfo = chart.getVSChartInfo();
+         VSChartDimensionRef dimension = new VSChartDimensionRef();
+         VSChartAggregateRef aggregate = new VSChartAggregateRef();
+         VSAestheticRef color = new VSAestheticRef();
+         color.setDataRef(new VSChartAggregateRef());
+         cinfo.addXField(dimension);
+         cinfo.addYField(aggregate);
+         cinfo.addGroupField(new VSChartDimensionRef());
+         cinfo.setColorField(color);
+         cinfo.setPathField(new VSChartDimensionRef());
+         cinfo.setHighlightGroup(highlights(name));
+         chart.setPreConditionList(conditions(name));
+         chart.setFlyoverViewsValue(new String[] { name });
+      }
+   }
+
+   /**
+    * Get the objects of a type that are reachable from the fields of a component's info.
+    */
+   private static <T> List<T> reachable(Object root, Class<T> type) throws Exception {
+      List<T> result = new ArrayList<>();
+      Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+      Deque<Object> queue = new ArrayDeque<>();
+      queue.add(root);
+
+      while(!queue.isEmpty()) {
+         Object obj = queue.remove();
+
+         if(!visited.add(obj)) {
+            continue;
+         }
+
+         if(type.isInstance(obj)) {
+            result.add(type.cast(obj));
+         }
+
+         List<Object> children = new ArrayList<>();
+
+         if(obj instanceof Object[] array) {
+            children.addAll(Arrays.asList(array));
+         }
+         else if(obj instanceof Collection<?> collection) {
+            children.addAll(collection);
+         }
+         else if(obj instanceof Map<?, ?> map) {
+            children.addAll(map.keySet());
+            children.addAll(map.values());
+         }
+         else if(obj.getClass().getName().startsWith("inetsoft.")) {
+            for(Class<?> c = obj.getClass(); c != null; c = c.getSuperclass()) {
+               for(Field field : c.getDeclaredFields()) {
+                  if(!Modifier.isStatic(field.getModifiers()) && !field.getType().isPrimitive() &&
+                     c.getName().startsWith("inetsoft."))
+                  {
+                     field.setAccessible(true);
+                     children.add(field.get(obj));
+                  }
+               }
+            }
+         }
+
+         for(Object child : children) {
+            // other components are not part of this one
+            if(child != null && !(child instanceof Assembly)) {
+               queue.add(child);
+            }
+         }
+      }
+
+      return result;
+   }
+
    @Test
    void dialogRenameUpdatesTheReferencesOfTheComponentToItself() throws Exception {
       Viewsheet vs = new Viewsheet();
@@ -178,6 +387,36 @@ class AssemblyRenameReferenceTest {
 
       assertEquals("Tab2.visible = true;",
                    vs.getAssembly("Tab2").getVSAssemblyInfo().getScript());
+   }
+
+   @ParameterizedTest
+   @ValueSource(classes = { TextVSAssembly.class, TableVSAssembly.class })
+   void dialogRenameWithAPreConditionThatReadsItselfIsNotANewCycle(
+      Class<? extends VSAssembly> type) throws Exception
+   {
+      Viewsheet vs = new Viewsheet();
+      VSAssembly assembly = type.getConstructor(Viewsheet.class, String.class)
+         .newInstance(vs, "Self1");
+      vs.addAssembly(assembly);
+      ((DynamicBindableVSAssembly) assembly).setPreConditionList(conditions("Self1"));
+
+      rename(vs, "Self1", "Self2");
+
+      assertConditions("Self2", ((DynamicBindableVSAssembly) vs.getAssembly("Self2"))
+         .getPreConditionList());
+   }
+
+   @Test
+   void dialogRenameKeepsAPreConditionChangeOfTheSameApply() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      addText(vs, "Text10");
+      TextVSAssembly text = addText(vs, "Self1");
+      text.setPreConditionList(conditions("Text10"));
+
+      rename(vs, "Self1", "Self2", info ->
+         ((TextVSAssemblyInfo) info).setPreConditionList(conditions("Text11")));
+
+      assertConditions("Text11", ((TextVSAssembly) vs.getAssembly("Self2")).getPreConditionList());
    }
 
    @Test
@@ -322,6 +561,12 @@ class AssemblyRenameReferenceTest {
     * made before the rename.
     */
    private void rename(Viewsheet vs, String oname, String nname) throws Exception {
+      rename(vs, oname, nname, info -> {});
+   }
+
+   private void rename(Viewsheet vs, String oname, String nname, Consumer<VSAssemblyInfo> edit)
+      throws Exception
+   {
       RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
       when(rvs.getViewsheet()).thenReturn(vs);
       when(rvs.getViewsheetSandbox()).thenReturn(Optional.empty());
@@ -333,6 +578,7 @@ class AssemblyRenameReferenceTest {
          mock(QueryManagerService.class));
       VSAssemblyInfo info =
          (VSAssemblyInfo) Tool.clone(vs.getAssembly(oname).getVSAssemblyInfo());
+      edit.accept(info);
 
       service.editObjectProperty(rvs, info, oname, nname, "", null,
                                  mock(CommandDispatcher.class));
