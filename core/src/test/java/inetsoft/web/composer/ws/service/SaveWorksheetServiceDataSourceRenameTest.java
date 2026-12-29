@@ -75,7 +75,7 @@ class SaveWorksheetServiceDataSourceRenameTest {
 
       var order = inOrder(engine);
       order.verify(engine).rollbackRenameDep("rid");
-      order.verify(engine).setWorksheet(any(), eq(entry), eq(principal), eq(false), eq(false));
+      order.verify(engine).setWorksheet(any(), eq(entry), eq(principal), eq(false), eq(true));
       order.verify(engine).applyDataSourceRenames("rid");
       order.verify(engine).clearRenameDep("rid");
       verify(dispatcher).sendCommand(isA(ReopenSheetCommand.class));
@@ -110,14 +110,53 @@ class SaveWorksheetServiceDataSourceRenameTest {
          service.checkPrimaryAssembly("rid", new SaveSheetEvent(), principal);
       }
 
+      // not indexed, the old names would replace the records under the new ones (#74426)
+      verify(engine).setWorksheet(any(), eq(entry), eq(principal), eq(false), eq(false));
       verify(engine).applyDataSourceRenames("rid");
       verify(engine, never()).clearRenameDep(any());
       verify(dispatcher, never()).sendCommand(isA(ReopenSheetCommand.class));
    }
 
+   /** Bug #85744: with no rename pending, the write of the pre-save check is indexed. */
+   @Test
+   void theWriteOfThePreSaveCheckIsIndexedWithoutAPendingRename() throws Exception {
+      when(engine.needRenameDep("rid")).thenReturn(false);
+
+      try(MockedStatic<Audit> audit = mockStatic(Audit.class)) {
+         service.checkPrimaryAssembly("rid", new SaveSheetEvent(), principal);
+      }
+
+      verify(engine).setWorksheet(any(), eq(entry), eq(principal), eq(false), eq(true));
+   }
+
+   /** Bug #85744: a plain save records the dependencies of the worksheet. */
+   @Test
+   void aSaveWithoutAPendingRenameIsIndexed() throws Exception {
+      when(engine.needRenameDep("rid")).thenReturn(false);
+
+      assertTrue(save(false));
+
+      verify(engine).setWorksheet(any(), eq(entry), eq(principal), eq(false), eq(true));
+   }
+
+   /** The accepted rename records the dependencies of the rewritten worksheet itself. */
+   @Test
+   void aSaveApplyingThePendingRenameIsNotIndexed() throws Exception {
+      assertTrue(save(false, true));
+
+      var order = inOrder(engine);
+      order.verify(engine).setWorksheet(any(), eq(entry), eq(principal), eq(false), eq(false));
+      order.verify(engine).renameDep("rid");
+   }
+
    private boolean save(boolean close) throws Exception {
+      return save(close, false);
+   }
+
+   private boolean save(boolean close, boolean updateDepend) throws Exception {
       SaveSheetEvent event = new SaveSheetEvent();
       event.setClose(close);
+      event.setUpdateDepend(updateDepend);
 
       try(MockedStatic<Audit> audit = mockStatic(Audit.class);
           MockedStatic<DependencyTransformer> transformer =
