@@ -85,26 +85,32 @@
     padding-bottom: 6px;
   }
 
-  // open state: the Data Sources tab is focused
-  ::ng-deep .data-sources-open .tree-node[data-tree-node-data*="^65605^"][data-tree-node-data*="^/"] {
+  // space before the chevron, so a root row's chevron does not crowd the accent bar
+  ::ng-deep .tree-node > .tree-node-toggle {
+    margin-inline-start: 6px;
+  }
+
+  // open state: the root row of the focused page is marked only while no other row is selected,
+  // so the tree never shows two selected rows. Data Sources tab first.
+  ::ng-deep .data-sources-open:not(:has(.tree-node.bg-node-selected)) .tree-node[data-tree-node-data*="^65605^"][data-tree-node-data*="^/"] {
     @include open-page-row;
   }
 
   // open state: the Data Worksheets page tab is focused; the closing ^ after the path keeps the
   // rule off subfolders (1^1^__NULL__^Examples^...) and the Private roots (4^1^...)
-  ::ng-deep .root-page-worksheet-open .tree-node[data-tree-node-data^="1^1^__NULL__^/^"] {
+  ::ng-deep .root-page-worksheet-open:not(:has(.tree-node.bg-node-selected)) .tree-node[data-tree-node-data^="1^1^__NULL__^/^"] {
     @include open-page-row;
   }
 
   // open state: the Dashboards page tab is focused (1^4097^ is the Dashboard root, 4^4097^ the
   // Private Dashboard root and 1^4097^__NULL__^Examples^ a subfolder: none of those match)
-  ::ng-deep .root-page-dashboard-open .tree-node[data-tree-node-data^="1^4097^__NULL__^/^"] {
+  ::ng-deep .root-page-dashboard-open:not(:has(.tree-node.bg-node-selected)) .tree-node[data-tree-node-data^="1^4097^__NULL__^/^"] {
     @include open-page-row;
   }
 
   // open state: the Library page tab is focused (16^10^ is the Library root; the Table Styles and
   // Scripts rows (16^524289^, 16^1048577^) and everything below them do not match)
-  ::ng-deep .root-page-library-open .tree-node[data-tree-node-data^="16^10^__NULL__^/^"] {
+  ::ng-deep .root-page-library-open:not(:has(.tree-node.bg-node-selected)) .tree-node[data-tree-node-data^="16^10^__NULL__^/^"] {
     @include open-page-row;
   }
 }

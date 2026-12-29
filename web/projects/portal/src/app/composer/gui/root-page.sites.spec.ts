@@ -163,8 +163,8 @@ describe("the open highlight of the tree roots", () => {
 
    it("should be the rules the stylesheet has, under the open-state classes of the tree", () => {
       const scss = source("asset-pane/asset-tree-pane.component.scss");
-      expect(scss).toContain(".root-page-worksheet-open .tree-node" + worksheetRule);
-      expect(scss).toContain(".data-sources-open .tree-node[data-tree-node-data*=\"^65605^\"]");
+      expect(scss).toContain(".root-page-worksheet-open:not(:has(.tree-node.bg-node-selected)) .tree-node" + worksheetRule);
+      expect(scss).toContain(".data-sources-open:not(:has(.tree-node.bg-node-selected)) .tree-node[data-tree-node-data*=\"^65605^\"]");
       expect(source("asset-pane/asset-tree-pane.component.html"))
          .toContain("[class.root-page-worksheet-open]=\"focusedPage === 'root-page:worksheet'\"");
    });
