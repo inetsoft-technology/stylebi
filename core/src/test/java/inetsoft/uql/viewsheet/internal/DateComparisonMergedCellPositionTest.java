@@ -100,6 +100,23 @@ class DateComparisonMergedCellPositionTest {
                    range("2026-01-01", "2026-03-31"), range("2026-02-01", "2026-04-30")));
    }
 
+   /**
+    * Whole years by week, with periods that don't overlap: the week starting 2025-12-28 holds days
+    * of both years, so it is the last position of 2025 and the first of 2026. The first week of
+    * 2025 starts before its period.
+    */
+   @Test
+   void aWeekAcrossTwoYearsHasAPositionInEach() throws Exception {
+      List<String> rows = rows(DateComparisonInfo.WEEK, DateComparisonInfo.VALUE,
+                               range("2025-01-01", "2025-12-31"),
+                               range("2026-01-01", "2026-12-31"));
+
+      assertEquals(List.of("2025-12-28=1", "2025-12-28=53"),
+                   rows.stream().filter(row -> row.startsWith("2025-12-28=")).toList(),
+                   rows.toString());
+      assertTrue(rows.contains("2024-12-29=1"), rows.toString());
+   }
+
    /** With only the change shown, the first period has no rows of its own on the axis. */
    @Test
    void changeOnlyKeepsThePositions() throws Exception {
