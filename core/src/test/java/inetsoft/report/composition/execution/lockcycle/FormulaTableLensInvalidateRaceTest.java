@@ -184,10 +184,15 @@ public class FormulaTableLensInvalidateRaceTest {
 
    /**
     * A formula lens over a condition filter that is invalidated while the lens computes its
-    * rows. The filter's invalidate() runs under its own monitor and invalidates the lens
-    * through its change listener, while the lens's batch holds the lens lock and enters the
-    * filter's monitor on every base read. invalidate() does not take the lens lock, so both
-    * threads finish, and the lens is right once they do (bug #77243).
+    * rows. The lens's batch holds the lens lock and enters the filter's monitor on every base
+    * read, while the filter's invalidate() takes that monitor and then invalidates the lens
+    * through its change listener. The event is fired after the monitor is released (bug
+    * #77432) and the lens's invalidate() does not take the lens lock (bug #77243), so both
+    * threads finish, and the lens is right once they do.
+    *
+    * <p>The invalidations are capped per pass: each one can make the pass filter the base
+    * again up to the current row, so unbounded ones make a single pass quadratic in the rows,
+    * which can exceed the cap without a deadlock (bug #85782).
     */
    @Test
    public void invalidatingTheConditionFilterBaseWhileComputingDoesNotDeadlock() throws Exception {
@@ -195,6 +200,7 @@ public class FormulaTableLensInvalidateRaceTest {
       TableLens cf = LockCycleHarness.cf2(new SlowTable(ROWS, Slow.EVERYWHERE), s.box);
       FormulaTableLens lens = s.formula(cf, "f1", FORMULA);
       AtomicBoolean stop = new AtomicBoolean();
+      AtomicInteger passInvalidations = new AtomicInteger();
       Future<Integer> computer = harness.submit(() -> {
          int n = 0;
 
@@ -202,6 +208,7 @@ public class FormulaTableLensInvalidateRaceTest {
             for(long end = System.currentTimeMillis() + 2000;
                 System.currentTimeMillis() < end; n++)
             {
+               passInvalidations.set(0);
                lens.moreRows(TableLens.EOT);
             }
          }
@@ -215,8 +222,12 @@ public class FormulaTableLensInvalidateRaceTest {
          int n = 0;
 
          while(!stop.get()) {
-            ((AbstractConditionFilter) cf).invalidate();
-            n++;
+            if(passInvalidations.get() < MAX_PASS_INVALIDATIONS) {
+               ((AbstractConditionFilter) cf).invalidate();
+               passInvalidations.incrementAndGet();
+               n++;
+            }
+
             Thread.sleep(1);
          }
 
@@ -506,6 +517,8 @@ public class FormulaTableLensInvalidateRaceTest {
    private static final int ROWS = 300;
    private static final int READERS = 2;
    private static final long DURATION_MS = 4000;
+   // the filter invalidations allowed during one pass of the computer
+   private static final int MAX_PASS_INVALIDATIONS = 5;
    // the lens column of the formula, after the base's group, value and id
    private static final int FORMULA_COL = 3;
    // the row whose read has the row table replaced during its batch
