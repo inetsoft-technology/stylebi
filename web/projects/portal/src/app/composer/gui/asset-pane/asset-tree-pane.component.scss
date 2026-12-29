@@ -17,7 +17,60 @@
  */
 // Modern look only. The shared asset tree is not edited; the Composer tree is styled from here,
 // so the other dialogs that use the asset tree keep their look.
+// a selected row, and the open page's row, look like the selected row of the Portal Repository tree (_themeable.scss): the
+// selected fill and a short accent bar
+@mixin open-page-row {
+  position: relative;
+  background: var(--inet-list-selected-bg-color);
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 1px;
+    top: var(--inet-space-4);
+    bottom: var(--inet-space-4);
+    width: 3px;
+    border-radius: 2px;
+    background: var(--inet-primary-color);
+    pointer-events: none;
+  }
+}
+
 :host-context(.viz-shell) {
+  // rows: inset from the panel edge and rounded, as in the Portal Repository tree
+  ::ng-deep .tree-node {
+    margin: 1px var(--inet-space-2);
+    border-radius: var(--inet-radius-xl);
+  }
+
+  ::ng-deep .tree-node.bg-node-selected {
+    @include open-page-row;
+  }
+
+  // a magnifier at the start of the search field
+  ::ng-deep .search-box .search-input-container {
+    position: relative;
+
+    .form-control {
+      padding-inline-start: 30px;
+      border-radius: var(--inet-radius-xl);
+    }
+
+    &::before {
+      content: '';
+      position: absolute;
+      top: 50%;
+      inset-inline-start: 14px;
+      width: 14px;
+      height: 14px;
+      transform: translateY(-50%);
+      background: var(--inet-icon-color, currentColor);
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='M21 21l-6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='M21 21l-6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+      pointer-events: none;
+    }
+  }
+
   // keyboard focus ring on every node of the Composer tree
   ::ng-deep .tree-node:focus-visible {
     outline: 1px solid var(--inet-focus-ring-color);
@@ -34,32 +87,24 @@
 
   // open state: the Data Sources tab is focused
   ::ng-deep .data-sources-open .tree-node[data-tree-node-data*="^65605^"][data-tree-node-data*="^/"] {
-    background: var(--inet-primary-soft-color);
-    font-weight: 600;
-    box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
+    @include open-page-row;
   }
 
   // open state: the Data Worksheets page tab is focused; the closing ^ after the path keeps the
   // rule off subfolders (1^1^__NULL__^Examples^...) and the Private roots (4^1^...)
   ::ng-deep .root-page-worksheet-open .tree-node[data-tree-node-data^="1^1^__NULL__^/^"] {
-    background: var(--inet-primary-soft-color);
-    font-weight: 600;
-    box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
+    @include open-page-row;
   }
 
   // open state: the Dashboards page tab is focused (1^4097^ is the Dashboard root, 4^4097^ the
   // Private Dashboard root and 1^4097^__NULL__^Examples^ a subfolder: none of those match)
   ::ng-deep .root-page-dashboard-open .tree-node[data-tree-node-data^="1^4097^__NULL__^/^"] {
-    background: var(--inet-primary-soft-color);
-    font-weight: 600;
-    box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
+    @include open-page-row;
   }
 
   // open state: the Library page tab is focused (16^10^ is the Library root; the Table Styles and
   // Scripts rows (16^524289^, 16^1048577^) and everything below them do not match)
   ::ng-deep .root-page-library-open .tree-node[data-tree-node-data^="16^10^__NULL__^/^"] {
-    background: var(--inet-primary-soft-color);
-    font-weight: 600;
-    box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
+    @include open-page-row;
   }
 }

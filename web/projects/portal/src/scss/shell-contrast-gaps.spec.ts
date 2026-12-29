@@ -336,6 +336,9 @@ describe("dark shell: secondary text on a selected row (Bug #81984)", () => {
          "a bookmark row action button (#84351): an icon-only button, it holds no text",
       "app/portal/schedule/schedule-task-editor/schedule-row-list/schedule-row-list.component.scss: :host-context(.viz-shell) .schedule-row-list__row.is-selected":
          "the schedule and action list's selected row (#85302): its summary is --inet-text-color; the only muted part is the icon-only delete button, a graphic held to 3:1, not text",
+      "app/composer/gui/asset-pane/asset-tree-pane.component.scss: @mixin open-page-row":
+         "the Composer tree's selected and open-page rows (#85720): .bg-node-selected is in the list; the open-page "
+         + "rows are the four root folders, which hold only an icon and a label, never muted text",
    };
 
    it("covers every component rule that fills a row from a selected-background token", () => {
