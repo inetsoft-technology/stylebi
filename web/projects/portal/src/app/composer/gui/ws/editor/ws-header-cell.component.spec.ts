@@ -141,6 +141,19 @@ describe("WS Header Cell Tests", () => {
          .toBeFalsy();
    });
 
+   it("should not show the column tooltip over the column buttons", () => {
+      cell.tooltip = "Alias: Region";
+      cell.columnSourceTooltip = "source";
+      expect(cell.headerTooltip).toBe("Alias: Region");
+
+      cell.overButtons = true;
+      expect(cell.headerTooltip).toBeNull();
+
+      // the buttons are not there while a source column is picked
+      cell.selectingColumnSource = true;
+      expect(cell.headerTooltip).toBe("source");
+   });
+
    //Bug #19855
    it("should have column type action enabled when the column is a regular expression", () => {
       const ref: ColumnRef = {

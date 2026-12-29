@@ -25,7 +25,7 @@
                  'ws-header--source-selectable': columnSourceExists,
                  'ws-header--source-not-selectable': !columnSourceExists,
                  'ws-header--wrap': wrapColumnHeaders}"
-  [wTooltip]="!selectingColumnSource ? tooltip : columnSourceTooltip"
+  [wTooltip]="headerTooltip" (mouseleave)="overButtons = false"
   [waitTime]="0" [followCursor]="true" [disableTooltipOnMousedown]="false"
   tabindex="0" (dblclick)="startEditHeader($event)">
   <span class="ws-header-column__display-container">
@@ -37,7 +37,8 @@
   </span>
   @if (!selectingColumnSource) {
     <div class="column-buttons ws-header-primary-bg-color"
-      (click)="$event.stopPropagation()">
+      (click)="$event.stopPropagation()"
+      (mouseenter)="overButtons = true" (mouseleave)="overButtons = false">
       @for (_button of columnButtons; track $index) {
         @if (!table.info.editMode || _button.editMode) {
           <button [title]="_button.tooltip"
