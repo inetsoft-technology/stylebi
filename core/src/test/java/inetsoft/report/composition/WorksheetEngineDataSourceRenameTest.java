@@ -114,6 +114,40 @@ class WorksheetEngineDataSourceRenameTest {
       assertFalse(pending.containsKey("rid"));
    }
 
+   /** Bug #85724: the names that the next save of an open sheet stores. */
+   @Test
+   void thePendingNameFollowsTheDataSourceRenames() {
+      Assembly table = mock(PhysicalBoundTableAssembly.class);
+      pend(new RenameInfo("c", "d", RenameInfo.ASSET | RenameInfo.COLUMN));
+      pend(new RenameInfo("A", "F/A", RenameInfo.PHYSICAL_TABLE | RenameInfo.DATA_SOURCE),
+           new RenameInfo("F/B", "G/B", RenameInfo.TABULAR_SOURCE | RenameInfo.DATA_SOURCE_FOLDER),
+           new RenameInfo(Assembly.CUBE_VS + "Cube", Assembly.CUBE_VS + "G/Cube",
+                          RenameInfo.CUBE | RenameInfo.DATA_SOURCE));
+      pend(new RenameInfo("F/A", "G/A", RenameInfo.PHYSICAL_TABLE | RenameInfo.DATA_SOURCE));
+
+      assertEquals("G/A", engine.getPendingDataSourceName("rid", "A", table));
+      assertEquals("G/B", engine.getPendingDataSourceName("rid", "F/B", table));
+      assertEquals("G/Cube", engine.getPendingDataSourceName("rid", "Cube", table));
+      assertEquals("c", engine.getPendingDataSourceName("rid", "c", table));
+      assertEquals("A", engine.getPendingDataSourceName("other", "A", table));
+   }
+
+   /** AssetLMDependencyTransformer leaves the data source in a SQL query as it is. */
+   @Test
+   void aLogicalModelRenameDoesNotRenameASqlQuery() {
+      pend(new RenameInfo("A", "F/A", RenameInfo.LOGIC_MODEL | RenameInfo.DATA_SOURCE));
+
+      assertEquals("F/A", engine.getPendingDataSourceName(
+         "rid", "A", mock(PhysicalBoundTableAssembly.class)));
+      assertEquals("A", engine.getPendingDataSourceName(
+         "rid", "A", mock(SQLBoundTableAssembly.class)));
+
+      pend(new RenameInfo("A", "F/A", RenameInfo.SQL_TABLE | RenameInfo.DATA_SOURCE));
+
+      assertEquals("F/A", engine.getPendingDataSourceName(
+         "rid", "A", mock(SQLBoundTableAssembly.class)));
+   }
+
    private void pend(RenameInfo... infos) {
       RenameDependencyInfo dinfo = new RenameDependencyInfo();
       dinfo.setRenameInfo(entry, new ArrayList<>(List.of(infos)));
