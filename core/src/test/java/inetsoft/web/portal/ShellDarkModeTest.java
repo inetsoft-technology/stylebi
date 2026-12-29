@@ -23,13 +23,16 @@ import inetsoft.sree.UserEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.portal.CustomTheme;
 import inetsoft.sree.portal.CustomThemesManager;
+import inetsoft.sree.portal.PortalCustomCss;
 import inetsoft.sree.security.*;
 import inetsoft.test.*;
+import inetsoft.util.DataSpace;
 import inetsoft.util.ThreadContext;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -74,6 +77,7 @@ class ShellDarkModeTest {
    @AfterEach
    void tearDown() {
       userEnv.close();
+      CustomCssSource.removeAll(ORG);
       SreeEnv.remove("security.enabled");
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
       SreeEnv.setProperty(ORG_PROPERTY, null);
@@ -316,6 +320,188 @@ class ShellDarkModeTest {
 
       assertEquals(THEME, ShellDarkMode.resolve(user, true));
       assertEquals(LOCKED_DARK, ShellDarkMode.resolve(user, false));
+   }
+
+   // ---- Custom CSS ----
+
+   @ParameterizedTest
+   @EnumSource(CustomCssSource.class)
+   void customCssIsNeverDark(CustomCssSource source) {
+      Runnable[] darks = {
+         () -> SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true"),
+         () -> SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true"),
+         () -> {
+            SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, null);
+            SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
+            preference(ShellDarkMode.DARK);
+         }
+      };
+      ShellDarkMode.Resolution[] expected = { DEFAULT_DARK, LOCKED_DARK, USER_DARK };
+
+      for(int i = 0; i < darks.length; i++) {
+         darks[i].run();
+         assertEquals(expected[i], ShellDarkMode.resolve(user, false));
+         assertEquals(expected[i], ShellDarkMode.resolve(request(), user, false));
+
+         source.add();
+         assertEquals(CUSTOM_CSS, ShellDarkMode.resolve(user, false));
+         assertEquals(CUSTOM_CSS, ShellDarkMode.resolve(request(), user, false));
+         assertFalse(ShellDarkMode.isDark(user, false));
+         assertEquals(THEME, ShellDarkMode.resolve(user, true), "a theme decides first");
+
+         CustomCssSource.removeAll();
+         assertEquals(expected[i], ShellDarkMode.resolve(user, false));
+      }
+   }
+
+   // a light mode keeps what decided it, so a light choice is still remembered for the login page
+   @Test
+   void customCssLeavesALightModeAlone() {
+      CustomCssSource.CUSTOM_CSS.add();
+      assertEquals(DEFAULT_LIGHT, ShellDarkMode.resolve(user, false));
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      preference(ShellDarkMode.LIGHT);
+      assertEquals(USER_LIGHT, ShellDarkMode.resolve(user, false));
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "false");
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true");
+      assertEquals(LOCKED_LIGHT, ShellDarkMode.resolve(user, false));
+   }
+
+   @Test
+   void pageThatKnowsItsCustomCssIsNotAskedAgain() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      CustomCssSource.CUSTOM_CSS.add();
+      assertEquals(DEFAULT_DARK, ShellDarkMode.resolve(request(), user, false, false));
+      CustomCssSource.removeAll();
+      assertEquals(CUSTOM_CSS, ShellDarkMode.resolve(request(), user, false, true));
+      assertEquals(THEME, ShellDarkMode.resolve(request(), user, true, true));
+   }
+
+   @Test
+   void customCssCookieIsATheme() {
+      for(boolean security : new boolean[] { true, false }) {
+         SreeEnv.setProperty("security.enabled", security + "");
+
+         for(String value : new String[] { ShellDarkMode.DARK, ShellDarkMode.LIGHT, "1" }) {
+            Cookie theme = ShellDarkMode.getCookieUpdate(cookie(value), THEME);
+            Cookie customCss = ShellDarkMode.getCookieUpdate(cookie(value), CUSTOM_CSS);
+            boolean expired = security || "1".equals(value);
+            assertEquals(expired, theme != null, "premise");
+            assertEquals(expired, customCss != null, security + ", " + value);
+
+            if(expired) {
+               assertEquals(0, customCss.getMaxAge());
+            }
+         }
+
+         assertNull(ShellDarkMode.getCookieUpdate(request(), CUSTOM_CSS));
+      }
+   }
+
+   @ParameterizedTest
+   @EnumSource(CustomCssSource.class)
+   void customCssIsNotOffered(CustomCssSource source) {
+      for(Principal principal : new Principal[] { user, () -> "anonymous", null }) {
+         for(String org : new String[] { ORG, null }) {
+            assertTrue(ShellDarkMode.isAppearanceOffered(principal, org, false));
+            source.add();
+            assertFalse(ShellDarkMode.isAppearanceOffered(principal, org, false));
+            CustomCssSource.removeAll();
+            assertTrue(ShellDarkMode.isAppearanceOffered(principal, org, false));
+         }
+      }
+   }
+
+   // the organization is the given one, not the thread's
+   @Test
+   void customCssOfAnOrganization() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      SreeEnv.setProperty(CustomCssSource.orgProperty(ORG, CustomCssSource.CUSTOM_CSS_PROPERTY),
+                          "a.css");
+      Principal guest = () -> "anonymous~;~" + ORG;
+
+      assertFalse(ShellDarkMode.isAppearanceOffered(user, ORG, false));
+      assertTrue(ShellDarkMode.isAppearanceOffered(user, "org2", false));
+      assertFalse(ShellDarkMode.isLoginDark(request(), ORG, false));
+      assertTrue(ShellDarkMode.isLoginDark(request(), null, false));
+      assertFalse(ShellDarkMode.isServerPageDark(request(), user, ORG, null, false));
+      assertTrue(ShellDarkMode.isServerPageDark(request(), user, "org2", ORG, false));
+
+      // the guest: either of the login page's organization and the guest's own
+      assertFalse(ShellDarkMode.isServerPageDark(navigation("document"), guest, ORG, null, false));
+      assertFalse(ShellDarkMode.isServerPageDark(navigation("document"), guest, "org2", ORG, false));
+      assertTrue(ShellDarkMode.isServerPageDark(navigation("document"), guest, "org2", null, false));
+      // an unknown visitor has no organization of their own
+      assertTrue(ShellDarkMode.isServerPageDark(navigation("document"), null, ORG, null, false));
+   }
+
+   // the files are listed only when the mode would be dark, and once
+   @Test
+   void customCssIsLookedUpLast() {
+      PortalCustomCss check = mock(PortalCustomCss.class);
+      Principal guest = () -> "anonymous~;~" + ORG;
+
+      try(MockedStatic<PortalCustomCss> customCss =
+             mockStatic(PortalCustomCss.class, CALLS_REAL_METHODS))
+      {
+         customCss.when(PortalCustomCss::getInstance).thenReturn(check);
+         ShellDarkMode.resolve(user, false);
+         ShellDarkMode.isLoginDark(request(), ORG, false);
+         ShellDarkMode.isServerPageDark(request(), user, ORG, null, false);
+         ShellDarkMode.isServerPageDark(navigation("document"), guest, ORG, null, false);
+         ShellDarkMode.isAppearanceOffered(user, ORG, true);
+         SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+         ShellDarkMode.resolve(user, true);
+         ShellDarkMode.isServerPageDark(navigation("iframe"), user, ORG, null, false);
+         verifyNoInteractions(check);
+
+         assertTrue(ShellDarkMode.isServerPageDark(
+            navigation("document"), guest, ORG, ORG, false));
+         verify(check, times(1)).isPresent(ORG);
+         verifyNoMoreInteractions(check);
+         assertEquals(DEFAULT_DARK, ShellDarkMode.resolve(user, false));
+         verify(check, times(1)).isPresent();
+         verifyNoMoreInteractions(check);
+      }
+   }
+
+   // if the data space can't be read the shell is light, and nothing fails
+   @Test
+   void failedCustomCssCheckIsLight() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      DataSpace noFolderTest = mock(DataSpace.class);
+      when(noFolderTest.isDirectory(any())).thenThrow(new RuntimeException("test"));
+      DataSpace noList = mock(DataSpace.class);
+      when(noList.isDirectory("web-assets")).thenReturn(true);
+      when(noList.list(any())).thenThrow(new RuntimeException("test"));
+      DataSpace noNestedList = mock(DataSpace.class);
+      when(noNestedList.isDirectory("web-assets")).thenReturn(true);
+      when(noNestedList.isDirectory("web-assets/sub")).thenReturn(true);
+      when(noNestedList.list("web-assets")).thenReturn(new String[] { "sub" });
+      when(noNestedList.list("web-assets/sub")).thenThrow(new RuntimeException("test"));
+
+      try(MockedStatic<PortalCustomCss> customCss =
+             mockStatic(PortalCustomCss.class, CALLS_REAL_METHODS))
+      {
+         assertCheckedModes(true);
+
+         for(DataSpace dataSpace : new DataSpace[] { noFolderTest, noList, noNestedList }) {
+            customCss.when(PortalCustomCss::getInstance)
+               .thenReturn(new PortalCustomCss(dataSpace));
+            assertCheckedModes(false);
+         }
+
+         customCss.when(PortalCustomCss::getInstance).thenThrow(new RuntimeException("no bean"));
+         assertCheckedModes(false);
+      }
+   }
+
+   private void assertCheckedModes(boolean dark) {
+      assertEquals(dark ? DEFAULT_DARK : CUSTOM_CSS, ShellDarkMode.resolve(user, false));
+      assertEquals(dark, ShellDarkMode.isLoginDark(request(), null, false));
+      assertEquals(dark, ShellDarkMode.isServerPageDark(request(), user, ORG, null, false));
+      assertEquals(dark, isAnonymousPageDark(navigation("document")));
+      assertEquals(dark, ShellDarkMode.isAppearanceOffered(user, ORG, false));
    }
 
    // ---- the Appearance offer ----

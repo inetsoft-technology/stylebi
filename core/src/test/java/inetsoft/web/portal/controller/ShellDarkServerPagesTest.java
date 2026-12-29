@@ -29,6 +29,7 @@ import inetsoft.util.ThreadContext;
 import inetsoft.web.ErrorController;
 import inetsoft.web.admin.AdminPageController;
 import inetsoft.web.factory.RemainingPathResolver;
+import inetsoft.web.portal.CustomCssSource;
 import inetsoft.web.portal.ShellDarkMode;
 import inetsoft.web.portal.service.UserSignupService;
 import inetsoft.web.viewsheet.service.LinkUriArgumentResolver;
@@ -50,6 +51,7 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.View;
 
 import java.security.Principal;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -134,6 +136,8 @@ class ShellDarkServerPagesTest {
       licenseManagerStatic.close();
       securityEngineStatic.close();
       sUtilStatic.close();
+      CustomCssSource.removeAll(ORG);
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, null);
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
       SreeEnv.setProperty(ORG_PROPERTY, null);
       ThreadContext.setContextPrincipal(savedPrincipal);
@@ -556,6 +560,95 @@ class ShellDarkServerPagesTest {
       ModelAndView model = errorController.renderErrorPage(request, user);
       assertFalse(model.getModel().containsKey("shellDark"));
       assertEquals(false, model.getModel().get("customTheme"));
+   }
+
+   // ---- Custom CSS ----
+
+   private interface Page {
+      ModelAndView show(MockHttpServletRequest request) throws Exception;
+   }
+
+   private Map<String, Page> pages() {
+      Map<String, Page> pages = new LinkedHashMap<>();
+
+      for(PublicPage page : PublicPage.values()) {
+         pages.put(page.name(), request -> show(page, request));
+      }
+
+      pages.put("composer licence",
+                request -> sessionError(SessionErrorController.NO_COMPOSER_LICENSE, request));
+      pages.put("composer permission",
+                request -> sessionError(SessionErrorController.NO_COMPOSER_PERMISSION, request));
+      pages.put("common error", this::commonError);
+      pages.put("restricted", request -> admin("restricted", request));
+      return pages;
+   }
+
+   @ParameterizedTest
+   @EnumSource(CustomCssSource.class)
+   void customCssIsLightWithoutBeingATheme(CustomCssSource source) throws Exception {
+      for(Map.Entry<String, Page> page : pages().entrySet()) {
+         for(Principal principal : new Principal[] { user, guest, null }) {
+            // the restricted page always has a user
+            if(principal == null && "restricted".equals(page.getKey())) {
+               continue;
+            }
+
+            // the default, the locked default and the visitor's own choice
+            for(String why : new String[] { "default", "locked", "chosen" }) {
+               boolean chosen = "chosen".equals(why);
+               SreeEnv.setProperty(ShellDarkMode.PROPERTY, !chosen + "");
+               SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "locked".equals(why) + "");
+               preference(chosen ? ShellDarkMode.DARK : null);
+               String[] cookies = chosen ? new String[] { ShellDarkMode.DARK } : new String[0];
+               String row = page.getKey() + ", " + principal + ", " + why;
+
+               assertPage(true, page.getValue(), principal, cookies, row);
+               source.add();
+               assertPage(false, page.getValue(), principal, cookies, row);
+               CustomCssSource.removeAll();
+               assertPage(true, page.getValue(), principal, cookies, row);
+            }
+         }
+      }
+   }
+
+   // org1 is the user's and the guest's organization, the login page's is the default one
+   @Test
+   void customCssOfTheUsersOrganization() throws Exception {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      SreeEnv.setProperty(CustomCssSource.orgProperty(ORG, CustomCssSource.STYLES_PROPERTY), "a.css");
+
+      for(Map.Entry<String, Page> page : pages().entrySet()) {
+         assertPage(false, page.getValue(), user, new String[0], page.getKey());
+         assertPage(false, page.getValue(), guest, new String[0], page.getKey());
+         assertPage(true, page.getValue(), mixedCaseUser(), new String[0], page.getKey());
+
+         if(!"restricted".equals(page.getKey())) {
+            assertPage(true, page.getValue(), null, new String[0], page.getKey());
+         }
+      }
+   }
+
+   private static void assertPage(boolean dark, Page page, Principal principal, String[] cookies,
+                                  String row) throws Exception
+   {
+      Map<String, Object> model =
+         page.show(request("document", principal, cookies)).getModel();
+      assertEquals(dark, model.get("shellDark"), row);
+      assertEquals(false, model.get("customTheme"), row);
+   }
+
+   @ParameterizedTest
+   @EnumSource(CustomCssSource.class)
+   void customCssLeavesEnterpriseManagerAlone(CustomCssSource source) throws Exception {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      when(securityEngine.checkPermission(user, ResourceType.EM, "*", ResourceAction.ACCESS))
+         .thenReturn(true);
+      Map<String, Object> without =
+         new HashMap<>(admin("em/index", request("document", user)).getModel());
+      source.add();
+      assertEquals(without, admin("em/index", request("document", user)).getModel());
    }
 
    // ---- the cookie is never written ----

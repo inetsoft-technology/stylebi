@@ -27,10 +27,13 @@ import inetsoft.sree.portal.PortalWelcomePage;
 import inetsoft.sree.security.*;
 import inetsoft.test.*;
 import inetsoft.util.ThreadContext;
+import inetsoft.web.portal.CustomCssSource;
 import inetsoft.web.portal.ShellDarkMode;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockedStatic;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -102,6 +105,7 @@ class ShellDarkLoginPagesTest {
       securityEngineStatic.close();
       customThemesStatic.close();
       sUtilStatic.close();
+      CustomCssSource.removeAll(Organization.getDefaultOrganizationID());
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
       SreeEnv.setProperty(DEFAULT_ORG_PROPERTY, null);
       SreeEnv.setProperty(DEFAULT_ORG_LOCK_PROPERTY, null);
@@ -185,6 +189,49 @@ class ShellDarkLoginPagesTest {
       SreeEnv.setProperty(DEFAULT_ORG_LOCK_PROPERTY, "false");
       assertEquals(Boolean.TRUE, chooserShellDark(dark));
       assertEquals(Boolean.TRUE, loginShellDark(null, dark));
+   }
+
+   // ---- Custom CSS ----
+
+   @ParameterizedTest
+   @EnumSource(CustomCssSource.class)
+   void customCssIsLight(CustomCssSource source) throws Exception {
+      Cookie dark = new Cookie(ShellDarkMode.COOKIE, ShellDarkMode.DARK);
+      assertCustomCssIsLight(source, dark);
+
+      SreeEnv.setProperty(DEFAULT_ORG_PROPERTY, "true");
+      assertCustomCssIsLight(source);
+
+      SreeEnv.setProperty(DEFAULT_ORG_LOCK_PROPERTY, "true");
+      assertCustomCssIsLight(source);
+   }
+
+   // the pages have no user, but on a single-tenant server the portal reads the default
+   // organization's own value
+   @Test
+   void customCssOfTheDefaultOrganizationIsLight() throws Exception {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      String property = CustomCssSource.orgProperty(Organization.getDefaultOrganizationID(),
+                                                    CustomCssSource.CUSTOM_CSS_PROPERTY);
+      SreeEnv.setProperty(property, "a.css");
+      assertEquals(Boolean.FALSE, chooserShellDark());
+      assertEquals(Boolean.FALSE, loginShellDark());
+
+      SreeEnv.setProperty(property, "");
+      CustomCssSource.CUSTOM_CSS.add();
+      assertEquals(Boolean.TRUE, chooserShellDark(), "a blank value hides the site's");
+      assertEquals(Boolean.TRUE, loginShellDark(), "a blank value hides the site's");
+   }
+
+   private void assertCustomCssIsLight(CustomCssSource source, Cookie... cookies) throws Exception {
+      assertEquals(Boolean.TRUE, chooserShellDark(cookies));
+      assertEquals(Boolean.TRUE, loginShellDark(null, cookies));
+      source.add();
+      assertEquals(Boolean.FALSE, chooserShellDark(cookies));
+      assertEquals(Boolean.FALSE, loginShellDark(null, cookies));
+      CustomCssSource.removeAll();
+      assertEquals(Boolean.TRUE, chooserShellDark(cookies));
+      assertEquals(Boolean.TRUE, loginShellDark(null, cookies));
    }
 
    private Object chooserShellDark(Cookie... cookies) {

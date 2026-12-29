@@ -21,17 +21,20 @@ import inetsoft.report.internal.license.LicenseManager;
 import inetsoft.sree.*;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.portal.CustomThemesManager;
+import inetsoft.sree.portal.PortalCustomCss;
 import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.sree.security.*;
 import inetsoft.test.*;
 import inetsoft.util.DataSpace;
 import inetsoft.util.ThreadContext;
+import inetsoft.web.portal.CustomCssSource;
 import inetsoft.web.portal.ShellDarkMode;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
@@ -110,7 +113,8 @@ class ShellDarkCookieMatrixTest {
       licenseManagerStatic.when(LicenseManager::isEnterprise).thenReturn(true);
       userEnv = mockStatic(UserEnv.class);
 
-      homePageController = new HomePageController(mock(DataSpace.class), securityEngine, themes);
+      homePageController = new HomePageController(
+         new PortalCustomCss(mock(DataSpace.class)), securityEngine, themes);
       loginController =
          new LoginController(securityEngine, themes, mock(PortalThemesManager.class));
    }
@@ -123,6 +127,7 @@ class ShellDarkCookieMatrixTest {
       customThemesStatic.close();
       sUtilStatic.close();
       savedProperties.forEach(SreeEnv::setProperty);
+      CustomCssSource.removeAll(DEFAULT_ORG, ORG);
       ThreadContext.setContextPrincipal(savedPrincipal);
    }
 
@@ -275,6 +280,54 @@ class ShellDarkCookieMatrixTest {
          () -> assertExpired(browser),
          () -> assertFalse(chooser, "initial chooser"),
          () -> assertFalse(login, "initial login"));
+   }
+
+   @ParameterizedTest
+   @EnumSource(Tenancy.class)
+   @DisplayName("custom CSS of the site: light everywhere, and the choice is back without it")
+   void customCssOfTheSite(Tenancy tenancy) throws Exception {
+      prepare(tenancy, ShellDarkMode.DARK);
+      setting(tenancy.org, true, true);
+      Browser browser = new Browser(tenancy, ShellDarkMode.DARK);
+      assertPages(browser, true, true);
+
+      // the page's own check has a mock data space, so a property and not the folder
+      for(CustomCssSource source : new CustomCssSource[] { CustomCssSource.CUSTOM_CSS,
+                                                           CustomCssSource.ADDITIONAL_STYLES })
+      {
+         source.add();
+         assertPages(browser, false, false);
+         assertExpired(browser);
+         CustomCssSource.removeAll();
+         assertPages(browser, true, true);
+         assertEquals(ShellDarkMode.DARK, browser.lastCookie.getValue());
+      }
+   }
+
+   // on a host that names no organization the check reads the site value, as the default does
+   @ParameterizedTest
+   @EnumSource(Tenancy.class)
+   @DisplayName("custom CSS of the user's organization only")
+   void customCssOfTheOrganization(Tenancy tenancy) throws Exception {
+      prepare(tenancy, null);
+      setting(tenancy.org, true, true);
+      String property =
+         CustomCssSource.orgProperty(tenancy.org, CustomCssSource.CUSTOM_CSS_PROPERTY);
+      SreeEnv.setProperty(property, "a.css");
+      assertPages(new Browser(tenancy), false, tenancy == Tenancy.NO_ORG_SITE_VALUE);
+
+      // the organization's blank value hides the site's
+      SreeEnv.setProperty(property, " ");
+      SreeEnv.setProperty(CustomCssSource.CUSTOM_CSS_PROPERTY, "a.css");
+      assertPages(new Browser(tenancy), true, tenancy != Tenancy.NO_ORG_SITE_VALUE);
+   }
+
+   private static void assertPages(Browser browser, boolean portal, boolean login)
+      throws Exception
+   {
+      assertEquals(portal, browser.portal(), "portal");
+      assertEquals(login, browser.chooser(), "chooser");
+      assertEquals(login, browser.login(), "login");
    }
 
    // The login page checks the selected theme only, so it doesn't see this one and stays dark.

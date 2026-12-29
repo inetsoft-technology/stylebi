@@ -39,6 +39,7 @@ import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.portal.CustomThemesManager;
+import inetsoft.sree.portal.PortalCustomCss;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
@@ -242,7 +243,7 @@ class CrossOrgSheetMetadataLeakTest {
       DataSpace dataSpace = mock(DataSpace.class);
       SecurityEngine securityEngine = mock(SecurityEngine.class, RETURNS_DEEP_STUBS);
       HomePageController controller = new HomePageController(
-         dataSpace, securityEngine, mock(CustomThemesManager.class));
+         new PortalCustomCss(dataSpace), securityEngine, mock(CustomThemesManager.class));
       String path = "/app/viewer/view/" + URLEncoder.encode(identifier, StandardCharsets.UTF_8);
       MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
       request.addHeader("User-Agent", BOT_AGENT);
