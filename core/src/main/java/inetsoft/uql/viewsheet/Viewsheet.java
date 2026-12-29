@@ -220,6 +220,49 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
    }
 
    /**
+    * Reload the base worksheet after its stored definition was rewritten without being saved by a
+    * user, e.g. by a data source rename. If the stored worksheet has not been saved since it was
+    * loaded, the embedded data changed in this viewsheet and not yet saved is kept.
+    */
+   public synchronized void reloadBaseWorksheetKeepingData(AssetRepository rep) throws Exception {
+      if(wentry == null || !wentry.isWorksheet()) {
+         return;
+      }
+
+      Worksheet latest = (Worksheet) rep.getSheet(wentry, null, false, AssetContent.ALL);
+
+      if(latest == null) {
+         return;
+      }
+
+      latest.getWorksheetInfo().setDesignMaxRows(vinfo.getDesignMaxRows());
+      Worksheet oldBase = ws;
+      Worksheet oldOriginal = originalWs;
+      setBaseWorksheet(latest);
+
+      if(oldOriginal != null && originalWs.getLastModified() == oldOriginal.getLastModified()) {
+         copyEmbeddedData(oldBase, ws);
+         copyEmbeddedData(oldOriginal, originalWs);
+      }
+   }
+
+   private static void copyEmbeddedData(Worksheet from, Worksheet to) {
+      for(Assembly assembly : from.getAssemblies()) {
+         // a snapshot table's data is never changed by a viewsheet
+         if(assembly instanceof EmbeddedTableAssembly table &&
+            !(assembly instanceof SnapshotEmbeddedTableAssembly))
+         {
+            Assembly target = to.getAssembly(assembly.getName());
+
+            if(target != null && target.getClass() == assembly.getClass()) {
+               ((EmbeddedTableAssembly) target).setCurrentEmbeddedData(
+                  table.getEmbeddedData().clone());
+            }
+         }
+      }
+   }
+
+   /**
     * Set the base worksheet to this viewsheet.
     * @param ws the specified base worksheet.
     */

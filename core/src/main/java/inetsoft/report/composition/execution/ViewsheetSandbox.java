@@ -73,6 +73,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.stream.Collectors;
@@ -447,6 +448,71 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    public void markParametersApplied() {
       parametersApplied = true;
       parametersAppliedAssemblies.clear();
+   }
+
+   /**
+    * Reload the base worksheet of this viewsheet and of the embedded viewsheets that match
+    * {@code affected}, after the stored worksheet was rewritten by a data source rename, and drop
+    * the data cached from the old definition. The assemblies, selections, variables and undo
+    * history are not changed.
+    *
+    * @param rep      the asset repository.
+    * @param affected tests whether a viewsheet's base worksheet was rewritten.
+    */
+   public void reloadBaseWorksheets(AssetRepository rep, Predicate<Viewsheet> affected)
+      throws Exception
+   {
+      lockWrite();
+
+      try {
+         Set<Viewsheet> reloaded = Collections.newSetFromMap(new IdentityHashMap<>());
+         reloadBaseWorksheets(rep, vs, affected, reloaded);
+
+         if(!reloaded.isEmpty()) {
+            resetReloaded(reloaded);
+         }
+      }
+      finally {
+         unlockWrite();
+      }
+   }
+
+   private static void reloadBaseWorksheets(AssetRepository rep, Viewsheet sheet,
+                                            Predicate<Viewsheet> affected,
+                                            Set<Viewsheet> reloaded)
+      throws Exception
+   {
+      if(affected.test(sheet)) {
+         sheet.reloadBaseWorksheetKeepingData(rep);
+         reloaded.add(sheet);
+      }
+
+      for(Assembly assembly : sheet.getAssemblies()) {
+         if(assembly instanceof Viewsheet child) {
+            reloadBaseWorksheets(rep, child, affected, reloaded);
+         }
+      }
+   }
+
+   private void resetReloaded(Set<Viewsheet> reloaded) {
+      if(this == root || reloaded.contains(vs)) {
+         boolean applied = parametersApplied;
+         resetRuntime();
+
+         // otherwise the next reset writes the passed parameters over the user's input values
+         if(applied) {
+            markParametersApplied();
+         }
+
+         for(Assembly assembly : vs.getAssemblies()) {
+            resetDataMap(assembly.getName());
+            clearGraph(assembly.getName());
+         }
+      }
+
+      for(ViewsheetSandbox box : bmap.values()) {
+         box.resetReloaded(reloaded);
+      }
    }
 
    /**
@@ -9721,6 +9787,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          throw new RuntimeException(Catalog.getCatalog().getString("write.back.timeout.failed"));
       }
 
+      if(latestWs != null && isSourceRenamed(ws, latestWs)) {
+         throw new MessageException(
+            Catalog.getCatalog().getString("write.back.source.changed"), LogLevel.WARN, false,
+            ConfirmException.ERROR);
+      }
+
       engine.setSheet(wentry, ws, getUser(), true);
       syncSavedEmbeddedData(vs);
 
@@ -9732,6 +9804,30 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             orvs.setNeedRefresh(true);
          }
       }
+   }
+
+   /**
+    * Check if a data source was renamed or moved in the stored worksheet since {@code ws} was
+    * loaded. The rename rewrites the stored worksheet without changing its modification time, so
+    * writing {@code ws} back would restore the old data source name.
+    */
+   private static boolean isSourceRenamed(Worksheet ws, Worksheet latestWs) {
+      for(Assembly assembly : ws.getAssemblies()) {
+         if(assembly instanceof BoundTableAssembly table &&
+            latestWs.getAssembly(assembly.getName()) instanceof BoundTableAssembly latest)
+         {
+            SourceInfo source = table.getSourceInfo();
+            SourceInfo latestSource = latest.getSourceInfo();
+
+            if(source != null && latestSource != null &&
+               !Tool.equals(source.getPrefix(), latestSource.getPrefix()))
+            {
+               return true;
+            }
+         }
+      }
+
+      return false;
    }
 
    /**

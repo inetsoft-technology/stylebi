@@ -21,17 +21,22 @@ import inetsoft.analytic.composition.ViewsheetEngine;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.RuntimeSheet;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.internal.cluster.*;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.sync.*;
+import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.util.ThreadContext;
 import inetsoft.util.Tool;
 import inetsoft.web.composer.model.RenameEventModel;
 import inetsoft.web.composer.model.TransformFinishedEventModel;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.messaging.Message;
@@ -45,7 +50,7 @@ import org.springframework.web.socket.messaging.*;
 
 import java.security.Principal;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.*;
 
 @Controller
 public class RuntimeSheetTransformController implements MessageListener {
@@ -69,6 +74,7 @@ public class RuntimeSheetTransformController implements MessageListener {
    @PreDestroy
    public void removeListener() {
       clusterInstance.removeMessageListener(this);
+      reloadExecutor.shutdown();
    }
 
    /**
@@ -104,6 +110,7 @@ public class RuntimeSheetTransformController implements MessageListener {
          List<RenameInfo> infos = dependencyInfo.getRenameInfo(asset);
 
          if(asset instanceof AssetEntry) {
+            reloadViewsheetBaseWorksheets((AssetEntry) asset, infos);
             handleMessageForAssets((AssetEntry) asset, infos, renameEvent.isReload());
          }
       }
@@ -178,6 +185,57 @@ public class RuntimeSheetTransformController implements MessageListener {
                  viewsheetService.updateRenameInfos(sheet.getID(), entry, infos);
                  sendMessage(sheet.getID(), entry, reload);
               });
+   }
+
+   /**
+    * An open viewsheet keeps its own copy of its base worksheet, which no pending rename covers.
+    * After a data source rename rewrote a stored worksheet, reload that copy in the open viewsheets
+    * of this node that use it, directly, through an embedded viewsheet, or through a mirror.
+    */
+   private void reloadViewsheetBaseWorksheets(AssetEntry entry, List<RenameInfo> infos) {
+      if(!entry.isWorksheet() || infos == null ||
+         infos.stream().noneMatch(i -> i.isDataSource() || i.isDataSourceFolder()) ||
+         !(viewsheetService instanceof ViewsheetEngine engine))
+      {
+         return;
+      }
+
+      // the reload waits for running queries and reads from storage, don't block the message thread
+      reloadExecutor.execute(() -> {
+         for(RuntimeViewsheet rvs : engine.getAllRuntimeViewsheets()) {
+            Principal oprincipal = ThreadContext.getContextPrincipal();
+
+            try {
+               ThreadContext.setContextPrincipal(rvs.getUser());
+               OrganizationManager.runInOrgScope(entry.getOrgID(), () -> {
+                  Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
+
+                  if(box.isPresent()) {
+                     box.get().reloadBaseWorksheets(
+                        rvs.getAssetRepository(), vs -> usesWorksheet(vs, entry));
+                  }
+
+                  return null;
+               });
+            }
+            catch(Throwable ex) {
+               LOG.warn("Failed to reload the base worksheet of viewsheet {}", rvs.getEntry(), ex);
+            }
+            finally {
+               ThreadContext.setContextPrincipal(oprincipal);
+            }
+         }
+      });
+   }
+
+   private static boolean usesWorksheet(Viewsheet vs, AssetEntry entry) {
+      if(entry.equals(vs.getBaseEntry())) {
+         return true;
+      }
+
+      Worksheet ws = vs.getBaseWorksheet();
+      return ws != null && Arrays.stream(ws.getAssemblies())
+         .anyMatch(a -> a instanceof MirrorAssembly mirror && entry.equals(mirror.getEntry()));
    }
 
    private void handleMessageForBookmarks(AssetEntry entry, String id, String bookmark,
@@ -344,9 +402,12 @@ public class RuntimeSheetTransformController implements MessageListener {
       }
    }
 
+   final ExecutorService reloadExecutor = Executors.newSingleThreadExecutor(
+      r -> new Thread(r, "base-worksheet-reload"));
    private final Cluster clusterInstance;
    private final ViewsheetService viewsheetService;
    private final SimpMessagingTemplate messagingTemplate;
    private final RuntimeSheetTransformServiceProxy runtimeSheetTransformService;
    private final Map<String, Principal> subscriptions = new ConcurrentHashMap<>();
+   private static final Logger LOG = LoggerFactory.getLogger(RuntimeSheetTransformController.class);
 }

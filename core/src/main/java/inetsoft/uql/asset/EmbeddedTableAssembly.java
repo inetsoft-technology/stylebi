@@ -125,6 +125,15 @@ public class EmbeddedTableAssembly extends AbstractTableAssembly {
    }
 
    /**
+    * Set the current embedded data and keep the original data, so that a later reset of a
+    * changed cell still restores the original value.
+    */
+   public void setCurrentEmbeddedData(XEmbeddedTable data) {
+      loadOnDemand();
+      this.xdata = data;
+   }
+
+   /**
     * Get the original embedded data.
     * @return the original embedded data.
     */
