@@ -49,6 +49,8 @@ export class RepositoryFolderService {
    /** replaceUrl: the folder takes the history entry of an address that has no folder. */
    readonly openFolder =
       new Subject<{folder: FolderRef, focusHeading: boolean, replaceUrl?: boolean}>();
+   /** The tree asks for the welcome page, which the Favorites root keeps. */
+   readonly openWelcome = new Subject<void>();
    readonly openEntry = new Subject<RepositoryEntry>();
    readonly editEntry = new Subject<RepositoryEntry>();
    readonly refreshTree = new Subject<void>();

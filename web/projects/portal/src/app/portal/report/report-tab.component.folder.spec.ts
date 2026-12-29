@@ -72,6 +72,21 @@ describe("ReportTabComponent folder address (Bug #85721)", () => {
          .toEqual([{path: "A"}, {}, {path: "B"}]);
    });
 
+   it("shows the welcome page when the tree asks for it", () => {
+      const service = new RepositoryFolderService();
+      const router: any = {
+         events: new Subject<unknown>(),
+         navigate: vi.fn().mockResolvedValue(true)
+      };
+      const component = create(createReportTabCurrentRouteStub(), router, service);
+      component.ngOnInit();
+
+      service.openWelcome.next();
+
+      expect(router.navigate).toHaveBeenCalledWith(["/portal/tab/report"],
+         {queryParams: {}, state: {keepRepositoryTree: true}});
+   });
+
    it("[15c] tells the tree the folder although its address arrives before the model", () => {
       const currentRoute = createReportTabCurrentRouteStub();
       const service = new RepositoryFolderService();

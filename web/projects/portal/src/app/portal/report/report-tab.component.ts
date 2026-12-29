@@ -114,7 +114,6 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
    private initSubscriptions: Subscription;
    // how the current navigation was started, see init()
    private keepTree = false;
-   private rootShown: FolderRef = null;
    private lastRepositoryUrl: string = null;
    // dashboards opened in this tab, by identifier, to mark one open again after Back
    private openedByIdentifier = new Map<string, RepositoryEntry>();
@@ -165,6 +164,8 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
          this.subscriptions.add(folderService.openFolder.subscribe(
             (request) =>
                this.openFolder(request.folder, request.focusHeading, request.replaceUrl)));
+         this.subscriptions.add(folderService.openWelcome.subscribe(
+            () => this.openWelcomePage()));
          this.subscriptions.add(folderService.openEntry.subscribe(
             (entry) => this.showEntry(entry)));
          this.subscriptions.add(folderService.editEntry.subscribe(
@@ -335,6 +336,22 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
       if(folder?.path !== shown?.path || folder?.global !== shown?.global) {
          this.folderService.shown.next(folder);
       }
+   }
+
+   private openWelcomePage(): void {
+      if(!this.folderViewEnabled) {
+         return;
+      }
+
+      this.router.navigate(["/portal/tab/report"], {
+         queryParams: this.hideNavService.appendParameter({}),
+         state: {keepRepositoryTree: true}
+      }).then((navigated) => {
+         if(navigated === false) {
+            // the leave guard refused, the tree goes back to the open dashboard
+            this.folderService.restoreHighlight.next(this.selectedEntry);
+         }
+      });
    }
 
    private openFolder(folder: FolderRef, focusHeading: boolean, replaceUrl?: boolean): void {

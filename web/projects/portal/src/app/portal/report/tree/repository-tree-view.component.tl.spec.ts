@@ -430,6 +430,24 @@ describe("Group 7 — nodeSelected: sets _selectedEntry and emits entryOpened", 
       expect((comp as any)._selectedEntry).toBe(entry);
       expect(emitSpy).toHaveBeenCalledWith(entry);
    });
+
+   it("asks for the welcome page, not a folder, for the Favorites root", async () => {
+      const comp = await renderComponent();
+      const openWelcome = vi.fn();
+      (comp as any).folderService = {openWelcome: {next: openWelcome}};
+      const emitSpy = vi.spyOn(comp.entryOpened, "emit");
+      const root = {...makeEntry("/"), type: RepositoryEntryType.FOLDER};
+
+      comp.favoritesMode = true;
+      comp.nodeSelected({label: "Favorites", data: root, children: []});
+      expect(openWelcome).toHaveBeenCalledTimes(1);
+      expect(emitSpy).not.toHaveBeenCalled();
+
+      comp.favoritesMode = false;
+      comp.nodeSelected({label: "Repository", data: root, children: []});
+      expect(openWelcome).toHaveBeenCalledTimes(1);
+      expect(emitSpy).toHaveBeenCalledWith(root);
+   });
 });
 
 // ---------------------------------------------------------------------------

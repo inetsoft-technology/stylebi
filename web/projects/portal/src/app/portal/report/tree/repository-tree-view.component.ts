@@ -193,7 +193,19 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
 
    nodeSelected(node: TreeNodeModel) {
       this._selectedEntry = node.data;
-      this.entryOpened.emit(this._selectedEntry);
+
+      // the Favorites root is not the repository root, so it does not list it
+      if(this.favoritesMode && !this.isMobile && this.folderService && this.isRootEntry(node.data)) {
+         this.folderService.openWelcome.next();
+      }
+      else {
+         this.entryOpened.emit(this._selectedEntry);
+      }
+   }
+
+   private isRootEntry(entry: RepositoryEntry): boolean {
+      return entry?.type === RepositoryEntryType.FOLDER &&
+         isRootFolder({path: entry.path, global: !!entry.defaultOrgAsset});
    }
 
    folderEntryOpened(entry: RepositoryEntry): void {
