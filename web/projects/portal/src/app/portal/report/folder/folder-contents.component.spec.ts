@@ -54,7 +54,9 @@ describe("FolderContentsComponent (Bug #85721)", () => {
    let opened: any[];
    let menu: any;
 
-   function create(path: string, model: any = {dateFormat: "YYYY-MM-DD"}): HTMLElement {
+   function create(path: string, model: any = {dateFormat: "YYYY-MM-DD"},
+                   focusHeading = false): HTMLElement
+   {
       TestBed.configureTestingModule({
          imports: [FolderContentsComponent],
          providers: [
@@ -82,6 +84,7 @@ describe("FolderContentsComponent (Bug #85721)", () => {
          }}
       ]}});
       service = TestBed.inject(RepositoryFolderService);
+      service.focusHeading = focusHeading;
       opened = [];
       service.openFolder.subscribe(request => opened.push(request));
       fixture = TestBed.createComponent(FolderContentsComponent);
@@ -216,6 +219,36 @@ describe("FolderContentsComponent (Bug #85721)", () => {
 
       expect(treeService.notify).toHaveBeenCalledWith(expect.objectContaining({type: "warning"}));
       expect(opened).toEqual([{folder: {path: "A", global: false}, focusHeading: false}]);
+   });
+
+   it("[22b] leaves focus outside the list when a folder opened from it is removed", () => {
+      vi.useFakeTimers();
+      const root = create("A", undefined, true);
+      document.body.appendChild(root);
+      vi.advanceTimersByTime(1);
+      const search = document.body.appendChild(document.createElement("input"));
+      search.focus();
+
+      listings["/"] = folderNode("/", "Repository", ALL, []);
+      treeService.entryAction.next({type: "remove", entry: {path: "A"}});
+      vi.advanceTimersByTime(300);
+
+      expect(opened).toEqual([{folder: {path: "/", global: false}, focusHeading: false}]);
+      expect(document.activeElement).toBe(search);
+      search.remove();
+   });
+
+   it("[22b] gives the parent's heading focus when the removed folder held it", () => {
+      vi.useFakeTimers();
+      const root = create("A", undefined, true);
+      document.body.appendChild(root);
+      vi.advanceTimersByTime(1);
+
+      listings["/"] = folderNode("/", "Repository", ALL, []);
+      treeService.entryAction.next({type: "remove", entry: {path: "A"}});
+      vi.advanceTimersByTime(300);
+
+      expect(opened).toEqual([{folder: {path: "/", global: false}, focusHeading: true}]);
    });
 
    it("[26b] goes to the Repository root outside the modern desktop tree view", () => {

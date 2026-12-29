@@ -115,6 +115,7 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
    // how the current navigation was started, see init()
    private keepTree = false;
    private rootShown: FolderRef = null;
+   private lastRepositoryUrl: string = null;
    // dashboards opened in this tab, by identifier, to mark one open again after Back
    private openedByIdentifier = new Map<string, RepositoryEntry>();
 
@@ -250,6 +251,12 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
             this.model = data.reportTabModel;
             this.changeRef.detectChanges();
 
+            // on a page load the folder's address arrives before the model that tells whether
+            // there is a folder view, so it is read again
+            if(!this.folderService?.shown.value && this.lastRepositoryUrl?.startsWith("/folder")) {
+               this.updateShownFolder(this.lastRepositoryUrl, this.selectedEntry);
+            }
+
             if(this.model.collapseTree) {
                this.treePaneCollapsed = true;
             }
@@ -305,6 +312,7 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
          return;
       }
 
+      this.lastRepositoryUrl = url;
       let folder: FolderRef = null;
 
       if(this.folderViewEnabled && url?.startsWith("/folder")) {

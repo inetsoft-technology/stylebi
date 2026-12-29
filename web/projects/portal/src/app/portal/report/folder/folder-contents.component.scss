@@ -259,7 +259,7 @@ tbody tr {
     width: 10px;
     height: 12px;
     opacity: 0;
-    color: var(--inet-secondary-text-color);
+    color: var(--inet-text-muted-color);
     transition: opacity 120ms ease;
 
     &::before,
@@ -346,6 +346,16 @@ tbody tr {
 
   .col-menu {
     width: 44px;
+  }
+
+  // the 44px button takes in the row's 1px separator, so that the row stays 44px
+  td.col-menu {
+    overflow: visible;
+  }
+
+  td .row-menu {
+    display: flex;
+    margin: 0 auto -1px;
   }
 
   .row-menu,

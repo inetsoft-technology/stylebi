@@ -405,8 +405,12 @@ export class FolderContentsComponent extends RepositoryBaseComponent
 
       const sequence = ++this.sequence;
 
-      if(!background) {
+      // not while a load is running: the rows that held focus are already gone then
+      if(!background || this.state === "ready") {
          this.focusWasInPane = this.hasFocus();
+      }
+
+      if(!background) {
          this.state = "loading";
          this.rows = this.viewRows = [];
          this.folderNode = null;
@@ -500,7 +504,10 @@ export class FolderContentsComponent extends RepositoryBaseComponent
 
    private folderGone(parentPath: string): void {
       clearTimeout(this.spinnerTimer);
-      const focusHeading = this.focusWasInPane || this.hasFocus();
+      // focus that has since gone elsewhere (the tree, its search box) stays there
+      const active = document.activeElement;
+      const focusHeading = this.hasFocus() ||
+         this.focusWasInPane && (!active || active === document.body);
       this.sequence++;
       this.repositoryTreeService.notify({type: "warning", content: GONE_MESSAGE});
       this.folderService.openFolder.next(
