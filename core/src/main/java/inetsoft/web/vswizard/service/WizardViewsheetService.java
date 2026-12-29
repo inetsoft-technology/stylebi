@@ -709,8 +709,17 @@ public class WizardViewsheetService {
       else if(assembly.getAssemblyType() == Viewsheet.GAUGE_ASSET) {
          GaugeVSAssemblyInfo info = (GaugeVSAssemblyInfo) assembly.getInfo();
 
-         if(info.getFace() == 90820) {
+         int face = info.getFace();
+
+         if(face == 90820 || face == 11040 || face == 11050) {
+            // the bullet graphs and the modern progress bar are wide and short
             return new Dimension(8 * GRID_CELL_WIDTH, 2 * GRID_CELL_HEIGHT);
+         }
+         else if(face == 11000 || face == 11060 || face == 11080) {
+            return new Dimension(5 * GRID_CELL_WIDTH, 3 * GRID_CELL_HEIGHT);
+         }
+         else if(face == 11010 || face == 11070) {
+            return new Dimension(5 * GRID_CELL_WIDTH, 4 * GRID_CELL_HEIGHT);
          }
          else {
             return new Dimension(5 * GRID_CELL_WIDTH, 5 * GRID_CELL_HEIGHT);

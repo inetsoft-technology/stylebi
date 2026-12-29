@@ -331,6 +331,46 @@ export class ObjectTypeIcon {
                src: "assets/vs-wizard/gauge-13000.svg",
                tooltip: "_#(js:Gauge)"
             };
+         case GaugeFaceType.GAUGE_11000:
+            return {
+               src: "assets/vs-wizard/gauge-11000.svg",
+               tooltip: "_#(js:Gauge)"
+            };
+         case GaugeFaceType.GAUGE_11010:
+            return {
+               src: "assets/vs-wizard/gauge-11010.svg",
+               tooltip: "_#(js:Gauge)"
+            };
+         case GaugeFaceType.GAUGE_11020:
+            return {
+               src: "assets/vs-wizard/gauge-11020.svg",
+               tooltip: "_#(js:Gauge)"
+            };
+         case GaugeFaceType.GAUGE_11040:
+            return {
+               src: "assets/vs-wizard/gauge-11040.svg",
+               tooltip: "_#(js:Gauge)"
+            };
+         case GaugeFaceType.GAUGE_11050:
+            return {
+               src: "assets/vs-wizard/gauge-11050.svg",
+               tooltip: "_#(js:Gauge)"
+            };
+         case GaugeFaceType.GAUGE_11060:
+            return {
+               src: "assets/vs-wizard/gauge-11060.svg",
+               tooltip: "_#(js:Gauge)"
+            };
+         case GaugeFaceType.GAUGE_11070:
+            return {
+               src: "assets/vs-wizard/gauge-11070.svg",
+               tooltip: "_#(js:Gauge)"
+            };
+         case GaugeFaceType.GAUGE_11080:
+            return {
+               src: "assets/vs-wizard/gauge-11080.svg",
+               tooltip: "_#(js:Gauge)"
+            };
          default:
             return {
                src: null,
