@@ -27,6 +27,7 @@
  * Confirmed bugs (it.fails): none
  */
 
+import { render } from "@testing-library/angular";
 import { TinyColor } from "@ctrl/tinycolor";
 import { TestUtils } from "../../../common/test/test-utils";
 import { DataPathConstants } from "../../../common/util/data-path-constants";
@@ -240,6 +241,55 @@ describe("VSTab - changeTab and scroll behavior", () => {
          "scrollLeft",
          44,
       );
+   });
+});
+
+describe("VSTab - scroll arrows follow the rendered labels (Bug #85768)", () => {
+   const short = ["A", "B"];
+   const long = ["Quarterly Sales Overview", "Regional Performance"];
+
+   async function renderTab(labels: string[]) {
+      const { fixture } = await render(VSTab, {
+         providers: [
+            { provide: ViewsheetClientService, useValue: { sendEvent: vi.fn() } },
+            { provide: ContextProvider, useValue: { viewer: false, preview: false } },
+            { provide: DataTipService, useValue: { isDataTip: vi.fn(() => false) } },
+            { provide: VSTabService, useValue: { deselect: vi.fn() } },
+         ],
+         componentInputs: { model: makeModel({ labels }) },
+      });
+      const container: HTMLElement = fixture.nativeElement.querySelector(".tab-container");
+
+      // jsdom has no layout, so derive the widths from the labels currently in the DOM
+      Object.defineProperty(container, "offsetWidth", { get: () => 100 });
+      Object.defineProperty(container, "scrollWidth", {
+         get: () => Math.max(100, container.textContent.replace(/\s+/g, "").length * 5),
+      });
+
+      const update = (next: string[]) => {
+         fixture.componentRef.setInput("model", makeModel({ labels: next }));
+         fixture.detectChanges();
+      };
+      const rightArrowShown = () => fixture.nativeElement.querySelector(".scroll-right-container")
+         .classList.contains("scroll-container-visible");
+
+      // the file's afterEach flushes pending timers
+      vi.useFakeTimers();
+
+      return { update, rightArrowShown };
+   }
+
+   it("should show and hide the right arrow as soon as the model is replaced", async () => {
+      const { update, rightArrowShown } = await renderTab(short);
+
+      update(long);
+      expect(rightArrowShown()).toBe(true);
+
+      update(short);
+      expect(rightArrowShown()).toBe(false);
+
+      update(long);
+      expect(rightArrowShown()).toBe(true);
    });
 });
 

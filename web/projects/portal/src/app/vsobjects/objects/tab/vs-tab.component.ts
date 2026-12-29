@@ -71,7 +71,8 @@ export class VSTab extends NavigationComponent<VSTabModel>
    private scrolling: any;
    leftScroll: boolean = false;
    rightScroll: boolean = false;
-   // the tab was updated while hidden, so the scroll arrows are still to be measured
+   // the scroll arrows are still to be measured, either because the view has not rendered
+   // the latest inputs yet or because the tab is hidden
    private scrollsPending = false;
    private focusIndex: number = -1;
    maxBorderWidths: MaxBorderWidths;
@@ -95,9 +96,8 @@ export class VSTab extends NavigationComponent<VSTabModel>
    }
 
    ngOnChanges(changes: SimpleChanges) {
-      if(this.updateScrolls()) {
-         this.changeDetectionRef.detectChanges();
-      }
+      // the DOM still shows the old labels here, so measure in ngAfterViewChecked (Bug #85768)
+      this.scrollsPending = true;
 
       if(!changes || changes["model"]) {
          const left = Math.max(1, Tool.getMarginSize(this.model.objectFormat.border.left),
