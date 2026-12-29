@@ -108,6 +108,20 @@ class ShellAppearanceCatalogTest {
       }
    }
 
+   // Bug #85713: a dashboard set to Follow portal does not keep its own colors
+   @Test
+   void dashboardColorTextMentionsFollowPortal() throws Exception {
+      for(String file : FILES) {
+         PropertyResourceBundle bundle = load(file);
+         // the English sentence uses the option as a verb, the translations quote its label
+         String follow = file.equals(CORE) || file.equals(EN) ?
+            "follow the portal" : value(bundle, file, "Follow portal");
+
+         assertContains(bundle, file, PREFERENCES + "help", follow);
+         assertContains(bundle, file, SHELL + "scope", follow);
+      }
+   }
+
    // these strings are shown as they are, without MessageFormat
    @Test
    void textIsPlain() throws Exception {
