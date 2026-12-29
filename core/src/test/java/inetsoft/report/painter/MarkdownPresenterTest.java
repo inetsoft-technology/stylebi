@@ -249,9 +249,12 @@ class MarkdownPresenterTest {
       String thai = "ภาษาไทยไม่มีช่องว่างระหว่างคำ";
       // a family joined by ZWJ, a thumb with a skin tone, and e with a combining accent
       String clusters = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\uD83D\uDC4D\uD83C\uDFFDe\u0301"
-         .repeat(6);
+         .repeat(30);
+      // some emoji fonts measure emoji as zero width, so they never need a split; these clusters
+      // (a ZWJ sequence with a skin tone, and a surrogate pair with an accent) keep a width
+      String marked = "\u00A9\uD83C\uDFFD\u200D\u00A9\uD835\uDC00\u0301".repeat(30);
 
-      for(String text : new String[] { url, thai, clusters }) {
+      for(String text : new String[] { url, thai, clusters, marked }) {
          assertInsideWidth(text, 100);
          assertInsideWidth("- " + text, 100);
 
