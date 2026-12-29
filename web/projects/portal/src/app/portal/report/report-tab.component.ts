@@ -60,7 +60,7 @@ import { ActionsContextmenuComponent } from "../../widget/fixed-dropdown/actions
 import { AssemblyActionGroup } from "../../common/action/assembly-action-group";
 import { VSUtil } from "../../vsobjects/util/vs-util";
 import {
-   FolderRef, GLOBAL_REPOSITORY_PATH, isRootFolder, RepositoryFolderService
+   FolderRef, isRootFolder, RepositoryFolderService, rootFolderOf
 } from "./folder/repository-folder.service";
 
 
@@ -318,20 +318,16 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
 
       if(this.folderViewEnabled && url?.startsWith("/folder")) {
          const params = this.router.parseUrl("/portal/tab/report" + url).queryParams;
-         folder = {path: params["path"] || "/", global: params["global"] === "true"};
+         const global = params["global"] === "true";
+         folder = params["path"] ? {path: params["path"], global} : rootFolderOf(global);
          // no dashboard counts as open while a folder is shown
          this.openedEntrys = [];
-      }
-      else if(url == null) {
-         folder = this.rootShown;
       }
       else if(this.folderViewEnabled && entry?.type === RepositoryEntryType.VIEWSHEET &&
          this.openedEntrys.length === 0)
       {
          this.openedEntrys = [this.openedByIdentifier.get(entry.entry?.identifier) || entry];
       }
-
-      this.rootShown = null;
 
       // the same folder again (a change of another parameter) is not a new one
       const shown = this.folderService.shown.value;
@@ -342,34 +338,29 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
    }
 
    private openFolder(folder: FolderRef, focusHeading: boolean, replaceUrl?: boolean): void {
+      // the root's address has no path; the welcome page is at the Repository tab's own address
       const root = isRootFolder(folder);
-      const queryParams = this.hideNavService.appendParameter(
-         root ? undefined : {path: folder.path, ...(folder.global ? {global: "true"} : {})});
-      const rootFolder = root ?
-         {path: folder.global ? GLOBAL_REPOSITORY_PATH : "/", global: folder.global} : null;
+      const target = root ? rootFolderOf(folder.global) : folder;
+      const queryParams = this.hideNavService.appendParameter({
+         ...(root ? {} : {path: folder.path}),
+         ...(folder.global ? {global: "true"} : {})
+      });
       const shown = this.folderService.shown.value;
-      this.folderService.focusHeading = focusHeading && !root;
-      this.rootShown = rootFolder;
+      this.folderService.focusHeading = focusHeading;
 
       // the folder already on screen is loaded again
-      if(!root && shown?.path === folder.path && shown?.global === folder.global) {
+      if(shown?.path === target.path && shown?.global === target.global) {
          this.folderService.focusHeading = false;
          this.folderService.reload.next();
       }
 
-      this.router.navigate([root ? "/portal/tab/report" : "/portal/tab/report/folder"],
+      this.router.navigate(["/portal/tab/report/folder"],
          {queryParams, state: {keepRepositoryTree: true}, ...(replaceUrl ? {replaceUrl} : {})}
       ).then((navigated) => {
          if(navigated === false) {
             // the leave guard refused, the tree goes back to the open dashboard
-            this.rootShown = null;
             this.folderService.focusHeading = false;
             this.folderService.restoreHighlight.next(this.selectedEntry);
-         }
-         else if(navigated === null && root) {
-            // already at the root
-            this.rootShown = null;
-            this.folderService.shown.next(rootFolder);
          }
       });
    }

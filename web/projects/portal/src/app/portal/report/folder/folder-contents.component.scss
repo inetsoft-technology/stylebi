@@ -73,7 +73,7 @@
     &:not(:first-child)::before {
       content: "/";
       padding: 0 8px;
-      font-size: 16px;
+      font-size: 14px;
       color: var(--inet-text-muted-color);
     }
   }
@@ -88,9 +88,9 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: 18px;
+    font-size: 14px;
     font-weight: 600;
-    line-height: 28px;
+    line-height: 20px;
     color: var(--inet-text-strong-color);
 
     @include inset-focus-ring;
@@ -99,7 +99,7 @@
   .crumb {
     display: inline-flex;
     align-items: center;
-    font-size: 16px;
+    font-size: 14px;
     color: var(--inet-text-muted-color);
     text-decoration: none;
 

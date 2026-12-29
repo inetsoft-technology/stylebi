@@ -33,13 +33,18 @@ export function isRootFolder(folder: FolderRef): boolean {
       folder.global && folder.path === GLOBAL_REPOSITORY_PATH;
 }
 
+/** The root folder of the repository, or of the global repository. */
+export function rootFolderOf(global: boolean): FolderRef {
+   return {path: global ? GLOBAL_REPOSITORY_PATH : "/", global};
+}
+
 /**
  * What the folder contents view, the Report tab and the repository tree tell each other. The
  * view is a routed child, so it cannot emit to the Report tab. Provided by the Report tab.
  */
 @Injectable()
 export class RepositoryFolderService {
-   /** The folder the workspace shows (a root for the welcome page reached as a folder). */
+   /** The folder the workspace shows, null for the welcome page or a dashboard. */
    readonly shown = new BehaviorSubject<FolderRef>(null);
    /** replaceUrl: the folder takes the history entry of an address that has no folder. */
    readonly openFolder =
