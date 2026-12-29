@@ -43,7 +43,7 @@ import { TreeNodeModel } from "../../../widget/tree/tree-node-model";
 import { HideNavService } from "../../services/hide-nav.service";
 import { FolderRow, SortKey, sortRows } from "./folder-rows";
 import {
-   FolderRef, GLOBAL_REPOSITORY_PATH, isRootFolder, RepositoryFolderService
+   FolderRef, GLOBAL_REPOSITORY_PATH, isRootFolder, RepositoryFolderService, rootFolderOf
 } from "./repository-folder.service";
 
 const SPINNER_DELAY = 300;
@@ -145,12 +145,11 @@ export class FolderContentsComponent extends RepositoryBaseComponent
       this.subscriptions.add(this.editViewsheet.subscribe(
          (entry: RepositoryEntry) => this.folderService.editEntry.next(entry)));
       this.subscriptions.add(this.route.queryParamMap.subscribe((params) => {
-         const folder = {path: params.get("path") || "/", global: params.get("global") === "true"};
+         const path = params.get("path");
+         const global = params.get("global") === "true";
+         const folder = isRootFolder({path, global}) ? rootFolderOf(global) : {path, global};
 
-         if(isRootFolder(folder)) {
-            this.goToRoot();
-         }
-         else if(!this.folder || this.folder.path !== folder.path ||
+         if(!this.folder || this.folder.path !== folder.path ||
             this.folder.global !== folder.global)
          {
             this.showFolder(folder);
@@ -384,6 +383,10 @@ export class FolderContentsComponent extends RepositoryBaseComponent
 
    /** The paths from the root to the folder. */
    private paths(): string[] {
+      if(isRootFolder(this.folder)) {
+         return [this.folder.path];
+      }
+
       const segments = this.folder.path.split("/");
       return [this.folder.global ? GLOBAL_REPOSITORY_PATH : "/",
               ...segments.map((s, i) => segments.slice(0, i + 1).join("/"))];
@@ -465,7 +468,8 @@ export class FolderContentsComponent extends RepositoryBaseComponent
       this.spinner = false;
       this.retrying = false;
       this.state = "ready";
-      this.folderNode = nodes[nodes.length - 1];
+      // the root has no parent that lists it, its own listing is its node
+      this.folderNode = nodes[nodes.length - 1] || listing;
       this.showCrumbs([levels[0].label, ...nodes.map(node => node.label)]);
       this.rows = (listing.children || []).map(node => this.createRow(node));
       this.viewRows = sortRows(this.rows, this.sortKey, this.descending);
@@ -548,16 +552,20 @@ export class FolderContentsComponent extends RepositoryBaseComponent
    }
 
    private folderHref(folder: FolderRef): string {
-      const root = isRootFolder(folder);
-      const queryParams = this.hideNavService.appendParameter(
-         root ? {} : {path: folder.path, ...(folder.global ? {global: "true"} : {})});
-      const commands = root ? ["/portal/tab/report"] : ["/portal/tab/report/folder"];
-      return this.location.prepareExternalUrl(
-         this.router.serializeUrl(this.router.createUrlTree(commands, {queryParams})));
+      const queryParams = this.hideNavService.appendParameter({
+         ...(isRootFolder(folder) ? {} : {path: folder.path}),
+         ...(folder.global ? {global: "true"} : {})
+      });
+      return this.location.prepareExternalUrl(this.router.serializeUrl(
+         this.router.createUrlTree(["/portal/tab/report/folder"], {queryParams})));
    }
 
    private provisionalLabels(): string[] {
-      const root = this.folder.global ? GLOBAL_REPOSITORY_PATH : "_#(js:Repository)";
+      const rootPath = rootFolderOf(this.folder.global).path;
+      const rootNode = GuiTool.findNode(this.folderService.treeRoot, n => n.data?.path === rootPath &&
+         !!n.data.defaultOrgAsset === this.folder.global);
+      const root = rootNode?.label ||
+         (this.folder.global ? GLOBAL_REPOSITORY_PATH : "_#(js:Repository)");
       return [root, ...this.paths().slice(1).map(path => {
          const node = GuiTool.findNode(this.folderService.treeRoot, n => n.data?.path === path &&
             !!n.data.defaultOrgAsset === this.folder.global);

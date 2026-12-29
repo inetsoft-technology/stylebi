@@ -65,8 +65,11 @@ describe("ReportTabComponent folder address (Bug #85721)", () => {
       service.openFolder.next({folder: {path: "B", global: false}, focusHeading: false});
 
       expect(router.navigate.mock.calls.map(([commands, extras]) => [commands[0], extras.replaceUrl]))
-         .toEqual([["/portal/tab/report/folder", true], ["/portal/tab/report", true],
+         .toEqual([["/portal/tab/report/folder", true], ["/portal/tab/report/folder", true],
             ["/portal/tab/report/folder", undefined]]);
+      // the root's address has no path
+      expect(router.navigate.mock.calls.map(([, extras]) => extras.queryParams))
+         .toEqual([{path: "A"}, {}, {path: "B"}]);
    });
 
    it("[15c] tells the tree the folder although its address arrives before the model", () => {

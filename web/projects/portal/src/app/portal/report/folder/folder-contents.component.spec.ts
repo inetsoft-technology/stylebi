@@ -143,6 +143,17 @@ describe("FolderContentsComponent (Bug #85721)", () => {
       expect(root.querySelector("th[aria-sort]")).toBeNull();
    });
 
+   it("lists the root's contents at the address without a path", () => {
+      const root = create(null);
+
+      expect(router.navigate).not.toHaveBeenCalled();
+      expect(treeService.getFolder.mock.calls.map(([path]) => path)).toEqual(["/"]);
+      expect(text(root, "h1")).toEqual(["Repository"]);
+      expect(root.querySelector(".crumb")).toBeNull();
+      expect(text(root, "tbody .col-name a")).toEqual(["Alias A"]);
+      expect(root.querySelector("[data-part='new-folder']")).not.toBeNull();
+   });
+
    it("[8a, 9b] gives a folder row the tree's folder menu", () => {
       listings["A"].children[0] = folderNode("A/Sub", "Sub");
       const root = create("A");

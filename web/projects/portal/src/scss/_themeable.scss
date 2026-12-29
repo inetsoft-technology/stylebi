@@ -3315,10 +3315,16 @@ p-data-sources-tree-view .tree-container {
     font-weight: 400 !important;
   }
 
+  // a top-level row has no indent, so without this the chevron sits against the accent bar below
+  .tree-node.tree-node-hover .tree-node-toggle {
+    margin-inline-start: var(--inet-space-2);
+  }
+
+  // left is measured from inside the row's 4px transparent border, so -3px puts the bar 1px from the edge
   .tree-node.tree-node-hover.bg-portal-node-selected::before {
     content: '';
     position: absolute;
-    left: 1px;
+    left: -3px;
     top: var(--inet-space-4);
     bottom: var(--inet-space-4);
     width: 3px;
