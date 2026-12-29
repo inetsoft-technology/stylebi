@@ -540,92 +540,113 @@ public class ExpressionRef extends AbstractDataRef {
 
       @Override
       public boolean hasMoreElements() {
-         return second != null || (getExpression() != null && idx >= 0 &&
-            findFieldOpen(idx)[0] >= 0);
+         // look ahead so that an element is only reported if it can be returned. An empty,
+         // blank or unterminated reference is skipped, not ending the enumeration (Bug #85772)
+         while(next == null) {
+            if(second != null) {
+               next = second;
+               second = null;
+            }
+            else if(getExpression() != null && findFieldOpen(idx)[0] >= 0) {
+               next = parseNext();
+            }
+            else {
+               return false;
+            }
+
+            if(next != null && next.getAttribute().trim().isEmpty()) {
+               next = null;
+            }
+         }
+
+         return true;
       }
 
       @Override
       public AttributeRef nextElement() {
-         AttributeRef result = null;
-
-         if(second != null) {
-            result = second;
-            second = null;
-            return result;
+         if(!hasMoreElements()) {
+            return null;
          }
 
-         if(hasMoreElements()) {
-            // @by jasons 2003-09-23
-            // parse the next field name as it is requested
-            int[] open = findFieldOpen(idx);
-            int marker = open[1];
-            idx = open[0] + FIELD_OPEN_MARKERS[marker].length();
+         AttributeRef result = next;
+         next = null;
+         return result;
+      }
 
-            if(idx < getExpression().length() - 2) {
-               int end = getExpression().indexOf(FIELD_CLOSE_MARKERS[marker], idx);
+      /**
+       * Parse the reference at the next open marker, which must exist.
+       * @return the reference, or <tt>null</tt> if it is empty or unterminated.
+       */
+      private AttributeRef parseNext() {
+         AttributeRef result = null;
+         // @by jasons 2003-09-23
+         // parse the next field name as it is requested
+         int[] open = findFieldOpen(idx);
+         int marker = open[1];
+         idx = open[0] + FIELD_OPEN_MARKERS[marker].length();
 
-               if(end > idx) {
-                  String fname = getExpression().substring(idx, end).trim();
-                  String oname = fname;
-                  String formulaName = null;
-                  boolean existsFormula = false;
+         if(idx < getExpression().length() - 2) {
+            int end = getExpression().indexOf(FIELD_CLOSE_MARKERS[marker], idx);
 
-                  if(!detailCalc) {
-                     // SUM(int) Sum([customers:customer_id])
-                     if(fname.endsWith(")") && onAggregate) {
-                        int smallstart = fname.indexOf('(');
-                        int smallend = fname.lastIndexOf(')');
+            if(end > idx) {
+               String fname = getExpression().substring(idx, end).trim();
+               String oname = fname;
+               String formulaName = null;
+               boolean existsFormula = false;
 
-                        if(smallstart > 0) {
-                           formulaName = fname.substring(0, smallstart);
-                           fname = fname.substring(smallstart + 1, smallend);
-                        }
-                     }
-                     // sum[price]
-                     else if(fname.endsWith("]")) {
-                        int midstart = fname.indexOf('[');
-                        int midend = fname.indexOf(']');
+               if(!detailCalc) {
+                  // SUM(int) Sum([customers:customer_id])
+                  if(fname.endsWith(")") && onAggregate) {
+                     int smallstart = fname.indexOf('(');
+                     int smallend = fname.lastIndexOf(')');
 
-                        if(midstart > 0) {
-                           fname = fname.substring(midstart + 1, midend);
-                        }
-                     }
-
-                     existsFormula = !oname.equals(fname);
-                     char quote = FIELD_QUOTE_CHARS[marker];
-                     String key = "field[" + quote + oname + quote + "]";
-                     e2c.put(key, oname);
-                  }
-
-                  int dotidx = fname.indexOf(',');
-
-                  if(existsFormula && dotidx > 0 &&
-                     dotidx == fname.lastIndexOf(','))
-                  {
-                     String[] names = fname.split(",");
-                     result = createRef(names[0]);
-                     boolean secondIsInt = false;
-
-                     try {
-                        Integer.parseInt(names[1].trim(), 10);
-                        secondIsInt = true;
-                     }
-                     catch(Exception ignore) {
-                     }
-
-                     if(formulaName == null || !isNthFormula(formulaName) || !secondIsInt) {
-                        second = createRef(names[1].trim());
+                     if(smallstart > 0) {
+                        formulaName = fname.substring(0, smallstart);
+                        fname = fname.substring(smallstart + 1, smallend);
                      }
                   }
-                  else {
-                     result = createRef(fname);
+                  // sum[price]
+                  else if(fname.endsWith("]")) {
+                     int midstart = fname.indexOf('[');
+                     int midend = fname.indexOf(']');
+
+                     if(midstart > 0) {
+                        fname = fname.substring(midstart + 1, midend);
+                     }
                   }
 
-                  idx = end + 2;
+                  existsFormula = !oname.equals(fname);
+                  char quote = FIELD_QUOTE_CHARS[marker];
+                  String key = "field[" + quote + oname + quote + "]";
+                  e2c.put(key, oname);
+               }
+
+               int dotidx = fname.indexOf(',');
+
+               if(existsFormula && dotidx > 0 &&
+                  dotidx == fname.lastIndexOf(','))
+               {
+                  // keep a trailing empty name, e.g. Sum(a,)
+                  String[] names = fname.split(",", -1);
+                  result = createRef(names[0]);
+                  boolean secondIsInt = false;
+
+                  try {
+                     Integer.parseInt(names[1].trim(), 10);
+                     secondIsInt = true;
+                  }
+                  catch(Exception ignore) {
+                  }
+
+                  if(formulaName == null || !isNthFormula(formulaName) || !secondIsInt) {
+                     second = createRef(names[1].trim());
+                  }
                }
                else {
-                  idx = -1;
+                  result = createRef(fname);
                }
+
+               idx = end + 2;
             }
          }
 
@@ -676,6 +697,7 @@ public class ExpressionRef extends AbstractDataRef {
 
       public AttributeRef second;
       int idx = 0;
+      private AttributeRef next; // look-ahead element
       private boolean detailCalc;
       private Map<String, String> e2c; // expression to column mapping
    }

@@ -63,6 +63,8 @@ import org.springframework.stereotype.Service;
 
 import java.security.Principal;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 @ClusterProxy
@@ -634,6 +636,17 @@ public class ModifyCalculateFieldService {
          boolean issql = cref.isSQL();
          String str = ExpressionRef.getSQLExpression(issql, estr);
 
+         // neither check below finds field[''], which is legal syntax (Bug #85772)
+         if(hasEmptyFieldReference(str)) {
+            MessageCommand command = new MessageCommand();
+            // a parameter, since a raw catalog value can't contain ''
+            command.setMessage(
+               Catalog.getCatalog().getString("common.emptyFieldReference", "field['']"));
+            command.setType(MessageCommand.Type.ERROR);
+            dispatcher.sendCommand(command);
+            return false;
+         }
+
          if(issql) {
             if(!XUtil.isSQLExpressionValid(str)) {
                MessageCommand command = new MessageCommand();
@@ -664,6 +677,26 @@ public class ModifyCalculateFieldService {
       // write the ok to clinet to close the editor dialog
       //command.addCommand(new MessageCommand("", MessageCommand.OK));
       return true;
+   }
+
+   /**
+    * Check if the expression has a field[''] reference, outside of comments and strings.
+    */
+   static boolean hasEmptyFieldReference(String expression) {
+      if(expression == null) {
+         return false;
+      }
+
+      Matcher matcher = EMPTY_FIELD_PATTERN.matcher(expression);
+
+      while(matcher.find()) {
+         // only the field alternative has a group, the others consume comments and strings
+         if(matcher.group(1) != null) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -1395,6 +1428,15 @@ public class ModifyCalculateFieldService {
    private final VSAssemblyInfoHandler assemblyInfoHandler;
    private final DataSourceRegistry dataSourceRegistry;
    private final QueryManagerService queryManagerService;
+
+   // the string alternatives are unrolled so that a long literal doesn't overflow the stack
+   private static final Pattern EMPTY_FIELD_PATTERN = Pattern.compile(
+      "//[^\\n]*+" +
+      "|/\\*[\\s\\S]*?\\*/" +
+      "|(?<![\\w$.])field\\s*\\[\\s*(['\"`])\\1\\s*\\]" +
+      "|'[^'\\\\\\n]*+(?:\\\\.[^'\\\\\\n]*+)*+'" +
+      "|\"[^\"\\\\\\n]*+(?:\\\\.[^\"\\\\\\n]*+)*+\"" +
+      "|`[^`\\\\]*+(?:\\\\[\\s\\S][^`\\\\]*+)*+`");
 
    private static final Logger LOG = LoggerFactory.getLogger(ModifyCalculateFieldService.class);
 }
