@@ -21,6 +21,7 @@ import com.microsoft.graph.http.GraphError;
 import com.microsoft.graph.http.GraphServiceException;
 import inetsoft.report.composition.CSVInfo;
 import inetsoft.uql.VariableTable;
+import inetsoft.uql.XDataSource;
 import inetsoft.uql.asset.ConfirmException;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.schema.XTypeNode;
@@ -94,9 +95,36 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
 
    @SuppressWarnings("unused")
    public void setPath(String path) {
+      // Bug #85773, the downloaded file is that of the old path, the next run must download again.
+      // Don't delete it here, a clone of this query may still be reading it.
+      if(!Objects.equals(this.path, path)) {
+         dropDownload();
+      }
+
       this.path = path;
       detectedEncoding = null;
       detectedFrom = null;
+   }
+
+   @Override
+   public void setDataSource(XDataSource dataSource) {
+      // Bug #85773, a file downloaded through another data source may be that of another account
+      if(!Objects.equals(getFullName(getDataSource()), getFullName(dataSource))) {
+         dropDownload();
+      }
+
+      super.setDataSource(dataSource);
+   }
+
+   private void dropDownload() {
+      if(temp != null) {
+         temp = null;
+         downloadDropped = true;
+      }
+   }
+
+   private static String getFullName(XDataSource dataSource) {
+      return dataSource == null ? null : dataSource.getFullName();
    }
 
    /**
@@ -396,6 +424,14 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
     * query is filled; {@code excelSheetName} is the key a caller can write to name the sheet.
     */
    public String getAmbiguousSheetRefusal() {
+      // Bug #85773, a change of path or data source dropped the download, so get the new file to
+      // judge it. A query that never held a file, or names its sheet, is left alone.
+      if(temp == null && downloadDropped && isExcel() &&
+         (excelSheetDefaulted || excelSheet == null || excelSheet.isBlank()))
+      {
+         loadFile();
+      }
+
       if(path == null || temp == null || !temp.exists()) {
          return null;
       }
@@ -629,6 +665,7 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
 
    public void loadFile() {
       loadFailure = null;
+      downloadDropped = false;
 
       if(temp != null) {
          temp.delete();
@@ -814,6 +851,8 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
    private String path;
    private File temp;
    private transient String loadFailure;
+   // true from the time a downloaded file is dropped until the next download
+   private transient boolean downloadDropped;
    private String excelSheet = null;
    // true while excelSheet only holds the first sheet getExcelSheetNames() defaulted it to
    private transient boolean excelSheetDefaulted = false;
