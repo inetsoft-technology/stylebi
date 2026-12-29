@@ -17,8 +17,10 @@
  */
 package inetsoft.report.composition.execution;
 
+import inetsoft.report.RowLimitableTable;
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.QueryTreeModel.QueryNode;
+import inetsoft.report.internal.Util;
 import inetsoft.report.internal.XNodeMetaTable;
 import inetsoft.report.internal.table.XTableLens;
 import inetsoft.report.lens.FailedQueryInspector;
@@ -96,13 +98,33 @@ public class UnpivotQuery extends AssetQuery {
       XSwappableTable data = AssetUtil.unpivot(lens, hcol);
       XEmbeddedTable embedded = new XEmbeddedTable(data);
       applyChangedColumnsType(data, embedded);
-      XTableLens result = new XTableLens(embedded);
+      // the copy also drops the applied max rows, which is known once every row has been read
+      int maxRows = Util.getAppliedMaxRows(lens);
+      XTableLens result = maxRows > 0 ?
+         new RowLimitedTableLens(embedded, maxRows) : new XTableLens(embedded);
 
       if(failedCause != null) {
          result.setProperty(XNodeMetaTable.FAILED_QUERY_PROPERTY, failedCause);
       }
 
       return result;
+   }
+
+   /**
+    * A copy of a source table that held only part of its rows.
+    */
+   private static final class RowLimitedTableLens extends XTableLens implements RowLimitableTable {
+      private RowLimitedTableLens(XTable data, int maxRows) {
+         super(data);
+         this.maxRows = maxRows;
+      }
+
+      @Override
+      public int getAppliedMaxRows() {
+         return maxRows;
+      }
+
+      private final int maxRows;
    }
 
    private void applyChangedColumnsType(XSwappableTable data, XEmbeddedTable embedded)
