@@ -975,7 +975,7 @@ export class QueryNetworkGraphPaneComponent implements OnInit, AfterViewInit,
          connection.type += ` ${TYPE_PHYSICAL_GRAPH_REVERSE_ARROW}`;
       }
 
-      this.jsp.connect(connection);
+      JSPlumbUtil.setJoinStateClasses(this.jsp.connect(connection), connection);
    }
 
    private isColumnExist(tableName: string, column: string): boolean {

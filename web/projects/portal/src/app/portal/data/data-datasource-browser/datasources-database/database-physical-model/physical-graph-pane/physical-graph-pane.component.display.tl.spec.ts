@@ -116,13 +116,16 @@ describe("PhysicalGraphPane — display: the Zoom menu's selected cue (PR19b)", 
       expect(items.filter(el => el.matches(".zoom-option.selected")).map(label)).toEqual(["100%"]);
       expect(items.filter(el => el.classList.contains("selected")).map(label)).toEqual(["100%"]);
 
-      // Zoom In and Zoom Out are commands: no cue, no aria-current; and no item has a role
+      // Zoom In and Zoom Out are commands: no cue, no aria-current
       for(const command of items.slice(0, 2)) {
          expect(command.classList.contains("zoom-option"), label(command)).toBe(false);
          expect(command.hasAttribute("aria-current"), label(command)).toBe(false);
       }
 
-      expect(items.filter(el => el.hasAttribute("role"))).toEqual([]);
+      // #85747 K4: commands are menu items, the levels announce which is checked
+      expect(items.map(el => el.getAttribute("role")))
+         .toEqual(["menuitem", "menuitem", ...Array(5).fill("menuitemradio")]);
+      expect(items.filter(el => el.getAttribute("aria-checked") === "true").map(label)).toEqual(["100%"]);
    });
 
    it("moves the mark with the scale", async () => {
@@ -154,4 +157,37 @@ describe("PhysicalGraphPane — display: the Zoom menu's selected cue (PR19b)", 
          removeCss();
       }
    }, 60000);
+});
+
+// #85747 K4: keyboard in the Zoom menu
+describe("PhysicalGraphPane - Zoom menu keyboard (#85747)", () => {
+   it("[K4] wraps with Up and Down, jumps with Home and End, and Escape refocuses the button", async () => {
+      const { comp, items } = await renderPane(ZoomOptions.ZOOM_100);
+      (comp as any).menu = { nativeElement: items[0].closest(".zoom-menu") };
+      const trigger = document.body.appendChild(document.createElement("button"));
+      const dropdown = { close: vi.fn() } as any;
+      const press = (from: HTMLElement, key: string) => {
+         from.focus();
+         comp.onMenuKeydown({ key, target: from, preventDefault: vi.fn(), stopPropagation: vi.fn() } as any,
+            dropdown, trigger);
+         return label(document.activeElement as HTMLElement);
+      };
+      // the first item, Zoom In, is disabled at no scale here; 100% leaves both commands enabled
+      const first = items[0];
+      const last = items[items.length - 1];
+
+      expect(press(last, "ArrowDown")).toBe(label(first));
+      expect(press(first, "ArrowUp")).toBe(label(last));
+      expect(press(last, "Home")).toBe(label(first));
+      expect(press(first, "End")).toBe(label(last));
+      expect(dropdown.close).not.toHaveBeenCalled();
+
+      first.focus();
+      comp.onMenuKeydown({ key: "Escape", target: first, preventDefault: vi.fn(),
+         stopPropagation: vi.fn() } as any, dropdown, trigger);
+
+      expect(document.activeElement).toBe(trigger);
+      expect(dropdown.close).toHaveBeenCalledTimes(1);
+      trigger.remove();
+   });
 });

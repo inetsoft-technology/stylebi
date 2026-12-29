@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
-   Component, OnInit, OnDestroy, DoCheck, ViewChild, TemplateRef, HostListener, Optional
+   Component, OnInit, OnDestroy, DoCheck, ViewChild, TemplateRef, HostListener, Optional, ElementRef
 } from "@angular/core";
 import { CanComponentDeactivate } from "../../../../../../../../shared/util/guard/can-component-deactivate";
 import { EMPTY, Observable, of, Subject, Subscription } from "rxjs";
@@ -89,6 +89,7 @@ const HEARTBEAT_MODEL_URI: string = "../api/data/physicalmodel/heartbeat";
     imports: [SplitPane, FormsModule, PhysicalModelTableTreeComponent, LoadingIndicatorPaneComponent, PhysicalModelEditTableComponent, PhysicalGraphPane, PhysicalStatusBarComponent, InputNameDialog, InlineViewDialog, AutoJoinTablesDialog, NotificationsComponent]
 })
 export class DatabasePhysicalModelComponent implements OnInit, DoCheck, OnDestroy, CanComponentDeactivate {
+   @ViewChild("searchInput") searchInput: ElementRef<HTMLInputElement>;
    @ViewChild("splitPane") splitPane: SplitPane;
    @ViewChild("horizontalSplitPane") horizontalSplitPane: SplitPane;
    @ViewChild("notifications") notifications: NotificationsComponent;
@@ -1376,6 +1377,15 @@ export class DatabasePhysicalModelComponent implements OnInit, DoCheck, OnDestro
       }
 
       this.search();
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   clearSearch(): void {
+      this.resetSearchMode();
+      this.searchInput?.nativeElement.focus();
    }
 
    resetSearchMode(): void {

@@ -16,7 +16,9 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <div class="node-graph-container" [class.bd-selected-cell]="selected"
-  [class.physical-graph-node-selected]="selected" (mousedown)="selectNode($event)">
+  [class.physical-graph-node-selected]="selected"
+  [class.node-graph-container--expanded]="graph.showColumns"
+  [class.node-graph-container--auto-alias]="isAutoAliasNode()" (mousedown)="selectNode($event)">
   <div class="graph-label-content jsplumb-draggable-handle"
     [class.ws-header-secondary-bg-color]="!isAutoAliasNode() && graph.alias"
     [class.physical-graph-node__header--auto-alias]="isAutoAliasNode()"
@@ -37,11 +39,17 @@
       </span>
     }
 
-    <i aria-hidden="true" class="down-arrow-button cursor-pointer"
-      [ngClass]="graph.showColumns ? 'upward-icon' : 'down-arrow-button downward-icon'"
+    <button type="button" class="down-arrow-button cursor-pointer"
       [attr.title]="graph.showColumns ? '_#(Hide Columns)' : '_#(Show Columns)'"
+      [attr.aria-label]="graph.showColumns ? '_#(Hide Columns)' : '_#(Show Columns)'"
+      [attr.aria-expanded]="!!graph.showColumns"
       (mouseup)="stopPropagation($event)"
-    (mousedown)="selectNodeByIcon($event)"></i>
+      (mousedown)="selectNodeByIcon($event)"
+      (click)="toggleColumnsByKeyboard($event)"
+      (keydown.enter)="$event.stopPropagation()"
+      (keydown.space)="$event.stopPropagation()">
+      <i aria-hidden="true" [ngClass]="graph.showColumns ? 'upward-icon' : 'downward-icon'"></i>
+    </button>
   </div>
 
   @if (graph.showColumns) {

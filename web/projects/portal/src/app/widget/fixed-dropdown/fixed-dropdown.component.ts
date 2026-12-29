@@ -74,6 +74,8 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
    flipGap: number = 0;
    // opt-in (default null): the element the open pane moves with, see startFollowingAnchor
    followAnchor: Element = null;
+   // opt-in (default null): the x the pane's right edge is put at, see alignRight
+   private alignRightEdge: number = null;
    @Output() onOpen = new EventEmitter<void>(true);
    @Output() onClose = new EventEmitter<void>();
    @HostBinding("class.fixed-dropdown") fixedDropdownCSS: boolean = true;
@@ -194,7 +196,9 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
     */
    set dropdownBounds(dropdownBounds: Rectangle) {
       // set the position of the dropdown
-      this.dropdownPosition = new Point(dropdownBounds.x, dropdownBounds.y);
+      const x = this.alignRightEdge != null && dropdownBounds.width > 0
+         ? Math.max(0, this.alignRightEdge - dropdownBounds.width) : dropdownBounds.x;
+      this.dropdownPosition = new Point(x, dropdownBounds.y);
       this.opacity = 1;
 
       let restrictBounds: Rectangle;
@@ -222,7 +226,7 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
          restrictBounds = new Rectangle(0, 0, vw, vh);
       }
 
-      const dropdownRight = dropdownBounds.x + dropdownBounds.width;
+      const dropdownRight = x + dropdownBounds.width;
       const dropdownBottom = dropdownBounds.y + dropdownBounds.height;
       const restrictRight = restrictBounds.x + restrictBounds.width;
       const restrictBottom = restrictBounds.y + restrictBounds.height;
@@ -243,6 +247,15 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
             this.dropdownPosition.y = Math.max(0, restrictBottom - dropdownBounds.height);
          }
       }
+   }
+
+   /**
+    * Put the pane's right edge at this x. The pane stays hidden until its width has been measured
+    * (the next dropdownBounds).
+    */
+   alignRight(edge: number): void {
+      this.alignRightEdge = edge;
+      this.opacity = 0;
    }
 
    /**

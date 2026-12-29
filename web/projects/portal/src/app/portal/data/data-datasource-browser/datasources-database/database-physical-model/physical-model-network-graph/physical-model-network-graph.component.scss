@@ -15,6 +15,10 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+@use "../../common-components/join-node-graph/join-graph-diagram" as jg;
+
+@include jg.join-graph-diagram(var(--inet-main-panel-bg-color));
+
 .scale-container {
    transform-origin: 0 0;
    width: 10000px;
@@ -55,4 +59,20 @@
    letter-spacing: 0.04em;
    line-height: 1.2;
    white-space: nowrap;
+}
+
+// the dark physical view draws its resting lines muted
+:host-context(.shell-dark) {
+   --jg-line: var(--inet-ws-connection-muted);
+}
+
+// Modern look: the 16px join handles sit fully outside the box, clear of the expand arrow
+:host-context(.viz-shell) ::ng-deep {
+   .table-endpoint-join.table-endpoint-left {
+      margin-left: -8px;
+   }
+
+   .table-endpoint-join.table-endpoint-right {
+      margin-left: 8px;
+   }
 }

@@ -44,6 +44,7 @@ import { AssetEntryHelper } from "../../../../../../common/data/asset-entry-help
 import { LogicalModelService } from "./logical-model-service";
 import { UntypedFormGroup } from "@angular/forms";
 import { LogicalModelPropertyPane } from "./logical-model-property-pane.component";
+import { GuiTool } from "../../../../../../common/util/gui-tool";
 
 export interface SelectedItem {
    entity: number;
@@ -104,6 +105,10 @@ export class LogicalModelComponent implements OnInit, DoCheck, OnDestroy {
       this.subscription = this.lmService.onNotification.subscribe(data => {
          this.notify(data);
       });
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
    }
 
    ngOnInit(): void {

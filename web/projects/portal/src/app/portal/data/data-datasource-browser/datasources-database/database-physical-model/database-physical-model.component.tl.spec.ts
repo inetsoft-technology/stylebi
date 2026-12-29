@@ -682,3 +682,49 @@ describe("DatabasePhysicalModelComponent - save - save error message [Group 6, B
          expect.stringContaining("data.physicalmodel.saveModelError"));
    });
 });
+
+// ---------------------------------------------------------------------------
+// #85747: header button order and the filter's clear button
+// ---------------------------------------------------------------------------
+
+describe("DatabasePhysicalModelComponent - header and table filter (#85747)", () => {
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   const headerButtons = (container: Element) =>
+      Array.from(container.querySelectorAll("button.btn-primary, button.btn-secondary"))
+         .map(b => b.textContent.trim())
+         .filter(text => text === "_#(Save)" || text === "_#(Close)");
+
+   it("[11] modern: Close comes before Save", async () => {
+      document.body.classList.add("viz-shell");
+      const { container } = await renderPhysical();
+
+      expect(headerButtons(container)).toEqual(["_#(Close)", "_#(Save)"]);
+   });
+
+   it("[16a] Classic: Save stays before Close", async () => {
+      const { container } = await renderPhysical();
+
+      expect(headerButtons(container)).toEqual(["_#(Save)", "_#(Close)"]);
+   });
+
+   it("[K3] has a named clear button only with text, which clears and focuses the field", async () => {
+      const { container, fixture } = await renderPhysical();
+      const comp = fixture.componentInstance;
+      const clear = () => container.querySelector<HTMLButtonElement>(".table-search-input__clear");
+      expect(clear()).toBeNull();
+
+      const input = container.querySelector<HTMLInputElement>(".table-search-input input");
+      input.value = "ord";
+      input.dispatchEvent(new Event("input"));
+      fixture.detectChanges();
+      expect(clear().getAttribute("aria-label")).toBe("_#(Clear Search)");
+
+      clear().click();
+      fixture.detectChanges();
+
+      expect(comp.filterTablesString).toBeFalsy();
+      expect(document.activeElement).toBe(input);
+      expect(clear()).toBeNull();
+   });
+});

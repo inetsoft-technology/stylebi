@@ -15,6 +15,10 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+@use "data-model-header" as header;
+
+@include header.data-model-header;
+
 .data-model-edit-pane {
    display: flex;
    flex-direction: column;
@@ -189,10 +193,26 @@
       display: none;
    }
 
-   .close-icon {
+   // a 24px target around the icon
+   .table-search-input__clear {
       position: absolute;
-      top: 6px;
-      right: 6px;
+      top: 4px;
+      right: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+
+      // the global outline reset on buttons needs !important
+      &:focus-visible {
+         outline: 2px solid var(--inet-focus-ring-color) !important;
+      }
    }
 
    .table-search-input__button {
@@ -227,6 +247,10 @@
 }
 
 .outgoing-toggle-btn {
+   padding: 0;
+   border: 0;
+   background: transparent;
+   color: inherit;
    display: flex;
    align-items: center;
    justify-content: center;
@@ -234,6 +258,11 @@
    height: 28px;
    width: 28px;
    border-radius: 999px;
+}
+
+// the global outline reset on buttons needs !important
+.outgoing-toggle-btn:focus-visible {
+   outline: 2px solid var(--inet-focus-ring-color) !important;
 }
 
 .outgoing-toggle-icon {
@@ -249,4 +278,55 @@
 
 .data-model-left-top-pane .data-model-right-pane {
    background: color-mix(in srgb, var(--inet-main-panel-bg-color) 80%, var(--inet-toolbar-bg-color));
+}
+
+// Modern look (Bug #85747): the left panel is one surface down to the bottom
+:host-context(.viz-shell) {
+   .data-model-left-top-pane,
+   .physical-left-top-pane,
+   .data-model-left-top-pane .data-model-right-pane {
+      background: var(--inet-card-bg-color);
+   }
+
+   // !important: database-model-pane.scss and the block above use it
+   .data-model-header-pane,
+   .outgoing-header-pane {
+      background: var(--inet-card-bg-color) !important;
+   }
+
+   .data-model-header-pane .data-model-header-pane__title,
+   .outgoing-header-pane .pane-title {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--inet-text-color);
+   }
+
+   .outgoing-header-pane {
+      border-top-color: var(--inet-shell-border-strong);
+   }
+
+   .table-search-input {
+      position: relative;
+      width: calc(100% - 24px);
+      margin-left: 12px;
+
+      .table-search-input__button {
+         position: absolute;
+         z-index: 1;
+         left: 2px;
+         top: 50%;
+         transform: translateY(-50%);
+         flex: none;
+         width: 26px;
+         min-width: 26px;
+         height: 26px;
+      }
+
+      .search-input {
+         padding-left: 30px;
+         padding-right: 30px;
+      }
+   }
 }

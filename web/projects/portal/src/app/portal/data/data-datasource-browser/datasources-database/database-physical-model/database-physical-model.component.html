@@ -26,21 +26,36 @@
           </span>
         </div>
       </div>
-      <div class="data-model-title__subtitle">
-        {{headerSubtitle}}
-      </div>
+      @if (!vizShell) {
+        <div class="data-model-title__subtitle">
+          {{headerSubtitle}}
+        </div>
+      }
     </div>
     @if (!joinEditing) {
       <div class="data-model-toolbar__actions">
-        <button type="button" class="btn btn-primary"
-          [disabled]="!isModified"
-          (click)="save()">
-          _#(Save)
-        </button>
-        <button type="button" class="btn btn-secondary"
-          (click)="close()">
-          _#(Close)
-        </button>
+        @if (vizShell) {
+          <button type="button" class="btn btn-secondary"
+            (click)="close()">
+            _#(Close)
+          </button>
+          <button type="button" class="btn btn-primary"
+            [disabled]="!isModified"
+            (click)="save()">
+            _#(Save)
+          </button>
+        }
+        @else {
+          <button type="button" class="btn btn-primary"
+            [disabled]="!isModified"
+            (click)="save()">
+            _#(Save)
+          </button>
+          <button type="button" class="btn btn-secondary"
+            (click)="close()">
+            _#(Close)
+          </button>
+        }
       </div>
     }
   </div>
@@ -72,23 +87,39 @@
               </div>
             </div>
             <div class="table-search-input">
+              @if (vizShell) {
+                <button type="button"
+                        class="btn btn-light-no-bg table-search-input__button"
+                        title="_#(Search)"
+                        aria-label="_#(Search)"
+                        [disabled]="joinEditing"
+                        (click)="search()">
+                  <i class="search-icon icon-size-medium icon-color-default" aria-hidden="true"></i>
+                </button>
+              }
               <div class="table-search-input__field">
-                <input type="text" class="form-control search-input" name="_#(Data source name filter)"
+                <input #searchInput type="text" class="form-control search-input" name="_#(Data source name filter)"
                   placeholder="_#(Search)" [(ngModel)]="filterTablesString"
                   (keyup.enter)="search()" [disabled]="joinEditing">
                 @if (filterTablesString) {
-                  <i class="close-icon icon-size-medium icon-color-default"
-                  aria-hidden="true" (click)="resetSearchMode()" [class.disabled]=joinEditing></i>
+                  <button type="button" class="table-search-input__clear"
+                    title="_#(Clear Search)" aria-label="_#(Clear Search)"
+                    [disabled]="joinEditing" (click)="clearSearch()">
+                    <i class="close-icon icon-size-medium icon-color-default" aria-hidden="true"
+                      [class.disabled]="joinEditing"></i>
+                  </button>
                 }
               </div>
-              <button type="button"
-                      class="btn btn-light-no-bg table-search-input__button"
-                      title="_#(Search)"
-                      aria-label="_#(Search)"
-                      [disabled]="joinEditing"
-                      (click)="search()">
-                <i class="search-icon icon-size-medium icon-color-default" aria-hidden="true"></i>
-              </button>
+              @if (!vizShell) {
+                <button type="button"
+                        class="btn btn-light-no-bg table-search-input__button"
+                        title="_#(Search)"
+                        aria-label="_#(Search)"
+                        [disabled]="joinEditing"
+                        (click)="search()">
+                  <i class="search-icon icon-size-medium icon-color-default" aria-hidden="true"></i>
+                </button>
+              }
             </div>
             <div class="data-model-left-pane physical-left-top-pane data-model-left-pane-scrollbar">
               <physical-model-table-tree #tableTree
@@ -108,15 +139,16 @@
               <div class="pane-title">
                 _#(data.physicalmodel.outgoingJoins)
               </div>
-              <div class="outgoing-toggle-btn"
+              <button type="button" class="outgoing-toggle-btn"
                 (click)="toggleRepositoryTreePane()"
+                [attr.aria-expanded]="!treePaneCollapsed"
                 title="_#(viewer.explorer.toggle)">
                 <i class="outgoing-toggle-icon"
                   [class.chevron-circle-arrow-down-icon]="!treePaneCollapsed"
                   [class.chevron-circle-arrow-up-icon]="treePaneCollapsed"
                 aria-hidden="true"></i>
                 <span class="visually-hidden">_#(viewer.explorer.toggle)</span>
-              </div>
+              </button>
             </div>
           </div>
           <div class="data-model-right-pane">

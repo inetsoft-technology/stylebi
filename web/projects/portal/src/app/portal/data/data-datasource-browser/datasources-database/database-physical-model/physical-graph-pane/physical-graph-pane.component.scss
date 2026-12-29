@@ -46,6 +46,49 @@
    flex: 0 0 auto;
 }
 
+// Modern look (Bug #85747): outside join editing the tools float over the canvas as one card.
+// The class is only set in the modern look.
+.physical-fullscreen-btn.physical-graph-toolbar--floating {
+   top: 8px;
+   right: 14px;
+   width: auto;
+   height: 30px;
+   gap: 2px;
+   padding: 0 3px;
+   background: var(--inet-card-bg-color);
+   border: 1px solid var(--pv-edge);
+   border-radius: var(--inet-radius-lg);
+   box-shadow: var(--inet-shadow-medium);
+
+   .physical-graph-toolbar__button {
+      color: var(--inet-icon-color);
+   }
+
+   & + .physical-graph-container {
+      top: 0;
+      height: 100%;
+   }
+}
+
+// the card and menu edge; no one token gives both shells' colour
+::ng-deep body.viz-shell {
+   --pv-edge: var(--inet-shell-border-strong);
+}
+
+::ng-deep html.shell-dark body.viz-shell {
+   --pv-edge: var(--inet-shell-border-control);
+}
+
+// the menus are under body > fixed-dropdown, outside this host
+::ng-deep body.viz-shell .physical-view-zoom,
+::ng-deep body.viz-shell .physical-view-layout {
+   background-color: var(--inet-card-bg-color);
+   border: 1px solid var(--pv-edge);
+   border-radius: var(--inet-radius-lg);
+   box-shadow: var(--inet-shadow-overlay);
+   overflow: hidden;
+}
+
 .physical-view-zoom, .physical-view-layout {
    background-color: var(--inet-dropdown-bg-color);
    margin: 0;

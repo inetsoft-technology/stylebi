@@ -191,3 +191,27 @@ describe("FixedDropdownComponent - flip [#84086 C-10a, C-10d]", () => {
       expect(comp.topPosition).toBe(634);
    });
 });
+
+describe("FixedDropdownComponent - right-edge alignment [#85747 8]", () => {
+   function create() {
+      return new FixedDropdownComponent(
+         { nativeElement: document.createElement("div") } as ElementRef,
+         { listen: vi.fn(() => vi.fn()) } as unknown as Renderer2, document,
+         {} as DropdownStackService);
+   }
+
+   it("[8] places the menu's right edge on the given x once its width is known", () => {
+      const comp = create();
+      comp.alignRight(800);
+      comp.dropdownBounds = new Rectangle(0, 100, 180, 200);
+
+      expect(comp.leftPosition + 180).toBe(800);
+   });
+
+   it("[8] leaves the position of a dropdown that did not opt in", () => {
+      const comp = create();
+      comp.dropdownBounds = new Rectangle(20, 100, 180, 200);
+
+      expect(comp.leftPosition).toBe(20);
+   });
+});

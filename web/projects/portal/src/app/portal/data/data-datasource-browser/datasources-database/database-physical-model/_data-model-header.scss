@@ -1,0 +1,67 @@
+// Modern look of the physical view and logical model headers (Bug #85747): one 48px row. Included
+// per component, so the VPM editor, which shares these class names, is untouched.
+@mixin data-model-header {
+   :host-context(.viz-shell) {
+      // the extra classes are not needed for order: these out-rank the max-width: 960px stacking
+      .data-model-toolbar {
+         flex-direction: row;
+         align-items: center;
+         min-height: 48px;
+         height: 48px;
+         padding: 0 16px 0 12px;
+         background: var(--inet-card-bg-color);
+         border-bottom: 1px solid var(--inet-shell-border-default);
+      }
+
+      .data-model-toolbar__main {
+         flex-direction: row;
+         align-items: center;
+         min-width: 0;
+         width: auto;
+      }
+
+      .data-model-title {
+         flex: 1 1 auto;
+         width: auto;
+         min-width: 0;
+      }
+
+      .data-model-title__text {
+         flex-direction: row;
+         align-items: baseline;
+         gap: 10px;
+         width: auto;
+         min-width: 0;
+      }
+
+      .data-model-title__eyebrow {
+         flex: 0 0 auto;
+         font-size: 11px;
+         font-weight: 600;
+      }
+
+      .data-model-name {
+         min-width: 0;
+         overflow: hidden;
+         text-overflow: ellipsis;
+         white-space: nowrap;
+         font-size: 14px;
+      }
+
+      .data-model-toolbar__actions {
+         flex: 0 0 auto;
+         margin-left: auto;
+
+         .btn.btn-secondary {
+            border-color: var(--inet-shell-border-control);
+         }
+
+         .btn.btn-primary:disabled {
+            background-color: transparent;
+            border-color: var(--inet-shell-border-default);
+            color: var(--inet-text-muted-color);
+            opacity: 0.65;
+         }
+      }
+   }
+}
