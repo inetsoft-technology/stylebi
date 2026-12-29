@@ -276,7 +276,15 @@ export abstract class RepositoryBaseComponent {
 
    private editFolder(entry: RepositoryEntry) {
       let dialog = ComponentTool.showDialog(this.modalService, AddRepositoryFolderDialog,
-         () => this.entryActionCompleted({type: "edit-folder", entry}), {backdrop: "static"}
+         () => {
+            const name = dialog.nameControl?.value;
+
+            if(name && name !== entry.name) {
+               this.entryRenaming(entry, name);
+            }
+
+            this.entryActionCompleted({type: "edit-folder", entry});
+         }, {backdrop: "static"}
       );
       dialog.entry = entry;
       dialog.edit = true;

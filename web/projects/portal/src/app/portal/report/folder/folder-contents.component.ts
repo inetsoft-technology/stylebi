@@ -510,8 +510,9 @@ export class FolderContentsComponent extends RepositoryBaseComponent
          this.focusWasInPane && (!active || active === document.body);
       this.sequence++;
       this.repositoryTreeService.notify({type: "warning", content: GONE_MESSAGE});
+      // replaced, so that Back does not return to the dead address and be sent on again
       this.folderService.openFolder.next(
-         {folder: {path: parentPath, global: this.folder.global}, focusHeading});
+         {folder: {path: parentPath, global: this.folder.global}, focusHeading, replaceUrl: true});
    }
 
    private goToRoot(): void {

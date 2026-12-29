@@ -41,7 +41,9 @@ export function isRootFolder(folder: FolderRef): boolean {
 export class RepositoryFolderService {
    /** The folder the workspace shows (a root for the welcome page reached as a folder). */
    readonly shown = new BehaviorSubject<FolderRef>(null);
-   readonly openFolder = new Subject<{folder: FolderRef, focusHeading: boolean}>();
+   /** replaceUrl: the folder takes the history entry of an address that has no folder. */
+   readonly openFolder =
+      new Subject<{folder: FolderRef, focusHeading: boolean, replaceUrl?: boolean}>();
    readonly openEntry = new Subject<RepositoryEntry>();
    readonly editEntry = new Subject<RepositoryEntry>();
    readonly refreshTree = new Subject<void>();

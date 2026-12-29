@@ -25,13 +25,49 @@ import {
 } from "./report-tab.component.test-helpers";
 import { ReportTabComponent } from "./report-tab.component";
 
-describe("ReportTabComponent folder address on a page load (Bug #85721)", () => {
+describe("ReportTabComponent folder address (Bug #85721)", () => {
    beforeEach(() => {
       vi.spyOn(GuiTool, "isVizShell").mockReturnValue(true);
       vi.spyOn(GuiTool, "isMobileDevice").mockReturnValue(false);
    });
 
    afterEach(() => vi.restoreAllMocks());
+
+   function create(currentRoute: any, router: any,
+                   service: RepositoryFolderService): ReportTabComponent
+   {
+      return new ReportTabComponent(
+         {onNotification: new Subject(), getRootFolder: () => of(createReportTabRootNode())} as any,
+         {} as any,
+         {data: new BehaviorSubject({reportTabModel: createReportTabModel()})} as any,
+         router, {get: () => of({name: {name: "alice"}})} as any, {} as any,
+         {appendParameter: (params: any) => params} as any,
+         {detectChanges: vi.fn()} as any, {isHistoryBarEnabled: false} as any,
+         currentRoute, createReportTabViewsheetClientStub() as any,
+         new NgZone({enableLongStackTrace: false}),
+         {composerOpen: new BehaviorSubject(false)} as any, {} as any, {} as any,
+         {setContextTypeFieldValue: vi.fn()} as any, {onViewerClosed: new Subject()} as any,
+         undefined, undefined, service);
+   }
+
+   it("[19] replaces the history entry of a folder that is not available, also at the root", () => {
+      const service = new RepositoryFolderService();
+      const router: any = {
+         events: new Subject<unknown>(),
+         navigate: vi.fn().mockResolvedValue(true)
+      };
+      create(createReportTabCurrentRouteStub(), router, service);
+
+      service.openFolder.next(
+         {folder: {path: "A", global: false}, focusHeading: false, replaceUrl: true});
+      service.openFolder.next(
+         {folder: {path: "/", global: false}, focusHeading: false, replaceUrl: true});
+      service.openFolder.next({folder: {path: "B", global: false}, focusHeading: false});
+
+      expect(router.navigate.mock.calls.map(([commands, extras]) => [commands[0], extras.replaceUrl]))
+         .toEqual([["/portal/tab/report/folder", true], ["/portal/tab/report", true],
+            ["/portal/tab/report/folder", undefined]]);
+   });
 
    it("[15c] tells the tree the folder although its address arrives before the model", () => {
       const currentRoute = createReportTabCurrentRouteStub();
@@ -41,17 +77,7 @@ describe("ReportTabComponent folder address on a page load (Bug #85721)", () => 
          parseUrl: (url: string) =>
             ({queryParams: {path: new URL(url, "http://x").searchParams.get("path")}})
       };
-      const component = new ReportTabComponent(
-         {onNotification: new Subject(), getRootFolder: () => of(createReportTabRootNode())} as any,
-         {} as any,
-         {data: new BehaviorSubject({reportTabModel: createReportTabModel()})} as any,
-         router, {get: () => of({name: {name: "alice"}})} as any, {} as any, {} as any,
-         {detectChanges: vi.fn()} as any, {isHistoryBarEnabled: false} as any,
-         currentRoute as any, createReportTabViewsheetClientStub() as any,
-         new NgZone({enableLongStackTrace: false}),
-         {composerOpen: new BehaviorSubject(false)} as any, {} as any, {} as any,
-         {setContextTypeFieldValue: vi.fn()} as any, {onViewerClosed: new Subject()} as any,
-         undefined, undefined, service);
+      const component = create(currentRoute, router, service);
 
       // the address is known before ngOnInit has read the model
       currentRoute.repositoryUrl$.next("/folder?path=FX%2FLong");

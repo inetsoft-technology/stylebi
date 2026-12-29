@@ -22,6 +22,7 @@ import { ActivatedRoute, convertToParamMap, Router } from "@angular/router";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { BehaviorSubject, of, Subject, throwError } from "rxjs";
 import { RepositoryEntryType } from "../../../../../../shared/data/repository-entry-type.enum";
+import { ComponentTool } from "../../../common/util/component-tool";
 import { RepositoryClientService } from "../../../common/repository-client/repository-client.service";
 import { GuiTool } from "../../../common/util/gui-tool";
 import { FixedDropdownService } from "../../../widget/fixed-dropdown/fixed-dropdown.service";
@@ -218,7 +219,8 @@ describe("FolderContentsComponent (Bug #85721)", () => {
       create("A/Gone");
 
       expect(treeService.notify).toHaveBeenCalledWith(expect.objectContaining({type: "warning"}));
-      expect(opened).toEqual([{folder: {path: "A", global: false}, focusHeading: false}]);
+      expect(opened).toEqual(
+         [{folder: {path: "A", global: false}, focusHeading: false, replaceUrl: true}]);
    });
 
    it("[22b] leaves focus outside the list when a folder opened from it is removed", () => {
@@ -233,7 +235,8 @@ describe("FolderContentsComponent (Bug #85721)", () => {
       treeService.entryAction.next({type: "remove", entry: {path: "A"}});
       vi.advanceTimersByTime(300);
 
-      expect(opened).toEqual([{folder: {path: "/", global: false}, focusHeading: false}]);
+      expect(opened).toEqual(
+         [{folder: {path: "/", global: false}, focusHeading: false, replaceUrl: true}]);
       expect(document.activeElement).toBe(search);
       search.remove();
    });
@@ -248,7 +251,32 @@ describe("FolderContentsComponent (Bug #85721)", () => {
       treeService.entryAction.next({type: "remove", entry: {path: "A"}});
       vi.advanceTimersByTime(300);
 
-      expect(opened).toEqual([{folder: {path: "/", global: false}, focusHeading: true}]);
+      expect(opened).toEqual(
+         [{folder: {path: "/", global: false}, focusHeading: true, replaceUrl: true}]);
+   });
+
+   it("[22b] keeps the row's menu button when \"Option\" renames the folder", () => {
+      listings["A"].children[0] = folderNode("A/Sub", "Sub");
+      (listings["A"].children[0].data as any).name = "Sub";
+      let commit: () => void;
+      vi.spyOn(ComponentTool, "showDialog").mockImplementation(((modal, type, onCommit) => {
+         commit = onCommit as () => void;
+         return {nameControl: {value: "Renamed"}};
+      }) as any);
+      const root = create("A");
+      document.body.appendChild(root);
+      const button = () => root.querySelector<HTMLElement>("tbody tr:first-child .col-menu button");
+
+      button().click();
+      menu.actions.flatMap((group: any) => group.actions)
+         .find((a: any) => a.id() === "repository-tree edit-folder").action(null);
+      vi.useFakeTimers();
+      listings["A"] = folderNode("A", "Alias A", ALL,
+         [folderNode("A/Renamed", "Renamed"), dashboard("A/Dash", "Dash")]);
+      commit();
+      vi.advanceTimersByTime(300);
+
+      expect(document.activeElement.getAttribute("aria-label")).toContain("Renamed");
    });
 
    it("[26b] goes to the Repository root outside the modern desktop tree view", () => {

@@ -163,7 +163,8 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
 
       if(folderService) {
          this.subscriptions.add(folderService.openFolder.subscribe(
-            (request) => this.openFolder(request.folder, request.focusHeading)));
+            (request) =>
+               this.openFolder(request.folder, request.focusHeading, request.replaceUrl)));
          this.subscriptions.add(folderService.openEntry.subscribe(
             (entry) => this.showEntry(entry)));
          this.subscriptions.add(folderService.editEntry.subscribe(
@@ -340,7 +341,7 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
       }
    }
 
-   private openFolder(folder: FolderRef, focusHeading: boolean): void {
+   private openFolder(folder: FolderRef, focusHeading: boolean, replaceUrl?: boolean): void {
       const root = isRootFolder(folder);
       const queryParams = this.hideNavService.appendParameter(
          root ? undefined : {path: folder.path, ...(folder.global ? {global: "true"} : {})});
@@ -357,7 +358,7 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
       }
 
       this.router.navigate([root ? "/portal/tab/report" : "/portal/tab/report/folder"],
-         {queryParams, state: {keepRepositoryTree: true}}
+         {queryParams, state: {keepRepositoryTree: true}, ...(replaceUrl ? {replaceUrl} : {})}
       ).then((navigated) => {
          if(navigated === false) {
             // the leave guard refused, the tree goes back to the open dashboard
