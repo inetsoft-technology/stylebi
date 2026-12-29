@@ -17,6 +17,8 @@
  */
 import { Tool } from "../../../../../shared/util/tool";
 
+import { AssetEntry } from "../../../../../shared/data/asset-entry";
+
 /**
  * The data source editor pages that Composer can host as a workspace tab. Each kind is the
  * editor that the Portal data tab shows on the route of the same name.
@@ -61,7 +63,9 @@ export interface DatasourceEditorOptions {
    connection?: string;
    /** The info tab: the scope of a worksheet, and whether it describes a worksheet or a logical model. */
    scope?: number;
-   assetType?: "worksheet" | "logicalModel";
+   assetType?: "worksheet" | "logicalModel" | "physicalTable";
+   /** The info tab of a database table: its tree entry. */
+   entry?: AssetEntry;
 }
 
 /** What leaving an editor page means to the host. */
@@ -162,6 +166,11 @@ export function buildDatasourceEditorRequest(options: DatasourceEditorOptions): 
       params.name = enc(options.name ?? "");
       params.database = enc(options.database ?? "");
       params.physicalView = enc(options.physicalView ?? "");
+
+      if(options.entry) {
+         params.entry = enc(JSON.stringify(options.entry));
+      }
+
       break;
    }
 

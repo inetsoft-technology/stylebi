@@ -27,23 +27,28 @@ import { AssetItem } from "../../../portal/data/model/datasources/database/asset
 import { DatasourceEditorService } from "../../services/datasource-editor.service";
 import { DatasourceModelsService } from "../../services/datasource-models.service";
 import { ComposerDatasourceEditorHost } from "./composer-datasource-editor-host";
+import { TableInfo, TableInfoComponent } from "./table-info.component";
 
 const BROWSER_URI = "../api/portal/data/browser";
 
 /**
  * The one shared Info tab of the Composer workspace: the Portal's asset description page of the
- * worksheet or data model that was last clicked in the asset tree. Read only; clicking another
+ * worksheet or data model, or the preview of the database table, that was last clicked in the
+ * asset tree. Read only; clicking another
  * item changes what it shows, it never opens a second tab.
  */
 @Component({
    selector: "asset-info-tab",
    template: `
-      @if(item) {
+      @if(table) {
+         <table-info [table]="table" (onClose)="close()"></table-info>
+      }
+      @else if(item) {
          <asset-description [selectedFile]="item" [isWorksheet]="worksheet"
                             (onClose)="close()"></asset-description>
       }`,
    styles: [":host { display: block; height: 100%; overflow: auto; }"],
-   imports: [AssetDescriptionComponent],
+   imports: [AssetDescriptionComponent, TableInfoComponent],
    standalone: true
 })
 export class AssetInfoTabComponent implements OnInit, OnDestroy {
@@ -54,17 +59,29 @@ export class AssetInfoTabComponent implements OnInit, OnDestroy {
    private subscription: Subscription;
    item: AssetItem = null;
    worksheet = true;
+   table: TableInfo = null;
 
    ngOnInit(): void {
       this.subscription = this.host.paramMap.pipe(
          switchMap(params => {
+            if(params.get("assetType") === "physicalTable") {
+               const table: TableInfo = {
+                  name: Tool.byteDecode(params.get("name") ?? ""),
+                  dataSource: Tool.byteDecode(params.get("database") ?? ""),
+                  entry: JSON.parse(Tool.byteDecode(params.get("entry")))
+               };
+
+               return of({ item: null, worksheet: false, table });
+            }
+
             const worksheet = params.get("assetType") !== "logicalModel";
-            return this.load(params).pipe(map(item => ({ item, worksheet })));
+            return this.load(params).pipe(map(item => ({ item, worksheet, table: <TableInfo> null })));
          })
       ).subscribe(shown => {
          // the kind flag changes together with the item it describes
          this.worksheet = shown.worksheet;
          this.item = shown.item;
+         this.table = shown.table;
       });
    }
 

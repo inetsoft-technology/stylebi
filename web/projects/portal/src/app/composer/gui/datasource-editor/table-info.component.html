@@ -1,0 +1,120 @@
+<!--
+  ~ This file is part of StyleBI.
+  ~ Copyright (C) 2026  InetSoft Technology
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+  -->
+<div class="description-scroll-container asset-description-shell">
+  <div class="asset-description-layout">
+    <section class="asset-hero">
+      <div class="asset-hero__copy">
+        <div class="asset-hero__eyebrow">_#(Database Table)</div>
+        <h1 class="asset-hero__title">{{table.name}}</h1>
+      </div>
+      @if (preview && worksheetAllowed) {
+        <button type="button" class="btn btn-primary table-info__new" (click)="newWorksheet()">
+          _#(New Data Worksheet)
+        </button>
+      }
+      <button type="button" class="btn-close cursor-pointer asset-hero__close"
+              (click)="onClose.emit()" aria-label="close">
+      </button>
+    </section>
+
+    <section class="info-section">
+      <div class="info-section__title">_#(Overview)</div>
+      <div class="overview-grid">
+        <div class="overview-item">
+          <div class="overview-item__label">_#(Data Source)</div>
+          <div class="overview-item__value">{{table.dataSource}}</div>
+        </div>
+        @if (preview?.schema) {
+          <div class="overview-item">
+            <div class="overview-item__label">_#(Schema)</div>
+            <div class="overview-item__value">{{preview.schema}}</div>
+          </div>
+        }
+        @if (preview?.tableType) {
+          <div class="overview-item">
+            <div class="overview-item__label">_#(Type)</div>
+            <div class="overview-item__value">{{preview.tableType}}</div>
+          </div>
+        }
+        @if (preview) {
+          <div class="overview-item">
+            <div class="overview-item__label">_#(Columns)</div>
+            <div class="overview-item__value">{{preview.columns.length}}</div>
+          </div>
+        }
+      </div>
+    </section>
+
+    @if (failed) {
+      <div class="section-empty" role="alert">_#(composer.tablePreview.failed)</div>
+    }
+    @else if (!preview) {
+      <div class="section-empty">_#(Loading)</div>
+    }
+    @else {
+      <section class="info-section">
+        <div class="info-section__title">_#(Columns)</div>
+        <div class="block-card">
+          <div class="field-chip-list">
+            @for (column of preview.columns; track column.name) {
+              <div class="field-chip">
+                <span class="field-chip__name">{{column.name}}</span>
+                <span class="field-chip__type">{{column.type}}</span>
+              </div>
+            }
+          </div>
+        </div>
+      </section>
+
+      <section class="info-section">
+        <div class="info-section__title">_#(Sample Rows)</div>
+        @if (preview.rowsStatus === "NOT_PERMITTED") {
+          <div class="section-empty">_#(composer.tablePreview.notPermitted)</div>
+        }
+        @else if (preview.rowsStatus === "UNAVAILABLE") {
+          <div class="section-empty">_#(composer.tablePreview.unavailable)</div>
+        }
+        @else if (!preview.rows.length) {
+          <div class="section-empty">_#(composer.tablePreview.noRows)</div>
+        }
+        @else {
+          <div class="table-info__rows" tabindex="0">
+            <table class="table table-sm">
+              <thead>
+                <tr>
+                  @for (header of preview.headers; track $index) {
+                    <th scope="col">{{header}}</th>
+                  }
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of preview.rows; track $index) {
+                  <tr>
+                    @for (value of row; track $index) {
+                      <td>{{value}}</td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    }
+  </div>
+</div>

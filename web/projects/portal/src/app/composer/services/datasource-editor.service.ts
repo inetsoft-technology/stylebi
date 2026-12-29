@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { AssetEntry } from "../../../../../shared/data/asset-entry";
 import { HttpClient, HttpParams } from "@angular/common/http";
 import {
    createEnvironmentInjector, EnvironmentInjector, inject, Injectable, Injector
@@ -96,7 +97,19 @@ export class DatasourceEditorService {
    private readonly focusSubject = new Subject<DatasourceEditorRequest>();
    private readonly savedSubject = new Subject<DatasourceEditorSaved>();
    private readonly modelChangeSubject = new Subject<DatasourceModelChange>();
+   private readonly tableWorksheetSubject = new Subject<AssetEntry>();
    private operations: DataModelBrowserService = null;
+   /** The user may create worksheets; Composer sets it from the principal. */
+   worksheetAllowed = false;
+
+   /** The Info tab of a database table asks for a new worksheet with that table. */
+   newWorksheetFromTable(table: AssetEntry): void {
+      this.tableWorksheetSubject.next(table);
+   }
+
+   get tableWorksheetRequests(): Observable<AssetEntry> {
+      return this.tableWorksheetSubject.asObservable();
+   }
 
    /** Open an editor, or focus the tab that already holds it. */
    open(options: DatasourceEditorOptions): void {

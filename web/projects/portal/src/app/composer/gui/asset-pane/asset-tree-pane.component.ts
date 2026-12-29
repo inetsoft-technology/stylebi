@@ -288,6 +288,12 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       return this.isLibraryRoot(entry) ? rootPageId("library") : null;
    }
 
+   /** A table or view of a database. */
+   private isDatabaseTable(entry: AssetEntry): boolean {
+      return !!entry && entry.type === AssetType.PHYSICAL_TABLE &&
+         !!entry.properties?.["prefix"];
+   }
+
    /** A data worksheet leaf. */
    private isWorksheetEntry(entry: AssetEntry): boolean {
       return !!entry && entry.type === AssetType.WORKSHEET && !!entry.path;
@@ -382,17 +388,24 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          return;
       }
 
-      if(this.isModelEntry(entry) || this.isWorksheetEntry(entry)) {
+      if(this.isModelEntry(entry) || this.isWorksheetEntry(entry) ||
+         this.isDatabaseTable(entry))
+      {
          this.showInfo(entry);
       }
    }
 
    /**
-    * A single click on a worksheet or data model: the one shared Info tab shows it. The item is
-    * opened for editing by a double click or Enter.
+    * A single click on a worksheet, data model or database table: the one shared Info tab shows
+    * it. A worksheet or data model is opened for editing by a double click or Enter.
     */
    private showInfo(entry: AssetEntry): void {
-      if(this.isModelEntry(entry)) {
+      if(this.isDatabaseTable(entry)) {
+         this.datasourceEditorService.open({ kind: "assetInfo", assetType: "physicalTable",
+            path: entry.path, database: entry.properties["prefix"],
+            name: entry.path.substring(entry.path.lastIndexOf("/") + 1), entry });
+      }
+      else if(this.isModelEntry(entry)) {
          const database = entry.properties["prefix"];
          const name = entry.properties["source"];
          this.datasourceEditorService.open({ kind: "assetInfo", assetType: "logicalModel",

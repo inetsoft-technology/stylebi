@@ -96,6 +96,7 @@ import { CloseSheetCommand } from "../socket/close-sheet-command";
 import { ExpiredSheetCommand } from "../socket/expired-sheet/expired-sheet-command";
 import { OpenSheetEventValidator } from "../socket/open-ws/open-sheet-event-validator";
 import { OpenWorksheetCommand } from "../socket/open-ws/open-ws-command";
+import { OpenAssetEvent } from "../socket/open-asset/open-asset-event";
 import { OpenWorksheetEvent } from "../socket/open-ws/open-ws-event";
 import { RefreshWorksheetCommand } from "../socket/refresh-worksheet-command";
 import { SaveSheetCommand } from "../socket/save-sheet-command";
@@ -138,6 +139,8 @@ import { WSAssemblyGraphPaneComponent } from "./ws-assembly-graph-pane.component
 import { SplitPane } from "../../../../widget/split-pane/split-pane.component";
 
 const URI_OPEN_WORKSHEET = "/events/ws/open";
+const URI_OPEN_ASSET = "/events/composer/worksheet/open-asset";
+const INITIAL_ASSET_OFFSET = 30;
 const URI_OPEN_WORKSHEET_VALIDATOR = "../api/ws/open";
 const URI_NEW_WORKSHEET = "/events/ws/new";
 const URI_INSERT_COLUMNS_VALIDATOR = "../api/composer/worksheet/insert-columns/";
@@ -933,9 +936,25 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
          Object.assign(this.worksheet, command.worksheet);
       }
 
+      this.addInitialAssets();
+
       if(callback) {
          callback();
          this.worksheet.callBackFun = null;
+      }
+   }
+
+   /** Add the assets a new worksheet was asked for with, once, as if they had been dropped. */
+   private addInitialAssets(): void {
+      const assets = this.worksheet.initialAssets;
+
+      if(assets?.length) {
+         this.worksheet.initialAssets = null;
+         const event = new OpenAssetEvent();
+         event.setEntries(assets);
+         event.setTop(INITIAL_ASSET_OFFSET);
+         event.setLeft(INITIAL_ASSET_OFFSET);
+         this.worksheet.socketConnection.sendEvent(URI_OPEN_ASSET, event);
       }
    }
 
