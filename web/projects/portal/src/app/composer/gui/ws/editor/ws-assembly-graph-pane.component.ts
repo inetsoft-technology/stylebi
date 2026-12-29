@@ -49,6 +49,7 @@ import { ComponentTool } from "../../../../common/util/component-tool";
 import { GuiTool } from "../../../../common/util/gui-tool";
 import { CommandProcessor, ViewsheetClientService } from "../../../../common/viewsheet-client";
 import { AssetTreeService } from "../../../../widget/asset-tree/asset-tree.service";
+import { isModernLeftPanel } from "../../modern-left-panel";
 import { SelectionBoxEvent, SelectionBoxDirective } from "../../../../widget/directive/selection-box.directive";
 import { ActionsContextmenuComponent } from "../../../../widget/fixed-dropdown/actions-contextmenu.component";
 import { DropdownOptions } from "../../../../widget/fixed-dropdown/dropdown-options";
@@ -96,6 +97,7 @@ import { WSRemoveAssembliesEvent } from "../socket/ws-remove-assemblies-event";
 import { WSRenameAssemblyEvent } from "../socket/ws-rename-assembly-event";
 import { AssemblyDragScrollHandler } from "./assembly-drag-scroll-handler";
 import { HttpParams } from "@angular/common/http";
+import { VSUtil } from "../../../../vsobjects/util/vs-util";
 import { VSSavingDisplay } from "../../../../vsobjects/objects/vs-loading-display/vs-saving-display.component";
 import { GroupingThumbnail } from "./grouping-thumbnail.component";
 import { VariableThumbnail } from "./variable-thumbnail.component";
@@ -185,6 +187,9 @@ export class WSAssemblyGraphPaneComponent
     * and the values are the list of blocked assemblies.
     */
    private blockingDependeds: Map<string, string[]> = new Map<string, string[]>();
+
+   /** Removes the guard against the contextmenu event that follows a keyboard menu key. */
+   private removeContextMenuGuard: () => void;
 
    /** Drag-copy assembly fields */
    private dragCopyElements: {element: HTMLElement, assembly: WSAssembly}[];
@@ -437,6 +442,7 @@ export class WSAssemblyGraphPaneComponent
       }
 
       this.cleanupMouseupListener();
+      this.removeContextMenuGuard?.();
       this.dsHandler.reset();
    }
 
@@ -484,6 +490,124 @@ export class WSAssemblyGraphPaneComponent
       }
 
       this.selectAssemblyFlag = true;
+   }
+
+   /**
+    * The nodes' keyboard and ARIA behaviour is part of the modern look (Feature #85795): the same
+    * gate as the styles, body.viz-shell without a custom theme. Read on every check.
+    */
+   get modernCanvas(): boolean {
+      return isModernLeftPanel();
+   }
+
+   /**
+    * Keys on a focused node: Enter or Space selects it (with Ctrl, toggles it), the Menu key or
+    * Shift+F10 opens its actions menu. Keys from the rename input or a button inside the node are
+    * left alone.
+    */
+   onAssemblyKeydown(event: KeyboardEvent, assembly: WSAssembly,
+                     actions: { menuActions: AssemblyActionGroup[] }): void
+   {
+      if(event.target !== event.currentTarget || event.altKey || event.metaKey ||
+         !this.modernCanvas)
+      {
+         return;
+      }
+
+      if(event.key === "Enter" || event.key === " ") {
+         if(event.shiftKey) {
+            return;
+         }
+
+         // Space would scroll the canvas
+         event.preventDefault();
+
+         if(event.repeat) {
+            return;
+         }
+
+         // not selectAssembly(): it expects a mousedown followed by a click
+         if(!event.ctrlKey) {
+            this.worksheet.currentFocusedAssemblies = [assembly];
+         }
+         else if(this.worksheet.isAssemblyFocused(assembly)) {
+            this.worksheet.deselectAssembly(assembly);
+         }
+         else {
+            this.worksheet.selectAssembly(assembly);
+         }
+      }
+      else if(!event.ctrlKey &&
+         (event.key === "ContextMenu" || event.key === "F10" && event.shiftKey))
+      {
+         event.preventDefault();
+         event.stopPropagation();
+
+         if(!event.repeat) {
+            this.openAssemblyMenu(<HTMLElement> event.currentTarget, assembly, actions);
+         }
+      }
+   }
+
+   private openAssemblyMenu(node: HTMLElement, assembly: WSAssembly,
+                            actions: { menuActions: AssemblyActionGroup[] }): void
+   {
+      // as a right-click does: the menu's actions work on the selection
+      if(!this.worksheet.isAssemblyFocused(assembly)) {
+         this.worksheet.currentFocusedAssemblies = [assembly];
+      }
+
+      // before the dropdown adds its own document listeners
+      this.guardContextMenu();
+
+      const rect = node.getBoundingClientRect();
+      const options: DropdownOptions = {
+         position: {x: rect.left, y: rect.bottom},
+         contextmenu: true,
+         closeOnWindowResize: true
+      };
+      const dropdownRef = this.dropdownService.open(ActionsContextmenuComponent, options);
+      const contextmenu: ActionsContextmenuComponent = dropdownRef.componentInstance;
+      contextmenu.sourceEvent =
+         new MouseEvent("contextmenu", {clientX: rect.left, clientY: rect.bottom});
+      contextmenu.actions = actions.menuActions;
+      VSUtil.operateMenuFromKeyboard(dropdownRef, contextmenu, node, true);
+      // not a menu button: it has no expanded state
+      node.removeAttribute("aria-expanded");
+      dropdownRef.afterClosed.subscribe(() => node.removeAttribute("aria-expanded"));
+   }
+
+   /**
+    * The browser can follow a Menu key or Shift+F10 key press with a contextmenu event, which from
+    * the node would open the canvas Paste menu and from the node's menu the browser's own. Swallow
+    * the one that isn't a right-click, until the next key or pointer press.
+    */
+   private guardContextMenu(): void {
+      this.removeContextMenuGuard?.();
+
+      const swallow = (e: MouseEvent) => {
+         if(e.button !== 2) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            remove();
+         }
+      };
+      const onKey = (e: KeyboardEvent) => {
+         if(!e.repeat && e.key !== "ContextMenu" && e.key !== "F10") {
+            remove();
+         }
+      };
+      const remove = () => {
+         this.document.removeEventListener("contextmenu", swallow, true);
+         this.document.removeEventListener("mousedown", remove, true);
+         this.document.removeEventListener("keydown", onKey, true);
+         this.removeContextMenuGuard = null;
+      };
+
+      this.document.addEventListener("contextmenu", swallow, true);
+      this.document.addEventListener("mousedown", remove, true);
+      this.document.addEventListener("keydown", onKey, true);
+      this.removeContextMenuGuard = remove;
    }
 
    /** Handler for assembly click. */
