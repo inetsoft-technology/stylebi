@@ -261,6 +261,11 @@
 }
 
 // the global outline reset on buttons needs !important
+.table-search-input__button:focus-visible {
+   outline: 2px solid var(--inet-focus-ring-color) !important;
+   outline-offset: -2px;
+}
+
 .outgoing-toggle-btn:focus-visible {
    outline: 2px solid var(--inet-focus-ring-color) !important;
 }

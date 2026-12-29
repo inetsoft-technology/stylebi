@@ -46,6 +46,16 @@
    flex: 0 0 auto;
 }
 
+// Keyboard focus, both looks: the grey focus fill alone is about 1.26:1. The global outline reset on
+// buttons needs !important. Inset, because the menus clip their overflow. The menus are under
+// body > fixed-dropdown, outside this host.
+.physical-graph-toolbar__button:focus-visible,
+::ng-deep .physical-view-zoom .dropdown-item:focus-visible,
+::ng-deep .physical-view-layout .dropdown-item:focus-visible {
+   outline: 2px solid var(--inet-focus-ring-color) !important;
+   outline-offset: -2px;
+}
+
 // Modern look (Bug #85747): outside join editing the tools float over the canvas as one card.
 // The class is only set in the modern look.
 .physical-fullscreen-btn.physical-graph-toolbar--floating {
