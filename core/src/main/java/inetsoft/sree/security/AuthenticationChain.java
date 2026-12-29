@@ -31,6 +31,7 @@ import org.slf4j.LoggerFactory;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 
 /**
  * {@code AuthenticationChain} wraps a list of authentication providers. When authorizing or getting
@@ -165,6 +166,29 @@ public class AuthenticationChain
       }
 
       LOG.debug("Provider {} failed to look up user {}", name, user, e);
+   }
+
+   /**
+    * Looks up, or checks, one user of a list of users. A failure is logged and answered with
+    * <tt>null</tt>, so that one account can't fail the whole list (Bug #85755). The caller must
+    * treat <tt>null</tt> as "leave this user out". Only use this where leaving a user out hides
+    * it or denies access, never where the list is saved back.
+    *
+    * @return the result of the lookup, or <tt>null</tt> if it failed.
+    */
+   public static <T> T lookupListedUser(AuthenticationProvider provider, IdentityID user,
+                                        Supplier<T> lookup)
+   {
+      try {
+         return lookup.get();
+      }
+      catch(ShutdownException e) {
+         throw e;
+      }
+      catch(RuntimeException e) {
+         warnSkippedProvider(provider, user, e);
+         return null;
+      }
    }
 
    /**

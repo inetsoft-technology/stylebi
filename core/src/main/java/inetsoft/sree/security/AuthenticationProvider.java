@@ -397,7 +397,8 @@ public interface AuthenticationProvider extends JsonConfigurableProvider, Cachab
 
       Arrays.stream(getUsers())
          .filter(id -> id.orgID.equals(organization))
-         .map(name -> getUser(name))
+         .map(name -> AuthenticationChain.lookupListedUser(this, name, () -> getUser(name)))
+         .filter(Objects::nonNull)
          .forEach(user -> {
             for(String groupName : user.getGroups()) {
                groupMemberMap.compute(groupName, (key, list) -> {
@@ -508,11 +509,14 @@ public interface AuthenticationProvider extends JsonConfigurableProvider, Cachab
     * @return {@code true} if there is a user named "anonymous"; {@code false} otherwise.
     */
    default boolean containsAnonymousUser(String orgId) {
+      // only the anonymous user is looked up, other accounts can't affect the answer
       return Arrays.stream(getUsers())
          .filter(id -> Tool.equals(id.getOrgID(), orgId))
-         .filter(user -> getUser(user).isActive())
-         .map(id -> id.name)
-         .anyMatch(i -> i.equals(ClientInfo.ANONYMOUS));
+         .filter(id -> ClientInfo.ANONYMOUS.equals(id.name))
+         .anyMatch(id -> {
+            User user = AuthenticationChain.lookupListedUser(this, id, () -> getUser(id));
+            return user != null && user.isActive();
+         });
    }
 
    /**
