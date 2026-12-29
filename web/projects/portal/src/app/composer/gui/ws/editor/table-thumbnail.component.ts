@@ -39,6 +39,7 @@ import { AssetTreeService } from "../../../../widget/asset-tree/asset-tree.servi
 import { DragService } from "../../../../widget/services/drag.service";
 import { ModelService } from "../../../../widget/services/model.service";
 import { DialogService } from "../../../../widget/slide-out/dialog-service.service";
+import { isModernLeftPanel } from "../../modern-left-panel";
 import { AbstractTableAssembly } from "../../../data/ws/abstract-table-assembly";
 import { CompositeTableAssembly } from "../../../data/ws/composite-table-assembly";
 import { ConcatenatedTableAssembly } from "../../../data/ws/concatenated-table-assembly";
@@ -187,7 +188,11 @@ export class TableThumbnailComponent extends WSAssemblyThumbnail
       // Gives thumbnail focus capability as the jsPlumb library uses preventDefaults() on
       // draggables
       if(this.wsAssemblyThumbnailTitle.inputNameControl == null) {
-         this.thumbnail.nativeElement.focus();
+         // the modern node has a focus outline, which a mouse press must not show (Feature #85795):
+         // the browser would count this programmatic focus as visible
+         const options: FocusOptions & {focusVisible?: boolean} =
+            isModernLeftPanel() ? {focusVisible: false} : undefined;
+         this.thumbnail.nativeElement.focus(options);
       }
 
       this.onToggleEndpoints.emit({element: this.thumbnail.nativeElement});

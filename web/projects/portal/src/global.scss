@@ -27,6 +27,8 @@
 @import './scss/shell-contrast';
 // after the light rules: scoped to html.shell-dark, so it changes nothing while the class is absent
 @import './scss/shell-dark';
+// the modern worksheet graph canvas (Feature #85795): after shell-dark, whose dimmed rules it outranks
+@import './scss/ws-graph-modern';
 
 // SVG injected programmatically via ChartInlineSvgDirective does not receive Angular's
 // view-encapsulation attribute, so this cannot use ::ng-deep in the component stylesheet.

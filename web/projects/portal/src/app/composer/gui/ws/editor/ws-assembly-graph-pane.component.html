@@ -35,9 +35,13 @@
   outOfZone (onKeydown)="oozKeyDown($event)"
   (onScroll)="oozScroll()">
   @for (_table of worksheet.tables; track trackByFn($index, _table)) {
-    <table-thumbnail
+    <table-thumbnail #tableThumbnail
       class="ws-assembly-graph-element jsplumb-element ws-graph-thumbnail bd-gray"
       tabindex="0"
+      [attr.role]="modernCanvas ? 'group' : null"
+      [attr.aria-label]="modernCanvas ? _table.name : null"
+      [attr.aria-current]="modernCanvas && worksheet.isAssemblyFocused(_table) ? 'true' : null"
+      (keydown)="onAssemblyKeydown($event, _table, tableThumbnail.actions)"
       [ngClass]="getThumbnailClasses(_table)"
       [sqlEnabled]="sqlEnabled" [freeFormSqlEnabled]="freeFormSqlEnabled"
       [worksheet]="worksheet" [table]="_table" [tableEndpoints]="tableEndpoints"
@@ -66,9 +70,13 @@
     </table-thumbnail>
   }
   @for (_variable of worksheet.variables; track trackByFn($index, _variable)) {
-    <variable-thumbnail
+    <variable-thumbnail #variableThumbnail
       class="ws-assembly-graph-element jsplumb-element ws-graph-thumbnail bd-gray"
       tabindex="0"
+      [attr.role]="modernCanvas ? 'group' : null"
+      [attr.aria-label]="modernCanvas ? _variable.name : null"
+      [attr.aria-current]="modernCanvas && worksheet.isAssemblyFocused(_variable) ? 'true' : null"
+      (keydown)="onAssemblyKeydown($event, _variable, variableThumbnail.actions)"
       [ngClass]="getThumbnailClasses(_variable)"
       [variable]="_variable" [worksheet]="worksheet"
       (mousedown)="selectAssembly($event, _variable)" (click)="clickAssembly($event, _variable)"
@@ -88,9 +96,13 @@
     </variable-thumbnail>
   }
   @for (_grouping of worksheet.groupings; track trackByFn($index, _grouping)) {
-    <grouping-thumbnail
+    <grouping-thumbnail #groupingThumbnail
       class="ws-assembly-graph-element jsplumb-element ws-graph-thumbnail bd-gray"
       tabindex="0"
+      [attr.role]="modernCanvas ? 'group' : null"
+      [attr.aria-label]="modernCanvas ? _grouping.name : null"
+      [attr.aria-current]="modernCanvas && worksheet.isAssemblyFocused(_grouping) ? 'true' : null"
+      (keydown)="onAssemblyKeydown($event, _grouping, groupingThumbnail.actions)"
       [ngClass]="getThumbnailClasses(_grouping)"
       [grouping]="_grouping" [worksheet]="worksheet"
       (mousedown)="selectAssembly($event, _grouping)" (click)="clickAssembly($event, _grouping)"

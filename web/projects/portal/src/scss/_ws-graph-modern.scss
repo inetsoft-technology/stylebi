@@ -1,0 +1,283 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// The modern worksheet graph canvas (Feature #85795): node cards, their states, connection handles,
+// connectors and join icons. Light and dark shells without a custom theme; Classic and custom themes
+// keep the rules in _themeable.scss. Everything sits under .ws-assembly-graph-pane: the handle, jsPlumb
+// and thumbnail classes are shared with other diagrams and editors.
+$ws-modern: ":where(:root:not(.custom-theme)) body.viz-shell";
+$ws-modern-dark: ":where(:root.shell-dark:not(.custom-theme)) body.viz-shell";
+
+#{$ws-modern} .ws-assembly-graph-pane {
+  // the existing line, arrow and dot rules follow these
+  --inet-graph-connection-color: var(--inet-shell-border-control);
+  --inet-graph-connection-warning-color: var(--inet-warning-color);
+
+  // node card
+  .ws-graph-thumbnail.ws-assembly-graph-element {
+    border: 1px solid var(--inet-shell-border-control);
+    border-radius: var(--inet-radius-lg);
+    background-color: var(--inet-graph-assembly-bg-color);
+    box-shadow: none;
+
+    // 24px including the divider
+    .ws-graph-thumbnail__title {
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      height: 24px;
+      padding: 0 6px;
+      border-bottom: 1px solid var(--inet-default-border-color);
+      // the card radius less its 1px frame
+      border-radius: 3px 3px 0 0;
+      background-color: var(--inet-graph-assembly-bg-color);
+      color: var(--inet-graph-assembly-header-text-color);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 18px;
+
+      ws-assembly-thumbnail-title {
+        display: block;
+        width: 100%;
+        min-width: 0;
+      }
+
+      ws-assembly-thumbnail-title .text-overflow {
+        min-width: 0;
+      }
+
+      .ws-assembly-thumbnail-image {
+        margin-right: 4px !important;
+      }
+    }
+
+    // 2px 6px 4px around the body as a whole; a grouping node has one row per condition
+    .ws-assembly-thumbnail-info {
+      padding: 0 6px;
+      background-color: var(--inet-graph-assembly-bg-color);
+      color: var(--inet-text-muted-color);
+      font-size: 12px;
+      line-height: 18px;
+    }
+
+    .ws-graph-thumbnail__title + .ws-assembly-thumbnail-info {
+      padding-top: 2px;
+    }
+
+    .ws-assembly-thumbnail-info:last-child {
+      padding-bottom: 4px;
+      border-radius: 0 0 3px 3px;
+    }
+
+    &.ws-assembly-graph-element--primary .ws-graph-thumbnail__title .ws-assembly-thumbnail-image {
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      min-width: 20px;
+      height: 20px;
+      padding: 0;
+      border-radius: var(--inet-radius-sm);
+    }
+
+    &.ws-assembly-graph-element--uneditable .ws-graph-thumbnail__title {
+      font-style: italic;
+    }
+
+    // one hop from the selection: a thin teal frame, no fill
+    &.ws-assembly-graph-element--selection-adjacent:not(.ws-assembly-graph-element--dimmed) {
+      border-color: color-mix(in srgb, var(--inet-graph-endpoint-color) 70%, var(--inet-graph-assembly-bg-color));
+    }
+
+    &.ws-assembly-graph-element--selection-adjacent .ws-graph-thumbnail__title {
+      border-color: var(--inet-default-border-color);
+      background-color: var(--inet-graph-assembly-bg-color);
+      color: var(--inet-graph-assembly-header-text-color);
+    }
+
+    &.ws-assembly-graph-element--selected {
+      border-color: var(--inet-graph-endpoint-color);
+      box-shadow: 0 0 0 1px var(--inet-graph-endpoint-color);
+
+      .ws-graph-thumbnail__title {
+        background-color: var(--inet-composer-selected-bg);
+        color: var(--inet-composer-selected-text);
+      }
+    }
+
+    &.ws-assembly-graph-element--dimmed {
+      border-color: var(--inet-default-border-color);
+      background-color: var(--inet-composer-main-panel-bg-color);
+      box-shadow: none;
+      opacity: 1;
+
+      .ws-graph-thumbnail__title,
+      .ws-assembly-thumbnail-info {
+        border-color: var(--inet-default-border-color);
+        background-color: var(--inet-composer-main-panel-bg-color);
+        color: var(--inet-text-muted-color);
+      }
+    }
+
+    // after the dimmed rule, which has the same specificity as this one
+    &:hover {
+      box-shadow: var(--inet-shadow-medium);
+    }
+
+    &:not(.ws-assembly-graph-element--selected):not(.ws-assembly-graph-element--selection-adjacent):hover {
+      border-color: var(--inet-icon-color);
+    }
+
+    &.ws-assembly-graph-element--selected:hover {
+      box-shadow: 0 0 0 1px var(--inet-graph-endpoint-color), var(--inet-shadow-medium);
+    }
+  }
+
+  // forced colours drop the box shadow and repaint the frame: keep the selection visible. Before the
+  // focus rule, which uses the same property and wins
+  @media (forced-colors: active) {
+    .ws-graph-thumbnail.ws-assembly-graph-element.ws-assembly-graph-element--selected {
+      outline: 1px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+
+  .ws-graph-thumbnail.ws-assembly-graph-element:focus-visible {
+    outline: 2px solid var(--inet-focus-ring-color);
+    outline-offset: 3px;
+  }
+
+  // connection handles, moved outward so they stay off the node's text. jsPlumb sets left and top
+  // inline; these margins add to them
+  .table-endpoint {
+    border-radius: 50%;
+  }
+
+  .table-endpoint-top {
+    margin-top: -2px;
+  }
+
+  .table-endpoint-bottom {
+    margin-top: 4px;
+  }
+
+  .table-endpoint-left {
+    margin-left: -2px;
+  }
+
+  .table-endpoint-right {
+    margin-left: 4px;
+  }
+
+  // hover and drop target: a canvas gap and a ring in the handle's own colour, never orange
+  .table-endpoint-join:is(.table-endpoint--hover, .dropHover, :hover),
+  .table-endpoint-concat--valid:is(.table-endpoint--hover, .dropHover, :hover) {
+    fill: var(--inet-graph-endpoint-color);
+    box-shadow: 0 0 0 2px var(--inet-composer-main-panel-bg-color), 0 0 0 4px var(--inet-graph-endpoint-color);
+  }
+
+  :is(.table-endpoint-concat--invalid, .table-endpoint-concat--indeterminate):is(.table-endpoint--hover, .dropHover, :hover) {
+    fill: var(--inet-danger-color);
+    box-shadow: 0 0 0 2px var(--inet-composer-main-panel-bg-color), 0 0 0 4px var(--inet-danger-color);
+
+    // the dark shell turns every hovered disc's glyph dark (_shell-dark.scss); an error disc keeps white
+    &::before {
+      color: white;
+    }
+  }
+
+  // existing-connection dot: a hollow ring. r keeps the 1.5px stroke inside jsPlumb's 10px svg, and a
+  // column-source endpoint's dashes must not break the ring
+  .ws-assembly-connector-endpoint circle {
+    r: 4.25px;
+    fill: var(--inet-composer-main-panel-bg-color);
+    stroke: var(--inet-graph-connection-color);
+    stroke-width: 1.5px;
+    stroke-dasharray: none;
+  }
+
+  .ws-assembly-connector-endpoint.ws-assembly-graph-element--dimmed circle {
+    stroke: var(--inet-ws-connection-muted);
+  }
+
+  .ws-assembly-connector-endpoint:is(:hover, .ws-assembly-connector-endpoint--hover) circle {
+    fill: var(--inet-graph-endpoint-color);
+    stroke: var(--inet-graph-endpoint-color);
+  }
+
+  // join and dependency icons: one circle each, side by side
+  .dependency-type-overlay-container {
+    padding: 0;
+    background-color: transparent;
+    font-size: 0;
+    line-height: 0;
+    white-space: nowrap;
+
+    > div {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background-color: var(--inet-composer-main-panel-bg-color);
+      color: var(--inet-icon-color);
+      // over .icon-size-medium's !important
+      font-size: 16px !important;
+      cursor: default;
+    }
+  }
+}
+
+// with a selection, the lines, arrows and dots that aren't dimmed turn to the handle colour. A warning
+// line and arrow keep the warning colour
+#{$ws-modern} .ws-assembly-graph-pane:has(> .ws-assembly-graph-element--selected) {
+  svg.ws-assembly-connection:not(.ws-assembly-graph-element--dimmed) {
+    &:not(.ws-assembly-connection--concatenation-warning) {
+      stroke: var(--inet-graph-endpoint-color);
+
+      .ws-assembly-connector-arrow {
+        fill: var(--inet-graph-endpoint-color);
+        stroke: var(--inet-graph-endpoint-color);
+        stroke-width: 1px;
+      }
+    }
+
+    // the line itself: not jsPlumb's hit area, not an arrowhead
+    path:not([pointer-events="all"]):not(.ws-assembly-connector-arrow):not(.ws-assembly-connector-arrow--composition-warning) {
+      stroke-width: 1.5px;
+    }
+  }
+
+  .ws-assembly-connector-endpoint:not(.ws-assembly-graph-element--dimmed) circle {
+    stroke: var(--inet-graph-endpoint-color);
+  }
+}
+
+#{$ws-modern-dark} .ws-assembly-graph-pane {
+  --inet-graph-connection-warning-color: #EEA555;
+
+  .ws-graph-thumbnail.ws-assembly-graph-element.ws-assembly-graph-element--dimmed {
+    .ws-graph-thumbnail__title,
+    .ws-assembly-thumbnail-info {
+      color: var(--inet-text-subtle-color);
+    }
+  }
+}
