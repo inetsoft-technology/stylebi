@@ -17,8 +17,8 @@
  */
 
 /**
- * PortalAppComponent - keyboard reach of the navbar (Bug #84830): Create is a Tab stop with menu
- * roles, Help and Assistant are buttons that Space operates, the account menu rows are menu items.
+ * PortalAppComponent - keyboard reach of the navbar (Bug #84830): Help and Assistant are buttons that
+ * Space operates, the account menu rows are menu items. The modern look has no Create or Data entry.
  * Classic keeps its markup.
  */
 import { AsyncPipe } from "@angular/common";
@@ -58,19 +58,17 @@ async function renderNavbar(modern: boolean) {
 }
 
 describe("PortalAppComponent navbar keyboard (Bug #84830)", () => {
-   it("makes Create a Tab stop that is a menu button", async () => {
+   it("shows neither Create nor Data in the modern look", async () => {
       const t = await renderNavbar(true);
-      const create = t.link("Create");
-      expect(create.getAttribute("role")).toBe("button");
-      expect(create.getAttribute("tabindex")).toBe("0");
-      expect(create.getAttribute("aria-haspopup")).toBe("menu");
-      expect(create.getAttribute("aria-expanded")).toBe("false");
-      expect(create.getAttribute("aria-label")).toContain("Create");
+      expect(t.root.querySelector(".creation-icon")).toBeNull();
+      expect(t.root.querySelector(".database-icon")).toBeNull();
+      expect(t.link("Help")).toBeTruthy();
    });
 
    it("keeps Create as it was in Classic: no tabindex, role or aria", async () => {
       const t = await renderNavbar(false);
       const create = t.link("Create");
+      expect(t.root.querySelector(".database-icon")).not.toBeNull();
       ["role", "tabindex", "aria-haspopup", "aria-expanded", "aria-label"]
          .forEach(a => expect(create.hasAttribute(a)).toBe(false));
    });
@@ -98,23 +96,6 @@ describe("PortalAppComponent navbar keyboard (Bug #84830)", () => {
       t.link("Help").dispatchEvent(space);
       expect(space.defaultPrevented).toBe(false);
       expect(showDocument).not.toHaveBeenCalled();
-   });
-
-   it("opens the Create menu with Space and Enter, with menu items inside", async () => {
-      const t = await renderNavbar(true);
-      const create = t.link("Create");
-      create.focus();
-      create.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
-      t.fixture.detectChanges();
-      const menu = document.querySelector("ul[role=menu].portal-dropdown") as HTMLElement;
-      expect(menu).not.toBeNull();
-      expect(create.getAttribute("aria-expanded")).toBe("true");
-      const rows = Array.from(menu.querySelectorAll("li.dropdown-item[role=menuitem]"));
-      expect(rows.length).toBe(4);
-      rows.forEach(r => expect(r.getAttribute("tabindex")).toBe("-1"));
-      // no composer here: the three composer rows are disabled and Down skips them
-      expect(rows.filter(r => r.getAttribute("aria-disabled") === "true").length).toBe(3);
-      document.querySelectorAll("fixed-dropdown").forEach(e => e.remove());
    });
 
    it("makes the account menu rows menu items", async () => {

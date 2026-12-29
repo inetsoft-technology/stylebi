@@ -94,7 +94,8 @@
         }
       </ul>
       <ul class="navbar-nav ms-auto">
-        @if (!mobile && (model.newDatasourceEnabled || model.newWorksheetEnabled
+        <!-- Create and Data are Classic only; the modern look's header does not offer them -->
+        @if (!mobile && !modern && (model.newDatasourceEnabled || model.newWorksheetEnabled
           || model.newViewsheetEnabled || model.reportEnabled)) {
           <li
             class="nav-item portal-nav-item bb-highlight-filler">
@@ -151,7 +152,7 @@
             </ng-template>
           </li>
         }
-        @if (!mobile) {
+        @if (!mobile && !modern) {
           <li [title]="getDataTabTooltip()"
             class="nav-item portal-nav-item"
             [class.disabled]="!getTab(PortalTabs.DATA)"
