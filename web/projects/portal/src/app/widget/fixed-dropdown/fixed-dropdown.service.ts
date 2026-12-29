@@ -163,6 +163,10 @@ export class FixedDropdownService {
       if(options.followAnchor) {
          dropdown.followAnchor = options.followAnchor;
       }
+
+      if(options.alignRightEdge != null) {
+         dropdown.alignRight(options.alignRightEdge);
+      }
    }
 
    get container(): Element {

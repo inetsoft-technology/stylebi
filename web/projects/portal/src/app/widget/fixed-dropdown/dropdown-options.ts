@@ -41,4 +41,6 @@ export interface DropdownOptions {
    flipGap?: number;
    // opt-in: while open, the pane moves with this element when the layout moves it
    followAnchor?: Element;
+   // opt-in (Bug #85747): put the pane's right edge at this x once its width is known
+   alignRightEdge?: number;
 }

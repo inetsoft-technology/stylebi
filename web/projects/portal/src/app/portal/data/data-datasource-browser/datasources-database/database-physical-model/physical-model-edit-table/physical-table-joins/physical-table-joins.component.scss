@@ -129,3 +129,20 @@ physical-table-joins-pane {
    }
 }
 
+// Modern look (Bug #85747): the table name and the actions share one row
+:host-context(.viz-shell) {
+   .physical-table-joins-pane {
+      background: var(--inet-card-bg-color);
+   }
+
+   .physical-table-joins-pane__header {
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+   }
+
+   .physical-table-joins-pane__title {
+      font-size: 13px;
+   }
+}

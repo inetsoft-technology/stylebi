@@ -17,15 +17,33 @@
 -->
 @if (!!physicalGraph) {
   <div class="physical-pane-container">
-    <div class="physical-fullscreen-btn physical-graph-toolbar">
+    <div #toolbar class="physical-fullscreen-btn physical-graph-toolbar"
+      [class.physical-graph-toolbar--floating]="vizShell && !physicalGraph.joinEdit">
       @if (!physicalGraph.joinEdit) {
-        <button class="physical-graph-toolbar__button btn btn-light-no-bg btn-sm" [fixedDropdown]="dropdownMenu"
-          title="_#(viewer.help.report.zoom)" [dropdownPlacement]="'bottom'">
-          <i class="zoom-in-icon icon-size-small"></i>
+        <button #zoomButton #zoomTrigger="fixedDropdown" type="button"
+          class="physical-graph-toolbar__button btn btn-light-no-bg btn-sm" [fixedDropdown]="dropdownMenu"
+          title="_#(viewer.help.report.zoom)" aria-label="_#(viewer.help.report.zoom)"
+          aria-haspopup="menu" [attr.aria-expanded]="openMenu === 'zoom'"
+          [dropdownPlacement]="'bottom'" [alignRight]="vizShell"
+          [anchorElement]="vizShell ? toolbar : null" [dropdownOffset]="vizShell ? 4 : 0"
+          (openChange)="onMenuOpenChange('zoom', $event)"
+          (click)="onMenuTriggerClick($event)"
+          (keydown.arrowdown)="openMenuByKey($event, zoomTrigger)"
+          [keyboardToggle]="true" (keydown)="onMenuTriggerKeydown($event, zoomTrigger)">
+          <i class="zoom-in-icon icon-size-small" aria-hidden="true"></i>
         </button>
-        <button class="physical-graph-toolbar__button btn btn-light-no-bg btn-sm" title="_#(Auto Layout)"
-          [fixedDropdown]="autoLayoutDropdownMenu" [dropdownPlacement]="'bottom'">
-          <i class="layout-icon icon-size-small"></i>
+        <button #layoutButton #layoutTrigger="fixedDropdown" type="button"
+          class="physical-graph-toolbar__button btn btn-light-no-bg btn-sm" title="_#(Auto Layout)"
+          aria-label="_#(Auto Layout)"
+          aria-haspopup="menu" [attr.aria-expanded]="openMenu === 'layout'"
+          [fixedDropdown]="autoLayoutDropdownMenu" [dropdownPlacement]="'bottom'"
+          [alignRight]="vizShell" [anchorElement]="vizShell ? toolbar : null"
+          [dropdownOffset]="vizShell ? 4 : 0"
+          (openChange)="onMenuOpenChange('layout', $event)"
+          (click)="onMenuTriggerClick($event)"
+          (keydown.arrowdown)="openMenuByKey($event, layoutTrigger)"
+          [keyboardToggle]="true" (keydown)="onMenuTriggerKeydown($event, layoutTrigger)">
+          <i class="layout-icon icon-size-small" aria-hidden="true"></i>
         </button>
         <button class="physical-graph-toolbar__button btn btn-light-no-bg btn-sm"
           [title]="fullScreenTooltip"
@@ -36,53 +54,68 @@
           </i>
         </button>
         <ng-template #autoLayoutDropdownMenu class="dropdown-menu-left">
-          <div class="physical-view-layout">
-            <button class="dropdown-item" (click)="autoLayout(true)"
+          <div #menu class="physical-view-layout" role="menu" aria-label="_#(Auto Layout)"
+            (keydown)="onMenuKeydown($event, layoutTrigger, layoutButton)"
+            (click)="onMenuClick($event, layoutButton)">
+            <button type="button" class="dropdown-item" role="menuitem" tabindex="-1"
+              (click)="autoLayout(true)"
               [class.selected]="isAutoLayoutSelected('horizontal')">
               _#(Horizontal Layout)
             </button>
-          </div>
-          <div class="physical-view-layout">
-            <button class="dropdown-item" (click)="autoLayout()"
+            <button type="button" class="dropdown-item" role="menuitem" tabindex="-1"
+              (click)="autoLayout()"
               [class.selected]="isAutoLayoutSelected('vertical')">
               _#(Vertical Layout)
             </button>
           </div>
         </ng-template>
         <ng-template #dropdownMenu class="dropdown-menu-left">
-          <div class="physical-view-zoom zoom-menu">
-            <button class="dropdown-item" (click)="zoomLayout(ZoomOptions.ZOOM_IN)"
+          <div #menu class="physical-view-zoom zoom-menu" role="menu"
+            aria-label="_#(viewer.help.report.zoom)"
+            (keydown)="onMenuKeydown($event, zoomTrigger, zoomButton)"
+            (click)="onMenuClick($event, zoomButton)">
+            <button type="button" class="dropdown-item" role="menuitem" tabindex="-1" (click)="zoomLayout(ZoomOptions.ZOOM_IN)"
               [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_IN)"
               [disabled]="!zoomInEnabled()">
               _#(Zoom In)
             </button>
-            <button class="dropdown-item" (click)="zoomLayout(ZoomOptions.ZOOM_OUT)"
+            <button type="button" class="dropdown-item" role="menuitem" tabindex="-1" (click)="zoomLayout(ZoomOptions.ZOOM_OUT)"
               [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_OUT)"
               [disabled]="!zoomOutEnabled()">
               _#(Zoom Out)
             </button>
-            <div class="dropdown-divider"></div>
-            <button class="dropdown-item zoom-option" (click)="zoomLayout(ZoomOptions.ZOOM_40)"
+            <div class="dropdown-divider" role="separator"></div>
+            <button type="button" class="dropdown-item zoom-option" role="menuitemradio" tabindex="-1"
+              [attr.aria-checked]="isZoomItemSelected(ZoomOptions.ZOOM_40)"
+              (click)="zoomLayout(ZoomOptions.ZOOM_40)"
               [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_40)"
               [attr.aria-current]="isZoomItemSelected(ZoomOptions.ZOOM_40) ? 'true' : null">
               40%
             </button>
-            <button class="dropdown-item zoom-option" (click)="zoomLayout(ZoomOptions.ZOOM_60)"
+            <button type="button" class="dropdown-item zoom-option" role="menuitemradio" tabindex="-1"
+              [attr.aria-checked]="isZoomItemSelected(ZoomOptions.ZOOM_60)"
+              (click)="zoomLayout(ZoomOptions.ZOOM_60)"
               [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_60)"
               [attr.aria-current]="isZoomItemSelected(ZoomOptions.ZOOM_60) ? 'true' : null">
               60%
             </button>
-            <button class="dropdown-item zoom-option" (click)="zoomLayout(ZoomOptions.ZOOM_100)"
+            <button type="button" class="dropdown-item zoom-option" role="menuitemradio" tabindex="-1"
+              [attr.aria-checked]="isZoomItemSelected(ZoomOptions.ZOOM_100)"
+              (click)="zoomLayout(ZoomOptions.ZOOM_100)"
               [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_100)"
               [attr.aria-current]="isZoomItemSelected(ZoomOptions.ZOOM_100) ? 'true' : null">
               100%
             </button>
-            <button class="dropdown-item zoom-option" (click)="zoomLayout(ZoomOptions.ZOOM_140)"
+            <button type="button" class="dropdown-item zoom-option" role="menuitemradio" tabindex="-1"
+              [attr.aria-checked]="isZoomItemSelected(ZoomOptions.ZOOM_140)"
+              (click)="zoomLayout(ZoomOptions.ZOOM_140)"
               [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_140)"
               [attr.aria-current]="isZoomItemSelected(ZoomOptions.ZOOM_140) ? 'true' : null">
               140%
             </button>
-            <button class="dropdown-item zoom-option" (click)="zoomLayout(ZoomOptions.ZOOM_160)"
+            <button type="button" class="dropdown-item zoom-option" role="menuitemradio" tabindex="-1"
+              [attr.aria-checked]="isZoomItemSelected(ZoomOptions.ZOOM_160)"
+              (click)="zoomLayout(ZoomOptions.ZOOM_160)"
               [class.selected]="isZoomItemSelected(ZoomOptions.ZOOM_160)"
               [attr.aria-current]="isZoomItemSelected(ZoomOptions.ZOOM_160) ? 'true' : null">
               160%

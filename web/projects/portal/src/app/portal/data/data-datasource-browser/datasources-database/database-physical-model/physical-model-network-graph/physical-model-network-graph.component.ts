@@ -990,7 +990,7 @@ export class PhysicalModelNetworkGraphComponent implements OnInit, OnChanges, Af
       };
 
       this.connectionJoins[this.getConnectionKey(sourceId, targetId)] = join;
-      this.jsp.connect(connection);
+      JSPlumbUtil.setJoinStateClasses(this.jsp.connect(connection), style);
    }
 
    /**
@@ -1016,6 +1016,7 @@ export class PhysicalModelNetworkGraphComponent implements OnInit, OnChanges, Af
          if(styleKey !== join.styleKey) {
             join.styleKey = styleKey;
             conn.setType(style.type, style.data);
+            JSPlumbUtil.setJoinStateClasses(conn, style);
          }
       });
    }

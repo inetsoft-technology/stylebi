@@ -42,6 +42,7 @@ import {
    GraphNodeMove, PhysicalModelNetworkGraphComponent
 } from "../physical-model-network-graph/physical-model-network-graph.component";
 import { FixedDropdownDirective } from "../../../../../../widget/fixed-dropdown/fixed-dropdown.directive";
+import { GuiTool } from "../../../../../../common/util/gui-tool";
 
 
 const CLOSE_JOIN_EDIT_PANE_URI = "../api/data/physicalmodel/join-edit/close";
@@ -70,6 +71,9 @@ export class PhysicalGraphPane implements OnInit, AfterViewChecked, OnDestroy {
    @Output() onRemoveTable: EventEmitter<GraphModel[]> = new EventEmitter<GraphModel[]>();
    @Output() onZoom: EventEmitter<number> = new EventEmitter<number>();
 
+   // the open Zoom or Layout menu
+   @ViewChild("menu") menu: ElementRef<HTMLElement>;
+   openMenu: "zoom" | "layout" = null;
    @ViewChild("graphContainer") graphContainer: ElementRef<HTMLDivElement>;
    @ViewChild("visContainer") visContainer: ElementRef<HTMLDivElement>;
 
@@ -384,6 +388,100 @@ export class PhysicalGraphPane implements OnInit, AfterViewChecked, OnDestroy {
             this.onModified.emit(true);
          }
       });
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   onMenuOpenChange(name: "zoom" | "layout", open: boolean): void {
+      if(open) {
+         this.openMenu = name;
+      }
+      else if(this.openMenu === name) {
+         this.openMenu = null;
+      }
+   }
+
+   onMenuTriggerClick(event: MouseEvent): void {
+      // Enter or Space: move into the menu that opened
+      if(event.detail === 0) {
+         this.focusFirstMenuItem();
+      }
+   }
+
+   onMenuTriggerKeydown(event: KeyboardEvent, dropdown: FixedDropdownDirective): void {
+      // a menu opened with the mouse leaves focus on its button: tabbing away closes it
+      if(event.key === "Tab") {
+         dropdown.close();
+      }
+   }
+
+   openMenuByKey(event: Event, dropdown: FixedDropdownDirective): void {
+      event.preventDefault();
+      dropdown.open(null);
+      this.focusFirstMenuItem();
+   }
+
+   onMenuClick(event: MouseEvent, trigger: HTMLElement): void {
+      // an item chosen from the keyboard: the menu closes, so focus goes back to its button
+      if(event.detail === 0) {
+         trigger.focus();
+      }
+   }
+
+   onMenuKeydown(event: KeyboardEvent, dropdown: FixedDropdownDirective,
+                 trigger: HTMLElement): void
+   {
+      if(event.key === "Tab") {
+         // the menu is at the end of body: move on from the button, not from the menu
+         trigger.focus();
+         dropdown.close();
+         return;
+      }
+
+      if(event.key === "Escape") {
+         event.preventDefault();
+         event.stopPropagation();
+         trigger.focus();
+         dropdown.close();
+         return;
+      }
+
+      const items = this.menuItems();
+      const index = items.indexOf(event.target as HTMLElement);
+      let next: number;
+
+      switch(event.key) {
+      case "ArrowDown":
+         next = (index + 1) % items.length;
+         break;
+      case "ArrowUp":
+         next = index <= 0 ? items.length - 1 : index - 1;
+         break;
+      case "Home":
+         next = 0;
+         break;
+      case "End":
+         next = items.length - 1;
+         break;
+      default:
+         return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      items[next]?.focus();
+   }
+
+   private menuItems(): HTMLElement[] {
+      return Array.from(this.menu?.nativeElement.querySelectorAll<HTMLElement>(
+         "[role^=menuitem]:not([disabled])") ?? []);
+   }
+
+   private focusFirstMenuItem(): void {
+      // after the dropdown has rendered its content
+      setTimeout(() => this.menuItems()[0]?.focus());
    }
 
    get fullScreenTooltip(): string {

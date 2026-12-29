@@ -33,7 +33,7 @@
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
 import { By } from "@angular/platform-browser";
-import { render } from "@testing-library/angular";
+import { fireEvent, render } from "@testing-library/angular";
 import { installZoomMenuCss, mountInFixedDropdown, zoomItemLayoutFailures } from "../../../../../../../scss/zoom-menu.test-helpers";
 import { ZoomOptions } from "../../../../../../vsobjects/model/layout/zoom-options";
 import { FixedDropdownDirective } from "../../../../../../widget/fixed-dropdown/fixed-dropdown.directive";
@@ -116,13 +116,16 @@ describe("PhysicalGraphPane — display: the Zoom menu's selected cue (PR19b)", 
       expect(items.filter(el => el.matches(".zoom-option.selected")).map(label)).toEqual(["100%"]);
       expect(items.filter(el => el.classList.contains("selected")).map(label)).toEqual(["100%"]);
 
-      // Zoom In and Zoom Out are commands: no cue, no aria-current; and no item has a role
+      // Zoom In and Zoom Out are commands: no cue, no aria-current
       for(const command of items.slice(0, 2)) {
          expect(command.classList.contains("zoom-option"), label(command)).toBe(false);
          expect(command.hasAttribute("aria-current"), label(command)).toBe(false);
       }
 
-      expect(items.filter(el => el.hasAttribute("role"))).toEqual([]);
+      // #85747 K4: commands are menu items, the levels announce which is checked
+      expect(items.map(el => el.getAttribute("role")))
+         .toEqual(["menuitem", "menuitem", ...Array(5).fill("menuitemradio")]);
+      expect(items.filter(el => el.getAttribute("aria-checked") === "true").map(label)).toEqual(["100%"]);
    });
 
    it("moves the mark with the scale", async () => {
@@ -154,4 +157,95 @@ describe("PhysicalGraphPane — display: the Zoom menu's selected cue (PR19b)", 
          removeCss();
       }
    }, 60000);
+});
+
+// #85747 K4: keyboard in the Zoom menu
+describe("PhysicalGraphPane - Zoom menu keyboard (#85747)", () => {
+   it("[K4] wraps with Up and Down, jumps with Home and End, and Escape refocuses the button", async () => {
+      const { comp, items } = await renderPane(ZoomOptions.ZOOM_100);
+      (comp as any).menu = { nativeElement: items[0].closest(".zoom-menu") };
+      const trigger = document.body.appendChild(document.createElement("button"));
+      const dropdown = { close: vi.fn() } as any;
+      const press = (from: HTMLElement, key: string) => {
+         from.focus();
+         comp.onMenuKeydown({ key, target: from, preventDefault: vi.fn(), stopPropagation: vi.fn() } as any,
+            dropdown, trigger);
+         return label(document.activeElement as HTMLElement);
+      };
+      // the first item, Zoom In, is disabled at no scale here; 100% leaves both commands enabled
+      const first = items[0];
+      const last = items[items.length - 1];
+
+      expect(press(last, "ArrowDown")).toBe(label(first));
+      expect(press(first, "ArrowUp")).toBe(label(last));
+      expect(press(last, "Home")).toBe(label(first));
+      expect(press(first, "End")).toBe(label(last));
+      expect(dropdown.close).not.toHaveBeenCalled();
+
+      first.focus();
+      comp.onMenuKeydown({ key: "Escape", target: first, preventDefault: vi.fn(),
+         stopPropagation: vi.fn() } as any, dropdown, trigger);
+
+      expect(document.activeElement).toBe(trigger);
+      expect(dropdown.close).toHaveBeenCalledTimes(1);
+      trigger.remove();
+   });
+});
+
+// #85747: the two menu buttons after a mouse open and close (Classic, where the flag is not reset)
+describe("PhysicalGraphPane - menu buttons and the keyboard (#85747)", () => {
+   async function renderZoomButton() {
+      const open = vi.fn(() => ({
+         closed: false, close: () => true, closeEvent: { subscribe: () => ({ unsubscribe: () => {} }) }
+      }));
+      const { fixture } = await render(PhysicalGraphPane, {
+         componentInputs: { physicalView: "v", datasource: "ds", runtimeId: "rt", selectedGraphModels: [] },
+         componentImports: [FixedDropdownDirective],
+         providers: [
+            { provide: HttpClient, useValue: createMockHttpClient({ postResponse: makeJoinGraphModel({ joinEdit: false }) }) },
+            { provide: DebounceService, useValue: createMockDebounceService(false) },
+            { provide: DataPhysicalModelService, useValue: createMockPhysicalModelService() },
+            { provide: FixedDropdownService, useValue: { open } },
+         ],
+         schemas: [NO_ERRORS_SCHEMA],
+      });
+      fixture.detectChanges();
+      const button = fixture.nativeElement.querySelector(".zoom-in-icon").closest("button") as HTMLButtonElement;
+      const click = (detail: number) => {
+         if(detail) {
+            fireEvent.mouseDown(button);
+         }
+
+         fireEvent.click(button, { detail });
+         fixture.detectChanges();
+      };
+
+      return { open, button, click, fixture };
+   }
+
+   it("[K4] Enter or Space opens the menu after the mouse opened and closed it, and closes an open one", async () => {
+      const { open, button, click } = await renderZoomButton();
+
+      click(1);
+      click(1);
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+
+      click(0);
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+
+      click(0);
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+   });
+
+   it("[K4] Tab from the button closes a menu opened with the mouse", async () => {
+      const { button, click, fixture } = await renderZoomButton();
+
+      click(1);
+      fireEvent.keyDown(button, { key: "Tab" });
+      fixture.detectChanges();
+
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+   });
 });

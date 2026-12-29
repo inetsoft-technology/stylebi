@@ -26,15 +26,28 @@
       </div>
     </div>
     <div class="data-model-toolbar__actions">
-      <button type="button" class="btn btn-primary"
-              [disabled]="!isModified || form.invalid"
-              (click)="save()">
-        _#(Save)
-      </button>
-      <button type="button" class="btn btn-secondary"
-              (click)="close()">
-        _#(Close)
-      </button>
+      @if (vizShell) {
+        <button type="button" class="btn btn-secondary"
+                (click)="close()">
+          _#(Close)
+        </button>
+        <button type="button" class="btn btn-primary"
+                [disabled]="!isModified || form.invalid"
+                (click)="save()">
+          _#(Save)
+        </button>
+      }
+      @else {
+        <button type="button" class="btn btn-primary"
+                [disabled]="!isModified || form.invalid"
+                (click)="save()">
+          _#(Save)
+        </button>
+        <button type="button" class="btn btn-secondary"
+                (click)="close()">
+          _#(Close)
+        </button>
+      }
     </div>
   </div>
 

@@ -1,0 +1,97 @@
+// Modern look of the join diagrams (physical view and query diagram, Bug #85747). The join editors
+// and the worksheet graph share the jsPlumb classes, so these rules are included per component.
+// $canvas is the colour the diagram sits on.
+@mixin join-graph-diagram($canvas) {
+   :host {
+      --jg-line: var(--inet-shell-border-control);
+      --jg-weak-width: 1px;
+   }
+
+   :host-context(.shell-dark) {
+      --jg-weak-width: 1.5px;
+   }
+
+   // CSS beats the colours jsPlumb writes as SVG attributes. The arrowheads are the paths with
+   // pointer-events "all"; the line itself has "visibleStroke" and must not be filled.
+   :host-context(.viz-shell) ::ng-deep {
+      svg.physical-graph-connection {
+         path {
+            stroke: var(--jg-line);
+         }
+
+         path[pointer-events="all"] {
+            fill: var(--jg-line);
+         }
+      }
+
+      svg.physical-graph-connection.physical-graph-connection--weak path:not([pointer-events="all"]) {
+         stroke-width: var(--jg-weak-width);
+      }
+
+      svg.physical-graph-connection.physical-graph-connection--highlight:not(.physical-graph-connection--weak) {
+         path {
+            stroke: var(--inet-graph-endpoint-color);
+         }
+
+         path[pointer-events="all"] {
+            fill: var(--inet-graph-endpoint-color);
+         }
+      }
+
+      svg.physical-graph-connection.jtk-hover {
+         path {
+            stroke: var(--inet-graph-endpoint-color);
+         }
+
+         path:not([pointer-events="all"]) {
+            stroke-width: 2px;
+         }
+
+         path[pointer-events="all"] {
+            fill: var(--inet-graph-endpoint-color);
+         }
+      }
+
+      // after the hover rule: a cycle stays red while hovered
+      svg.physical-graph-connection.physical-graph-connection--cycle:not(.physical-graph-connection--weak) {
+         path {
+            stroke: var(--inet-danger-color);
+         }
+
+         path[pointer-events="all"] {
+            fill: var(--inet-danger-color);
+         }
+      }
+
+      // !important: the global overlay background uses it
+      .physical-graph-type-overlay-container {
+         background-color: transparent !important;
+      }
+
+      .join-icon {
+         display: flex;
+         align-items: center;
+         justify-content: center;
+         width: 20px;
+         height: 20px;
+         border-radius: 50%;
+         background-color: #{$canvas};
+         color: var(--inet-icon-color);
+         // !important: .icon-size-medium uses it
+         font-size: 14px !important;
+      }
+
+      .physical-graph-type-overlay-container.jtk-hover .join-icon {
+         background-color: var(--inet-composer-selected-bg);
+         color: var(--inet-graph-endpoint-color);
+      }
+
+      .table-endpoint-join.table-endpoint--hover,
+      .table-endpoint-join.dropHover,
+      .table-endpoint-join:hover {
+         border-radius: 50%;
+         fill: var(--inet-graph-endpoint-color);
+         box-shadow: 0 0 0 2px #{$canvas}, 0 0 0 4px var(--inet-graph-endpoint-color);
+      }
+   }
+}

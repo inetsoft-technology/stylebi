@@ -37,9 +37,26 @@
    align-items: center;
    border-radius: 4px;
 
+   // a button that looks like the bare icon it wraps
    .down-arrow-button {
      opacity: 0.3;
      flex: 0 0 auto;
+     display: flex;
+     align-items: center;
+     justify-content: center;
+     margin: 0;
+     padding: 0;
+     border: 0;
+     background: transparent;
+     color: inherit;
+     font: inherit;
+
+     // the global outline reset on buttons needs !important
+     &:focus-visible {
+       opacity: 1;
+       outline: 2px solid var(--inet-focus-ring-color) !important;
+       outline-offset: -2px;
+     }
    }
 
    &:hover .down-arrow-button {
@@ -99,4 +116,133 @@
 
 .graph-even-column {
    background-color: var(--inet-ws-table-even-row-bg-color);
+}
+
+// Modern look (Bug #85747). The host is 26px tall (the server's node height); the 28px box is
+// centred on it.
+:host-context(.viz-shell) {
+   .node-graph-container {
+      margin-top: -1px;
+      border: 1px solid var(--inet-shell-border-control);
+      border-radius: var(--inet-radius-lg);
+      background-color: var(--inet-card-bg-color);
+      color: var(--inet-text-strong-color);
+
+      // !important: the classic :hover rule above uses it
+      &:hover {
+         border: 1px solid var(--inet-text-muted-color) !important;
+         box-shadow: var(--inet-shadow-medium);
+      }
+
+      &.node-graph-container--auto-alias,
+      &.node-graph-container--auto-alias:hover {
+         border: 1px solid var(--inet-graph-endpoint-color) !important;
+      }
+
+      // !important: beats the global .bd-selected-cell border
+      &.physical-graph-node-selected,
+      &.physical-graph-node-selected:hover {
+         border: 2px solid var(--inet-graph-endpoint-color) !important;
+      }
+   }
+
+   .graph-label-content {
+      height: 26px;
+      border-radius: calc(var(--inet-radius-lg) - 1px);
+   }
+
+   .node-graph-container--expanded > .graph-label-content {
+      border-radius: calc(var(--inet-radius-lg) - 1px) calc(var(--inet-radius-lg) - 1px) 0 0;
+      background-color: var(--inet-shell-surface-subtle);
+   }
+
+   .graph-label-text {
+      margin-left: 11px;
+      margin-right: 3px;
+      font-size: 13px;
+      font-weight: 600;
+   }
+
+   .graph-label-content .down-arrow-button {
+      width: 24px;
+      height: 24px;
+      margin-right: 2px;
+      border-radius: 3px;
+      opacity: 1;
+      color: var(--inet-icon-color);
+
+      &:hover {
+         background-color: var(--inet-shell-surface-hover);
+      }
+   }
+
+   .physical-graph-node__header--auto-alias {
+      color: var(--inet-text-strong-color);
+      box-shadow: none;
+   }
+
+   .physical-graph-node__auto-alias-badge {
+      background-color: var(--inet-graph-endpoint-color);
+      color: var(--inet-card-bg-color);
+   }
+
+   // the 2px edge takes its pixel from the spacing, so selecting does not change the box's size
+   .physical-graph-node-selected {
+      > .graph-label-content {
+         height: 24px;
+         border-radius: calc(var(--inet-radius-lg) - 2px);
+         background-color: var(--inet-composer-selected-bg);
+         color: var(--inet-composer-selected-text);
+         box-shadow: none;
+
+         .graph-label-text {
+            margin-left: 10px;
+         }
+
+         .down-arrow-button {
+            margin-right: 1px;
+         }
+      }
+
+      &.node-graph-container--expanded > .graph-label-content {
+         border-radius: calc(var(--inet-radius-lg) - 2px) calc(var(--inet-radius-lg) - 2px) 0 0;
+      }
+
+      .physical-graph-column-label {
+         padding: 0 9px;
+      }
+   }
+
+   .graph-cols-content {
+      border-top: 1px solid var(--inet-shell-border-default);
+      border-radius: 0 0 calc(var(--inet-radius-lg) - 1px) calc(var(--inet-radius-lg) - 1px);
+      overflow: hidden;
+   }
+
+   .physical-graph-column-label {
+      height: 22px;
+      line-height: 22px;
+      background-color: var(--inet-card-bg-color);
+      color: var(--inet-text-color);
+
+      & + .physical-graph-column-label {
+         height: 23px;
+         border-top: 1px solid var(--inet-shell-border-default);
+      }
+   }
+}
+
+::ng-deep body.viz-shell join-node-graph:focus-visible {
+   outline: none;
+
+   > .node-graph-container {
+      outline: 2px solid var(--inet-focus-ring-color);
+      outline-offset: 3px;
+   }
+}
+
+@media (forced-colors: active) {
+   :host-context(.viz-shell) .node-graph-container.physical-graph-node-selected {
+      outline: 2px solid Highlight;
+   }
 }

@@ -166,8 +166,16 @@ export class JoinNodeGraphComponent implements AfterViewInit, OnChanges {
       }
    }
 
-   @HostListener("blur")
-   blur(): void {
+   // "focusout" rather than "blur", so the join handles stay while focus is anywhere inside the
+   // box (the expand arrow is a button of its own)
+   @HostListener("focusout", ["$event"])
+   blur(event?: FocusEvent): void {
+      const next = event?.relatedTarget;
+
+      if(next instanceof Node && this.nodeGraph.nativeElement.contains(next)) {
+         return;
+      }
+
       this.hideEndpoints();
    }
 
@@ -334,6 +342,16 @@ export class JoinNodeGraphComponent implements AfterViewInit, OnChanges {
 
    selectNode(event: MouseEvent): void {
       this.onNodeSelected.emit(event);
+   }
+
+   // Enter or Space on the arrow button: a click without a mousedown (detail 0). A pointer click
+   // is handled by selectNodeByIcon() on mousedown.
+   toggleColumnsByKeyboard(event: MouseEvent): void {
+      if(event.detail !== 0) {
+         return;
+      }
+
+      this.selectNodeByIcon(event);
    }
 
    selectNodeByIcon(event: MouseEvent): void {

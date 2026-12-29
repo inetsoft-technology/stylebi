@@ -264,3 +264,35 @@ describe("JoinNodeGraphComponent - single pass", () => {
       });
    });
 });
+
+// #85747 K1: the expand arrow is a button
+describe("JoinNodeGraphComponent - expand arrow (#85747)", () => {
+   function create() {
+      const host = document.createElement("div");
+      const comp = new JoinNodeGraphComponent({ nativeElement: host } as any, null, null, null, null);
+      comp.graph = makeGraph();
+      return { comp, host };
+   }
+
+   it("[K1] toggles the columns for a keyboard click only (the mouse toggles on mousedown)", () => {
+      const { comp } = create();
+      const emit = vi.spyOn(comp.onNodeSelected, "emit");
+
+      comp.toggleColumnsByKeyboard(new MouseEvent("click", { detail: 1 }));
+      expect(comp.graph.showColumns).toBe(false);
+
+      comp.toggleColumnsByKeyboard(new MouseEvent("click", { detail: 0 }));
+      expect(comp.graph.showColumns).toBe(true);
+      expect(emit).toHaveBeenCalledTimes(1);
+   });
+
+   it("[K1] keeps the node's endpoints while focus moves to the arrow inside it", () => {
+      const { comp, host } = create();
+      const arrow = host.appendChild(document.createElement("button"));
+      const hide = vi.spyOn(comp.onHideEndpoints, "emit");
+
+      comp.blur(new FocusEvent("focusout", { relatedTarget: arrow }));
+
+      expect(hide).not.toHaveBeenCalled();
+   });
+});

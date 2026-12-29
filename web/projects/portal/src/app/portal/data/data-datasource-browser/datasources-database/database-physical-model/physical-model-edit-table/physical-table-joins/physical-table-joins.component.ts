@@ -48,6 +48,7 @@ import {
 } from "../../../../../services/data-physical-model.service";
 import { EditJoinDialog } from "./edit-join-dialog/edit-join-dialog.component";
 import { AddJoinDialog } from "./add-join-dialog/add-join-dialog.component";
+import { GuiTool } from "../../../../../../../common/util/gui-tool";
 
 const JOIN_CARDINALITY_URI: string = "../api/data/physicalmodel/cardinality";
 const JOIN_EDIT_URI: string = "../api/data/physicalmodel/join/";
@@ -114,6 +115,10 @@ export class PhysicalTableJoinsComponent implements DoCheck, OnDestroy {
                private physicalModelService: DataPhysicalModelService)
    {
       this.differ = differs.find([]).create(null);
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
    }
 
    ngDoCheck(): void {

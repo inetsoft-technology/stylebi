@@ -186,6 +186,8 @@ describe("shell selected cue: the Zoom menus (PR19b)", () => {
       },
       {
          name: "physical graph pane",
+         // #85747: a real menu with menu keyboard handling
+         menuRoles: true,
          path: join(app, "portal", "data", "data-datasource-browser", "datasources-database",
             "database-physical-model", "physical-graph-pane", "physical-graph-pane.component.html"),
          opts: "ZoomOptions",
@@ -234,11 +236,20 @@ describe("shell selected cue: the Zoom menus (PR19b)", () => {
 
          expect(levels, `${menu.name}: the levels`).toEqual(menu.levels);
 
-         // no role anywhere in the menu: no role change against BASE, which has none
+         // no role anywhere in the menu: no role change against BASE, which has none. The physical graph
+         // pane is the exception (#85747 K4): menu, menuitem and menuitemradio
          const all: Element[] = [zoomMenus[0], ...Array.from(zoomMenus[0].querySelectorAll("*"))];
          const roles = all
             .flatMap(el => el.getAttributeNames().filter(a => /^\[?(attr\.)?role\]?$/.test(a)));
-         expect(roles, `${menu.name}: no role attribute`).toEqual([]);
+
+         if(menu.menuRoles) {
+            expect(zoomMenus[0].getAttribute("role"), menu.name).toBe("menu");
+            expect(items.map(el => el.getAttribute("role")), menu.name)
+               .toEqual(["menuitem", "menuitem", ...menu.levels.map(() => "menuitemradio")]);
+         }
+         else {
+            expect(roles, `${menu.name}: no role attribute`).toEqual([]);
+         }
       }
    });
 });

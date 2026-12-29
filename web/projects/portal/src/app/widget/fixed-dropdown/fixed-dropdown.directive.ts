@@ -66,6 +66,11 @@ export class FixedDropdownDirective implements OnDestroy {
    // opt-in (default false): an open "bottom" popup moves with its anchor element when the layout
    // moves the element
    @Input() followAnchor: boolean = false;
+   // opt-in (Bug #85747, default false): a "bottom" popup's right edge lines up with the anchor's
+   @Input() alignRight: boolean = false;
+   // opt-in (Bug #85747, default false): Enter or Space toggles the popup in every look, even after
+   // a mouse press closed it (see clicked())
+   @Input() keyboardToggle: boolean = false;
    private _zIndex: number = null;
    private dropdown: DropdownRef = null;
    private isDropdownOpenOnMousedown: boolean;
@@ -167,8 +172,8 @@ export class FixedDropdownDirective implements OnDestroy {
       }
 
       // A click made from the keyboard (detail 0) has no mousedown before it, so a flag left by an
-      // earlier mouse press must not swallow it. Modern look only (Bug #83489).
-      if(GuiTool.isVizShell() && event && event.detail === 0) {
+      // earlier mouse press must not swallow it. Modern look only (Bug #83489), or opted in.
+      if((this.keyboardToggle || GuiTool.isVizShell()) && event && event.detail === 0) {
          this.isDropdownOpenOnMousedown = false;
       }
 
@@ -211,6 +216,13 @@ export class FixedDropdownDirective implements OnDestroy {
 
          if(this.followAnchor && this.dropdownPlacement === "bottom") {
             options.followAnchor = this.getPositionAnchor();
+         }
+
+         if(this.alignRight && this.dropdownPlacement === "bottom") {
+            // opened at the left edge so the pane is measured at its natural width
+            options.alignRightEdge = position.x +
+               this.getPositionAnchor().getBoundingClientRect().width;
+            options.position = {x: 0, y: position.y};
          }
 
          this.openChange.emit(true);

@@ -18,13 +18,17 @@
 <div class="physical-table-joins-pane flex-fixed-container h-100">
   <div class="physical-table-joins-pane__header">
     <div class="physical-table-joins-pane__heading">
-      <div class="physical-table-joins-pane__eyebrow">_#(Joins)</div>
+      @if (!vizShell) {
+        <div class="physical-table-joins-pane__eyebrow">_#(Joins)</div>
+      }
       <div class="physical-table-joins-pane__title" [attr.title]="table?.qualifiedName">
         {{table?.qualifiedName}}
       </div>
-      <div class="physical-table-joins-pane__subtitle">
-        _#(Manage relationships from this table to other tables in the physical view.)
-      </div>
+      @if (!vizShell) {
+        <div class="physical-table-joins-pane__subtitle">
+          _#(Manage relationships from this table to other tables in the physical view.)
+        </div>
+      }
     </div>
     <div class="outjoin-toolbar toolbar-ghost-actions" role="toolbar" aria-label="_#(Joins)">
       <button role="button" class="btn btn-sm btn-light-no-bg" [disabled]="disabled"

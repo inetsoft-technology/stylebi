@@ -20,7 +20,32 @@ import {
    TYPE_PHYSICAL_GRAPH_WEAK_CONNECTION
 } from "../../portal/data/model/datasources/database/physical-model/jsplumb-physical-graph.config";
 
+const HIGHLIGHT_COLOR = "#ed711c";
+const CYCLE_COLOR = "red";
+
 export class JSPlumbUtil {
+   /**
+    * Mark a connection with its join state, so a diagram can style it in CSS. Derived from the
+    * type and data the make*JoinConnection methods build.
+    */
+   static setJoinStateClasses(connection: any, style: {type: string, data?: any}): void {
+      const states = {
+         "physical-graph-connection--highlight": style.data?.color === HIGHLIGHT_COLOR,
+         "physical-graph-connection--cycle": style.data?.color === CYCLE_COLOR,
+         "physical-graph-connection--weak":
+            style.type.split(" ").includes(TYPE_PHYSICAL_GRAPH_WEAK_CONNECTION)
+      };
+
+      for(const name of Object.keys(states)) {
+         if(states[name]) {
+            connection?.addClass?.(name);
+         }
+         else {
+            connection?.removeClass?.(name);
+         }
+      }
+   }
+
    /**
     * Make thumbnail connection style of weak join
     */
@@ -34,7 +59,7 @@ export class JSPlumbUtil {
    static makeCycleJoinConnection(connection: any): void {
       connection.type += ` ${TYPE_PHYSICAL_GRAPH_CONNECTION_COLOR}`;
       connection["data"] = {
-         color: "red"
+         color: CYCLE_COLOR
       };
    }
 
@@ -44,7 +69,7 @@ export class JSPlumbUtil {
    static makeHighlightJoinConnection(connection: any): void {
       connection.type += ` ${TYPE_PHYSICAL_GRAPH_CONNECTION_COLOR}`;
       connection["data"] = {
-         color: "#ed711c"
+         color: HIGHLIGHT_COLOR
       };
    }
 }
