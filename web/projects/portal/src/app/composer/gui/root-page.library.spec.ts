@@ -174,9 +174,10 @@ describe("the open highlight with the Library root (H1, H2, H4)", () => {
       const library = block(".root-page-library-open .tree-node" + LIBRARY);
       expect(library).toBe(block(".root-page-dashboard-open .tree-node" + rule("1^4097^__NULL__^/^")));
       expect(library).toBe(block(".root-page-worksheet-open .tree-node" + rule("1^1^__NULL__^/^")));
-      expect(library).toContain("background: var(--inet-primary-soft-color);");
-      expect(library).toContain("font-weight: 600;");
-      expect(library).toContain("box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);");
+      expect(library).toContain("@include open-page-row;");
+      const mixin = block("@mixin open-page-row");
+      expect(mixin).toContain("background: var(--inet-list-selected-bg-color);");
+      expect(scss).toContain("background: var(--inet-primary-color);");
       expect(source("asset-pane/asset-tree-pane.component.html"))
          .toContain("[class.root-page-library-open]=\"focusedPage === 'root-page:library'\"");
    });

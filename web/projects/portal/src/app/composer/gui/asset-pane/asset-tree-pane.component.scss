@@ -40,7 +40,6 @@
   // rows: inset from the panel edge and rounded, as in the Portal Repository tree
   ::ng-deep .tree-node {
     margin: 1px var(--inet-space-2);
-    padding-inline-start: var(--inet-space-3);
     border-radius: var(--inet-radius-xl);
   }
 
