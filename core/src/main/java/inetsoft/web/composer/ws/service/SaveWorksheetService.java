@@ -106,6 +106,15 @@ public class SaveWorksheetService extends WorksheetControllerService {
                                                        SaveSheetEvent event, Principal principal) throws Exception
    {
       RuntimeWorksheet rws = getWorksheetEngine().getWorksheet(runtimeId, principal);
+      // first, because process() already writes the worksheet
+      String warning = getMissingDataSourceWarning(rws, Catalog.getCatalog(principal));
+
+      if(warning != null) {
+         return SaveWSConfirmationModel.builder()
+            .required(true)
+            .confirmationMsg(warning)
+            .build();
+      }
 
       try {
          if(!process(rws, event, false, principal, null)) {

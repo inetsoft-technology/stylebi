@@ -218,6 +218,19 @@ public interface WorksheetService {
    boolean applyDataSourceRenames(String rid);
 
    /**
+    * Gets the name under which the next save of an open sheet stores the data source of one of
+    * its assemblies, i.e. after {@link #applyDataSourceRenames} has rewritten the stored copy.
+    *
+    * @param rid        the runtime id of the sheet.
+    * @param dataSource the full name of the data source that the assembly uses.
+    * @param assembly   the assembly.
+    *
+    * @return the new full name if a rename or move of the data source, or of its folder, is
+    *         pending and is applied to the assembly, otherwise the name passed in.
+    */
+   String getPendingDataSourceName(String rid, String dataSource, Assembly assembly);
+
+   /**
     * roll back the dependence modify, start at the next level
     */
    void rollbackRenameDep(String rid);
