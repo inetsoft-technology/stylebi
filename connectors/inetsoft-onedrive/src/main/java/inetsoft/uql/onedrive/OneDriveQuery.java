@@ -21,6 +21,7 @@ import com.microsoft.graph.http.GraphError;
 import com.microsoft.graph.http.GraphServiceException;
 import inetsoft.report.composition.CSVInfo;
 import inetsoft.uql.VariableTable;
+import inetsoft.uql.XDataSource;
 import inetsoft.uql.asset.ConfirmException;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.schema.XTypeNode;
@@ -94,9 +95,29 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
 
    @SuppressWarnings("unused")
    public void setPath(String path) {
+      // Bug #85773, the downloaded file is that of the old path, the next run must download again.
+      // Don't delete it here, a clone of this query may still be reading it.
+      if(!Objects.equals(this.path, path)) {
+         temp = null;
+      }
+
       this.path = path;
       detectedEncoding = null;
       detectedFrom = null;
+   }
+
+   @Override
+   public void setDataSource(XDataSource dataSource) {
+      // Bug #85773, a file downloaded through another data source may be that of another account
+      if(!Objects.equals(getFullName(getDataSource()), getFullName(dataSource))) {
+         temp = null;
+      }
+
+      super.setDataSource(dataSource);
+   }
+
+   private static String getFullName(XDataSource dataSource) {
+      return dataSource == null ? null : dataSource.getFullName();
    }
 
    /**
