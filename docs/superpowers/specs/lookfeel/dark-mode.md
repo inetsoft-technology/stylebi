@@ -480,8 +480,9 @@ How it works (Feature #80673):
   JavaScript and `format.css` don't count, and what the CSS changes is not inspected. It is not a custom
   theme: `customTheme` stays false, so the light look doesn't change. `PortalCustomCss` holds the rule,
   and `HomePageController` links from it, so what is detected is what is linked. That includes a
-  `web-assets` folder created after start: it isn't linked until a restart, so dark stays until then,
-  while deleting it takes effect at once.
+  `web-assets` folder created after a server node has served its first portal, composer or viewer page:
+  that node doesn't link it until a restart, so dark stays there until then, while deleting it takes
+  effect at once.
   The check comes last, only when the mode would be dark (`Resolution.CUSTOM_CSS`), so a light page or
   dashboard open doesn't list the folder; only the Preferences offer always asks. So a user who chose
   light still resolves to that choice, and with security on the cookie keeps `light`, while a dark
