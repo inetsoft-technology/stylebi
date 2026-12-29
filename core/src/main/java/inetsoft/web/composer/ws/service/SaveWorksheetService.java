@@ -316,8 +316,13 @@ public class SaveWorksheetService extends WorksheetControllerService {
          String alias = entry.getAlias();
          entry.setAlias(alias);
          ws.setLastModified(System.currentTimeMillis());
-         getWorksheetEngine().setWorksheet(ws, entry, user, event.isForceSave(),
-                                           event.isUpdateDepend() && isSave);
+         // updateDepend means "apply the pending rename", which records the dependencies itself.
+         // Otherwise record them here, also for the pre-save check: it writes first, so the save
+         // no longer sees what was removed. Not while a rename is pending, the old names would
+         // replace the records under the new ones.
+         boolean updateDependency = !event.isUpdateDepend() &&
+            (isSave || !getWorksheetEngine().needRenameDep(rws.getID()));
+         getWorksheetEngine().setWorksheet(ws, entry, user, event.isForceSave(), updateDependency);
          ws.fireEvent(AbstractSheet.SHEET_SAVED, null);
 
          if(actionRecord != null) {
