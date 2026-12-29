@@ -366,6 +366,12 @@ tbody tr {
     height: 44px;
   }
 
+  // the empty and failed states' New Folder and Retry
+  .folder-state .btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .folder-crumbs .crumb {
     min-width: 44px;
     min-height: 44px;
