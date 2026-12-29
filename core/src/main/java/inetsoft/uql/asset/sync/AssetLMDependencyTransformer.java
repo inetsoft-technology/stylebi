@@ -113,21 +113,13 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
             replaceCDATANode(snode, nname);
          }
       }
-      else if(info.isDataSource()) {
+      else if(info.isDataSource() || info.isDataSourceFolder()) {
          Element pnode = Tool.getChildNodeByTagName(elem, "prefix");
          String opre = Tool.getValue(pnode);
 
-         if(opre != null && opre.endsWith(oname)) {
-            replaceCDATANode(pnode, opre.replace(oname, nname));
-         }
-      }
-      else if(info.isDataSourceFolder()) {
-         Element pnode = Tool.getChildNodeByTagName(elem, "prefix");
-         String opre = Tool.getValue(pnode);
-
-         // Match exactly or at path boundary to avoid false positives (e.g., "folder1" matching "f1")
-         if(opre != null && (opre.equals(oname) || opre.endsWith("/" + oname))) {
-            replaceCDATANode(pnode, opre.replace(oname, nname));
+         // The prefix is a full data source path, match exactly.
+         if(opre != null && opre.equals(oname)) {
+            replaceCDATANode(pnode, nname);
          }
       }
       else if(info.getType() == (RenameInfo.LOGIC_MODEL | RenameInfo.FOLDER)) {

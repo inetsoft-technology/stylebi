@@ -1638,16 +1638,9 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       for(int i = 0; i < list.getLength(); i++) {
          Element sinfo = (Element) list.item(i);
 
-         if(info.isDataSource()) {
-            Element pnode = Tool.getChildNodeByTagName(sinfo, "prefix");
-            String opre = Tool.getValue(pnode);
-
-            if(opre != null && opre.endsWith(oname)) {
-               replaceCDATANode(pnode, opre.replace(oname, nname));
-            }
-         }
-         else if(info.isDataSourceFolder()) {
-            replaceChildValue(sinfo, "prefix", oname, nname, false);
+         // The prefix is a full data source path, match exactly.
+         if(info.isDataSource() || info.isDataSourceFolder()) {
+            replaceChildValue(sinfo, "prefix", oname, nname, true);
          }
       }
    }

@@ -179,16 +179,17 @@ public class AssetPhyTableDependencyTransformer extends AssetDependencyTransform
          Element node = Tool.getChildNodeByTagName(elem, "prefix");
          String opre = Tool.getValue(node);
 
-         // Match exactly or at path boundary to avoid false positives (e.g., "folder1" matching "f1")
-         if(opre != null && (opre.equals(oname) || opre.endsWith("/" + oname))) {
-            replaceCDATANode(node, opre.replace(oname, nname));
+         // Full data source paths, match exactly. There is one info per table, so an already
+         // renamed "F/SRC" must not be rewritten again.
+         if(opre != null && opre.equals(oname)) {
+            replaceCDATANode(node, nname);
          }
 
          node = Tool.getChildNodeByTagName(elem, "source");
          opre = Tool.getValue(node);
 
-         if(opre != null && (opre.equals(oname) || opre.endsWith("/" + oname))) {
-            replaceCDATANode(node, opre.replace(oname, nname));
+         if(opre != null && opre.equals(oname)) {
+            replaceCDATANode(node, nname);
          }
       }
    }
