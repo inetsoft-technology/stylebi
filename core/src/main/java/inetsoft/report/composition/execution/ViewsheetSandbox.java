@@ -458,8 +458,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     *
     * @param rep      the asset repository.
     * @param affected tests whether a viewsheet's base worksheet was rewritten.
+    * @param initial  the initial state of this viewsheet, which (Home) is built from.
     */
-   public void reloadBaseWorksheets(AssetRepository rep, Predicate<Viewsheet> affected)
+   public void reloadBaseWorksheets(AssetRepository rep, Predicate<Viewsheet> affected,
+                                    Viewsheet initial)
       throws Exception
    {
       lockWrite();
@@ -470,6 +472,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          if(!reloaded.isEmpty()) {
             resetReloaded(reloaded);
+         }
+
+         // the initial state is another sheet after a bookmark or undo replaced this one. One
+         // without a worksheet, restored after failover, is loaded in full when it is used
+         if(initial != null && initial != vs && initial.getBaseWorksheet() != null) {
+            reloadBaseWorksheets(rep, initial, affected, new HashSet<>());
          }
       }
       finally {

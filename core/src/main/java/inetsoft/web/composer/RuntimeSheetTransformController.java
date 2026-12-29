@@ -21,7 +21,6 @@ import inetsoft.analytic.composition.ViewsheetEngine;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.RuntimeSheet;
 import inetsoft.report.composition.RuntimeViewsheet;
-import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.internal.cluster.*;
 import inetsoft.sree.security.IdentityID;
@@ -208,13 +207,7 @@ public class RuntimeSheetTransformController implements MessageListener {
             try {
                ThreadContext.setContextPrincipal(rvs.getUser());
                OrganizationManager.runInOrgScope(entry.getOrgID(), () -> {
-                  Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
-
-                  if(box.isPresent()) {
-                     box.get().reloadBaseWorksheets(
-                        rvs.getAssetRepository(), vs -> usesWorksheet(vs, entry));
-                  }
-
+                  rvs.reloadBaseWorksheets(vs -> usesWorksheet(vs, entry));
                   return null;
                });
             }

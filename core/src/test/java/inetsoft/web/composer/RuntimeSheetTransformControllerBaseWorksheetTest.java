@@ -39,6 +39,7 @@ import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.XEmbeddedTable;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
 import inetsoft.uql.util.Drivers;
 import inetsoft.util.MessageException;
 import inetsoft.util.ThreadContext;
@@ -238,6 +239,74 @@ class RuntimeSheetTransformControllerBaseWorksheetTest {
 
       assertTrue(rvs.undo(new ChangedAssemblyList()));
       assertEquals(CITIES, rows(box, "Table1"));
+   }
+
+   @Test
+   void homeAfterABookmarkQueriesTheRenamedDataSource() throws Exception {
+      AssetEntry ws = saveWorksheet("ws");
+      AssetEntry child = saveViewsheet("child", ws, null);
+      AssetEntry entry = saveViewsheet("outer", ws, child);
+      String rid = viewsheetService.openViewsheet(entry, user, true);
+      opened.add(rid);
+      RuntimeViewsheet rvs = viewsheetService.getViewsheet(rid, user);
+      reset(rvs);
+      IdentityID owner = ((XPrincipal) user).getIdentityID();
+      rvs.addBookmark("b1", VSBookmarkInfo.PRIVATE, owner, false);
+      assertTrue(rvs.gotoBookmark("b1", owner, user));
+
+      transform(ws, renameSource(sourceName + "2"), RenameInfo.DATA_SOURCE);
+      assertTrue(rvs.gotoBookmark(VSBookmark.HOME_BOOKMARK, owner, user));
+      AssetDataCache.getCache().clearCache();
+      reset(rvs);
+
+      assertEquals(CITIES, rows(box(rvs), "Table1"));
+      assertEquals(CITIES, rows(box(rvs), "EVS.Table1"));
+   }
+
+   @Test
+   void onlyTheEmbeddedViewsheetOnTheRenamedWorksheetIsReloaded() throws Exception {
+      AssetEntry ws = saveWorksheet("ws");
+      AssetEntry other = saveWorksheet("other");
+      AssetEntry child = saveViewsheet("child", ws, null);
+      RuntimeViewsheet rvs = open(saveViewsheet("outer", other, child));
+      assertEquals(CITIES, rows(box(rvs), "EVS.Table1"));
+      Worksheet base = rvs.getViewsheet().getBaseWorksheet();
+
+      transform(ws, renameSource(sourceName + "2"), RenameInfo.DATA_SOURCE);
+
+      assertSame(base, rvs.getViewsheet().getBaseWorksheet());
+      assertEquals(CITIES, rows(box(rvs), "EVS.Table1"));
+   }
+
+   @Test
+   void unsavedDataOfATableThatAFormWritesIsKept() throws Exception {
+      AssetEntry ws = saveWorksheet("ws");
+      AssetEntry entry = saveViewsheet("vs", ws, null);
+      Viewsheet saved = (Viewsheet) repository().getSheet(entry, user, false, AssetContent.ALL);
+      TableVSAssembly form = new TableVSAssembly(saved, "Form1");
+      TableVSAssemblyInfo info = (TableVSAssemblyInfo) form.getInfo();
+      info.setForm(true);
+      info.setWriteBack(true);
+      form.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, "E1"));
+      ColumnSelection columns = new ColumnSelection();
+      columns.addAttribute(new ColumnRef(new AttributeRef("num")));
+      form.setColumnSelection(columns);
+      saved.addAssembly(form);
+      repository().setSheet(entry, saved, user, true);
+      RuntimeViewsheet rvs = open(entry);
+      Viewsheet vs = rvs.getViewsheet();
+      // the viewsheet reads the table through a mirror of the embedded table E1_O
+      String data = "E1" + Viewsheet.OUTER_TABLE_SUFFIX;
+      assertInstanceOf(MirrorTableAssembly.class, vs.getBaseWorksheet().getAssembly("E1"));
+      ((EmbeddedTableAssembly) vs.getBaseWorksheet().getAssembly(data))
+         .getEmbeddedData().setObject(1, 0, 99);
+
+      transform(ws, renameSource(sourceName + "2"), RenameInfo.DATA_SOURCE);
+
+      EmbeddedTableAssembly table =
+         (EmbeddedTableAssembly) vs.getBaseWorksheet().getAssembly(data);
+      assertEquals(99, table.getEmbeddedData().getObject(1, 0));
+      assertEquals(1, table.getOriginalEmbeddedData().getObject(1, 0));
    }
 
    @Test
