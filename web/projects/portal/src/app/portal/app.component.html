@@ -99,51 +99,36 @@
           || model.newViewsheetEnabled || model.reportEnabled)) {
           <li
             class="nav-item portal-nav-item bb-highlight-filler">
-            <a #createTrigger class="nav-link nav-icon nav-icon-size" [fixedDropdown]="addDropdown"
-              #createDd="fixedDropdown"
+            <a class="nav-link nav-icon nav-icon-size" [fixedDropdown]="addDropdown"
               (click)="refreshCreationPermissions()"
               dropdownPlacement="bottom"
-              title="_#(Create)" enterClick [clickOnSpace]="modern"
-              [attr.role]="modern ? 'button' : null" [attr.tabindex]="modern ? 0 : null"
-              [attr.aria-label]="modern ? '_#(Create)' : null"
-              [attr.aria-haspopup]="modern ? 'menu' : null"
-              [attr.aria-expanded]="modern ? !createDd.closed : null"
-              [returnFocusOnEsc]="modern">
+              title="_#(Create)" enterClick>
               <i class="creation-icon nav-icon-size portal-toolbar-icon"
               aria-hidden="true"></i>
               <span class="visually-hidden">_#(Create)</span>
             </a>
             <ng-template #addDropdown>
-              <ul role="menu" class="dropdown-pane portal-dropdown portal-menu-text-only bt-highlight-primary"
-                [menuKeyboard]="modern ? createTrigger : null" (closeMenu)="createDd.close()">
-                <li class="dropdown-item no-hover" [attr.role]="modern ? 'presentation' : null">_#(Create New):</li>
+              <ul role="menu" class="dropdown-pane portal-dropdown portal-menu-text-only bt-highlight-primary">
+                <li class="dropdown-item no-hover">_#(Create New):</li>
                 <li class="dropdown-item" [class.disabled]="!model.newDatasourceEnabled"
-                  [attr.role]="modern ? 'menuitem' : null" [attr.tabindex]="modern ? -1 : null"
-                  [attr.aria-disabled]="modern ? !model.newDatasourceEnabled : null"
                   (click)="showListings()">
                   <i class="database-plus-icon icon-size-medium" aria-hidden="true"></i>
                   <a class="p-2">_#(Data Source)</a>
                 </li>
                 <li class="dropdown-item"
                   [class.disabled]="!openComposerEnabled || !model.newWorksheetEnabled"
-                  [attr.role]="modern ? 'menuitem' : null" [attr.tabindex]="modern ? -1 : null"
-                  [attr.aria-disabled]="modern ? (!openComposerEnabled || !model.newWorksheetEnabled) : null"
                   (click)="openComposer(false)">
                   <i class="worksheet-icon icon-size-medium" aria-hidden="true"></i>
                   <a class="p-2">_#(Worksheet)</a>
                 </li>
                 <li class="dropdown-item"
                   [class.disabled]="!openComposerEnabled || !model.dashboardEnabled || !model.newViewsheetEnabled"
-                  [attr.role]="modern ? 'menuitem' : null" [attr.tabindex]="modern ? -1 : null"
-                  [attr.aria-disabled]="modern ? (!openComposerEnabled || !model.dashboardEnabled || !model.newViewsheetEnabled) : null"
                   (click)="openComposer(true)">
                   <i class="viewsheet-icon icon-size-medium" aria-hidden="true"></i>
                   <a class="p-2">_#(Dashboard)</a>
                 </li>
                 <li class="dropdown-item bt-gray"
                   [class.disabled]="!openComposerEnabled"
-                  [attr.role]="modern ? 'menuitem' : null" [attr.tabindex]="modern ? -1 : null"
-                  [attr.aria-disabled]="modern ? !openComposerEnabled : null"
                   (click)="launchComposer()">
                   <i class="composer-icon icon-size-medium" aria-hidden="true"></i>
                   <a class="p-2">_#(Launch Composer)</a>

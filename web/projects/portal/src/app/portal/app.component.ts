@@ -102,7 +102,8 @@ export class PortalAppComponent implements OnInit, OnDestroy {
    private destroy$ = new Subject<void>();
    private readonly _onMessage = (evt: MessageEvent) => this.handleMessageEvent(evt);
 
-   // Bug #84830: the modern look's keyboard markup (Tab stops, roles, menu keys); Classic keeps its markup
+   // The modern look: the header drops Create and Data, and its links and account menu get keyboard
+   // markup (Tab stops, roles, menu keys, Bug #84830). Classic keeps its markup.
    get modern(): boolean {
       return GuiTool.isVizShell();
    }
