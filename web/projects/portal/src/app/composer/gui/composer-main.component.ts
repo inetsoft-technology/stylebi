@@ -151,6 +151,7 @@ import { LayoutUndoRedoEvent } from "./vs/event/layout-undo-redo-event";
 import { SaveSheetEvent } from "./ws/socket/save-sheet-event";
 import { SheetModifiedChoice } from "./ws/socket/sheet-modified-command";
 import { FollowFocusService } from "./wiz/services/follow-focus.service";
+import { PortalModel } from "../../portal/portal-model";
 import { WizService } from "./wiz/services/wiz.service";
 import { WizComponentsPane } from "./wiz/wiz-components-pane/wiz-components-pane.component";
 import {
@@ -306,6 +307,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    @Input() initialSheet: string;
    @Input() baseWS: string; // used from test drive, create a vs with baseWS (id) on open
    @Input() deployed: boolean = false;
+   @Input() account: PortalModel;
    @Input() runtimeId: string;
    @Input() wsWizard: boolean = false;
    @Input() styleWizard: boolean = false;

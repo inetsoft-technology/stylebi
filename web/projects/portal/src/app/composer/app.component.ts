@@ -64,6 +64,7 @@ export class ComposerAppComponent implements OnInit, OnDestroy {
    homeLink: string = "..";
    homeVisible: boolean = false;
    customLogo: boolean = false;
+   account: PortalModel;
    saveToFolderId: string;
    principal: SetPrincipalCommand;
 
@@ -175,6 +176,7 @@ export class ComposerAppComponent implements OnInit, OnDestroy {
       // a window opened to finish one task (closeOnComplete) has no landing page to go back to
       this.homeVisible = !!model.homeVisible && !this.closeOnComplete;
       this.customLogo = !!model.customLogo;
+      this.account = model;
       const body: HTMLElement = document.body;
       const modern: boolean = !!model.modernVisualization;
       body.classList.toggle(this.VIZ_SHELL_CLASS, modern);

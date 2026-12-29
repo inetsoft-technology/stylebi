@@ -669,6 +669,9 @@ _#(fl.action.newGroupDes)</div>
     </div>
   </div>
 }
+@if (accountMenuVisible) {
+  <composer-account-menu [model]="account"></composer-account-menu>
+}
 </div>
 <ng-template #Assistant>
   <div class="composer-tooltip"><b>_#(AI Assistant)</b></div>
