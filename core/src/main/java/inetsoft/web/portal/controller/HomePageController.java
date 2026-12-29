@@ -19,11 +19,11 @@ package inetsoft.web.portal.controller;
 
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.portal.CustomThemesManager;
+import inetsoft.sree.portal.PortalCustomCss;
 import inetsoft.sree.security.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.Viewsheet;
-import inetsoft.util.DataSpace;
 import inetsoft.util.MessageException;
 import inetsoft.util.ThreadContext;
 import inetsoft.util.Tool;
@@ -52,18 +52,18 @@ import java.security.Principal;
 import java.util.*;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Controller
 public class HomePageController {
    @Autowired
-   public HomePageController(DataSpace dataSpace, SecurityEngine securityEngine,
+   public HomePageController(PortalCustomCss portalCustomCss, SecurityEngine securityEngine,
                              CustomThemesManager customThemesManager)
    {
-      this.dataSpace = dataSpace;
+      this.portalCustomCss = portalCustomCss;
       this.securityEngine = securityEngine;
-      this.webAssetsExist = dataSpace.isDirectory("web-assets");
       this.customThemesManager = customThemesManager;
+      portalCustomCss.recordWebAssets();
    }
 
    @GetMapping({
@@ -95,13 +95,16 @@ public class HomePageController {
          OrganizationManager.getInstance().getCurrentOrgID());
       Principal principal = request.getUserPrincipal() != null ?
          request.getUserPrincipal() : ThreadContext.getContextPrincipal();
+      // read once, so the custom style sheets that keep the shell light are those the page links
+      PortalCustomCss.Content customCss = portalCustomCss.getContent();
       // An embed page is shown inside a customer's own page, which the shell's dark mode must not
       // restyle (its loading splash, overflow and color-scheme would show dark there), so it
       // always renders light. It never shows the shell mode either, so it leaves the cookie that
       // remembers the user's choice for the login page and the workspace chooser alone.
       boolean embed = ShellDarkMode.isEmbedUrl(request.getRequestURI(), request.getContextPath());
       ShellDarkMode.Resolution resolution =
-         embed ? null : ShellDarkMode.resolve(request, principal, customTheme);
+         embed ? null :
+         ShellDarkMode.resolve(request, principal, customTheme, customCss.isPresent());
       boolean shellDark = resolution != null && resolution.dark();
       Cookie shellDarkCookie =
          resolution == null ? null : ShellDarkMode.getCookieUpdate(request, resolution);
@@ -123,11 +126,10 @@ public class HomePageController {
          ShellDarkMode.SCRIPT_THEME_CSS_PATH : customThemesManager.getScriptThemeCssPath(true));
       model.addObject("customLoadingText", customLoadingText);
       model.addObject("customLoadingLogo", SreeEnv.getProperty("portal.customLoadingLogo"));
-      model.addObject("customCss", SreeEnv.getProperty("portal.customCss"));
+      model.addObject("customCss", customCss.customCss());
 
-      addAdditionalStyles(model, linkUri);
-      addAdditionalScripts(model, linkUri);
-      addDataSpaceTags(model, linkUri);
+      addAdditionalStyles(model, customCss, linkUri);
+      addAdditionalScripts(model, customCss, linkUri);
       addOpenGraphTags(model, linkUri, request.getRequestURI(), request.getHeader("User-Agent"),
                        principal);
 
@@ -258,58 +260,30 @@ public class HomePageController {
       model.addObject("openGraphImageHeight", image.height);
    }
 
-   private void addAdditionalStyles(ModelAndView model, String linkUri) {
-      addAdditionalTags(
-         model, "additionalStyles", SreeEnv.getProperty("portal.additional.styles"), linkUri);
+   private void addAdditionalStyles(ModelAndView model, PortalCustomCss.Content content,
+                                    String linkUri)
+   {
+      addAdditionalTags(model, "additionalStyles", content.styles(), content.webAssets().stream()
+         .filter(PortalCustomCss::isStyleSheet), linkUri);
    }
 
-   private void addAdditionalScripts(ModelAndView model, String linkUri) {
-      addAdditionalTags(
-         model, "additionalScripts", SreeEnv.getProperty("portal.additional.scripts"), linkUri);
+   private void addAdditionalScripts(ModelAndView model, PortalCustomCss.Content content,
+                                     String linkUri)
+   {
+      List<String> scripts =
+         PortalCustomCss.getEntries(SreeEnv.getProperty("portal.additional.scripts"));
+      addAdditionalTags(model, "additionalScripts", scripts, content.webAssets().stream()
+         .filter(file -> file.toLowerCase().endsWith(".js")), linkUri);
    }
 
-   private void addDataSpaceTags(ModelAndView model, String linkUrl) {
-      if(webAssetsExist) {
-         addDataSpaceTags(model, linkUrl, "web-assets");
-      }
-   }
-
-   @SuppressWarnings({ "unchecked", "rawtypes" })
-   private void addDataSpaceTags(ModelAndView model, String linkUrl, String dir) {
-      for(String file : dataSpace.list(dir)) {
-         String path = dir + "/" + file; // NOSONAR
-
-         if(dataSpace.isDirectory(path)) {
-            addDataSpaceTags(model, linkUrl, path);
-            continue;
-         }
-
-         // strip off leading 'web-assets/'
-         path = path.substring(11);
-
-         if(file.toLowerCase().endsWith(".css")) {
-            List tags = (List) model.getModel()
-               .computeIfAbsent("additionalStyles", k -> new ArrayList<>());
-            tags.add(linkUrl + path);
-         }
-         else if(file.toLowerCase().endsWith(".js")) {
-            List tags = (List) model.getModel()
-               .computeIfAbsent("additionalScripts", k -> new ArrayList<>());
-            tags.add(linkUrl + path);
-         }
-      }
-   }
-
-   @SuppressWarnings({ "unchecked", "rawtypes" })
-   private void addAdditionalTags(ModelAndView model, String key, String property, String linkUri) {
-      if(property != null) {
-         List tags = (List) model.getModel().computeIfAbsent(key, k -> new ArrayList<>());
-         Arrays.stream(property.split(","))
-            .map(String::trim)
-            .filter(t -> !t.isEmpty())
-            .map(t -> resolveTagLink(t, linkUri))
-            .forEach(tags::add);
-      }
+   // the property's links, then the files of the web-assets folder
+   private void addAdditionalTags(ModelAndView model, String key, List<String> links,
+                                  Stream<String> webAssets, String linkUri)
+   {
+      List<String> tags = new ArrayList<>();
+      links.forEach(link -> tags.add(resolveTagLink(link, linkUri)));
+      webAssets.forEach(file -> tags.add(linkUri + file));
+      model.addObject(key, tags);
    }
 
    private String resolveTagLink(String href, String base) {
@@ -411,10 +385,9 @@ public class HomePageController {
    }
 
 
-   private final DataSpace dataSpace;
+   private final PortalCustomCss portalCustomCss;
    private final SecurityEngine securityEngine;
    private final CustomThemesManager customThemesManager;
-   private final boolean webAssetsExist;
    private final Lock imageLock = new ReentrantLock();
    private volatile OpenGraphImage cachedImage;
    private static final Set<String> botAgents =

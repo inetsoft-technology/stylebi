@@ -27,6 +27,7 @@ import inetsoft.sree.security.*;
 import inetsoft.test.*;
 import inetsoft.uql.XPrincipal;
 import inetsoft.util.ThreadContext;
+import inetsoft.web.portal.CustomCssSource;
 import inetsoft.web.portal.ShellDarkMode;
 import inetsoft.web.portal.model.PreferencesDialogModel;
 import jakarta.servlet.http.Cookie;
@@ -34,11 +35,13 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -112,6 +115,7 @@ class PreferencesDialogControllerShellTest {
    @AfterEach
    void tearDown() {
       userEnv.close();
+      CustomCssSource.removeAll(ORG);
       SreeEnv.remove("security.enabled");
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
       SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, null);
@@ -531,6 +535,82 @@ class PreferencesDialogControllerShellTest {
       assertNoAppearanceWrite();
       assertNoCookie(response);
       assertNull(result.getShellDark());
+   }
+
+   // a named user with security on and off, and the guest with security off
+   @ParameterizedTest
+   @EnumSource(CustomCssSource.class)
+   void customCssHidesAndIgnores(CustomCssSource source) throws Exception {
+      for(String lock : new String[] { "false", "true" }) {
+         SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, lock);
+         assertCustomCssHidesAndIgnores(source, alice, true);
+         assertCustomCssHidesAndIgnores(source, alice, false);
+         assertCustomCssHidesAndIgnores(source, guest, false);
+      }
+   }
+
+   private void assertCustomCssHidesAndIgnores(CustomCssSource source, Principal principal,
+                                               boolean security) throws Exception
+   {
+      SreeEnv.setProperty("security.enabled", security + "");
+      stored = ShellDarkMode.DARK;
+      assertTrue(get(principal, ShellDarkMode.DARK).isShellAppearanceVisible(), "control");
+      source.add();
+      assertNotOffered(get(principal, ShellDarkMode.DARK));
+
+      for(String value : new String[] { "dark", "light", "default" }) {
+         userEnv.clearInvocations();
+         MockHttpServletRequest request = cookieRequest(ShellDarkMode.DARK);
+         MockHttpSession session = new MockHttpSession();
+         session.setAttribute(ShellDarkMode.COOKIE, ShellDarkMode.DARK);
+         request.setSession(session);
+         MockHttpServletResponse response = new MockHttpServletResponse();
+         PreferencesDialogModel model = body(value);
+         model.setHistoryBarEnabled(true);
+         PreferencesDialogModel result = post(principal, model, request, response);
+
+         assertNoAppearanceWrite();
+         assertNoCookie(response);
+         assertEquals(ShellDarkMode.DARK, session.getAttribute(ShellDarkMode.COOKIE));
+         assertNull(result.getShellDark());
+         // the rest of the dialog is saved
+         userEnv.verify(() -> UserEnv.setProperty(principal, HISTORY_BAR, "true"));
+      }
+
+      // the choice is still there without the Custom CSS
+      CustomCssSource.removeAll();
+      PreferencesDialogModel model = get(principal, ShellDarkMode.DARK);
+      assertTrue(model.isShellAppearanceVisible());
+      assertEquals(ShellDarkMode.DARK, model.getShellAppearance());
+      userEnv.clearInvocations();
+   }
+
+   // the control of the test above: without the Custom CSS the same request saves the choice
+   @Test
+   void withoutCustomCssTheChoiceIsSaved() {
+      MockHttpServletRequest request = cookieRequest(ShellDarkMode.DARK);
+      MockHttpSession session = new MockHttpSession();
+      session.setAttribute(ShellDarkMode.COOKIE, ShellDarkMode.DARK);
+      request.setSession(session);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      post(guest, body("light"), request, response);
+      assertEquals(ShellDarkMode.LIGHT, response.getCookie(ShellDarkMode.COOKIE).getValue());
+      assertEquals(ShellDarkMode.LIGHT, session.getAttribute(ShellDarkMode.COOKIE));
+
+      post(alice, body("light"), new MockHttpServletRequest(), new MockHttpServletResponse());
+      assertEquals(ShellDarkMode.LIGHT, stored);
+   }
+
+   // the organization's own value counts for its users only
+   @Test
+   void customCssOfTheOrganizationHides() throws Exception {
+      String other = "org2";
+      Principal bob = new SRPrincipal(new IdentityID("bob", other), new IdentityID[0],
+                                      new String[0], other, 1L);
+      SreeEnv.setProperty(
+         CustomCssSource.orgProperty(ORG, CustomCssSource.CUSTOM_CSS_PROPERTY), "a.css");
+      assertNotOffered(get(alice));
+      assertTrue(get(bob).isShellAppearanceVisible());
    }
 
    @ParameterizedTest

@@ -205,17 +205,19 @@ How it works (Feature #80673):
   chips and states popover (PR19a, approved by the owner on 2026-12-17: see "PR19a's fixes" below);
   everything else in a light shell is unchanged.
 - **Resolved on the server** by `ShellDarkMode.resolve()`, called from `HomePageController` and the
-  Preferences POST: a custom theme is never dark; then the admin lock, `portal.shellDark.locked` (org
-  scoped with the site value as fallback, default false), which gives everyone the org default
-  (below) and ignores a stored choice but keeps it for when the lock is lifted; then the user's
+  Preferences POST: a custom theme or Custom CSS is never dark (Custom CSS is looked up only when the
+  rest gives dark, see "Custom CSS keeps the shell light" below); then the admin lock,
+  `portal.shellDark.locked` (org scoped with the site value as fallback, default false), which gives
+  everyone the org default (below) and ignores a stored choice but keeps it for when the lock is
+  lifted; then the user's
   choice (`light` / `dark`), a named user's from `UserEnv` `shellAppearance`, the guest's from the
   browser (see "The guest" below); then `portal.shellDark`, org scoped with the site
   value as fallback, default false. The user chooses in Preferences, Appearance (PR21): Default
   (Dark) or Default (Light), naming the org default, then Light and Dark; Default removes the stored
   choice. Under the lock the row shows the enforced mode, disabled, with "Set by your administrator
-  for everyone."; on a custom theme it is hidden. It is offered to a named user, and to the
-  guest with security off, on a portal with no custom theme (`ShellDarkMode.isAppearanceOffered`,
-  `ShellDarkMode.java:493-495`;
+  for everyone."; on a custom theme or with Custom CSS it is hidden. It is offered to a
+  named user, and to the guest with security off, on a portal with no custom theme and no Custom CSS
+  (`ShellDarkMode.isAppearanceOffered`;
   PR22 removed PR21's rollout gate, which offered it only where the org default was dark or the user
   already had a choice stored). The dialog sends a choice only when the user changed it, and
   the server takes a missing value as no change, so no client drops a stored choice. OK reloads the
@@ -227,10 +229,11 @@ How it works (Feature #80673):
   security off every visitor who doesn't sign in is the guest, so the choice is the browser's
   (`ShellDarkMode.isBrowserChoice`): Preferences, OK writes the `inetsoft.shellDark` cookie, never
   `UserEnv`, and Default expires it. A `shellAppearance` value in the guests' shared file decides
-  nothing. A page load keeps a valid choice, also under the lock or a custom theme, because it is
-  stored nowhere else; a save under either writes nothing. With security off the cookie is the
-  guest's whoever is signed in: a named user (the built-in `admin` can sign in) neither writes nor
-  expires a valid one, by a page load or by Preferences, OK. Their own choice stays in `UserEnv` and
+  nothing. A page load keeps a valid choice, also under the lock, a custom theme or Custom CSS,
+  because it is stored nowhere else; a save under any of them writes nothing. With security off the
+  cookie is the guest's whoever is signed in: a named user (the built-in `admin` can sign in) neither
+  writes nor expires a valid one, by a page load or by Preferences, OK. Their own choice stays in
+  `UserEnv` and
   decides their own pages, and the login page follows the guest's choice. The dialog has no Email
   field for the guest. The history bar setting stays shared, in `UserEnv`.
   A Follow portal dashboard is opened over the WebSocket, with a user but no request, so the
@@ -250,7 +253,7 @@ How it works (Feature #80673):
   `defaults.properties:151-152`) apply (`LookAndFeelService.java:407-416`); neither Reset touches
   `viewsheet.darkMode`.
   Lock precedence (E6): both keys are read org first, then site (`ShellDarkMode.resolve` through
-  `isScopedTrue`, `ShellDarkMode.java:243-261`, `:268-271`; `isOrgTrue`, `:585-597`), so an
+  `isScopedTrue`; `isOrgTrue`), so an
   organization's own value of either key wins over the site's: its own "Allowed" overrides a site
   lock, and its own Default Appearance is what its users see, even under a site lock. A site lock
   binds the orgs that follow the site setting. On a multi-tenant site the EM's site-scope hint under
@@ -278,6 +281,9 @@ How it works (Feature #80673):
   top-level navigation the browser declares (`Sec-Fetch-Dest: document`). A custom theme, an embed
   (including a forward from one) and a framed request render light. These pages never write the
   cookie.
+  Custom CSS keeps all of these pages light too, although they don't link it. It is read for the
+  organization whose default the page uses, so a host that names no organization reads the site value;
+  the guest's pages also check the guest's own organization.
 - **Dark neutrals:** one block overriding the shell tokens and the Bootstrap values the bridge does
   not cover, from `visualization-palette-swatches.html`: canvas `#1C1B1F`, surface `#252428`, subtle
   `#2D2B30`, border `#49454F`. Component literals take dark-only roles,
@@ -467,17 +473,22 @@ How it works (Feature #80673):
   messages and annotations) and data source brand logos, which sit on a white circle in both shells.
   CodeMirror uses the Darcula theme in a dark shell, and the portal's Profile dialog asks the server
   for a dark profiling chart (`shellDark=true`).
-- **Custom CSS is not a custom theme** (decision, PR22; user ruling 2026-11-20): only EE theme JARs and
-  org themes count (`ShellDarkMode.isPortalThemed`, `ShellDarkMode.java:422-440`), so a site that sets
-  colours with Custom CSS is offered dark. In dark the portal sets its own navigation bar, text, link
-  and some shell colours, but `:root.shell-dark` (`_shell-dark.scss:133-402`, 108 `--inet-*`
-  declarations) re-declares only 35 of main's 128 `--inet-*` tokens; not re-declared are, among
-  others, `--inet-main-panel-bg-color`, `-dialog-bg-color`, `-input-bg-color`,
-  `-selected-item-bg-color`, `-default-border-color`, `-primary-color` and `-toolbar-bg-color`. Custom
-  CSS loads after `global.css` (`web/projects/portal/src/index.html:32`, `:34`), so a site's `:root`
-  value for those (panel, dialog, field and selected-item fills) stays in dark and can be hard to
-  read. Intended; the release note tells such sites to check dark or set Light with users not allowed
-  to choose. Back burner: whether Custom CSS sites should count as themed.
+- **Custom CSS keeps the shell light** (user ruling 2026-12-29, #85032; reverses the ruling of
+  2026-11-20). A site with Custom CSS owns its whole look, so it is never offered dark. Any one of these
+  counts, in community and Enterprise: `portal.customCss` is not blank; `portal.additional.styles` has a
+  non-blank entry; the data space folder `web-assets/` has a `.css` file (any letter case) at any depth.
+  JavaScript and `format.css` don't count, and what the CSS changes is not inspected. It is not a custom
+  theme: `customTheme` stays false, so the light look doesn't change. `PortalCustomCss` holds the rule,
+  and `HomePageController` links from it, so what is detected is what is linked. That includes a
+  `web-assets` folder created after start: it isn't linked until a restart, so dark stays until then,
+  while deleting it takes effect at once.
+  The check comes last, only when the mode would be dark (`Resolution.CUSTOM_CSS`), so a light page or
+  dashboard open doesn't list the folder; only the Preferences offer always asks. So a user who chose
+  light still resolves to that choice, and with security on the cookie keeps `light`, while a dark
+  choice's cookie is expired as under a theme. If the check fails the shell is light, with a warning in
+  the log. A stored choice is kept, and applies again when the Custom CSS is removed. A Follow portal
+  dashboard opens light there; an always dark one stays dark. To get the built-in light and dark
+  appearances, a site removes its Custom CSS.
 - **A custom theme owns every colour** (user ruling 2026-12-21): with a custom theme, all colours are
   meant to flow from the theme and the dark shell doesn't apply. Done in Feature #85031: every #80673
   rule was audited, and those that gave a themed page a new hover, focus or selected colour are gated with
@@ -598,9 +609,9 @@ Preferences, defaults unchanged (see Rollout).
 Released in PR22: exposed in EM Look and Feel ("Portal and Composer", see "The EM control") and in
 Preferences. The shell default stays light (`portal.shellDark=false`) and users may choose
 (`portal.shellDark.locked=false`). The Preferences Appearance row is offered to every named user, and
-since #85038 to the guest with security off, on a portal with no custom theme; PR21's gate (offered
-only where the org default was dark or a choice was stored) is removed. Before PR22 the setting was
-hidden, default off, so that a partial conversion (light text on a hard-coded white surface) never
+since #85038 to the guest with security off, on a portal with no custom theme and no Custom CSS;
+PR21's gate (offered only where the org default was dark or a choice was stored) is removed. Before
+PR22 the setting was hidden, default off, so that a partial conversion (light text on a hard-coded white surface) never
 reached users.
 
 Build order:

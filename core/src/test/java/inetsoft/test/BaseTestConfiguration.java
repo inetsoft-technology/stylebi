@@ -22,6 +22,7 @@ import inetsoft.report.internal.license.LicenseManager;
 import inetsoft.sree.PropertiesEngine;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.internal.cluster.MockCluster;
+import inetsoft.sree.portal.PortalCustomCss;
 import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.storage.*;
@@ -133,6 +134,11 @@ public class BaseTestConfiguration {
    @Bean
    public PortalThemesManager portalThemesManager() {
       return mock(PortalThemesManager.class);
+   }
+
+   @Bean
+   public PortalCustomCss portalCustomCss(DataSpace dataSpace) {
+      return new PortalCustomCss(dataSpace);
    }
 
    @Bean

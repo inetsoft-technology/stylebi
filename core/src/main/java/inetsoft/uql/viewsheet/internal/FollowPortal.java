@@ -71,7 +71,7 @@ public final class FollowPortal {
 
    /**
     * The mark of the user's shell appearance: dark when {@link ShellDarkMode#isDark} says so
-    * (a custom theme is never dark), else light.
+    * (a custom theme or Custom CSS is never dark), else light.
     */
    public static VizMark effectiveMark(Principal user) {
       try {
@@ -110,7 +110,8 @@ public final class FollowPortal {
    }
 
    /**
-    * As above for a caller that knows whether a custom theme is applied.
+    * As above for a caller that knows whether a custom theme is applied. Custom CSS is looked up in
+    * the organization of the thread.
     */
    public static VizMark effectiveMark(Principal user, boolean customThemeApplied) {
       return ShellDarkMode.isDark(user, customThemeApplied) ?

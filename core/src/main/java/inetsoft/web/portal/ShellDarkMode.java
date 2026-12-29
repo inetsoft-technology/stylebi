@@ -23,6 +23,7 @@ import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.portal.CustomTheme;
 import inetsoft.sree.portal.CustomThemesManager;
+import inetsoft.sree.portal.PortalCustomCss;
 import inetsoft.sree.security.*;
 import inetsoft.sree.UserEnv;
 import inetsoft.uql.XPrincipal;
@@ -38,6 +39,7 @@ import org.slf4j.LoggerFactory;
 import java.security.Principal;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /**
  * Resolves whether the portal and composer shell (navigation, panels, dialogs, lists, forms) is
@@ -51,6 +53,10 @@ import java.util.List;
  * <ol>
  *    <li>A custom theme is applied: never dark. A custom theme is a full shell palette, and mixing it
  *        with the dark tokens gives unpredictable contrast.</li>
+ *    <li>The site has Custom CSS ({@link PortalCustomCss}): never dark, because a site with its own
+ *        style sheets owns its whole look. It isn't a custom theme, so the light look is unchanged.
+ *        It is looked up last, only when the steps below give dark, so a light result still names
+ *        the step that decided it. If the lookup fails the shell is light.</li>
  *    <li>The admin lock ({@link #LOCK_PROPERTY}): when it is on, the {@link #PROPERTY} default
  *        applies to everyone and the user's preference is ignored, but kept.</li>
  *    <li>The user's choice, {@code light} or {@code dark}. A named user's is stored
@@ -64,14 +70,13 @@ import java.util.List;
  * known user and the login page otherwise, and are light inside an embed or a frame. See
  * {@link #isServerPageDark}.</p>
  *
- * <p>The property and the lock default to {@code false} and are not exposed in any UI until the
- * portal and the composer are both converted. With the property off and no user preference
- * stored, the class is never written.</p>
+ * <p>The property and the lock default to {@code false} and are set in Enterprise Manager, Look and
+ * Feel. With the property off and no user preference stored, the class is never written.</p>
  *
  * <p>With security on, the {@link #COOKIE} cookie keeps the user's own choice only, for the pages
  * shown before the user is known. It is written when the preference decided the mode, never when a
- * custom theme, the lock or the property did, so those pages read the lock and the property at the
- * time of the request. Without a stored preference no page writes it.</p>
+ * custom theme, Custom CSS, the lock or the property did, so those pages read the lock and the
+ * property at the time of the request. Without a stored preference no page writes it.</p>
  *
  * <p>With security off the cookie is the guest's choice itself: only the guest saving the
  * Preferences dialog writes it, and no page expires a valid one, also when a named user such as the
@@ -116,8 +121,8 @@ public final class ShellDarkMode {
     * only: it grants nothing and identifies no one.
     *
     * <p>With security off it is the only store of the guest's choice, so a valid value is kept by
-    * every page and for every user, also under the lock or a custom theme, which are read before
-    * it.</p>
+    * every page and for every user, also under the lock, a custom theme or Custom CSS, which win
+    * over it.</p>
     */
    public static final String COOKIE = "inetsoft.shellDark";
 
@@ -147,6 +152,8 @@ public final class ShellDarkMode {
    public enum Resolution {
       /** A custom theme is applied, which is never dark. */
       THEME(false, false),
+      /** The mode would be dark, but the site has Custom CSS, which is never dark. */
+      CUSTOM_CSS(false, false),
       /** The user chose dark. */
       USER_DARK(true, true),
       /** The user chose light. */
@@ -233,6 +240,17 @@ public final class ShellDarkMode {
    }
 
    /**
+    * As above for a page that knows whether it links Custom CSS.
+    *
+    * @param customCss {@code true} when the page links Custom CSS.
+    */
+   public static Resolution resolve(HttpServletRequest request, Principal principal,
+                                    boolean customThemeApplied, boolean customCss)
+   {
+      return resolveChoice(getUserChoice(request, principal), customThemeApplied, () -> customCss);
+   }
+
+   /**
     * Resolves the shell mode for a known choice, with what decided it.
     *
     * @param choice             {@link #LIGHT} or {@link #DARK}, anything else is no choice.
@@ -241,6 +259,18 @@ public final class ShellDarkMode {
     * @return the resolution.
     */
    public static Resolution resolveChoice(String choice, boolean customThemeApplied) {
+      return resolveChoice(choice, customThemeApplied, ShellDarkMode::hasCustomCss);
+   }
+
+   // Custom CSS is looked up last, so that a light shell doesn't pay for listing its files
+   private static Resolution resolveChoice(String choice, boolean customThemeApplied,
+                                           BooleanSupplier customCss)
+   {
+      Resolution resolution = resolveMode(choice, customThemeApplied);
+      return resolution.dark() && customCss.getAsBoolean() ? Resolution.CUSTOM_CSS : resolution;
+   }
+
+   private static Resolution resolveMode(String choice, boolean customThemeApplied) {
       if(customThemeApplied) {
          return Resolution.THEME;
       }
@@ -261,6 +291,31 @@ public final class ShellDarkMode {
    }
 
    /**
+    * Determines whether the site has Custom CSS for the current organization. If that can't be
+    * found out the answer is yes, because light is always readable.
+    */
+   private static boolean hasCustomCss() {
+      return hasCustomCss(() -> PortalCustomCss.getInstance().isPresent());
+   }
+
+   /**
+    * As above for an explicit organization, or the site value if it is {@code null}.
+    */
+   private static boolean hasCustomCss(String orgId) {
+      return hasCustomCss(() -> PortalCustomCss.getInstance().isPresent(orgId));
+   }
+
+   private static boolean hasCustomCss(BooleanSupplier check) {
+      try {
+         return check.getAsBoolean();
+      }
+      catch(RuntimeException e) {
+         LOG.warn("Could not check the site for custom CSS, using the light appearance", e);
+         return true;
+      }
+   }
+
+   /**
     * Reads a property of the current organization, with a fallback to the site value. The value
     * is trimmed and compared the same way as {@link #isOrgTrue}, so the portal and the login page
     * agree.
@@ -273,7 +328,8 @@ public final class ShellDarkMode {
    /**
     * Resolves the shell mode for the login page. The user is not known yet, so the choice
     * remembered in {@link #COOKIE} is used, otherwise the organization default. Under the admin
-    * lock the organization default is used and the cookie is not read.
+    * lock the organization default is used and the cookie is not read. With Custom CSS the page is
+    * light, like the portal, although it doesn't link it.
     *
     * @param request            the login request.
     * @param orgId              the organization the login page is served for, or {@code null} to
@@ -289,12 +345,9 @@ public final class ShellDarkMode {
          return false;
       }
 
-      if(isLocked(orgId)) {
-         return isDefaultDark(orgId);
-      }
-
-      Boolean remembered = readCookie(request);
-      return remembered != null ? remembered : isDefaultDark(orgId);
+      Boolean remembered = isLocked(orgId) ? null : readCookie(request);
+      boolean dark = remembered != null ? remembered : isDefaultDark(orgId);
+      return dark && !hasCustomCss(orgId);
    }
 
    /**
@@ -303,6 +356,8 @@ public final class ShellDarkMode {
     * portal would use; an unknown user, or the anonymous (guest) user, gets the mode of the login
     * page, but only on a top-level navigation the browser declares. Without that header the page
     * may be framed, so it is light: browsers send it only to secure origins, and old ones never.
+    * Custom CSS keeps the page light; for the guest, that of the login page's organization or of the
+    * guest's own.
     * Nothing is written; in particular these pages never set the {@link #COOKIE} cookie.
     *
     * @param request            the page request.
@@ -324,24 +379,14 @@ public final class ShellDarkMode {
       }
 
       if(principal != null && !XPrincipal.isAnonymous(principal)) {
-         if(isLocked(principalOrgId)) {
-            return isDefaultDark(principalOrgId);
-         }
-
-         String preference = getUserPreference(principal);
-
-         if(DARK.equals(preference)) {
-            return true;
-         }
-
-         if(LIGHT.equals(preference)) {
-            return false;
-         }
-
-         return isDefaultDark(principalOrgId);
+         String choice = isLocked(principalOrgId) ? null : getUserChoice(principal);
+         boolean dark = choice != null ? DARK.equals(choice) : isDefaultDark(principalOrgId);
+         return dark && !hasCustomCss(principalOrgId);
       }
 
-      return isTopLevelNavigation(request) && isLoginDark(request, loginOrgId, false);
+      return isTopLevelNavigation(request) && isLoginDark(request, loginOrgId, false) &&
+         (principal == null || Tool.equals(principalOrgId, loginOrgId) ||
+          !hasCustomCss(principalOrgId));
    }
 
    /**
@@ -479,19 +524,19 @@ public final class ShellDarkMode {
 
    /**
     * Determines whether the Preferences dialog offers the user the Appearance choice: a named
-    * user, or the guest with security off, on a portal with no custom theme (where the shell is
-    * never dark). The organization default, light or dark, does not decide it.
+    * user, or the guest with security off, on a portal with no custom theme and no Custom CSS
+    * (where the shell is never dark). The organization default, light or dark, does not decide it.
     *
     * @param principal the current user, or {@code null}.
-    * @param orgId     unused since the release: the organization default no longer decides it. Kept
-    *                  for the caller's signature (PreferencesDialogController).
+    * @param orgId     the organization whose Custom CSS is checked, or {@code null} to use the site
+    *                  value.
     * @param themed    {@code true} when the portal has a custom theme (see
     *                  {@link #isPortalThemed}).
     *
     * @return {@code true} if the choice is offered.
     */
    public static boolean isAppearanceOffered(Principal principal, String orgId, boolean themed) {
-      return !themed && !SUtil.isSecuredGuest(principal);
+      return !themed && !SUtil.isSecuredGuest(principal) && !hasCustomCss(orgId);
    }
 
    /**
@@ -681,9 +726,9 @@ public final class ShellDarkMode {
 
    /**
     * Gets the cookie to send with a page response so the login page can follow the user's choice.
-    * Only a mode the user's preference decided is remembered. Under a custom theme, the lock or the
-    * default nothing is written, and any cookie the browser holds, whatever its value, is
-    * expired. So without a stored preference no server ever writes one.
+    * Only a mode the user's preference decided is remembered. Under a custom theme, Custom CSS, the
+    * lock or the default nothing is written, and any cookie the browser holds, whatever its value,
+    * is expired. So without a stored preference no server ever writes one.
     *
     * <p>With security off the cookie is the guest's choice, stored nowhere else, so whoever is
     * signed in a valid one is neither written nor expired, only an unknown value is expired.</p>

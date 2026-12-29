@@ -37,6 +37,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -80,6 +81,7 @@ class GuestShellAppearanceTest {
 
    private static final CustomThemesManager THEMES = mock(CustomThemesManager.class);
    private static final String ORG = Organization.getDefaultOrganizationID();
+   private static final String OTHER_ORG = "org2";
 
    private IgniteSessionRepository repository;
    private Principal savedPrincipal;
@@ -98,6 +100,7 @@ class GuestShellAppearanceTest {
    @AfterEach
    void tearDown() throws Exception {
       repository.destroy();
+      CustomCssSource.removeAll(ORG, OTHER_ORG);
       SreeEnv.remove("security.enabled");
       SreeEnv.setProperty(ShellDarkMode.PROPERTY, null);
       SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, null);
@@ -128,6 +131,63 @@ class GuestShellAppearanceTest {
       assertEquals(dark, ShellDarkMode.resolve(
          browser.request(), browser.principal, themed).dark(), "page");
       assertEquals(mark(dark), FollowPortal.effectiveMark(browser.principal), "dashboard");
+   }
+
+   // light with Custom CSS for the guest, a named user and no user; the copy of the guest's choice
+   // is kept, so the same open is dark again without it
+   @ParameterizedTest
+   @EnumSource(CustomCssSource.class)
+   void followDashboardIsLightWithCustomCss(CustomCssSource source) throws Exception {
+      Browser browser = new Browser("dark");
+      browser.handshake();
+      assertCustomCssIsLight(source, browser.principal);
+
+      SRPrincipal alice = principal("alice", browser.sessionId);
+      UserEnv.setProperty(alice, ShellDarkMode.USER_PREFERENCE, ShellDarkMode.DARK);
+
+      try {
+         assertCustomCssIsLight(source, alice);
+         assertEquals(ShellDarkMode.DARK,
+                      UserEnv.getProperty(alice, ShellDarkMode.USER_PREFERENCE), "kept");
+      }
+      finally {
+         UserEnv.setProperty(alice, ShellDarkMode.USER_PREFERENCE, null);
+      }
+
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      assertCustomCssIsLight(source, null);
+      SreeEnv.setProperty(ShellDarkMode.LOCK_PROPERTY, "true");
+      assertCustomCssIsLight(source, alice);
+   }
+
+   private static void assertCustomCssIsLight(CustomCssSource source, Principal user) {
+      assertEquals(VizMark.MODERN_DARK, FollowPortal.effectiveMark(user));
+      source.add();
+      assertEquals(VizMark.MODERN_LIGHT, FollowPortal.effectiveMark(user));
+      assertEquals(VizMark.MODERN_LIGHT, FollowPortal.effectiveMarkOfUser(user));
+      CustomCssSource.removeAll();
+      assertEquals(VizMark.MODERN_DARK, FollowPortal.effectiveMark(user));
+   }
+
+   // the organization of the thread, as for a theme; a restore reads the user's own
+   @Test
+   void customCssOfAnOrganization() {
+      SreeEnv.setProperty(ShellDarkMode.PROPERTY, "true");
+      Principal member = new SRPrincipal(
+         new IdentityID("bob", OTHER_ORG), new IdentityID[0], new String[0], OTHER_ORG, 1L);
+      Principal alice = principal("alice", "s1");
+      ThreadContext.setContextPrincipal(alice);
+      String property = CustomCssSource.CUSTOM_CSS_PROPERTY;
+      SreeEnv.setProperty(CustomCssSource.orgProperty(OTHER_ORG, property), "a.css");
+      assertEquals(VizMark.MODERN_DARK, FollowPortal.effectiveMark(member));
+      assertEquals(VizMark.MODERN_LIGHT, FollowPortal.effectiveMarkOfUser(member));
+      assertEquals(VizMark.MODERN_DARK, FollowPortal.effectiveMarkOfUser(alice));
+
+      SreeEnv.setProperty(CustomCssSource.orgProperty(OTHER_ORG, property), null);
+      SreeEnv.setProperty(CustomCssSource.orgProperty(ORG, property), "a.css");
+      assertEquals(VizMark.MODERN_LIGHT, FollowPortal.effectiveMark(member));
+      assertEquals(VizMark.MODERN_DARK, FollowPortal.effectiveMarkOfUser(member));
+      assertEquals(VizMark.MODERN_LIGHT, FollowPortal.effectiveMarkOfUser(alice));
    }
 
    @Test
