@@ -33,7 +33,7 @@
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
 import { By } from "@angular/platform-browser";
-import { render } from "@testing-library/angular";
+import { fireEvent, render } from "@testing-library/angular";
 import { installZoomMenuCss, mountInFixedDropdown, zoomItemLayoutFailures } from "../../../../../../../scss/zoom-menu.test-helpers";
 import { ZoomOptions } from "../../../../../../vsobjects/model/layout/zoom-options";
 import { FixedDropdownDirective } from "../../../../../../widget/fixed-dropdown/fixed-dropdown.directive";
@@ -189,5 +189,63 @@ describe("PhysicalGraphPane - Zoom menu keyboard (#85747)", () => {
       expect(document.activeElement).toBe(trigger);
       expect(dropdown.close).toHaveBeenCalledTimes(1);
       trigger.remove();
+   });
+});
+
+// #85747: the two menu buttons after a mouse open and close (Classic, where the flag is not reset)
+describe("PhysicalGraphPane - menu buttons and the keyboard (#85747)", () => {
+   async function renderZoomButton() {
+      const open = vi.fn(() => ({
+         closed: false, close: () => true, closeEvent: { subscribe: () => ({ unsubscribe: () => {} }) }
+      }));
+      const { fixture } = await render(PhysicalGraphPane, {
+         componentInputs: { physicalView: "v", datasource: "ds", runtimeId: "rt", selectedGraphModels: [] },
+         componentImports: [FixedDropdownDirective],
+         providers: [
+            { provide: HttpClient, useValue: createMockHttpClient({ postResponse: makeJoinGraphModel({ joinEdit: false }) }) },
+            { provide: DebounceService, useValue: createMockDebounceService(false) },
+            { provide: DataPhysicalModelService, useValue: createMockPhysicalModelService() },
+            { provide: FixedDropdownService, useValue: { open } },
+         ],
+         schemas: [NO_ERRORS_SCHEMA],
+      });
+      fixture.detectChanges();
+      const button = fixture.nativeElement.querySelector(".zoom-in-icon").closest("button") as HTMLButtonElement;
+      const click = (detail: number) => {
+         if(detail) {
+            fireEvent.mouseDown(button);
+         }
+
+         fireEvent.click(button, { detail });
+         fixture.detectChanges();
+      };
+
+      return { open, button, click, fixture };
+   }
+
+   it("[K4] Enter or Space opens the menu after the mouse opened and closed it, and closes an open one", async () => {
+      const { open, button, click } = await renderZoomButton();
+
+      click(1);
+      click(1);
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+
+      click(0);
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+
+      click(0);
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+   });
+
+   it("[K4] Tab from the button closes a menu opened with the mouse", async () => {
+      const { button, click, fixture } = await renderZoomButton();
+
+      click(1);
+      fireEvent.keyDown(button, { key: "Tab" });
+      fixture.detectChanges();
+
+      expect(button.getAttribute("aria-expanded")).toBe("false");
    });
 });

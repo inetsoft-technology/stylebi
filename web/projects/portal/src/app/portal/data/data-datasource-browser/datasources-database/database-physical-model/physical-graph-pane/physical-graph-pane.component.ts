@@ -410,6 +410,13 @@ export class PhysicalGraphPane implements OnInit, AfterViewChecked, OnDestroy {
       }
    }
 
+   onMenuTriggerKeydown(event: KeyboardEvent, dropdown: FixedDropdownDirective): void {
+      // a menu opened with the mouse leaves focus on its button: tabbing away closes it
+      if(event.key === "Tab") {
+         dropdown.close();
+      }
+   }
+
    openMenuByKey(event: Event, dropdown: FixedDropdownDirective): void {
       event.preventDefault();
       dropdown.open(null);

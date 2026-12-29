@@ -28,7 +28,8 @@
           [anchorElement]="vizShell ? toolbar : null" [dropdownOffset]="vizShell ? 4 : 0"
           (openChange)="onMenuOpenChange('zoom', $event)"
           (click)="onMenuTriggerClick($event)"
-          (keydown.arrowdown)="openMenuByKey($event, zoomTrigger)">
+          (keydown.arrowdown)="openMenuByKey($event, zoomTrigger)"
+          [keyboardToggle]="true" (keydown)="onMenuTriggerKeydown($event, zoomTrigger)">
           <i class="zoom-in-icon icon-size-small" aria-hidden="true"></i>
         </button>
         <button #layoutButton #layoutTrigger="fixedDropdown" type="button"
@@ -40,7 +41,8 @@
           [dropdownOffset]="vizShell ? 4 : 0"
           (openChange)="onMenuOpenChange('layout', $event)"
           (click)="onMenuTriggerClick($event)"
-          (keydown.arrowdown)="openMenuByKey($event, layoutTrigger)">
+          (keydown.arrowdown)="openMenuByKey($event, layoutTrigger)"
+          [keyboardToggle]="true" (keydown)="onMenuTriggerKeydown($event, layoutTrigger)">
           <i class="layout-icon icon-size-small" aria-hidden="true"></i>
         </button>
         <button class="physical-graph-toolbar__button btn btn-light-no-bg btn-sm"
@@ -82,7 +84,7 @@
               [disabled]="!zoomOutEnabled()">
               _#(Zoom Out)
             </button>
-            <div class="dropdown-divider"></div>
+            <div class="dropdown-divider" role="separator"></div>
             <button type="button" class="dropdown-item zoom-option" role="menuitemradio" tabindex="-1"
               [attr.aria-checked]="isZoomItemSelected(ZoomOptions.ZOOM_40)"
               (click)="zoomLayout(ZoomOptions.ZOOM_40)"
