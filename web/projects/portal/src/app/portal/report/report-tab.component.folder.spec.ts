@@ -72,19 +72,21 @@ describe("ReportTabComponent folder address (Bug #85721)", () => {
          .toEqual([{path: "A"}, {}, {path: "B"}]);
    });
 
-   it("shows the welcome page when the tree asks for it", () => {
+   it("keeps a folder of the Favorites tree to the favorites", () => {
       const service = new RepositoryFolderService();
       const router: any = {
          events: new Subject<unknown>(),
          navigate: vi.fn().mockResolvedValue(true)
       };
-      const component = create(createReportTabCurrentRouteStub(), router, service);
-      component.ngOnInit();
+      create(createReportTabCurrentRouteStub(), router, service);
 
-      service.openWelcome.next();
+      service.openFolder.next(
+         {folder: {path: "/", global: false, favorites: true}, focusHeading: false});
+      service.openFolder.next(
+         {folder: {path: "A", global: false, favorites: true}, focusHeading: false});
 
-      expect(router.navigate).toHaveBeenCalledWith(["/portal/tab/report"],
-         {queryParams: {}, state: {keepRepositoryTree: true}});
+      expect(router.navigate.mock.calls.map(([, extras]) => extras.queryParams))
+         .toEqual([{favorites: "true"}, {path: "A", favorites: "true"}]);
    });
 
    it("[15c] tells the tree the folder although its address arrives before the model", () => {

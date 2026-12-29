@@ -194,18 +194,11 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
    nodeSelected(node: TreeNodeModel) {
       this._selectedEntry = node.data;
 
-      // the Favorites root is not the repository root, so it does not list it
-      if(this.favoritesMode && !this.isMobile && this.folderService && this.isRootEntry(node.data)) {
-         this.folderService.openWelcome.next();
+      if(this.folderService) {
+         this.folderService.favoritesTree = this.favoritesMode;
       }
-      else {
-         this.entryOpened.emit(this._selectedEntry);
-      }
-   }
 
-   private isRootEntry(entry: RepositoryEntry): boolean {
-      return entry?.type === RepositoryEntryType.FOLDER &&
-         isRootFolder({path: entry.path, global: !!entry.defaultOrgAsset});
+      this.entryOpened.emit(this._selectedEntry);
    }
 
    folderEntryOpened(entry: RepositoryEntry): void {
@@ -435,6 +428,11 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
 
    /** Puts what the workspace just listed into the tree's copy of that folder. */
    private syncFolder(folder: FolderRef, children: TreeNodeModel[]): void {
+      // a list of the favorites only is not the folder's content
+      if(folder.favorites) {
+         return;
+      }
+
       const node = GuiTool.findNode(this.rootNode, (n) => !!n.data &&
          n.data.type === RepositoryEntryType.FOLDER && n.data.path === folder.path &&
          !!n.data.defaultOrgAsset === folder.global);
