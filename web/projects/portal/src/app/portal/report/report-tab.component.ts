@@ -18,7 +18,9 @@
 import { HttpClient, HttpParams } from "@angular/common/http";
 import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { DomSanitizer } from "@angular/platform-browser";
-import { ActivatedRoute, NavigationEnd, NavigationExtras, Router, RouterOutlet } from "@angular/router";
+import {
+   ActivatedRoute, NavigationEnd, NavigationExtras, NavigationStart, Router, RouterOutlet
+} from "@angular/router";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { Subscription } from "rxjs";
 import { withLatestFrom } from "rxjs/operators";
@@ -57,6 +59,9 @@ import { FixedDropdownService } from "../../widget/fixed-dropdown/fixed-dropdown
 import { ActionsContextmenuComponent } from "../../widget/fixed-dropdown/actions-contextmenu.component";
 import { AssemblyActionGroup } from "../../common/action/assembly-action-group";
 import { VSUtil } from "../../vsobjects/util/vs-util";
+import {
+   FolderRef, GLOBAL_REPOSITORY_PATH, isRootFolder, RepositoryFolderService
+} from "./folder/repository-folder.service";
 
 
 const CURRENT_USER_URI: string = "../api/portal/get-current-user";
@@ -70,7 +75,7 @@ const HISTORY_LIST_GAP: number = 4;
 @Component({
     templateUrl: "report-tab.component.html",
     styleUrls: ["../portal-tab.component.scss", "report-tab.component.scss"],
-    providers: [ViewsheetClientService],
+    providers: [ViewsheetClientService, RepositoryFolderService],
     imports: [EnterClickDirective, RepositoryListViewComponent, RouterOutlet, RepositoryDesktopViewComponent, RepositoryMobileViewComponent, NotificationsComponent]
 })
 export class ReportTabComponent extends CommandProcessor implements OnInit, OnDestroy {
@@ -105,6 +110,14 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
    }
 
    private subscriptions = new Subscription();
+   // the subscriptions of init(), replaced on each navigation
+   private initSubscriptions: Subscription;
+   // how the current navigation was started, see init()
+   private keepTree = false;
+   private rootShown: FolderRef = null;
+   // dashboards opened in this tab, by identifier, to mark one open again after Back
+   private openedByIdentifier = new Map<string, RepositoryEntry>();
+
    constructor(private repositoryTreeService: RepositoryTreeService,
                private sanitationService: DomSanitizer,
                private route: ActivatedRoute,
@@ -122,7 +135,8 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
                private aiAssistantService: AiAssistantService,
                private pageTabService: PageTabService,
                private dashboardTabState?: DashboardTabStateService,
-               private dropdownService?: FixedDropdownService)
+               private dropdownService?: FixedDropdownService,
+               private folderService?: RepositoryFolderService)
    {
       super(viewsheetClient, zone, true);
       this.subscriptions.add(currentRouteService.repositoryUrl.pipe(
@@ -141,8 +155,19 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
             if(url == null || url == "/close") {
                this.openedEntrys = [];
             }
+
+            this.updateShownFolder(url, entry);
          }
       ));
+
+      if(folderService) {
+         this.subscriptions.add(folderService.openFolder.subscribe(
+            (request) => this.openFolder(request.folder, request.focusHeading)));
+         this.subscriptions.add(folderService.openEntry.subscribe(
+            (entry) => this.showEntry(entry)));
+         this.subscriptions.add(folderService.editEntry.subscribe(
+            (entry) => this.editViewsheet(entry)));
+      }
 
       // on mobile only the viewer pane shows; once its dashboard is closed, return to the
       // repository tree instead of leaving an empty workspace
@@ -154,7 +179,11 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
 
       // ngOnInit may not be called if component is reused
       this.subscriptions.add(router.events.subscribe(event => {
-         if(event instanceof NavigationEnd) {
+         if(event instanceof NavigationStart) {
+            const state = this.router.getCurrentNavigation?.()?.extras?.state;
+            this.keepTree = event.navigationTrigger === "popstate" || !!state?.keepRepositoryTree;
+         }
+         else if(event instanceof NavigationEnd) {
             this.init();
          }
       }));
@@ -192,28 +221,22 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
 
    private init() {
       this.mobile = GuiTool.isMobileDevice();
+      this.initSubscriptions?.unsubscribe();
+      this.initSubscriptions = new Subscription();
+      this.subscriptions.add(this.initSubscriptions);
 
-      this.subscriptions.add(this.currentRouteService.repositoryUrl.pipe(
+      this.initSubscriptions.add(this.currentRouteService.repositoryUrl.pipe(
          withLatestFrom(this.currentRouteService.repositoryEntry),
          withLatestFrom(this.currentRouteService.currentUrl)
       ).subscribe(
          ([[url, entry], currentUrl]) => {
             //if no entry is being opening, refresh the tree
-            if(!url && !entry && (!currentUrl || currentUrl.indexOf("hideWelcomePage=true") < 0)) {
-               this.repositoryTreeService.getRootFolder(undefined, undefined,
-                  undefined, undefined, undefined,undefined,
-                  undefined, undefined, true).subscribe(
-                  (rootNode) => {
-                     this.rootNode = rootNode;
-
-                     if(this.rootNode.type !== "None") {
-                        this.rootNode.expanded = true;
-                     }
-                     else {
-                        const rootNode = this.rootNode.children.find(node => node.data.path === "/");
-                        rootNode.expanded = true;
-                     }
-                  });
+            // in the folder view, going back to the root must leave the tree as it is; a click
+            // on the Repository tab still reloads it
+            if(!url && !entry && (!currentUrl || currentUrl.indexOf("hideWelcomePage=true") < 0) &&
+               !(this.folderViewEnabled && this.keepTree && this.rootNode))
+            {
+               this.loadRootNode();
             }
 
             if(currentUrl && currentUrl.indexOf("collapseTree=true") >= 0) {
@@ -222,7 +245,7 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
          }
       ));
 
-      this.subscriptions.add(this.route.data.subscribe(
+      this.initSubscriptions.add(this.route.data.subscribe(
          (data) => {
             this.model = data.reportTabModel;
             this.changeRef.detectChanges();
@@ -232,25 +255,12 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
             }
 
             if(!this.rootNode) {
-               this.repositoryTreeService.getRootFolder(undefined, undefined,
-                  undefined, undefined, undefined,undefined,
-                  undefined, undefined, true).subscribe(
-                  (rootNode) => {
-                     this.rootNode = rootNode;
-
-                     if(this.rootNode.type !== "None") {
-                        this.rootNode.expanded = true;
-                     }
-                     else {
-                        const rootNode = this.rootNode.children.find(node => node.data.path === "/");
-                        rootNode.expanded = true;
-                     }
-                  });
+               this.loadRootNode();
             }
          }
       ));
 
-      this.http.get<CurrentUser>(CURRENT_USER_URI).subscribe(
+      this.initSubscriptions.add(this.http.get<CurrentUser>(CURRENT_USER_URI).subscribe(
          (currentUser) => {
             this.currentUser = currentUser;
             this.recentlyViewed =
@@ -259,7 +269,100 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
          }, (error) => {
             ComponentTool.showMessageDialog(this.modal, "_#(js:Error)",
                                    "_#(js:Connection failed)");
+         }));
+   }
+
+   private loadRootNode(): void {
+      this.repositoryTreeService.getRootFolder(undefined, undefined,
+         undefined, undefined, undefined,undefined,
+         undefined, undefined, true).subscribe(
+         (rootNode) => {
+            this.rootNode = rootNode;
+
+            if(this.rootNode.type !== "None") {
+               this.rootNode.expanded = true;
+            }
+            else {
+               const rootNode = this.rootNode.children.find(node => node.data.path === "/");
+               rootNode.expanded = true;
+            }
+
+            if(this.folderService) {
+               this.folderService.treeRoot = this.rootNode;
+            }
          });
+   }
+
+   /** The folder contents view is for the desktop tree view in the modern look. */
+   private get folderViewEnabled(): boolean {
+      return !!this.folderService && !!this.model && !this.model.showRepositoryAsList &&
+         GuiTool.isVizShell() && !GuiTool.isMobileDevice();
+   }
+
+   /** Tells the tree which folder the workspace shows, and keeps the open dashboard in step. */
+   private updateShownFolder(url: string, entry: RepositoryEntry): void {
+      if(!this.folderService) {
+         return;
+      }
+
+      let folder: FolderRef = null;
+
+      if(this.folderViewEnabled && url?.startsWith("/folder")) {
+         const params = this.router.parseUrl("/portal/tab/report" + url).queryParams;
+         folder = {path: params["path"] || "/", global: params["global"] === "true"};
+         // no dashboard counts as open while a folder is shown
+         this.openedEntrys = [];
+      }
+      else if(url == null) {
+         folder = this.rootShown;
+      }
+      else if(this.folderViewEnabled && entry?.type === RepositoryEntryType.VIEWSHEET &&
+         this.openedEntrys.length === 0)
+      {
+         this.openedEntrys = [this.openedByIdentifier.get(entry.entry?.identifier) || entry];
+      }
+
+      this.rootShown = null;
+
+      // the same folder again (a change of another parameter) is not a new one
+      const shown = this.folderService.shown.value;
+
+      if(folder?.path !== shown?.path || folder?.global !== shown?.global) {
+         this.folderService.shown.next(folder);
+      }
+   }
+
+   private openFolder(folder: FolderRef, focusHeading: boolean): void {
+      const root = isRootFolder(folder);
+      const queryParams = this.hideNavService.appendParameter(
+         root ? undefined : {path: folder.path, ...(folder.global ? {global: "true"} : {})});
+      const rootFolder = root ?
+         {path: folder.global ? GLOBAL_REPOSITORY_PATH : "/", global: folder.global} : null;
+      const shown = this.folderService.shown.value;
+      this.folderService.focusHeading = focusHeading && !root;
+      this.rootShown = rootFolder;
+
+      // the folder already on screen is loaded again
+      if(!root && shown?.path === folder.path && shown?.global === folder.global) {
+         this.folderService.focusHeading = false;
+         this.folderService.reload.next();
+      }
+
+      this.router.navigate([root ? "/portal/tab/report" : "/portal/tab/report/folder"],
+         {queryParams, state: {keepRepositoryTree: true}}
+      ).then((navigated) => {
+         if(navigated === false) {
+            // the leave guard refused, the tree goes back to the open dashboard
+            this.rootShown = null;
+            this.folderService.focusHeading = false;
+            this.folderService.restoreHighlight.next(this.selectedEntry);
+         }
+         else if(navigated === null && root) {
+            // already at the root
+            this.rootShown = null;
+            this.folderService.shown.next(rootFolder);
+         }
+      });
    }
 
    ngOnDestroy(): void {
@@ -311,9 +414,20 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
          return;
       }
 
-      if(entry.type !== RepositoryEntryType.FOLDER) {
+      if(entry.type === RepositoryEntryType.FOLDER) {
+         if(this.folderViewEnabled) {
+            this.openFolder(
+               {path: entry.path, global: !!entry.defaultOrgAsset}, false);
+         }
+      }
+      else {
          this.addRecentlyViewed(entry);
          this.openedEntrys = [entry];
+
+         if(entry.entry?.identifier) {
+            this.openedByIdentifier.set(entry.entry.identifier, entry);
+         }
+
          let navigationExtras: NavigationExtras = {};
          let url = "/portal/tab/report/";
          let reloading = false;

@@ -339,6 +339,10 @@ describe("dark shell: secondary text on a selected row (Bug #81984)", () => {
       "app/composer/gui/asset-pane/asset-tree-pane.component.scss: @mixin open-page-row":
          "the Composer tree's selected and open-page rows (#85720): .bg-node-selected is in the list; the open-page "
          + "rows are the four root folders, which hold only an icon and a label, never muted text",
+      "app/portal/report/folder/folder-contents.component.scss: .folder-crumbs .crumb-more[aria-expanded=\"true\"]":
+         "the breadcrumb's '...' button while its menu is open (#85721): a button, not a row, its glyph is --inet-text-color",
+      "app/portal/report/folder/folder-contents.component.scss: .row-menu[aria-expanded=\"true\"]":
+         "a row's menu button while its menu is open (#85721): an icon-only button, its glyph is --inet-text-color",
    };
 
    it("covers every component rule that fills a row from a selected-background token", () => {

@@ -28,6 +28,13 @@ import { TreeNodeModel } from "../tree/tree-node-model";
 
 const GET_PORTAL_TREE_FOLDER = "../api/portal/tree";
 
+/** A repository menu action that finished on the server. */
+export interface RepositoryEntryAction {
+   type: "rename" | "remove" | "new-folder" | "edit-folder" | "favorites";
+   entry: RepositoryEntry;
+   favorite?: boolean;
+}
+
 export interface NotificationData {
    type: string;
    content: string;
@@ -38,6 +45,7 @@ export interface NotificationData {
 })
 export class RepositoryTreeService implements OnDestroy {
    onNotification = new Subject<NotificationData>();
+   readonly entryAction = new Subject<RepositoryEntryAction>();
 
    constructor(public http: HttpClient) {
    }

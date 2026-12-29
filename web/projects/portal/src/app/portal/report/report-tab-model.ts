@@ -23,4 +23,5 @@ export interface ReportTabModel {
    licensedComponentMsg: string;
    dragAndDrop: boolean;
    collapseTree?: boolean;
+   dateFormat?: string;
 }

@@ -593,6 +593,20 @@ export class RepositoryTreeComponent extends RepositoryBaseComponent implements 
       this.tree.deselectAllNodes();
    }
 
+   /**
+    * Scrolls the highlighted node into view and stores the position, so the stored scroll
+    * position that is re-applied after each view check does not undo it.
+    */
+   public scrollSelectedIntoView(): void {
+      const element: HTMLElement = this.nativeElement.nativeElement
+         .querySelector(".bg-portal-node-selected");
+
+      if(element?.scrollIntoView) {
+         element.scrollIntoView({block: "nearest"});
+         this.updateScrollPos();
+      }
+   }
+
    @HostListener("scroll")
    updateScrollPos() {
       LocalStorage.setItem("repository-tree-scroll-position",

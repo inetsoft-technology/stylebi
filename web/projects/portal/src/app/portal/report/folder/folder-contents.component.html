@@ -1,0 +1,137 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2026  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<div class="folder-header" #header>
+  <nav class="folder-crumbs" aria-label="_#(Folder Path)">
+    <ol>
+      @if (crumbs.length > 1) {
+        <li>
+          <a class="crumb" [attr.href]="crumbs[0].href"
+            (click)="linkClick($event, openFolder.bind(this, crumbs[0].folder))">{{crumbs[0].label}}</a>
+        </li>
+      }
+      @if (hiddenLevels > 0) {
+        <li>
+          <button type="button" class="crumb-more" aria-haspopup="menu" aria-label="_#(More Options)"
+            [attr.aria-expanded]="crumbMenuOpen" (click)="openCrumbMenu($event)">...</button>
+        </li>
+      }
+      @for (crumb of shownAncestors; track crumb.folder.path) {
+        <li>
+          <a class="crumb" [attr.href]="crumb.href"
+            (click)="linkClick($event, openFolder.bind(this, crumb.folder))">{{crumb.label}}</a>
+        </li>
+      }
+      <li class="current">
+        <h1 #heading tabindex="-1" aria-current="page" [ngbTooltip]="title" triggers="manual"
+          #titleTip="ngbTooltip" container="body"
+          (mouseenter)="showTip(titleTip, heading)" (focus)="showTip(titleTip, heading)"
+          (mouseleave)="titleTip.close()" (blur)="titleTip.close()">{{title}}</h1>
+      </li>
+    </ol>
+  </nav>
+  @if (state === 'ready' && canNewFolder) {
+    <div class="toolbar-ghost-actions">
+      <button type="button" class="btn py-1 folder-plus-icon" data-part="new-folder"
+        aria-label="_#(New Folder)" ngbTooltip="_#(New Folder)" container="body"
+        (click)="newFolder($event)"></button>
+    </div>
+  }
+</div>
+
+<div class="folder-surface">
+  <table>
+    <thead>
+      <tr>
+        @for (column of columns; track column.key) {
+          <th scope="col" class="table-cell-padding-sm" [class]="column.css"
+            [attr.aria-sort]="ariaSort(column.key)">
+            <button type="button" class="sort-header" [class.is-active]="sortKey === column.key"
+              [class.is-desc]="sortKey === column.key && descending"
+              (click)="sort(column.key, column.label)">
+              <span class="sort-label">{{column.label}}</span>
+              <span class="sort-indicator" aria-hidden="true"></span>
+            </button>
+          </th>
+        }
+        <th scope="col" class="col-menu">
+          <span class="visually-hidden">_#(More Options)</span>
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of viewRows; track row.key) {
+        <tr [attr.data-key]="row.key" [class.menu-open]="openMenuKey === row.key"
+          (click)="rowClick(row, $event)">
+          <td class="col-name table-cell-padding-sm">
+            <div class="name-cell">
+              <i [class]="row.icon" aria-hidden="true"></i>
+              <a class="name-link" data-part="name" draggable="false" [attr.href]="row.href"
+                #nameLink [ngbTooltip]="row.name" triggers="manual" #nameTip="ngbTooltip"
+                container="body"
+                (mouseenter)="showTip(nameTip, nameLink)" (focus)="showTip(nameTip, nameLink)"
+                (mouseleave)="nameTip.close()" (blur)="nameTip.close()"
+                (click)="linkClick($event, openRow.bind(this, row))">{{row.name}}</a>
+            </div>
+          </td>
+          <td class="col-modified table-cell-padding-sm">{{row.modifiedLabel}}</td>
+          <td class="col-modified-by table-cell-padding-sm">
+            <div class="cell-text" #byText [ngbTooltip]="row.modifiedBy" triggers="manual"
+              #byTip="ngbTooltip" container="body"
+              (mouseenter)="showTip(byTip, byText)"
+              (mouseleave)="byTip.close()">{{row.modifiedBy}}</div>
+          </td>
+          <td class="col-created table-cell-padding-sm">{{row.createdLabel}}</td>
+          <td class="col-menu">
+            @if (row.hasMenu) {
+              <button type="button" class="row-menu" data-part="menu" aria-haspopup="menu"
+                [attr.aria-expanded]="openMenuKey === row.key"
+                [attr.aria-label]="moreOptions + ', ' + row.name"
+                (click)="openMenu(row, $event)">
+                <i class="menu-vertical-icon" aria-hidden="true"></i>
+              </button>
+            }
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+
+  @if (state === 'loading' && spinner) {
+    <div class="folder-state">
+      <i class="loading-icon--spin icon-size-xlarge loading-icon" aria-hidden="true"></i>
+    </div>
+  }
+  @if (state === 'ready' && rows.length === 0) {
+    <div class="folder-state">
+      <p>_#(This folder is empty)</p>
+      @if (canNewFolder) {
+        <button type="button" class="btn btn-secondary" data-part="empty-new"
+          (click)="newFolder($event)">_#(New Folder)</button>
+      }
+    </div>
+  }
+  @if (state === 'error') {
+    <div class="folder-state">
+      <p role="alert">_#(This folder could not be loaded.)</p>
+      <button type="button" class="btn btn-secondary" data-part="retry"
+        (click)="retry()">_#(Retry)</button>
+    </div>
+  }
+</div>
+
+<div class="visually-hidden" role="status" aria-live="polite">{{announcement}}</div>
