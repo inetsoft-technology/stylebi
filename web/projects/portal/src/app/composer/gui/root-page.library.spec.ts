@@ -171,9 +171,9 @@ describe("the open highlight with the Library root (H1, H2, H4)", () => {
          expect(start, selector).toBeGreaterThan(-1);
          return scss.substring(scss.indexOf("{", start), scss.indexOf("}", start) + 1);
       };
-      const library = block(".root-page-library-open .tree-node" + LIBRARY);
-      expect(library).toBe(block(".root-page-dashboard-open .tree-node" + rule("1^4097^__NULL__^/^")));
-      expect(library).toBe(block(".root-page-worksheet-open .tree-node" + rule("1^1^__NULL__^/^")));
+      const library = block(".root-page-library-open:not(:has(.tree-node.bg-node-selected)) .tree-node" + LIBRARY);
+      expect(library).toBe(block(".root-page-dashboard-open:not(:has(.tree-node.bg-node-selected)) .tree-node" + rule("1^4097^__NULL__^/^")));
+      expect(library).toBe(block(".root-page-worksheet-open:not(:has(.tree-node.bg-node-selected)) .tree-node" + rule("1^1^__NULL__^/^")));
       expect(library).toContain("@include open-page-row;");
       const mixin = block("@mixin open-page-row");
       expect(mixin).toContain("background: var(--inet-list-selected-bg-color);");

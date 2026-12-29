@@ -96,7 +96,7 @@ describe("the Dashboard root page tab", () => {
       expect(Array.from(document.querySelectorAll(".tree-node" + rule)).map(e => e.id)).toEqual(["root"]);
       document.body.innerHTML = "";
       expect(source("asset-pane/asset-tree-pane.component.scss"))
-         .toContain(".root-page-dashboard-open .tree-node" + rule);
+         .toContain(".root-page-dashboard-open:not(:has(.tree-node.bg-node-selected)) .tree-node" + rule);
       expect(source("asset-pane/asset-tree-pane.component.html"))
          .toContain("[class.root-page-dashboard-open]=\"focusedPage === 'root-page:dashboard'\"");
    });
