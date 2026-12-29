@@ -41,6 +41,7 @@ import inetsoft.uql.util.XEmbeddedTable;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
 import inetsoft.uql.util.Drivers;
+import inetsoft.util.DefaultDebouncer;
 import inetsoft.util.MessageException;
 import inetsoft.util.ThreadContext;
 import inetsoft.util.credential.CredentialService;
@@ -54,6 +55,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.awt.*;
 import java.lang.reflect.Constructor;
@@ -67,6 +69,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -136,12 +139,27 @@ class RuntimeSheetTransformControllerBaseWorksheetTest {
 
       id = "b85783_" + IDS.incrementAndGet();
       sourceName = id + "_ds";
+      runHandlerResetsWithTheirChange();
       registry.init();
       registry.setDataSource(dataSource(sourceName), false);
       controller = new RuntimeSheetTransformController(
          viewsheetService, mock(SimpMessagingTemplate.class),
          mock(RuntimeSheetTransformServiceProxy.class), cluster);
       controller.addListener();
+   }
+
+   /**
+    * XEngine resets every JDBC handler 500ms after a data source is removed, on a timer thread, and
+    * a reset makes a query that is running on the handler fail. Left delayed, the reset caused by
+    * the rename of one test runs during a query of a later test.
+    */
+   private void runHandlerResetsWithTheirChange() {
+      DefaultDebouncer<Object> debouncer = mock(DefaultDebouncer.class);
+      doAnswer(invocation -> {
+         invocation.<Runnable>getArgument(3).run();
+         return null;
+      }).when(debouncer).debounce(any(), anyLong(), any(), any(Runnable.class));
+      ReflectionTestUtils.setField(dataService, "changeDebouncer", debouncer);
    }
 
    @AfterEach
@@ -644,6 +662,8 @@ class RuntimeSheetTransformControllerBaseWorksheetTest {
       return ds;
    }
 
+   @Autowired
+   private XRepository dataService;
    @Autowired
    private ViewsheetService viewsheetService;
    @Autowired
