@@ -1021,10 +1021,12 @@ public class PropertiesEngine {
    }
 
    /**
-    * Applies a change to a property and marks it as pending (changed but not saved). The first
-    * time a property becomes pending, its stored value is recorded, so that a reload can tell
-    * whether another node changed the property after it was edited locally. The storage is never
-    * read while holding the {@code changedProps} monitor.
+    * Applies a change to a property and marks it as pending (changed but not saved). A property
+    * stays pending until {@link #save()} has stored it. The first time it becomes pending, its
+    * stored value is recorded, so that a reload can tell whether another node changed the
+    * property after it was edited locally. The storage is never read while holding the
+    * {@code changedProps} monitor. The caller holds {@link #propertiesLock}, so a property
+    * cannot stop being pending while this method runs.
     *
     * @param name   the property name.
     * @param change the change to the in-memory properties.
@@ -1033,38 +1035,14 @@ public class PropertiesEngine {
       boolean pending;
 
       synchronized(changedProps) {
-         pending = changedProps.contains(name);
+         pending = changedProps.containsKey(name);
       }
 
       StorageValue baseline = pending ? null : readStorageValue(name);
-      boolean baselineMissing;
 
       synchronized(changedProps) {
          change.run();
-         baselineMissing = false;
-
-         if(changedProps.add(name)) {
-            if(baseline == null) {
-               // it was pending when checked, but a save() cleared it in the meantime
-               changedPropsBaseline.remove(name);
-               baselineMissing = true;
-            }
-            else {
-               changedPropsBaseline.put(name, baseline);
-            }
-         }
-      }
-
-      if(baselineMissing) {
-         StorageValue value = readStorageValue(name);
-
-         if(value != null) {
-            synchronized(changedProps) {
-               if(changedProps.contains(name)) {
-                  changedPropsBaseline.putIfAbsent(name, value);
-               }
-            }
-         }
+         changedProps.computeIfAbsent(name, key -> new PendingChange(baseline)).version++;
       }
    }
 
@@ -1087,9 +1065,10 @@ public class PropertiesEngine {
    /**
     * Re-applies the pending properties to the reloaded properties, before they are published. A
     * pending property is only re-applied if its stored value is still the one it had when the
-    * property was edited locally. If another node changed it in the meantime, the stored value
-    * wins and the property is no longer pending, so that a later save on this node does not
-    * overwrite the other node's change. If the stored value was not known, the reloaded value
+    * property was edited locally, or is one that {@link #save()} on this node has written
+    * (Bug #85793). Otherwise another node changed it in the meantime, so the stored value wins
+    * and the property is no longer pending, so that a later save on this node does not
+    * overwrite the other node's change. If the stored value is not known, the reloaded value
     * wins as well.
     *
     * @param oldProperties the in-memory properties before the reload, holding the local values.
@@ -1100,45 +1079,36 @@ public class PropertiesEngine {
          return;
       }
 
-      Map<String, StorageValue> baselines = new HashMap<>();
+      List<String> names;
 
       synchronized(changedProps) {
-         for(String name : changedProps) {
-            baselines.put(name, changedPropsBaseline.get(name));
-         }
+         names = new ArrayList<>(changedProps.keySet());
       }
 
-      if(baselines.isEmpty()) {
+      if(names.isEmpty()) {
          return;
       }
 
       // read the storage outside of the monitor
       Map<String, StorageValue> current = new HashMap<>();
 
-      for(Map.Entry<String, StorageValue> e : baselines.entrySet()) {
-         if(e.getValue() != null) {
-            current.put(e.getKey(), readStorageValue(e.getKey()));
-         }
+      for(String name : names) {
+         current.put(name, readStorageValue(name));
       }
 
-      // the layer that saveToStorage() writes, i.e. without the JVM system properties
+      // the layer that save() writes, i.e. without the JVM system properties
       Properties oldValues = getInnermostProperties(oldProperties);
 
       synchronized(changedProps) {
-         for(Map.Entry<String, StorageValue> e : baselines.entrySet()) {
-            String name = e.getKey();
+         for(String name : names) {
+            PendingChange pending = changedProps.get(name);
 
-            // saved while reloading
-            if(!changedProps.contains(name)) {
+            // saved in the meantime
+            if(pending == null) {
                continue;
             }
 
-            StorageValue baseline = e.getValue();
-            StorageValue stored = current.get(name);
-
-            if(baseline != null && stored != null &&
-               Tool.equals(baseline.value(), stored.value()))
-            {
+            if(pending.isLocalOrBaseline(current.get(name))) {
                if(oldValues.containsKey(name)) {
                   properties.put(name, oldValues.getProperty(name));
                }
@@ -1148,7 +1118,6 @@ public class PropertiesEngine {
             }
             else {
                changedProps.remove(name);
-               changedPropsBaseline.remove(name);
             }
          }
       }
@@ -1211,7 +1180,7 @@ public class PropertiesEngine {
 
          synchronized(changedProps) {
             for(Map.Entry<String, String> entry : stored.entrySet()) {
-               if(!changedProps.contains(entry.getKey()) &&
+               if(!changedProps.containsKey(entry.getKey()) &&
                   !Tool.equals(prop.getProperty(entry.getKey()), entry.getValue()))
                {
                   prop.put(entry.getKey(), entry.getValue());
@@ -1233,39 +1202,35 @@ public class PropertiesEngine {
       }
    }
 
-   private void saveToStorage(Properties properties, KeyValueStorage<String> storage,
-                              Set<String> changedProps)
+   private void saveToStorage(Map<String, SavedChange> changes, KeyValueStorage<String> storage)
       throws ExecutionException, InterruptedException, TimeoutException
    {
-      if(properties instanceof DefaultProperties) {
-         saveToStorage(((DefaultProperties) properties).getMainProperties(), storage, changedProps);
+      Set<String> propsToRemove = new TreeSet<>();
+      SortedMap<String, String> propsToAdd = new TreeMap<>();
+
+      changes.forEach((name, change) -> {
+         String value = change.value().value();
+
+         if(value != null) {
+            propsToAdd.put(name, value);
+         }
+         else {
+            propsToRemove.add(name);
+         }
+      });
+
+      List<Future<?>> futures = new ArrayList<>();
+
+      if(!propsToRemove.isEmpty()) {
+         futures.add(storage.removeAll(propsToRemove));
       }
-      else {
-         Set<String> propsToRemove = new TreeSet<>();
-         SortedMap<String, String> propsToAdd = new TreeMap<>();
 
-         for(String prop : changedProps) {
-            if(properties.containsKey(prop)) {
-               propsToAdd.put(prop, properties.getProperty(prop));
-            }
-            else {
-               propsToRemove.add(prop);
-            }
-         }
+      if(!propsToAdd.isEmpty()) {
+         futures.add(storage.putAll(propsToAdd));
+      }
 
-         List<Future<?>> futures = new ArrayList<>();
-
-         if(!propsToRemove.isEmpty()) {
-            futures.add(storage.removeAll(propsToRemove));
-         }
-
-         if(!propsToAdd.isEmpty()) {
-            futures.add(storage.putAll(propsToAdd));
-         }
-
-         for(Future<?> future : futures) {
-            future.get(2L, TimeUnit.MINUTES);
-         }
+      for(Future<?> future : futures) {
+         future.get(2L, TimeUnit.MINUTES);
       }
    }
 
@@ -1737,39 +1702,137 @@ public class PropertiesEngine {
    public void save() throws IOException {
       checkScriptThread();
 
-      Set<String> changedProps;
-      Properties prop;
+      // one save at a time, so that the writes reach the storage in the order their values were
+      // taken, and so that a save that finds nothing left to write returns after the running one
+      // has stored it. Only save() takes this lock, so writers and reloads never wait for the
+      // storage
+      boolean locked = lockSave();
+
+      try {
+         Map<String, SavedChange> changes = takePendingChanges();
+         boolean saved = false;
+
+         // the change listener deliberately stays attached while saving. Removing it here
+         // dropped the changes other cluster nodes stored during the save, and the reload that
+         // this node's own change events trigger is harmless (Bug #76954).
+         try {
+            saveToStorage(changes, getStorage());
+            saved = true;
+         }
+         catch(ExecutionException | InterruptedException | TimeoutException e) {
+            throw new IOException("Failed to store properties in storage", e);
+         }
+         finally {
+            finishPendingChanges(changes, saved);
+         }
+      }
+      finally {
+         if(locked) {
+            saveLock.unlock();
+         }
+      }
+   }
+
+   /**
+    * Waits for a running save. The wait is bounded, so that a write that hangs does not queue
+    * every other save behind it: after the timeout the save runs without the lock.
+    *
+    * @return {@code true} if the lock was taken.
+    */
+   private boolean lockSave() {
+      try {
+         if(saveLock.tryLock(saveLockTimeout, TimeUnit.MILLISECONDS)) {
+            return true;
+         }
+
+         LOG.warn("Timed out waiting for another property save to finish, saving anyway");
+      }
+      catch(InterruptedException e) {
+         Thread.currentThread().interrupt();
+      }
+
+      return false;
+   }
+
+   /**
+    * Gets the values to store for the pending properties. The properties stay pending until
+    * {@link #finishPendingChanges} is called, so that a reload that runs while they are written
+    * does not revert them (Bug #85793).
+    */
+   private Map<String, SavedChange> takePendingChanges() {
+      Map<String, SavedChange> changes = new HashMap<>();
       // the snapshot waits for a running reload, so that it is taken from the reloaded
-      // properties, which hold the pending changes it clears (Bug #77142). The storage is written
-      // without the lock.
+      // properties, which hold the pending changes (Bug #77142). The storage is written without
+      // the lock.
       propertiesLock.lock();
 
       try {
          Properties current = getLoadedProperties();
+         Properties values = getInnermostProperties(current);
 
-         synchronized(this.changedProps) {
-            changedProps = new HashSet<>(this.changedProps);
-            this.changedProps.clear();
-            changedPropsBaseline.clear();
-            prop = (Properties) current.clone();
+         synchronized(changedProps) {
+            changedProps.forEach((name, pending) -> {
+               String value;
+
+               // sree.home is not stored, its value is stored as adm.home
+               if("sree.home".equals(name)) {
+                  value = null;
+               }
+               else if("adm.home".equals(name)) {
+                  value = current.getProperty("sree.home", ".");
+               }
+               else {
+                  value = values.containsKey(name) ? values.getProperty(name) : null;
+               }
+
+               StorageValue stored = new StorageValue(value);
+               pending.written.add(stored);
+               changes.put(name, new SavedChange(pending, pending.version, stored));
+            });
          }
       }
       finally {
          propertiesLock.unlock();
       }
 
-      String admHome = prop.getProperty("sree.home", ".");
-      prop.remove("sree.home");
-      prop.put("adm.home", admHome);
+      return changes;
+   }
 
-      // the change listener deliberately stays attached while saving. Removing it here dropped
-      // the changes other cluster nodes stored during the save, and the reload that this node's
-      // own change events trigger is harmless (Bug #76954).
+   /**
+    * Ends the pending state of the properties that a save has written. A property that was
+    * changed again since its value was taken stays pending. If the write failed, a property
+    * that was not changed again stops being pending as well, so that a later save does not store
+    * a value whose save reported an error.
+    *
+    * @param changes the changes that were written.
+    * @param saved   {@code true} if the write succeeded.
+    */
+   private void finishPendingChanges(Map<String, SavedChange> changes, boolean saved) {
+      // a running reload may have read the storage before the write, so the properties must
+      // stay pending until it has re-applied them
+      propertiesLock.lock();
+
       try {
-         saveToStorage(prop, getStorage(), changedProps);
+         synchronized(changedProps) {
+            changes.forEach((name, change) -> {
+               PendingChange pending = changedProps.get(name);
+
+               // another save or a reload may have ended this pending state already
+               if(pending != change.pending()) {
+                  return;
+               }
+
+               if(pending.version == change.version()) {
+                  changedProps.remove(name);
+               }
+               else if(saved) {
+                  pending.baseline = change.value();
+               }
+            });
+         }
       }
-      catch(ExecutionException | InterruptedException | TimeoutException e) {
-         throw new IOException("Failed to store properties in storage", e);
+      finally {
+         propertiesLock.unlock();
       }
    }
 
@@ -1882,6 +1945,37 @@ public class PropertiesEngine {
    }
 
    /**
+    * The state of a property that was changed but is not stored yet, guarded by
+    * {@code changedProps}.
+    */
+   private static final class PendingChange {
+      private PendingChange(StorageValue baseline) {
+         this.baseline = baseline;
+      }
+
+      /**
+       * Determines if a stored value was not set by another node since the property was edited.
+       */
+      private boolean isLocalOrBaseline(StorageValue stored) {
+         return stored != null && (stored.equals(baseline) || written.contains(stored));
+      }
+
+      // the value stored by the last save, or else the one stored when the property became
+      // pending, null if that could not be read
+      private StorageValue baseline;
+      // the values save() has written. A write that timed out may still be stored later
+      private final Set<StorageValue> written = new HashSet<>();
+      // counts the local changes, so that a change made during a save is not taken for saved
+      private long version;
+   }
+
+   /**
+    * A property value taken by {@code save()}.
+    */
+   private record SavedChange(PendingChange pending, long version, StorageValue value) {
+   }
+
+   /**
     * A value read from the property storage, {@code null} if the property is not stored.
     */
    private record StorageValue(String value) {
@@ -1981,21 +2075,26 @@ public class PropertiesEngine {
    private final FileSystemService fileSystemService;
    private final ApplicationEventPublisher eventPublisher;
    private final ObjectProvider<LogManager> logManagerProvider;
-   private final Set<String> changedProps = new TreeSet<>();
-   // the stored value of each pending property when it became pending, guarded by changedProps
-   private final Map<String, StorageValue> changedPropsBaseline = new HashMap<>();
+   // the properties that are changed but not stored yet
+   private final Map<String, PendingChange> changedProps = new TreeMap<>();
    private final PropertyChangeSupport support = new PropertyChangeSupport(PropertiesEngine.class);
    private KeyValueStorage<String> kvStorage;
    // the number of times getStorage() replaced a closed instance, written under this monitor
    private volatile int reattachCount;
    // Concurrency axis (Bug #77142): lock-free readers x writers x change-triggered reload x
-   // shutdown. The field is published in a single write and a reload never sets it to null, so a
-   // reader reads it once into a local and takes no lock. Writers (setProperty, remove and the
-   // snapshot of save) hold propertiesLock, like the reload, so that they are never applied to
-   // the properties a running reload is about to replace. A shut-down engine never reloads.
+   // shutdown x save (Bug #85793). The field is published in a single write and a reload never
+   // sets it to null, so a reader reads it once into a local and takes no lock. Writers
+   // (setProperty, remove and the snapshot and cleanup of save) hold propertiesLock, like the
+   // reload, so that they are never applied to the properties a running reload is about to
+   // replace. A shut-down engine never reloads. Lock order: saveLock, propertiesLock,
+   // changedProps.
    private volatile Properties internalProperties;
    private Properties defaultProperties;
    private final Lock propertiesLock = new ReentrantLock();
+   // serializes save() calls, never held by a writer or a reload
+   private final Lock saveLock = new ReentrantLock();
+   // how long save() waits for another one, the same as the timeout of a storage write
+   private long saveLockTimeout = TimeUnit.MINUTES.toMillis(2);
    // a single task key, so the sequence of different keys is irrelevant, and cancel() only works
    // on a debouncer that does not preserve it
    private final DefaultDebouncer<String> debouncer = new DefaultDebouncer<>(false);
