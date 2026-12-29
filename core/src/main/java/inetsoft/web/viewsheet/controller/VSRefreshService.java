@@ -154,6 +154,98 @@ public class VSRefreshService {
                                 CommandDispatcher commandDispatcher, String linkUri) throws Exception
    {
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(id, principal);
+
+      if(!isBookmarkOpen(rvs)) {
+         return refreshViewsheet(id, rvs, event, principal, commandDispatcher, linkUri);
+      }
+
+      // Bug #85228: this refresh can go to the open bookmark, which replaces the viewsheet a
+      // running export works on. The gate must be taken before the sandbox lock.
+      VSRefreshEvent refresh = lockExportGate(id, rvs, event);
+
+      if(refresh == null) {
+         return null;
+      }
+
+      try {
+         return refreshViewsheet(id, rvs, refresh, principal, commandDispatcher, linkUri);
+      }
+      finally {
+         rvs.unlockExportGate();
+      }
+   }
+
+   private static boolean isBookmarkOpen(RuntimeViewsheet rvs) {
+      VSBookmarkInfo bookmark = rvs.getOpenedBookmark();
+      return bookmark != null && !VSBookmark.HOME_BOOKMARK.equals(bookmark.getName()) &&
+         !VSBookmark.INITIAL_STATE.equals(bookmark.getName());
+   }
+
+   /**
+    * Take the export gate of a sheet for a refresh.
+    *
+    * @return the refresh to run while holding the gate, or <tt>null</tt> if this one is not
+    *         needed and the gate was not taken.
+    */
+   private VSRefreshEvent lockExportGate(String id, RuntimeViewsheet rvs, VSRefreshEvent event) {
+      if(rvs.tryLockExportGate()) {
+         return event;
+      }
+
+      // an automatic refresh is repeated by the next update tick, and a refresh of a sheet that
+      // is being refreshed is dropped, as below
+      if(event.autoRefresh() || pending.containsKey(id)) {
+         return null;
+      }
+
+      // Refreshes run on a small thread pool shared by all sheets, so only one of them waits for
+      // the export of a sheet. The later ones are added to it.
+      if(waiting.merge(id, event, VSRefreshService::combine) != event) {
+         return null;
+      }
+
+      try {
+         rvs.lockExportGate();
+      }
+      finally {
+         event = waiting.remove(id);
+      }
+
+      return event;
+   }
+
+   /**
+    * Combine two refreshes of a sheet into one that does the work of both.
+    */
+   private static VSRefreshEvent combine(VSRefreshEvent first, VSRefreshEvent second) {
+      VSRefreshEvent.Builder builder = VSRefreshEvent.builder().from(first).from(second)
+         // these limit what a refresh does
+         .tableMetaData(first.tableMetaData() && second.tableMetaData())
+         .checkShareFilter(first.checkShareFilter() && second.checkShareFilter())
+         .resizing(first.resizing() && second.resizing())
+         // and these add to it
+         .userRefresh(first.userRefresh() || second.userRefresh())
+         .initing(first.initing() || second.initing())
+         .confirmed(first.confirmed() || second.confirmed());
+
+      if(second.width() <= 0 || second.height() <= 0) {
+         builder.width(first.width()).height(first.height());
+      }
+
+      // the builder refuses a name that both have
+      if(first.parameters() != null && second.parameters() != null) {
+         Map<String, String[]> parameters = new HashMap<>(first.parameters());
+         parameters.putAll(second.parameters());
+         builder.parameters(parameters);
+      }
+
+      return builder.build();
+   }
+
+   private Void refreshViewsheet(String id, RuntimeViewsheet rvs, VSRefreshEvent event,
+                                 Principal principal, CommandDispatcher commandDispatcher,
+                                 String linkUri) throws Exception
+   {
       String bookmarkName = event.bookmarkName();
       IdentityID bookmarkUser = event.bookmarkUser();
       boolean initing = event.initing();
@@ -677,6 +769,8 @@ public class VSRefreshService {
    private final ParameterService parameterService;
    private final XSessionService sessionService;
    private final ConcurrentMap<String, Boolean> pending = new ConcurrentHashMap<>();
+   // the refresh of each sheet that waits for an export to end
+   private final ConcurrentMap<String, VSRefreshEvent> waiting = new ConcurrentHashMap<>();
 
    private static final Logger LOG = LoggerFactory.getLogger(VSRefreshService.class);
 }

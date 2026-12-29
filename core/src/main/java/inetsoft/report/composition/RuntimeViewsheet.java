@@ -927,9 +927,6 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
          setOpenedBookmark(bookmark == null ? null : bookmark.getBookmarkInfo(name));
 
-         point = -1;
-         points = new XSwappableSheetList(this.contextPrincipal);
-
          getEntry().setProperty("bookmarkName", name);
          getEntry().setProperty("bookmarkUser", user.convertToKey());
 
@@ -958,7 +955,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
          }
 
          setViewsheet(processedViewsheet);
-         addCheckpoint(processedViewsheet.prepareCheckpoint());
+         // the caller may hold the sandbox lock, so don't wait for the monitor (Bug #85228)
+         restartCheckpoints(processedViewsheet.prepareCheckpoint());
 
          return true;
       }
@@ -2092,13 +2090,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
     */
    @Override
    public synchronized boolean undo(ChangedAssemblyList clist) {
-      if(point - 1 >= 0 && point < size()) {
-         restoreCheckpoint(point - 1);
-         point--;
-         return true;
-      }
-
-      return false;
+      return moveToCheckpoint(-1);
    }
 
    /**
@@ -2106,21 +2098,30 @@ public class RuntimeViewsheet extends RuntimeSheet {
     */
    @Override
    public synchronized boolean redo(ChangedAssemblyList clist) {
-      if(point + 1 >= 0 && point + 1 < size()) {
-         restoreCheckpoint(point + 1);
-         point += 1;
-         return true;
+      return moveToCheckpoint(1);
+   }
+
+   /**
+    * Restore the previous (-1) or next (1) checkpoint and make it the current one.
+    */
+   private boolean moveToCheckpoint(int offset) {
+      final CheckpointState state = getCheckpointState();
+      final int target = state.point() + offset;
+
+      if(state.points() == null || target < 0 ||
+         Math.max(state.point(), target) >= state.points().size())
+      {
+         return false;
       }
 
-      return false;
+      restoreCheckpoint0((Viewsheet) state.points().get(target), false);
+      // restoring can go to the open bookmark, here or in a refresh this waited for, which
+      // restarts the history; the current point is then already right
+      setCurrent(state.points(), target);
+      return true;
    }
 
-   private void restoreCheckpoint(int point) {
-      restoreCheckpoint0(point, false);
-   }
-
-   private void restoreCheckpoint0(int point, boolean requiresReset) {
-      Viewsheet vs = (Viewsheet) points.get(point);
+   private void restoreCheckpoint0(Viewsheet vs, boolean requiresReset) {
       boolean reloadWS = vs.getBaseWorksheet() == null;
 
       if(reloadWS) {
@@ -2151,8 +2152,10 @@ public class RuntimeViewsheet extends RuntimeSheet {
     */
    @Override
    public void rollback() {
+      final XSwappableSheetList points = this.points;
+
       if(points.size() > 0) {
-         restoreCheckpoint0(points.size() - 1, false);
+         restoreCheckpoint0((Viewsheet) points.get(points.size() - 1), false);
 
          // unlike undo/redo, nothing refreshes the sheet after a rollback, and the checkpoint
          // has no runtime item list of list inputs (Bug #82546)
@@ -2168,11 +2171,12 @@ public class RuntimeViewsheet extends RuntimeSheet {
     * @return true if a checkpoint was restored.
     */
    public boolean restoreCurrentCheckpoint() {
-      int current = getCurrent();
+      final CheckpointState state = getCheckpointState();
+      final int current = state.point();
 
-      if(current >= 0 && current < points.size()) {
+      if(current >= 0 && current < state.points().size()) {
          Map<String, AssemblyInfo> loaded = loadedSelectionInfos();
-         restoreCheckpoint0(current, false);
+         restoreCheckpoint0((Viewsheet) state.points().get(current), false);
          reattachSelectionData(loaded);
 
          // like rollback(), nothing refreshes the sheet afterwards, and the checkpoint has no
@@ -2948,6 +2952,35 @@ public class RuntimeViewsheet extends RuntimeSheet {
    }
 
    /**
+    * Take the export gate, waiting for the export or refresh that holds it. The gate keeps a
+    * refresh, which goes to the open bookmark and so replaces the viewsheet, out of an export,
+    * which works on a clone in this runtime (Bug #85228). Take it before the monitor of this
+    * sheet and before the sandbox lock, never while holding one of them. The caller must call
+    * {@link #unlockExportGate()} when done, on the same thread.
+    *
+    * <p>{@link #beginExport()} is separate: it refuses a second export instead of waiting.
+    */
+   public void lockExportGate() {
+      exportGate.lock();
+   }
+
+   /**
+    * Take the export gate only if it is free, see {@link #lockExportGate()}.
+    *
+    * @return <tt>true</tt> if the caller now holds the gate.
+    */
+   public boolean tryLockExportGate() {
+      return exportGate.tryLock();
+   }
+
+   /**
+    * Release the export gate, see {@link #lockExportGate()}.
+    */
+   public void unlockExportGate() {
+      exportGate.unlock();
+   }
+
+   /**
     * Whether an export of this runtime viewsheet is in progress. While it is, the runtime's
     * viewsheet is the export's working clone and an edit made to it is discarded when the
     * export restores the original.
@@ -3358,6 +3391,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
    // node-local, not part of the saved state: an export only runs on the node that owns
    // the runtime viewsheet, so a restored copy starts with no export in progress
    private final transient AtomicBoolean exporting = new AtomicBoolean();
+   private final transient ReentrantLock exportGate = new ReentrantLock();
    private final transient java.util.concurrent.atomic.AtomicInteger activeWrites =
       new java.util.concurrent.atomic.AtomicInteger();
    private int layoutPoint = -1;
