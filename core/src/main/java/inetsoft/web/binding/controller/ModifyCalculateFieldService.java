@@ -639,7 +639,9 @@ public class ModifyCalculateFieldService {
          // neither check below finds field[''], which is legal syntax (Bug #85772)
          if(hasEmptyFieldReference(str)) {
             MessageCommand command = new MessageCommand();
-            command.setMessage(Catalog.getCatalog().getString("common.emptyFieldReference"));
+            // a parameter, since a raw catalog value can't contain ''
+            command.setMessage(
+               Catalog.getCatalog().getString("common.emptyFieldReference", "field['']"));
             command.setType(MessageCommand.Type.ERROR);
             dispatcher.sendCommand(command);
             return false;
