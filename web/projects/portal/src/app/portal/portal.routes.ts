@@ -49,6 +49,7 @@ import { DataQueryModelService } from "./data/data-datasource-browser/datasource
 import { DatasourceBrowserService } from "./data/data-datasource-browser/datasource-browser.service";
 import { DataModelBrowserService } from "./data/data-datasource-browser/datasources-database/database-data-model-browser/data-model-browser.service";
 import { PortalRedirectComponent } from "./portal-redirect.component";
+import { FolderContentsComponent } from "./report/folder/folder-contents.component";
 import { ReportTabComponent } from "./report/report-tab.component";
 import { PortalReportComponent } from "./report/report/portal-report.component";
 import { WelcomePageComponent } from "./report/welcome/welcome-page.component";
@@ -165,6 +166,10 @@ export const portalRoutes: Routes = [
                {
                   path: "",
                   component: WelcomePageComponent
+               },
+               {
+                  path: "folder",
+                  component: FolderContentsComponent
                },
                {
                   component: PortalReportComponent,

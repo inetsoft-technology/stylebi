@@ -23,6 +23,7 @@ import {
    Input,
    OnDestroy,
    OnInit,
+   Optional,
    Output,
    ViewChild
 } from "@angular/core";
@@ -36,8 +37,14 @@ import { GuiTool } from "../../../common/util/gui-tool";
 import { LocalStorage } from "../../../common/util/local-storage.util";
 import { PageTabService, TabInfoModel } from "../../../viewer/services/page-tab.service";
 import { RepositoryTreeComponent } from "../../../widget/repository-tree/repository-tree.component";
+import {
+   RepositoryEntryAction, RepositoryTreeService
+} from "../../../widget/repository-tree/repository-tree.service";
 import { TreeNodeModel } from "../../../widget/tree/tree-node-model";
 import { ReportTabModel } from "../report-tab-model";
+import {
+   FolderRef, GLOBAL_REPOSITORY_PATH, isRootFolder, RepositoryFolderService
+} from "../folder/repository-folder.service";
 import { Tool } from "../../../../../../shared/util/tool";
 import { CurrentUserService } from "../../../../../../shared/util/current-user.service";
 import { EnterClickDirective } from "../../../widget/directive/enter-click.directive";
@@ -71,6 +78,8 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
       if(doSelectEntry) {
          this.selectEntry(this._selectedEntry, true);
       }
+
+      this.scheduleHighlight();
    }
 
    get rootNode(): TreeNodeModel {
@@ -80,6 +89,7 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
    @Input()
    set selectedEntry(entry: RepositoryEntry) {
       this._selectedEntry = entry;
+      this._inputEntry = entry;
       this.selectEntry(entry);
    }
 
@@ -98,6 +108,11 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
    loading = true;
 
    private _selectedEntry: RepositoryEntry;
+   // the parent's selection, _selectedEntry also holds what was clicked in the tree
+   private _inputEntry: RepositoryEntry;
+   private highlighted: FolderRef;
+   private highlightTimer: any;
+   private scrollPending = false;
    private _rootNode: TreeNodeModel;
    private subscriptions = new Subscription();
 
@@ -106,7 +121,9 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
    constructor(private http: HttpClient, private modal: NgbModal,
                private pageTabService: PageTabService,
                private changeDetectorRef: ChangeDetectorRef,
-               private currentUserService: CurrentUserService)
+               private currentUserService: CurrentUserService,
+               @Optional() private folderService?: RepositoryFolderService,
+               @Optional() private repositoryTreeService?: RepositoryTreeService)
    {
       this.subscriptions.add(this.currentUserService.getPortalCurrentUser().subscribe(user => this.currOrgID = user?.name?.orgID ?? null));
 
@@ -130,6 +147,19 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
          this.favoritesMode = true;
          this.refreshTree();
       }
+
+      if(this.folderService) {
+         this.subscriptions.add(this.folderService.shown.subscribe(
+            (folder) => this.shownFolderChanged(folder)));
+         this.subscriptions.add(this.folderService.restoreHighlight.subscribe(
+            (entry) => this.restoreHighlight(entry)));
+         this.subscriptions.add(this.folderService.refreshTree.subscribe(
+            () => this.refreshTree()));
+         this.subscriptions.add(this.folderService.listed.subscribe(
+            (listing) => this.syncFolder(listing.folder, listing.children)));
+         this.subscriptions.add(this.repositoryTreeService?.entryAction?.subscribe(
+            (action) => this.syncFavorite(action)));
+      }
    }
 
    ngAfterViewInit(): void {
@@ -139,6 +169,7 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
    }
 
    ngOnDestroy(): void {
+      clearTimeout(this.highlightTimer);
       this.subscriptions.unsubscribe();
    }
 
@@ -197,12 +228,17 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
       else {
          this._rootNode = node;
       }
+
+      this.scheduleHighlight();
    }
 
    clickFavoritesBtn(): void {
       this.searchMode = false;
       this.favoritesMode = !this.favoritesMode;
-      setTimeout(() => this.refreshTree());
+      setTimeout(() => {
+         this.refreshTree();
+         this.scheduleHighlight(true);
+      });
       LocalStorage.setItem("favorites-tree-mode", String(this.favoritesMode));
    }
 
@@ -217,6 +253,7 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
          (favoritesNode) => {
             this.favoritesRootNode = favoritesNode;
             this.favoritesRootNode.expanded = true;
+            this.scheduleHighlight(true);
          },
          (error) => ComponentTool.showHttpError("Failed to show Favorites", error, this.modal)
       );
@@ -226,7 +263,10 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
       this.searchString = null;
       this.searchMode = false;
       //wait a tick so that the viewchild updates and the correct tree is refreshed
-      setTimeout(() => this.refreshTree());
+      setTimeout(() => {
+         this.refreshTree();
+         this.scheduleHighlight(true);
+      });
    }
 
    search(): void {
@@ -239,6 +279,7 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
                this.searchRootNode = node;
                this.searchMode = true;
                this.changeDetectorRef.detectChanges();
+               this.scheduleHighlight(true);
             },
             (error) => ComponentTool.showHttpError("Failed to search assets", error, this.modal)
          );
@@ -251,7 +292,187 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
       }
    }
 
+   // ---- the folder shown in the workspace ----
+
+   private shownFolderChanged(folder: FolderRef): void {
+      if(folder) {
+         this.scheduleHighlight(true);
+      }
+      else if(this.highlighted) {
+         this.highlighted = null;
+
+         if(!this._inputEntry) {
+            this.highlight(null);
+         }
+      }
+   }
+
+   private restoreHighlight(entry: RepositoryEntry): void {
+      if(this.folderService.shown.value) {
+         this.scheduleHighlight(true);
+      }
+      else if(entry) {
+         this.selectEntry(entry);
+
+         if(this.selectedNode) {
+            this.highlight(this.selectedNode);
+         }
+      }
+      else {
+         this.highlight(null);
+      }
+   }
+
+   private scheduleHighlight(scroll: boolean = false): void {
+      if(!this.folderService?.shown.value) {
+         return;
+      }
+
+      this.scrollPending = this.scrollPending || scroll;
+      clearTimeout(this.highlightTimer);
+      // the tree takes the root on the next change detection
+      this.highlightTimer = setTimeout(() => this.applyHighlight());
+   }
+
+   private applyHighlight(): void {
+      const folder = this.folderService.shown.value;
+      const root = this.currentRootNode;
+
+      if(!folder || !root || !this.repositoryTree?.tree) {
+         return;
+      }
+
+      this.highlighted = folder;
+      const atRoot = isRootFolder(folder);
+      const node = GuiTool.findNode(root, (n) => !!n.data &&
+         !!n.data.defaultOrgAsset === folder.global &&
+         (atRoot ? n.data.path === (folder.global ? GLOBAL_REPOSITORY_PATH : "/") :
+            n.data.type === RepositoryEntryType.FOLDER && n.data.path === folder.path));
+
+      if(node) {
+         this.highlight(node);
+      }
+      else {
+         this.highlight(null);
+
+         // search results and favorites are only what they are, nothing is loaded into them
+         if(!this.flatKind && !atRoot) {
+            this.loadToFolder(folder);
+         }
+      }
+   }
+
+   private loadToFolder(folder: FolderRef): void {
+      const rootPath = folder.global ? GLOBAL_REPOSITORY_PATH : "/";
+      const start = GuiTool.findNode(this.rootNode, (n) => !!n.data &&
+         n.data.path === rootPath && !!n.data.defaultOrgAsset === folder.global);
+      const segments = folder.path.split("/");
+      const paths = segments.map((s, i) => segments.slice(0, i + 1).join("/"));
+
+      const walk = (node: TreeNodeModel, index: number, loaded: boolean) => {
+         if(index === paths.length) {
+            this.highlight(node);
+            return;
+         }
+
+         const child = node.children?.find(n => n.data?.path === paths[index] &&
+            n.data.type === RepositoryEntryType.FOLDER);
+
+         if(child) {
+            walk(child, index + 1, false);
+         }
+         else if(!loaded && !node.children?.length && this.repositoryTreeService) {
+            this.repositoryTreeService.getFolder(node.data.path, undefined, undefined, undefined,
+               false, false, false, true, false, false, false, true, false, folder.global)
+               .subscribe((data) => {
+                  if(this.folderService.shown.value === folder) {
+                     node.children = data.children;
+                     walk(node, index, true);
+                  }
+               });
+         }
+      };
+
+      if(start) {
+         walk(start, 0, false);
+      }
+   }
+
+   private highlight(node: TreeNodeModel): void {
+      this.selectedNode = node;
+      const tree = this.repositoryTree;
+
+      if(!tree?.tree) {
+         return;
+      }
+
+      if(!node) {
+         tree.deselectAllNodes();
+         return;
+      }
+
+      // set on the tree too, a click there may have moved the selection away from selectedNode
+      tree._selectedNode = node;
+      tree.tree.selectAndExpandToNode(node);
+
+      if(this.scrollPending) {
+         this.scrollPending = false;
+         setTimeout(() => this.repositoryTree?.scrollSelectedIntoView());
+      }
+   }
+
+   /** Puts what the workspace just listed into the tree's copy of that folder. */
+   private syncFolder(folder: FolderRef, children: TreeNodeModel[]): void {
+      const node = GuiTool.findNode(this.rootNode, (n) => !!n.data &&
+         n.data.type === RepositoryEntryType.FOLDER && n.data.path === folder.path &&
+         !!n.data.defaultOrgAsset === folder.global);
+
+      if(!node || !node.expanded && !node.children?.length) {
+         return;
+      }
+
+      const old = node.children || [];
+      node.children = children.map(child => {
+         const previous = old.find(n => n.data?.path === child.data?.path &&
+            n.data?.type === child.data?.type);
+
+         return {
+            ...child,
+            expanded: previous ? previous.expanded : child.expanded,
+            children: previous?.children?.length ? previous.children : child.children
+         };
+      });
+      this.scheduleHighlight();
+   }
+
+   private syncFavorite(action: RepositoryEntryAction): void {
+      if(action.type !== "favorites") {
+         return;
+      }
+
+      const queue: TreeNodeModel[] = this.rootNode ? [this.rootNode] : [];
+
+      while(queue.length > 0) {
+         const node = queue.shift();
+
+         if(node.data && node.data.type === action.entry.type &&
+            node.data.path === action.entry.path &&
+            !!node.data.defaultOrgAsset === !!action.entry.defaultOrgAsset)
+         {
+            node.data.favoritesUser = action.favorite;
+         }
+
+         queue.push(...(node.children || []));
+      }
+   }
+
    private selectEntry(entry: RepositoryEntry, expandToPath: boolean = false): void {
+      // while a folder is shown, the folder is what the tree marks
+      if(this.folderService?.shown.value && (!entry || entry.type === RepositoryEntryType.FOLDER)) {
+         this.scheduleHighlight();
+         return;
+      }
+
       // no repositoryTree on the phone folder list, which reveals the entry's folder by itself
       if(this.repositoryTree && this.rootNode) {
          if(entry) {

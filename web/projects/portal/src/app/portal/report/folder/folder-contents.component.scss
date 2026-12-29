@@ -1,0 +1,402 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Only the modern desktop look reaches this view. Widths below are the workspace's.
+:host {
+  container-type: inline-size;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--inet-portal-main-panel-bg-color);
+}
+
+// inset, so that a scroll area or a cut-off name cannot clip it
+@mixin inset-focus-ring {
+  &:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 var(--inet-focus-ring-width) var(--inet-focus-ring-color);
+
+    @media (forced-colors: active) {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+}
+
+.folder-header {
+  display: flex;
+  flex: 0 0 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 48px;
+  padding: 0 14px;
+}
+
+.folder-crumbs {
+  flex: 1 1 auto;
+  min-width: 0;
+
+  ol {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    white-space: nowrap;
+  }
+
+  li {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+
+    &:not(:first-child)::before {
+      content: "/";
+      padding: 0 8px;
+      font-size: 16px;
+      color: var(--inet-text-muted-color);
+    }
+  }
+
+  li.current {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  h1 {
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 28px;
+    color: var(--inet-text-strong-color);
+
+    @include inset-focus-ring;
+  }
+
+  .crumb {
+    display: inline-flex;
+    align-items: center;
+    font-size: 16px;
+    color: var(--inet-text-muted-color);
+    text-decoration: none;
+
+    &:hover,
+    &:focus-visible {
+      text-decoration: underline;
+    }
+
+    @include inset-focus-ring;
+  }
+
+  .crumb-more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--inet-radius-md);
+    background: transparent;
+    color: var(--inet-text-muted-color);
+
+    &[aria-expanded="true"] {
+      background: var(--inet-shell-selected-bg-color);
+      color: var(--inet-text-color);
+    }
+
+    @include inset-focus-ring;
+  }
+}
+
+// its top edge is the one hairline under the header row
+.folder-surface {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 14px 14px;
+  overflow: auto;
+  background: var(--inet-list-bg-color);
+  border: 1px solid var(--inet-list-border-color);
+  border-top-color: var(--inet-default-border-color);
+  border-radius: var(--inet-radius-md);
+}
+
+table {
+  flex: 0 0 auto;
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+th,
+td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 34px;
+  padding-block: 0;
+  background: var(--inet-table-heading-bg-color);
+  color: var(--inet-table-heading-text-color);
+  font-weight: 600;
+  text-align: left;
+}
+
+td {
+  height: 36px;
+  padding-block: 0;
+  border-bottom: 1px solid var(--inet-default-border-color);
+  color: var(--inet-text-color);
+}
+
+tbody tr {
+  cursor: pointer;
+
+  &:hover td,
+  &.menu-open td {
+    background: var(--inet-list-hover-bg-color);
+  }
+}
+
+.col-modified,
+.col-created {
+  width: 170px;
+}
+
+.col-modified-by {
+  width: 160px;
+}
+
+.col-menu {
+  width: 40px;
+  padding: 0;
+  text-align: center;
+}
+
+.name-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+
+  i {
+    flex: 0 0 auto;
+  }
+}
+
+.name-link,
+.cell-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name-link {
+  font: inherit;
+  color: inherit;
+  text-decoration: none;
+
+  @include inset-focus-ring;
+}
+
+.sort-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+
+  @include inset-focus-ring;
+
+  .sort-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  // the Data tab's caret pair
+  .sort-indicator {
+    position: relative;
+    display: inline-flex;
+    flex: 0 0 10px;
+    width: 10px;
+    height: 12px;
+    opacity: 0;
+    color: var(--inet-text-muted-color);
+    transition: opacity 120ms ease;
+
+    &::before,
+    &::after {
+      position: absolute;
+      left: 0;
+      font-size: 9px;
+      line-height: 1;
+    }
+
+    &::before {
+      content: "\2303";
+      top: -1px;
+    }
+
+    &::after {
+      content: "\2304";
+      bottom: -1px;
+    }
+  }
+
+  &:hover .sort-indicator,
+  &:focus-visible .sort-indicator {
+    opacity: 0.45;
+  }
+
+  &.is-active .sort-indicator {
+    opacity: 1;
+  }
+
+  &.is-active:not(.is-desc) .sort-indicator::after,
+  &.is-active.is-desc .sort-indicator::before {
+    opacity: 0.22;
+  }
+}
+
+.row-menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--inet-radius-md);
+  background: transparent;
+  color: var(--inet-icon-color);
+  vertical-align: middle;
+
+  &[aria-expanded="true"] {
+    background: var(--inet-shell-selected-bg-color);
+    color: var(--inet-text-color);
+
+    i {
+      color: var(--inet-text-color) !important;
+    }
+  }
+
+  @include inset-focus-ring;
+}
+
+.folder-state {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--inet-text-muted-color);
+
+  p {
+    margin: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  th,
+  td {
+    height: 44px;
+  }
+
+  .col-menu {
+    width: 44px;
+  }
+
+  // the 44px button takes in the row's 1px separator, so that the row stays 44px
+  td.col-menu {
+    overflow: visible;
+  }
+
+  td .row-menu {
+    display: flex;
+    margin: 0 auto -1px;
+  }
+
+  .row-menu,
+  .folder-crumbs .crumb-more,
+  .folder-header .toolbar-ghost-actions .btn {
+    min-width: 44px;
+    width: 44px;
+    height: 44px;
+  }
+
+  // the empty and failed states' New Folder and Retry
+  .folder-state .btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .folder-crumbs .crumb {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .sort-header {
+    min-height: 44px;
+  }
+}
+
+@container (max-width: 769.98px) {
+  .col-created {
+    display: none;
+  }
+}
+
+@container (max-width: 599.98px) {
+  .col-modified-by {
+    display: none;
+  }
+}
+
+@container (max-width: 439.98px) {
+  table {
+    min-width: 410px;
+  }
+}

@@ -86,6 +86,7 @@ public class ReportController {
       model.setDragAndDrop(securityProvider.checkPermission(principal,
                                                             ResourceType.PORTAL_REPOSITORY_TREE_DRAG_AND_DROP,
                                                             "*", ResourceAction.ACCESS));
+      model.setDateFormat(Tool.getDateFormatPattern());
 
       return model;
    }

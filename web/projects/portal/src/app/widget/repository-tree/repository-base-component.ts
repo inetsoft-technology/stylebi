@@ -39,7 +39,7 @@ import { FavoritesEntryEvent } from "./favorites-entry-event";
 import { RemoveRepositoryEntryEvent } from "./remove-repository-entry-event";
 import { RenameRepositoryEntryEvent } from "./rename-repository-entry-event";
 import { RepositoryTreeAction } from "./repository-tree-action.enum";
-import { RepositoryTreeService } from "./repository-tree.service";
+import { RepositoryEntryAction, RepositoryTreeService } from "./repository-tree.service";
 import { Tool } from "../../../../../shared/util/tool";
 
 const RENAME_ENTRY_URI = "../api/portal/tree/rename";
@@ -269,14 +269,22 @@ export abstract class RepositoryBaseComponent {
 
    private addFolder(parent: RepositoryEntry) {
       let dialog = ComponentTool.showDialog(this.modalService, AddRepositoryFolderDialog,
-         () => {}, {backdrop: "static"}
+         () => this.entryActionCompleted({type: "new-folder", entry: parent}), {backdrop: "static"}
       );
       dialog.entry = parent;
    }
 
    private editFolder(entry: RepositoryEntry) {
       let dialog = ComponentTool.showDialog(this.modalService, AddRepositoryFolderDialog,
-         () => {}, {backdrop: "static"}
+         () => {
+            const name = dialog.nameControl?.value;
+
+            if(name && name !== entry.name) {
+               this.entryRenaming(entry, name);
+            }
+
+            this.entryActionCompleted({type: "edit-folder", entry});
+         }, {backdrop: "static"}
       );
       dialog.entry = entry;
       dialog.edit = true;
@@ -287,6 +295,7 @@ export abstract class RepositoryBaseComponent {
 
       this.modelService.putModel(ADD_TO_FAVORITES_URI + "?isArchive=" + false, event).subscribe(
          () => {
+            this.entryActionCompleted({type: "favorites", entry, favorite: true});
             this.refreshTree();
          });
    }
@@ -296,6 +305,7 @@ export abstract class RepositoryBaseComponent {
 
       this.modelService.putModel(REMOVE_FROM_FAVORITES_URI + "?isArchive=" + false, event)
       .subscribe(() => {
+         this.entryActionCompleted({type: "favorites", entry, favorite: false});
          this.refreshTree();
       });
    }
@@ -354,11 +364,17 @@ export abstract class RepositoryBaseComponent {
                                     confirmed: boolean = false)
    {
       let event = new RenameRepositoryEntryEvent(entry, name, confirmed);
+      this.entryRenaming(entry, name);
 
       this.loading = true;
       this.modelService.sendModel<MessageCommand>(RENAME_ENTRY_URI, event)
          .subscribe((res) => {
             this.loading = false;
+
+            if(!res.body) {
+               this.entryActionCompleted({type: "rename", entry});
+            }
+
             if(!!res.body) {
                const messageCommand = res.body;
 
@@ -421,6 +437,10 @@ export abstract class RepositoryBaseComponent {
       this.modelService.sendModel<MessageCommand>(REMOVE_ENTRY_URI, event)
          .subscribe((res) => {
             this.loading = false;
+
+            if(!res.body) {
+               this.entryActionCompleted({type: "remove", entry});
+            }
 
             if(!!res.body) {
                let messageCommand: MessageCommand = res.body;
@@ -500,5 +520,14 @@ export abstract class RepositoryBaseComponent {
 
    public refreshTree(): void {
       // abstract
+   }
+
+   /** A menu action finished on the server. Told to whoever shows the same entries. */
+   protected entryActionCompleted(action: RepositoryEntryAction): void {
+      this.repositoryTreeService?.entryAction?.next(action);
+   }
+
+   /** A rename is being sent; the folder contents list uses it to follow the row. */
+   protected entryRenaming(entry: RepositoryEntry, newName: string): void {
    }
 }

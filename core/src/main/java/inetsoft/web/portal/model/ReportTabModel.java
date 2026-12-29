@@ -66,10 +66,19 @@ public class ReportTabModel {
       this.dragAndDrop = dragAndDrop;
    }
 
+   public String getDateFormat() {
+      return dateFormat;
+   }
+
+   public void setDateFormat(String dateFormat) {
+      this.dateFormat = dateFormat;
+   }
+
    private boolean expandAllNodes;
    private boolean showRepositoryAsList;
    private boolean searchEnabled;
    private String welcomePageUri;
    private String licensedComponentMsg;
    private boolean dragAndDrop;
+   private String dateFormat;
 }
