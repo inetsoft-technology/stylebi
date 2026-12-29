@@ -168,6 +168,20 @@ public class GaugePropertyDialogService {
       }
 
       gaugeAdvancedPaneModel.setShowValue(gaugeAssemblyInfo.getLabelVisibleValue());
+      gaugeAdvancedPaneModel.setShowMarker(gaugeAssemblyInfo.getMarkerVisibleValue());
+      gaugeAdvancedPaneModel.setShowRangeBand(gaugeAssemblyInfo.getRangeBandVisibleValue());
+      gaugeAdvancedPaneModel.setCaption(gaugeAssemblyInfo.getCaptionValue());
+      String captionColor = gaugeAssemblyInfo.getCaptionColorValue();
+      gaugeAdvancedPaneModel.setCaptionColor(hexColor(captionColor));
+      // a variable or expression cannot be shown in the colour editor; keep it for the save
+      gaugeAdvancedPaneModel.setCaptionColorRaw(
+         captionColor != null && hexColor(captionColor) == null ? captionColor : null);
+      String targetColor = gaugeAssemblyInfo.getTargetColorValue();
+      gaugeAdvancedPaneModel.setTargetColor(hexColor(targetColor));
+      gaugeAdvancedPaneModel.setTargetColorRaw(
+         targetColor != null && hexColor(targetColor) == null ? targetColor : null);
+
+      readCaptionFont(gaugeAssemblyInfo.getCaptionFontValue(), gaugeAdvancedPaneModel);
 
       rangePaneModel.setGradient(gaugeAssemblyInfo.isRangeGradientValue());
       rangePaneModel.setTargetValue(gaugeAssemblyInfo.getTargetValue());
@@ -309,6 +323,16 @@ public class GaugePropertyDialogService {
 
       gaugeAssemblyInfo.setScalarBindingInfo(info);
       gaugeAssemblyInfo.setLabelVisibleValue(gaugeAdvancedPaneModel.isShowValue());
+      gaugeAssemblyInfo.setMarkerVisibleValue(gaugeAdvancedPaneModel.isShowMarker());
+      gaugeAssemblyInfo.setRangeBandVisibleValue(gaugeAdvancedPaneModel.isShowRangeBand());
+      gaugeAssemblyInfo.setCaptionValue(gaugeAdvancedPaneModel.getCaption());
+      gaugeAssemblyInfo.setCaptionColorValue(
+         colorDesignValue(gaugeAdvancedPaneModel.getCaptionColor(),
+                          gaugeAdvancedPaneModel.getCaptionColorRaw()));
+      gaugeAssemblyInfo.setTargetColorValue(
+         colorDesignValue(gaugeAdvancedPaneModel.getTargetColor(),
+                          gaugeAdvancedPaneModel.getTargetColorRaw()));
+      gaugeAssemblyInfo.setCaptionFontValue(writeCaptionFont(gaugeAdvancedPaneModel));
       List<Color> rangeColorValues = new ArrayList<>();
 
       for(String rangePaneColorValue : rangePaneModel.getRangeColorValues()) {
@@ -333,6 +357,105 @@ public class GaugePropertyDialogService {
          commandDispatcher, true, value.getRevision());
 
       return null;
+   }
+
+   private static final java.util.Set<String> CAPTION_STYLES =
+      java.util.Set.of("PLAIN", "BOLD", "ITALIC", "BOLDITALIC", "BOLD ITALIC");
+
+   /** The #rrggbb of a design colour value, or null when it is empty or not a plain colour. */
+   static String hexColor(String design) {
+      if(design == null || design.isEmpty()) {
+         return null;
+      }
+
+      try {
+         Color c = Tool.getColorData(design);
+         return c == null ? null : "#" + Integer.toHexString(c.getRGB()).substring(2);
+      }
+      catch(Exception ignore) {
+         return null;
+      }
+   }
+
+   /**
+    * The design value to save for a colour field: the picked colour, else the variable or
+    * expression the field could not show, else none.
+    */
+   static String colorDesignValue(String picked, String raw) {
+      String design = captionColorValue(picked);
+      return design == null && raw != null && !raw.isEmpty() ? raw : design;
+   }
+
+   /** The design value of a colour the dialog sent (#rrggbb), or null when there is none. */
+   static String captionColorValue(String color) {
+      if(color == null || color.isEmpty()) {
+         return null;
+      }
+
+      try {
+         return Integer.toString(Color.decode(color).getRGB());
+      }
+      catch(NumberFormatException e) {
+         // transparent or another non-colour entry from the picker
+         return null;
+      }
+   }
+
+   /**
+    * The caption font string ("Family-STYLE-size") of the dialog's font fields, or null when
+    * they are all at the face default.
+    */
+   static String writeCaptionFont(GaugeAdvancedPaneModel model) {
+      String family = model.getCaptionFontFamily();
+      boolean defaultFamily = family == null || family.isEmpty() || "Default".equals(family);
+
+      if(defaultFamily && model.getCaptionFontSize() <= 0 && !model.isCaptionBold() &&
+         !model.isCaptionItalic())
+      {
+         // untouched fields keep a font the fields cannot express (a variable, an expression)
+         String raw = model.getCaptionFontRaw();
+         return raw == null || raw.isEmpty() ? null : raw;
+      }
+
+      String style = model.isCaptionBold() ? (model.isCaptionItalic() ? "BOLDITALIC" : "BOLD") :
+         model.isCaptionItalic() ? "ITALIC" : "PLAIN";
+      // size 0 keeps the face's own default caption size
+      int size = Math.max(0, model.getCaptionFontSize());
+      return (defaultFamily ? "Default" : family) + "-" + style + "-" + size;
+   }
+
+   /** Fill the dialog's caption font fields from a "Family-STYLE-size" string. */
+   static void readCaptionFont(String font, GaugeAdvancedPaneModel model) {
+      model.setCaptionFontFamily("Default");
+      model.setCaptionFontSize(0);
+      model.setCaptionBold(false);
+      model.setCaptionItalic(false);
+      model.setCaptionFontRaw(null);
+
+      if(font == null || font.isEmpty()) {
+         return;
+      }
+
+      int last = font.lastIndexOf('-');
+      int prev = last > 0 ? font.lastIndexOf('-', last - 1) : -1;
+      String style = prev > 0 ? font.substring(prev + 1, last).trim().toUpperCase() : null;
+
+      try {
+         if(style == null || !CAPTION_STYLES.contains(style)) {
+            throw new NumberFormatException(font);
+         }
+
+         model.setCaptionFontSize(Math.max(0, Integer.parseInt(font.substring(last + 1).trim())));
+      }
+      catch(NumberFormatException ignore) {
+         // not a font the fields express (a variable, an expression, extra attributes)
+         model.setCaptionFontRaw(font);
+         return;
+      }
+
+      model.setCaptionFontFamily(font.substring(0, prev));
+      model.setCaptionBold(style.contains("BOLD"));
+      model.setCaptionItalic(style.contains("ITALIC"));
    }
 
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)

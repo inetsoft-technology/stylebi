@@ -270,6 +270,15 @@ public final class VSObjectChromeDefaults {
       return ctx != null && ctx.modern && ctx.dark ? ink(ctx) : null;
    }
 
+   /**
+    * The object text colour: the dark neutral in light mode, the strong light neutral in dark mode.
+    * Not gated on the modern mark, for renderers (such as the modern gauge faces) that are modern by
+    * choice of face and need the ink even on a legacy-marked assembly.
+    */
+   public static Color inkColor(VizContext ctx) {
+      return ink(ctx);
+   }
+
    /** The text color of the mark's theme: the text token, or the classic dark or light default. */
    private static Color ink(VizContext ctx) {
       return VSChartPaletteDefaults.token(ctx.dark, VSChartPaletteDefaults.TOKEN_TEXT,

@@ -56,8 +56,24 @@ public class GaugeVSAScriptable extends RangeOutputVSAScriptable {
 
       addProperty("labelVisible", "isLabelVisible", "setLabelVisible",
                   boolean.class, info.getClass(), info);
+      addProperty("markerVisible", "isMarkerVisible", "setMarkerVisible",
+                  boolean.class, info.getClass(), info);
+      addProperty("target", "getTargetString", "setTarget",
+                  String.class, info.getClass(), info);
+      addProperty("rangeBandVisible", "isRangeBandVisible", "setRangeBandVisible",
+                  boolean.class, info.getClass(), info);
       addProperty("valueFillColor", "getValueFillColor", "setValueFillColor",
                   Color.class, info.getClass(), info);
+      addProperty("bandColor", "getBandColor", "setBandColor",
+                  Color.class, info.getClass(), info);
+      addProperty("targetColor", "getTargetColor", "setTargetColor",
+                  Color.class, info.getClass(), info);
+      addProperty("caption", "getCaption", "setCaption",
+                  String.class, info.getClass(), info);
+      addProperty("captionColor", "getCaptionColor", "setCaptionColor",
+                  Color.class, info.getClass(), info);
+      addProperty("captionFont", "getCaptionFont", "setCaptionFont",
+                  String.class, info.getClass(), info);
    }
 
    /**

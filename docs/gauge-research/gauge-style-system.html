@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Gauge style system - value, indicator, caps, range, gradient</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--hair:#e7e7e7;--track:#ececec;--accent:#257de0;
+  --crit:#dc3c3d;--warn:#fbb315;--good:#0aac23;--ex:#0a7d1c;--face:#1757ac;--new:#b26a00}
+:root[data-theme="dark"]{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--hair:#303030;--track:#2c2c2c;--accent:#338ced;
+  --ex:#0aac23;--face:#6aabf1;--new:#f2a600}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:20px 32px 6px}h1{font-size:20px;margin:0}header p{margin:4px 0 0;color:var(--ink2);font-size:13px;max-width:100ch}
+h2{font-size:16px;margin:26px 32px 4px}.lead{margin:0 32px 10px;color:var(--ink2);font-size:13px;max-width:110ch}
+.layout{display:grid;grid-template-columns:260px 1fr;gap:16px;padding:8px 32px}
+@media(max-width:1000px){.layout{grid-template-columns:1fr}}
+.ctl{background:var(--surface);border:1px solid var(--hair);border-radius:16px;padding:14px 16px;display:grid;gap:14px;align-self:start;position:sticky;top:8px}
+.ctl h3{margin:0;font-size:13px}.ctl label{display:grid;gap:4px;font-size:12px;color:var(--ink2)}
+.ctl .row{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{font:inherit;font-size:12px;color:var(--ink);background:var(--surface);border:1px solid var(--hair);padding:4px 10px;cursor:pointer;border-radius:8px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.tag{display:inline-block;font-size:10px;font-weight:700;border:1px solid currentColor;border-radius:999px;padding:0 7px;white-space:nowrap;vertical-align:middle}
+.tag.ex{color:var(--ex)}.tag.face{color:var(--face)}.tag.new{color:var(--new)}
+.ctl .grp{display:grid;gap:6px;border-top:1px solid var(--hair);padding-top:10px}
+.ctl .grp:first-of-type{border:0;padding:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.card{background:var(--surface);border:1px solid var(--hair);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.card h3{margin:0;font-size:13px}.card .id{font-size:11px;color:var(--ink2)}
+.stage{display:flex;justify-content:center;align-items:center;min-height:190px}
+.card .refs{display:flex;gap:6px;justify-content:center;flex-wrap:nowrap}.card .ref{border-radius:8px;border:1px solid var(--hair);background-color:#fff;background-repeat:no-repeat}
+.card .cap{font-size:11px;color:var(--ink2)}
+svg{overflow:visible;max-width:100%}
+.big{font-weight:650;font-variant-numeric:tabular-nums;fill:var(--ink)}.s2{fill:var(--ink2);font-size:10px}
+table{border-collapse:collapse;margin:0 32px;width:calc(100% - 64px);background:var(--surface);border:1px solid var(--hair);font-size:12px}
+th,td{border-top:1px solid var(--hair);padding:7px 9px;text-align:left;vertical-align:top}
+thead th{background:var(--track);position:sticky;top:0}
+td:first-child{font-weight:650;white-space:nowrap}
+code{font-size:11px;background:var(--track);padding:0 4px;border-radius:4px}
+.note{margin:12px 32px 40px;font-size:12px;color:var(--ink2);max-width:120ch}
+</style>
+</head>
+<body>
+<header>
+  <h1>Gauge style system</h1>
+  <p>One question: for each style, <em>where does the value, indicator, rounded edge, range and gradient go</em>, and which of those does the user control? The preview below renders five styles from one data state, so you can see the rules working together. Reference images in <code>refs/</code> inspired each style.</p>
+</header>
+
+<h2>1. Live preview (change the data on the left; the styles on the right follow the same rules)</h2>
+<p class="lead"><span class="tag ex">EXISTING</span> = an existing gauge property or dialog setting. <span class="tag face">FACE</span> = chosen by picking a face (a style preset), no new dialog field. <span class="tag new">NEW</span> = needs new data or a new property.</p>
+<div class="layout">
+  <aside class="ctl" aria-label="Data and style controls">
+    <div class="grp"><h3>Data <span class="tag ex">EXISTING</span></h3>
+      <label>Value: <b id="vv">72</b><input type="range" id="val" min="0" max="100" value="72"></label>
+      <div class="seg row" data-k="ranges" aria-label="Ranges"><button aria-pressed="false" data-v="none">No ranges</button><button aria-pressed="true" data-v="three">3 ranges</button></div>
+      <div class="seg row" data-k="gradient" aria-label="Gradient"><button aria-pressed="true" data-v="off">Gradient off</button><button aria-pressed="false" data-v="on">Gradient on</button></div>
+      <div class="seg row" data-k="target" aria-label="Target"><button aria-pressed="false" data-v="off">No target</button><button aria-pressed="true" data-v="on">Target 75</button></div>
+    </div>
+    <div class="grp"><h3>Style <span class="tag face">FACE</span></h3>
+      <div class="seg row" data-k="cap" aria-label="Caps"><button aria-pressed="true" data-v="round">Round caps</button><button aria-pressed="false" data-v="flat">Flat caps</button></div>
+      <div class="seg row" data-k="dot" aria-label="Indicator dot"><button aria-pressed="true" data-v="on">Value dot</button><button aria-pressed="false" data-v="off">No dot</button></div>
+      <div class="seg row" data-k="dark" aria-label="Surface"><button aria-pressed="false" data-v="off">Light</button><button aria-pressed="true" data-v="on" id="darkbtn">Dark</button></div>
+    </div>
+    <div style="font-size:11px;color:var(--ink2)">Try value 0 and 100 with round caps: the arc ends line up with the track ends, never overshoot. Switch <em>No ranges</em> + <em>Gradient on</em> to see the tonal sweep; <em>3 ranges</em> + <em>Gradient on</em> for the threshold gradient.</div>
+  </aside>
+  <div class="grid" id="grid"></div>
+</div>
+
+<h2>2. The rules, per style</h2>
+<p class="lead">Data semantics are shared by every style (so a user's ranges, target and colours behave the same everywhere). Only the <em>presentation</em> differs, and that lives in the face preset.</p>
+<table id="rules"></table>
+<div class="note" id="notes"></div>
+
+<script>
+const NS='http://www.w3.org/2000/svg';
+const S={val:72,ranges:'three',gradient:'off',target:'on',cap:'round',dot:'on',dark:'off',min:0,max:100,tv:75};
+const CRIT='#dc3c3d',WARN='#fbb315',GOOD='#0aac23';
+const BANDS=[[0,40,CRIT],[40,70,WARN],[70,100,GOOD]];
+const rad=d=>(d-90)*Math.PI/180, pt=(cx,cy,r,d)=>[cx+r*Math.cos(rad(d)),cy+r*Math.sin(rad(d))];
+const mix=(a,b,t)=>{const p=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16));const A=p(a),B=p(b);return '#'+A.map((x,i)=>Math.round(x+(B[i]-x)*t).toString(16).padStart(2,'0')).join('')};
+const accent=()=>S.dark==='on'?'#338ced':'#257de0';
+const frac=v=>Math.max(0,Math.min(1,(v-S.min)/(S.max-S.min)));
+function bandColorAt(v){for(const[a,b,c]of BANDS)if(v<=b)return c;return BANDS[2][2]}
+// colour used for the value mark: valueFillColor (n/a here) > active band > accent
+const solidColor=()=>S.ranges==='three'?bandColorAt(S.val):accent();
+// threshold gradient: colour at scale position p (0..100) interpolated between band midpoints
+function thresholdAt(p){const mids=BANDS.map(([a,b,c])=>[(a+b)/2,c]);if(p<=mids[0][0])return mids[0][1];for(let i=0;i<mids.length-1;i++){const[x0,c0]=mids[i],[x1,c1]=mids[i+1];if(p<=x1)return mix(c0,c1,(p-x0)/(x1-x0))}return mids[2][1]}
+function gradColor(p,vpct){ // p: position along the value arc in scale %, vpct: current value %
+  if(S.gradient==="off")return solidColor();
+  const t=Math.min(1,p/Math.max(vpct,1));
+  if(S.ranges==="three")return mix(thresholdAt(p),bandColorAt(vpct),Math.pow(t,6)); // tip lands exactly on the active band colour
+  return mix(mix(accent(),S.dark==="on"?"#0b0b0b":"#ffffff",S.dark==="on"?0.45:0.5),accent(),t);
+}
+const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);(p||null)&&p.appendChild(e);return e};
+const arcD=(cx,cy,r,a0,a1)=>{const[x0,y0]=pt(cx,cy,r,a0),[x1,y1]=pt(cx,cy,r,a1);return`M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${Math.abs(a1-a0)>180?1:0} ${a1>a0?1:0} ${x1.toFixed(2)} ${y1.toFixed(2)}`};
+
+/* Draw a stroked arc, optionally with a per-position colour (segments), caps round|flat.
+   Round caps are inset by half the stroke so the visible end lands exactly on [a0,a1]. */
+function strokeArc(g,cx,cy,r,w,a0,a1,colorFn,round,fallback){
+  const cap=round?(w/2)/r*180/Math.PI:0, s=a0+cap, e=a1-cap;
+  if(e<=s){ if(round&&a1>a0){const[x,y]=pt(cx,cy,r,(a0+a1)/2);el('circle',{cx:x,cy:y,r:w/2,fill:colorFn(0)},g)} return}
+  if(typeof colorFn==='string'||!colorFn.grad){
+    const c=typeof colorFn==='string'?colorFn:colorFn(0);
+    el('path',{d:arcD(cx,cy,r,s,e),fill:'none',stroke:c,'stroke-width':w,'stroke-linecap':round?'round':'butt'},g);return}
+  const N=Math.max(2,Math.ceil((e-s)/3));
+  for(let i=0;i<N;i++){const t0=i/N,t1=(i+1)/N;el('path',{d:arcD(cx,cy,r,s+(e-s)*t0,s+(e-s)*t1+.4),fill:'none',stroke:colorFn((t0+t1)/2),'stroke-width':w},g)}
+  if(round){const[x0,y0]=pt(cx,cy,r,s),[x1,y1]=pt(cx,cy,r,e);el('circle',{cx:x0,cy:y0,r:w/2,fill:colorFn(0)},g);el('circle',{cx:x1,cy:y1,r:w/2,fill:colorFn(1)},g)}
+}
+function valueColorFn(vpct){ // position t in 0..1 along the VALUE arc
+  const f=t=>gradColor(t*vpct,vpct); f.grad=S.gradient==='on'; return f}
+function dot(g,cx,cy,r,ang,w){const[x,y]=pt(cx,cy,r,ang);el('circle',{cx:x,cy:y,r:w*.6,fill:'var(--surface)',stroke:'var(--ink)','stroke-width':2.4},g)}
+function tick(g,cx,cy,r,w,ang){const[x1,y1]=pt(cx,cy,r-w/2-5,ang),[x2,y2]=pt(cx,cy,r+w/2+5,ang);el('line',{x1,y1,x2,y2,stroke:'var(--ink)','stroke-width':2.4,'stroke-linecap':'round'},g)}
+function text(g,x,y,s,cls,size,anchor){const t=el('text',{x,y,class:cls,'font-size':size,'text-anchor':anchor||'middle'},g);t.textContent=s;return t}
+
+/* Arc/ring renderer: a0,a1 are the nominal ends (deg, 0=12 o'clock clockwise) */
+function arcGauge(svg,o){
+  const {cx,cy,R,w,a0,a1,showEnds,ring}=o, round=S.cap==='round', vp=frac(S.val)*100;
+  const cap=round?(w/2)/R*180/Math.PI:0;
+  // threshold band (outer, butt ends) = ranges
+  if(S.ranges==='three'&&!ring||S.ranges==='three'&&ring){
+    BANDS.forEach(([b0,b1,c])=>{const A=a0+(a1-a0)*b0/100+.6,B=a0+(a1-a0)*b1/100-.6;el('path',{d:arcD(cx,cy,R+w/2+7,A,B),fill:'none',stroke:c,'stroke-width':4,opacity:.9},svg)})}
+  strokeArc(svg,cx,cy,R,w,a0,a1,'var(--track)',round);
+  const valEnd=a0+(a1-a0)*frac(S.val);
+  if(frac(S.val)>0||round){ // value 0 still shows the start dot with round caps
+    const f=valueColorFn(vp); strokeArc(svg,cx,cy,R,w,a0,Math.max(valEnd,a0+0.01),f,round)}
+  if(S.target==='on'){tick(svg,cx,cy,R,w,a0+(a1-a0)*frac(S.tv)-(0))}
+  if(S.dot==='on'&&!ring&&!o.noDot){const ang=Math.min(a1-cap,Math.max(a0+cap,valEnd));dot(svg,cx,cy,R,ang,w)}
+  if(showEnds){const[x0,y0]=pt(cx,cy,R,a0),[x1,y1]=pt(cx,cy,R,a1);text(svg,x0-(a0<-100?0:0),y0+w/2+16,'0','s2',10);text(svg,x1,y1+w/2+16,'100','s2',10)}
+}
+
+const STYLES=[
+ {id:'ring',name:'Ring (progress)',face:'face id 11026 (proposed)',ref:[['modern-minimal-radial-progress-2.jpg',1024,1024,[170,150,690,700]]],cap:'Reference: minimal radial progress. Start at 12 o\'clock, clockwise, 330\u00b0 so the gap shows where "0" meets "max".',
+  draw(svg){arcGauge(svg,{cx:100,cy:100,R:72,w:14,a0:0,a1:330,ring:true});
+   text(svg,100,104,S.val+'','big',40);text(svg,100,126,'Storage used','s2',11)},vb:'0 0 200 200',wd:200},
+ {id:'a240',name:'Arc 240\u00b0',face:'face id 11006',ref:[['modern-dashboard-card-5.jpg',1280,720,[100,130,1080,440]]],cap:'Reference: dashboard cards. Grafana 13 and Mantine default to this span.',
+  draw(svg){arcGauge(svg,{cx:100,cy:100,R:72,w:14,a0:-120,a1:120,showEnds:true});
+   text(svg,100,108,S.val+'','big',40);text(svg,100,128,'Quota attainment','s2',11)},vb:'0 0 200 185',wd:210},
+ {id:'a180',name:'Semicircle 180\u00b0 (round)',face:'face id 11016',ref:[['modern-clean-dashboard-kpi-1.jpg',1024,1024,[150,180,720,720]]],cap:'Reference: KPI card with a round-capped half arc. Study-backed default.',
+  draw(svg){arcGauge(svg,{cx:100,cy:100,R:72,w:14,a0:-90,a1:90,showEnds:true});
+   text(svg,100,88,S.val+'','big',38);text(svg,100,106,'Warehouse capacity','s2',11)},vb:'0 0 200 125',wd:230},
+ {id:'a180f',name:'Semicircle 180\u00b0 (instrument, flat)',face:'face id 11036 (flat caps + axis)',ref:[['modern-plotly-style-angular-gauge-4.jpg',1024,1024,[40,120,940,740]],['clean-modern-dashboard-gauge-3.jpg',1024,1024,[60,180,900,680]]],cap:'References: Plotly-style gauge and the thin-tick semicircle. Flat ends, wide track, axis ticks, target as a bar across the track.',
+  draw(svg){const save=S.cap;S.cap='flat';arcGauge(svg,{cx:100,cy:100,R:72,w:26,a0:-90,a1:90,showEnds:false,noDot:true});
+   for(let i=0;i<=4;i++){const a=-90+i*45,[x1,y1]=pt(100,100,92,a),[x2,y2]=pt(100,100,99,a);el('line',{x1,y1,x2,y2,stroke:'var(--ink2)','stroke-width':1.2},svg)}
+   text(svg,100,92,S.val+'','big',40);text(svg,100,108,'Natural gas (Bcf)','s2',10);text(svg,22,122,'0','s2',10);text(svg,178,122,'100','s2',10);S.cap=save},vb:'0 0 200 130',wd:240},
+ {id:'bar',name:'Progress bar',face:'face id 11046 (proposed, replaces removed thermometer / sliding scale)',ref:[['Designer.png',1536,1024,[1200,420,310,230]],['Designer.png',1536,1024,[240,500,250,100]]],cap:'Reference: "Key initiatives" progress bars. Horizontal, rounded, value at the right.',
+  draw(svg){const x=8,w=204,y=36,h=14,round=S.cap==='round',vp=frac(S.val)*100;
+   text(svg,x,22,'Project completion','s2',11,'start');text(svg,x+w,22,S.val+'%','big',16,'end');
+   el('rect',{x,y,width:w,height:h,rx:round?h/2:2,fill:'var(--track)'},svg);
+   const vw=Math.max(round?h:0,w*frac(S.val));
+   const gid='pg'+Math.random().toString(36).slice(2,6),defs=el('defs',{},svg),lg=el('linearGradient',{id:gid,x1:0,x2:1},defs);
+   const stops=S.gradient==='off'?[solidColor(),solidColor()]:(S.ranges==='three'?[thresholdAt(0),thresholdAt(vp/2),bandColorAt(vp)]:[mix(accent(),'#ffffff',.5),accent()]);
+   stops.forEach((c,i)=>el('stop',{offset:i/(stops.length-1),'stop-color':c},lg));
+   if(S.val>S.min||round)el('rect',{x,y,width:vw,height:h,rx:round?h/2:2,fill:`url(#${gid})`},svg);
+   if(S.ranges==='three')BANDS.forEach(([a,b,c])=>el('rect',{x:x+w*a/100+1,y:y+h+6,width:w*(b-a)/100-2,height:3,fill:c},svg));
+   if(S.target==='on'){const tx=x+w*frac(S.tv);el('line',{x1:tx,x2:tx,y1:y-5,y2:y+h+5,stroke:'var(--ink)','stroke-width':2.4,'stroke-linecap':'round'},svg)}
+   text(svg,x,86,'0','s2',10,'start');text(svg,x+w,86,'100','s2',10,'end')},vb:'0 0 220 100',wd:240},
+ {id:'bullet',name:'Bullet (modern)',face:'face id 11056 (proposed; today: face 90826)',ref:[['Designer.png',1536,1024,[250,380,230,110]],['Designer.png',1536,1024,[765,460,420,170]]],cap:'Reference: bullet chart. Ranges are the background bands (the native meaning of a bullet). Today only the first 3 ranges are used.',
+  draw(svg){const x=8,w=204,y=34,h=26,round=S.cap==='round';
+   text(svg,x,22,'Revenue','s2',11,'start');text(svg,x+w,22,'$'+(S.val*1.24/100*1+0).toFixed(2)+'M','big',14,'end');
+   if(S.ranges==='three'){BANDS.forEach(([a,b,c],i)=>el('rect',{x:x+w*a/100,y,width:w*(b-a)/100,height:h,fill:c,opacity:.18+(i*0)},svg));
+    // soften band edges with a thin separator
+   } else el('rect',{x,y,width:w,height:h,fill:'var(--track)',rx:round?4:0},svg);
+   const vw=Math.max(2,w*frac(S.val));
+   el('rect',{x,y:y+h/2-5,width:vw,height:10,rx:round?5:0,fill:accent()},svg);
+   if(S.target==='on'){const tx=x+w*frac(S.tv);el('line',{x1:tx,x2:tx,y1:y+3,y2:y+h-3,stroke:'var(--ink)','stroke-width':2.6,'stroke-linecap':'round'},svg)}
+   for(let i=0;i<=4;i++){const tx=x+w*i/4;el('line',{x1:tx,x2:tx,y1:y+h+3,y2:y+h+7,stroke:'var(--ink2)','stroke-width':1},svg);text(svg,tx,y+h+19,String(i*25),'s2',10)}
+   },vb:'0 0 220 110',wd:240}
+];
+
+function render(){
+  document.documentElement.dataset.theme=S.dark==='on'?'dark':'light';
+  document.getElementById('vv').textContent=S.val;
+  const grid=document.getElementById('grid');grid.innerHTML='';
+  STYLES.forEach(st=>{
+    const c=document.createElement('section');c.className='card';
+    c.innerHTML=`<h3>${st.name}</h3><div class="id">${st.face}</div><div class="stage"></div><div class="refs">${st.ref.map(([f,nw,nh,[x,y,w,h]])=>`<div class="ref" role="img" aria-label="reference ${f}" style="width:calc(100px*${w/h});max-width:${st.ref.length>1?"calc(50% - 3px)":"100%"};aspect-ratio:${w}/${h};background-image:url(refs/${f});background-size:${nw/w*100}% ${nh/h*100}%;background-position:${x/(nw-w)*100}% ${y/(nh-h)*100}%"></div>`).join("")}</div><div class="cap">${st.cap}</div>`;
+    const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox',st.vb);svg.setAttribute('width',st.wd);svg.setAttribute('role','img');svg.setAttribute('aria-label',st.name+' '+S.val);
+    st.draw(svg);c.querySelector('.stage').appendChild(svg);grid.appendChild(c)});
+}
+document.getElementById('val').oninput=e=>{S.val=+e.target.value;render()};
+document.querySelectorAll('.seg').forEach(g=>g.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  g.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed','false'));b.setAttribute('aria-pressed','true');S[g.dataset.k]=b.dataset.v;render()}));
+S.dark='off';document.getElementById('darkbtn').setAttribute('aria-pressed','false');
+document.querySelector('[data-k="dark"] button[data-v="off"]').setAttribute('aria-pressed','true');
+
+/* rules table */
+const T=(c,t)=>`<span class="tag ${c}">${{ex:'EXISTING',face:'FACE',new:'NEW'}[c]}</span> ${t}`;
+document.getElementById('rules').innerHTML=`<thead><tr><th>Concern</th><th>Ring</th><th>Arc 240&deg;</th><th>Semicircle 180&deg;</th><th>Progress bar</th><th>Bullet</th></tr></thead><tbody>
+<tr><td>Value</td><td colspan="5">Filled mark from the min end up to the value. ${T('ex','<code>value</code>, number range <code>min/max</code>')}. Value is clamped to [min,max]; script- or data-driven values outside the range never overshoot the track.</td></tr>
+<tr><td>Value colour</td><td colspan="5">One precedence rule for every style: <code>valueFillColor</code> if set &gt; colour of the range band containing the value &gt; accent (CSS <code>GAUGE_VALUE_FILL</code>, else blue). ${T('ex','all three inputs exist today')}</td></tr>
+<tr><td>Indicator</td><td>Round cap only (a dot on a ring is redundant). ${T('face','built into the face')}</td><td>Cap + value dot (study: fill + pointer gave the lowest error). ${T('face','dot is part of the face')}</td><td>Same as 240&deg;; flat variant uses no dot, the target bar and axis carry the reading. ${T('face','')}</td><td>The rounded bar end is the indicator.</td><td>The bar against the target tick.</td></tr>
+<tr><td>Rounded edges</td><td>Round on track and value (default). ${T('face','cap style is a face preset')}</td><td>Round</td><td>Round (11016) or flat (11036). The round arc is inset by half the stroke so it ends exactly at the track end, never past it. Reuses the existing <code>getAngleAdjustment()</code> idea.</td><td>Fully rounded (radius = h/2) or square.</td><td>Rounded value bar; bands stay square.</td></tr>
+<tr><td>Range / thresholds</td><td colspan="3">Thin outer band with <b>flat</b> ends, same slots as today (<code>rangeValues</code>, <code>rangeColors</code>, up to 5 + blend). ${T('ex','')} The band is a legend for the value colour, not the value itself.</td><td>Thin strip under the track.</td><td>The bands <em>are</em> the background (a bullet's native meaning). Today only the first 3 ranges are honoured by <code>BulletGraphGauge</code>, so a modern bullet needs a new class. ${T('ex','')}</td></tr>
+<tr><td>Gradient<br>(existing checkbox)</td><td colspan="4"><b>Ranges defined:</b> the value mark shows a threshold gradient from the start colour to the active band colour. <b>No ranges:</b> a tonal sweep of the accent (light to full) like the minimal-radial and Plotly-style references. <b>Off:</b> solid colour. Same checkbox, same property <code>rangeGradient</code>. ${T('ex','')}</td><td>Smooths the band edges; the value bar stays solid.</td></tr>
+<tr><td>Target</td><td colspan="5">Radial tick (arcs) or vertical tick (bars) at <code>targetValue</code>; drawn only when set and inside [min,max]. ${T('ex','data exists; only the Bullet face draws it today')}</td></tr>
+<tr><td>Scale labels</td><td>None (value in centre)</td><td>0 and max at the arc ends</td><td>0 and max at the ends (flat variant adds axis ticks)</td><td>0 and max under the bar</td><td>Axis ticks and labels</td></tr>
+<tr><td>Centre / side text</td><td colspan="5">Big formatted value. ${T('ex','label font, <code>showValue</code>')} A caption and a secondary line such as "43 of 50 GB" or "+35 vs avg" (see the references) need new properties. ${T('new','caption + delta text')} Until then, put a Text object under the gauge.</td></tr>
+<tr><td>Dark mode</td><td colspan="5">Track and ink derive from the format foreground colour (light foreground gives a light track at low alpha); status colours are the fixed good/warn/crit set. ${T('ex','format foreground')}</td></tr>
+</tbody>`;
+document.getElementById('notes').innerHTML='<b>Managing the style choice:</b> the face picker is the style selector, so each style above is one face id (a preset of geometry, caps, indicator, label layout). The dialog keeps its current data fields. No face needs a new persisted attribute. The one dialog-visible interaction is the existing Gradient checkbox, whose meaning on modern faces is defined in the table. In Java2D there is no conic gradient, so the value arc is drawn as short segments (or a chord <code>LinearGradientPaint</code> like <code>fillRange</code> does today); this works in both the image and SVG renderers.';
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Modern alternatives to the legacy gauges - candidate new gauge types</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--hair:#e7e7e7;--track:#e6e8eb;--accent:#0490ff;--bar:#1f4e79;
+  --crit:#ef4444;--warn:#f59e0b;--good:#22c55e;--tint:#dcecfc}
+:root[data-theme="dark"]{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--hair:#303030;--track:#34383d;--accent:#4fa5ff;--bar:#8cc4ff;--tint:#1d2c3d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:20px 32px 6px}h1{font-size:20px;margin:0}header p{margin:4px 0 0;color:var(--ink2);font-size:13px;max-width:110ch}
+h2{font-size:16px;margin:26px 32px 6px}
+.bar{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin:10px 32px;padding:10px 14px;background:var(--surface);border:1px solid var(--hair);border-radius:14px;font-size:12px;color:var(--ink2)}
+.bar button{font:inherit;font-size:12px;color:var(--ink);background:var(--surface);border:1px solid var(--hair);padding:4px 10px;border-radius:8px;cursor:pointer}
+.bar button[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;margin:0 32px}
+.card{background:var(--surface);border:1px solid var(--hair);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.card h3{margin:0;font-size:14px}.card .sub{font-size:11px;color:var(--ink2)}
+.stage{display:flex;justify-content:center;align-items:center;min-height:200px}
+.stage svg{overflow:visible}
+.cap{font-size:12px;color:var(--ink2)}
+.pill{display:inline-block;font-size:10px;font-weight:700;border:1px solid currentColor;border-radius:999px;padding:0 7px;margin-right:4px}
+.p-new{color:#b26a00}.p-low{color:#0a7d1c}.p-mid{color:#1757ac}
+.refs{margin:0 32px;display:flex;gap:14px;flex-wrap:wrap}
+.refs figure{margin:0;background:#fff;border:1px solid var(--hair);border-radius:14px;padding:8px}
+.refs img{max-width:520px;display:block}
+.refs figcaption{font-size:11px;color:#666;margin-top:4px}
+table{border-collapse:collapse;margin:0 32px;width:calc(100% - 64px);background:var(--surface);border:1px solid var(--hair);font-size:12px}
+th,td{border-top:1px solid var(--hair);padding:7px 9px;text-align:left;vertical-align:top}
+thead th{background:var(--track)}
+td:first-child{font-weight:650;white-space:nowrap}
+.note{margin:12px 32px 40px;font-size:12px;color:var(--ink2);max-width:120ch}
+text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--ink)}
+.s2{fill:var(--ink2);font-size:10px}.big{font-weight:650;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<header>
+  <h1>Modern alternatives to the legacy gauges - separate gauge types</h1>
+  <p>Candidates to ship <b>alongside</b> the five modern faces already built (semicircle, 240&deg; arc, ring, progress bar, bullet). Each takes the same data and settings as today's gauge: value, min/max, ranges and range colours, Show Value, Show Marker, Value Fill, gradient. These are drawn mockups, not renders from the product. Use the controls to change the value, range colouring and theme.</p>
+</header>
+
+<div class="bar">
+  <label>Value <input id="val" type="range" min="0" max="100" value="62"> <b id="valOut">62</b></label>
+  <span>Ranges:
+    <button data-r="none" aria-pressed="true">none (accent)</button>
+    <button data-r="traffic" aria-pressed="false">red / amber / green</button></span>
+  <span>Theme:
+    <button data-t="light" aria-pressed="true">light</button>
+    <button data-t="dark" aria-pressed="false">dark</button></span>
+</div>
+
+<h2>What the legacy gauges look like today</h2>
+<div class="refs">
+  <figure><img src="refs/visible-faces-contact-sheet.png" alt="visible legacy faces"><figcaption>The 14 flat faces visible in today's picker (the skeuomorphic Vista, alloy and glass faces only remain for old dashboards).</figcaption></figure>
+</div>
+
+<h2>Candidate new gauge types</h2>
+<div class="grid" id="grid"></div>
+
+<h2>Comparison</h2>
+<table>
+<thead><tr><th>Candidate</th><th>Replaces</th><th>Reuses today</th><th>New work</th><th>Effort</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>A. Needle arc</td><td>Half-dial and speedometer faces</td><td>Arc geometry, ranges, ladder, colours</td><td>Pointer + hub, optional ticks</td><td><span class="pill p-low">low</span></td><td>The classic speedometer read in a flat style. Pointer replaces the value arc, or sits on it.</td></tr>
+<tr><td>B. Needle 240&deg;</td><td>240/270&deg; dial faces</td><td>As A</td><td>As A</td><td><span class="pill p-low">low</span></td><td>Same code as A with a wider sweep.</td></tr>
+<tr><td>C. Segmented arc</td><td>Dot-matrix and "LED" faces</td><td>Arc geometry, ranges</td><td>Segment count / gap settings</td><td><span class="pill p-low">low</span></td><td>Reads as discrete steps. Each segment can take its range colour exactly, which suits traffic-light use.</td></tr>
+<tr><td>D. Vertical bar</td><td>Sliding scale, vertical scale faces</td><td>Progress bar drawing rotated 90&deg;</td><td>Vertical layout, label placement</td><td><span class="pill p-low">low</span></td><td>Needs a tall default size (about 60 x 200).</td></tr>
+<tr><td>E. Thermometer</td><td>Thermometer object faces</td><td>As D</td><td>Bulb shape</td><td><span class="pill p-mid">medium</span></td><td>Flat pill and bulb, no glass. Keep it only if people still want the metaphor.</td></tr>
+<tr><td>F. Tank</td><td>Cylinder faces</td><td>As D</td><td>Level line and optional top ellipse</td><td><span class="pill p-mid">medium</span></td><td>Flat fill level in a rounded container, no 3D.</td></tr>
+<tr><td>G. Stat tile with bar</td><td>Plain number faces</td><td>Value text, bar</td><td>Layout with label, delta and bar</td><td><span class="pill p-mid">medium</span></td><td>Number first, thin progress line underneath. Closest to what current practitioner guidance recommends for KPI panels.</td></tr>
+</tbody>
+</table>
+<p class="note">Everything here is a separate face id in the 11000 range, so existing dashboards and the five modern faces are untouched. The face list would grow to about twelve, with the modern ones at the top of the picker. Candidates E and F are the least certain: they keep the object metaphor that the research says users no longer need, so I would build A, B, C and D first and decide on the rest after seeing them in the product.</p>
+
+<script>
+const S = {v:62, r:'none'};
+const $ = s => document.querySelector(s);
+const clamp = (x,a,b) => Math.max(a,Math.min(b,x));
+const bands = [[0,40,'var(--crit)'],[40,70,'var(--warn)'],[70,100,'var(--good)']];
+function colorFor(v){
+  if(S.r==='none') return 'var(--accent)';
+  for(const b of bands) if(v<=b[1]) return b[2];
+  return bands[2][2];
+}
+const pol = (cx,cy,r,deg) => { const a=(deg-90)*Math.PI/180; return [cx+r*Math.cos(a), cy+r*Math.sin(a)]; };
+function arc(cx,cy,r,a0,a1){
+  const [x0,y0]=pol(cx,cy,r,a0),[x1,y1]=pol(cx,cy,r,a1);
+  return `M${x0.toFixed(2)},${y0.toFixed(2)} A${r},${r} 0 ${(a1-a0)>180?1:0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
+}
+function rangeArc(cx,cy,r,a0,a1){
+  if(S.r==='none') return '';
+  return bands.map(b=>{
+    const s=a0+(a1-a0)*b[0]/100,e=a0+(a1-a0)*b[1]/100;
+    return `<path d="${arc(cx,cy,r,s,e)}" fill="none" stroke="${b[2]}" stroke-width="4" opacity=".85"/>`;
+  }).join('');
+}
+function needle(cx,cy,len,deg,color){
+  const [x,y]=pol(cx,cy,len,deg);
+  return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="${cx}" cy="${cy}" r="7" fill="var(--ink)"/><circle cx="${cx}" cy="${cy}" r="3" fill="var(--surface)"/>`;
+}
+const cards = [
+{id:'A',t:'Needle arc (180°)',sub:'replaces half-dial / speedometer faces',cap:'Thin track, slim pointer and hub. The value arc can be turned off for a pure pointer.',
+ draw(v){
+  const cx=100,cy=100,r=78,a0=-90,a1=90,av=a0+(a1-a0)*v/100,c=colorFor(v);
+  let ticks='';for(let i=0;i<=10;i++){const a=a0+(a1-a0)*i/10;const[p,q]=[pol(cx,cy,r-14,a),pol(cx,cy,r-8,a)];
+    ticks+=`<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="var(--ink2)" stroke-width="${i%5?1:1.6}" opacity=".6"/>`;}
+  return `<svg width="200" height="130" viewBox="0 0 200 130">
+   <path d="${arc(cx,cy,r,a0,a1)}" fill="none" stroke="var(--track)" stroke-width="12" stroke-linecap="round"/>
+   <path d="${arc(cx,cy,r,a0,av)}" fill="none" stroke="${c}" stroke-width="12" stroke-linecap="round"/>
+   ${ticks}${rangeArc(cx,cy,r+13,a0,a1)}${needle(cx,cy,r-20,av,c)}
+   <text x="100" y="128" text-anchor="middle" class="big" font-size="20">${v}</text></svg>`; }},
+{id:'B',t:'Needle 240°',sub:'replaces 240/270° dial faces',cap:'Wider sweep, number in the open bottom gap.',
+ draw(v){
+  const cx=100,cy=100,r=76,a0=-120,a1=120,av=a0+(a1-a0)*v/100,c=colorFor(v);
+  return `<svg width="200" height="190" viewBox="0 0 200 190">
+   <path d="${arc(cx,cy,r,a0,a1)}" fill="none" stroke="var(--track)" stroke-width="12" stroke-linecap="round"/>
+   <path d="${arc(cx,cy,r,a0,av)}" fill="none" stroke="${c}" stroke-width="12" stroke-linecap="round"/>
+   ${rangeArc(cx,cy,r+13,a0,a1)}${needle(cx,cy,r-18,av,c)}
+   <text x="100" y="168" text-anchor="middle" class="big" font-size="22">${v}</text>
+   <text x="38" y="170" class="s2">0</text><text x="150" y="170" class="s2">100</text></svg>`; }},
+{id:'C',t:'Segmented arc',sub:'replaces dot-matrix / LED-style faces',cap:'Lit segments; each takes its range colour exactly.',
+ draw(v){
+  const cx=100,cy=100,r=76,a0=-90,a1=90,n=20,gap=2.2,lit=Math.round(n*v/100);
+  let seg='';for(let i=0;i<n;i++){const s=a0+(a1-a0)*i/n+gap/2,e=a0+(a1-a0)*(i+1)/n-gap/2;
+    const mid=(i+.5)/n*100;const col=i<lit?(S.r==='none'?'var(--accent)':colorFor(mid)):'var(--track)';
+    seg+=`<path d="${arc(cx,cy,r,s,e)}" fill="none" stroke="${col}" stroke-width="13"/>`;}
+  return `<svg width="200" height="130" viewBox="0 0 200 130">${seg}
+   <text x="100" y="98" text-anchor="middle" class="big" font-size="30">${v}</text>
+   <text x="24" y="118" class="s2">0</text><text x="162" y="118" class="s2">100</text></svg>`; }},
+{id:'D',t:'Vertical bar',sub:'replaces sliding scale and vertical scale faces',cap:'Rounded pill with end marker and a ticked scale on the side.',
+ draw(v){
+  const x=40,w=26,top=10,h=170,c=colorFor(v),fy=top+h*(1-v/100);
+  let ticks='';for(let i=0;i<=4;i++){const y=top+h*i/4;ticks+=`<line x1="${x+w+6}" y1="${y}" x2="${x+w+11}" y2="${y}" stroke="var(--ink2)" opacity=".6"/><text x="${x+w+15}" y="${y+3}" class="s2">${100-25*i}</text>`;}
+  let rg='';if(S.r!=='none')bands.forEach(b=>{const y0=top+h*(1-b[1]/100),y1=top+h*(1-b[0]/100);rg+=`<rect x="${x-9}" y="${y0}" width="4" height="${y1-y0}" fill="${b[2]}" opacity=".85"/>`;});
+  return `<svg width="150" height="196" viewBox="0 0 150 196">
+   <rect x="${x}" y="${top}" width="${w}" height="${h}" rx="13" fill="var(--track)"/>
+   <rect x="${x}" y="${fy}" width="${w}" height="${top+h-fy}" rx="13" fill="${c}"/>
+   <circle cx="${x+w/2}" cy="${clamp(fy+6,top+7,top+h-7)}" r="4" fill="var(--surface)"/>
+   ${rg}${ticks}<text x="${x+w/2}" y="${top+h+16}" text-anchor="middle" class="big" font-size="14">${v}</text></svg>`; }},
+{id:'E',t:'Thermometer',sub:'replaces the thermometer faces',cap:'Flat pill with a bulb. Keeps the metaphor, drops the glass.',
+ draw(v){
+  const x=60,w=22,top=10,h=150,c=colorFor(v),fy=top+h*(1-v/100),cy=top+h+16;
+  return `<svg width="150" height="196" viewBox="0 0 150 196">
+   <rect x="${x}" y="${top}" width="${w}" height="${h+8}" rx="11" fill="var(--track)"/>
+   <circle cx="${x+w/2}" cy="${cy}" r="19" fill="var(--track)"/>
+   <rect x="${x+5}" y="${fy}" width="${w-10}" height="${top+h+8-fy}" rx="6" fill="${c}"/>
+   <circle cx="${x+w/2}" cy="${cy}" r="14" fill="${c}"/>
+   <text x="${x+w+26}" y="${fy+4}" class="big" font-size="14">${v}</text>
+   <line x1="${x+w+6}" y1="${fy}" x2="${x+w+20}" y2="${fy}" stroke="var(--ink2)" opacity=".6"/></svg>`; }},
+{id:'F',t:'Tank',sub:'replaces the cylinder faces',cap:'Flat fill level in a rounded container, no 3D.',
+ draw(v){
+  const x=40,w=70,top=14,h=156,c=colorFor(v),fy=top+h*(1-v/100);
+  return `<svg width="150" height="196" viewBox="0 0 150 196"><defs><clipPath id="tk"><rect x="${x}" y="${top}" width="${w}" height="${h}" rx="14"/></clipPath></defs>
+   <rect x="${x}" y="${top}" width="${w}" height="${h}" rx="14" fill="var(--track)"/>
+   <g clip-path="url(#tk)"><rect x="${x}" y="${fy}" width="${w}" height="${top+h-fy}" fill="${c}" opacity=".9"/>
+   <line x1="${x}" y1="${fy}" x2="${x+w}" y2="${fy}" stroke="var(--surface)" stroke-width="2" opacity=".7"/></g>
+   <text x="${x+w/2}" y="${top+h/2+6}" text-anchor="middle" class="big" font-size="24" style="fill:${v>55?'#fff':'var(--ink)'}">${v}%</text></svg>`; }},
+{id:'G',t:'Stat tile with bar',sub:'replaces plain-number faces',cap:'Number first, a thin progress line, label and target beneath.',
+ draw(v){
+  const c=colorFor(v);
+  return `<svg width="220" height="130" viewBox="0 0 220 130">
+   <text x="4" y="16" class="s2">Revenue vs plan</text>
+   <text x="4" y="62" class="big" font-size="40">${v}<tspan font-size="18" fill="var(--ink2)" style="fill:var(--ink2)">%</tspan></text>
+   <text x="216" y="62" text-anchor="end" font-size="12" style="fill:${v>=50?'var(--good)':'var(--crit)'}">${v>=50?'▲':'▼'} ${Math.abs(v-50)} pts</text>
+   <rect x="4" y="82" width="212" height="8" rx="4" fill="var(--track)"/>
+   <rect x="4" y="82" width="${212*v/100}" height="8" rx="4" fill="${c}"/>
+   <line x1="${4+212*.8}" y1="76" x2="${4+212*.8}" y2="96" stroke="var(--ink)" stroke-width="2" stroke-linecap="round"/>
+   <text x="4" y="112" class="s2">0</text><text x="${4+212*.8}" y="112" text-anchor="middle" class="s2">target 80</text><text x="216" y="112" text-anchor="end" class="s2">100</text></svg>`; }}
+];
+function render(){
+  $('#grid').innerHTML = cards.map(c=>`<div class="card"><h3>${c.id}. ${c.t}</h3><div class="sub">${c.sub}</div>
+    <div class="stage">${c.draw(S.v)}</div><div class="cap">${c.cap}</div></div>`).join('');
+}
+$('#val').oninput = e => { S.v=+e.target.value; $('#valOut').textContent=S.v; render(); };
+document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{S.r=b.dataset.r;
+  document.querySelectorAll('[data-r]').forEach(x=>x.setAttribute('aria-pressed',x===b));render();});
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{document.documentElement.dataset.theme=b.dataset.t;
+  document.querySelectorAll('[data-t]').forEach(x=>x.setAttribute('aria-pressed',x===b));render();});
+render();
+</script>
+</body>
+</html>

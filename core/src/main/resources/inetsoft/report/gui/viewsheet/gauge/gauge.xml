@@ -2426,4 +2426,90 @@
    </face>
    <face classname="inetsoft.report.gui.viewsheet.gauge.BulletGraphGauge" id="90826">
    </face>
+   <!-- modern faces: drawn in code, see ModernVSGauge; the panel is a blank canvas of the design size -->
+   <face classname="inetsoft.report.gui.viewsheet.gauge.ModernArcVSGauge"
+      id="11006" center.x="100" center.y="102" width="200" height="126" angle="180">
+      <image>
+         <panel>svg/modern/arc180_panel.svg</panel>
+      </image>
+      <value color="255,43,43,43">
+         <font><![CDATA[Default-BOLD-12]]></font>
+      </value>
+      <modern start="-90" end="90" cx="100" cy="102" radius="80" trackWidth="14"/>
+   </face>
+
+   <face classname="inetsoft.report.gui.viewsheet.gauge.ModernArcVSGauge"
+      id="11016" center.x="100" center.y="100" width="200" height="170" angle="240">
+      <image>
+         <panel>svg/modern/arc240_panel.svg</panel>
+      </image>
+      <value color="255,43,43,43">
+         <font><![CDATA[Default-BOLD-12]]></font>
+      </value>
+      <modern start="-120" end="120" cx="100" cy="100" radius="80" trackWidth="14"/>
+   </face>
+
+   <face classname="inetsoft.report.gui.viewsheet.gauge.ModernArcVSGauge"
+      id="11026" center.x="100" center.y="100" width="200" height="200" angle="330">
+      <image>
+         <panel>svg/modern/ring_panel.svg</panel>
+      </image>
+      <value color="255,43,43,43">
+         <font><![CDATA[Default-BOLD-12]]></font>
+      </value>
+      <modern start="0" end="330" cx="100" cy="100" radius="78" trackWidth="14" ring="true"/>
+   </face>
+
+   <face classname="inetsoft.report.gui.viewsheet.gauge.ModernProgressBarVSGauge"
+      id="11046" center.x="110" center.y="25" width="220" height="50" angle="0">
+      <image>
+         <panel>svg/modern/bar_panel.svg</panel>
+      </image>
+      <value color="255,43,43,43">
+         <font><![CDATA[Default-BOLD-12]]></font>
+      </value>
+   </face>
+
+   <face classname="inetsoft.report.gui.viewsheet.gauge.ModernBulletVSGauge"
+      id="11056" center.x="110" center.y="28" width="220" height="56" angle="0">
+      <image>
+         <panel>svg/modern/bullet_panel.svg</panel>
+      </image>
+      <value color="255,43,43,43">
+         <font><![CDATA[Default-BOLD-12]]></font>
+      </value>
+   </face>
+
+   <face classname="inetsoft.report.gui.viewsheet.gauge.ModernNeedleVSGauge"
+      id="11066" center.x="100" center.y="94" width="200" height="138" angle="180">
+      <image>
+         <panel>svg/modern/needle180_panel.svg</panel>
+      </image>
+      <value color="255,43,43,43">
+         <font><![CDATA[Default-BOLD-12]]></font>
+      </value>
+      <modern start="-90" end="90" cx="100" cy="94" radius="76" trackWidth="10"/>
+   </face>
+
+   <face classname="inetsoft.report.gui.viewsheet.gauge.ModernNeedleVSGauge"
+      id="11076" center.x="100" center.y="100" width="200" height="182" angle="240">
+      <image>
+         <panel>svg/modern/needle240_panel.svg</panel>
+      </image>
+      <value color="255,43,43,43">
+         <font><![CDATA[Default-BOLD-12]]></font>
+      </value>
+      <modern start="-120" end="120" cx="100" cy="100" radius="76" trackWidth="10"/>
+   </face>
+
+   <face classname="inetsoft.report.gui.viewsheet.gauge.ModernSegmentedVSGauge"
+      id="11086" center.x="100" center.y="102" width="200" height="126" angle="180">
+      <image>
+         <panel>svg/modern/arc180_panel.svg</panel>
+      </image>
+      <value color="255,43,43,43">
+         <font><![CDATA[Default-BOLD-12]]></font>
+      </value>
+      <modern start="-90" end="90" cx="100" cy="102" radius="76" trackWidth="13" segments="20"/>
+   </face>
 </VSGauge>

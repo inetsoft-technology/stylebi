@@ -24,6 +24,7 @@ import inetsoft.uql.viewsheet.GaugeVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.GaugeVSAssemblyInfo;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
+import inetsoft.web.composer.model.vs.GaugeAdvancedPaneModel;
 import inetsoft.web.composer.model.vs.GaugePropertyDialogModel;
 import inetsoft.web.composer.model.vs.VSAssemblyScriptPaneModel;
 import inetsoft.web.composer.vs.objects.controller.VSObjectPropertyService;
@@ -44,6 +45,9 @@ import java.awt.*;
 import java.security.Principal;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -123,4 +127,74 @@ class GaugePropertyDialogServiceTest {
    private Viewsheet viewsheet;
    private GaugeVSAssembly gauge;
    private GaugePropertyDialogService service;
+
+   @Test
+   void captionFontRoundTripsThroughTheDialogFields() {
+      GaugeAdvancedPaneModel model = new GaugeAdvancedPaneModel();
+      // nothing set: no override
+      assertNull(GaugePropertyDialogService.writeCaptionFont(model));
+
+      model.setCaptionFontFamily("Arial");
+      model.setCaptionFontSize(14);
+      model.setCaptionBold(true);
+      model.setCaptionItalic(true);
+      assertEquals("Arial-BOLDITALIC-14", GaugePropertyDialogService.writeCaptionFont(model));
+
+      GaugeAdvancedPaneModel read = new GaugeAdvancedPaneModel();
+      GaugePropertyDialogService.readCaptionFont("Arial Narrow-BOLD-9", read);
+      assertEquals("Arial Narrow", read.getCaptionFontFamily());
+      assertEquals(9, read.getCaptionFontSize());
+      assertTrue(read.isCaptionBold());
+      assertTrue(!read.isCaptionItalic());
+
+      GaugePropertyDialogService.readCaptionFont(null, read);
+      assertEquals("Default", read.getCaptionFontFamily());
+      assertEquals(0, read.getCaptionFontSize());
+   }
+
+   @Test
+   void captionColorFromThePickerBecomesADesignValue() {
+      assertNull(GaugePropertyDialogService.captionColorValue(null));
+      assertNull(GaugePropertyDialogService.captionColorValue("transparent"));
+      assertEquals(Integer.toString(new Color(0xcc0044).getRGB()),
+                   GaugePropertyDialogService.captionColorValue("#cc0044"));
+   }
+
+   @Test
+   void captionFontKeepsTheFaceDefaultSizeAndAnyFontTheFieldsCannotExpress() {
+      GaugeAdvancedPaneModel model = new GaugeAdvancedPaneModel();
+      model.setCaptionBold(true);
+      // size 0 stays 0: the face supplies its own default size
+      assertEquals("Default-BOLD-0", GaugePropertyDialogService.writeCaptionFont(model));
+
+      GaugeAdvancedPaneModel read = new GaugeAdvancedPaneModel();
+      GaugePropertyDialogService.readCaptionFont("Default-BOLD-0", read);
+      assertEquals(0, read.getCaptionFontSize());
+      assertNull(read.getCaptionFontRaw());
+
+      // a variable or an imported font with extra attributes is carried through untouched
+      for(String odd : new String[] { "$(captionFont)", "Arial-BOLD-12-UNDERLINE" }) {
+         GaugeAdvancedPaneModel m = new GaugeAdvancedPaneModel();
+         GaugePropertyDialogService.readCaptionFont(odd, m);
+         assertEquals(odd, m.getCaptionFontRaw());
+         assertEquals(odd, GaugePropertyDialogService.writeCaptionFont(m));
+
+         // choosing a font in the dialog replaces it
+         m.setCaptionBold(true);
+         assertEquals("Default-BOLD-0", GaugePropertyDialogService.writeCaptionFont(m));
+      }
+   }
+
+   @Test
+   void colourFieldsKeepAnExpressionUnlessAColourIsPicked() {
+      assertEquals("#cc0044", GaugePropertyDialogService.hexColor(
+         Integer.toString(new Color(0xcc0044).getRGB())));
+      assertNull(GaugePropertyDialogService.hexColor("$(clr)"));
+      assertNull(GaugePropertyDialogService.hexColor(null));
+
+      assertEquals("$(clr)", GaugePropertyDialogService.colorDesignValue(null, "$(clr)"));
+      assertEquals(Integer.toString(new Color(0xcc0044).getRGB()),
+                   GaugePropertyDialogService.colorDesignValue("#cc0044", "$(clr)"));
+      assertNull(GaugePropertyDialogService.colorDesignValue(null, null));
+   }
 }

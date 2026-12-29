@@ -1174,11 +1174,11 @@ public class AssemblyImageService {
    {
       VSGauge gauge = getGaugeAssembly(assembly, width, height);
 
-      if(!(gauge instanceof DefaultVSGauge)) {
+      // the modern faces draw themselves in code and are SVG capable; the old Bullet face is not
+      if(!(gauge instanceof DefaultVSGauge) && !(gauge instanceof ModernVSGauge)) {
          return null;
       }
 
-      DefaultVSGauge defaultGauge = (DefaultVSGauge) gauge;
       GaugeVSAssemblyInfo info = (GaugeVSAssemblyInfo) assembly.getInfo();
 
       if(principal instanceof SRPrincipal) {
@@ -1193,7 +1193,13 @@ public class AssemblyImageService {
          }
       }
 
-      Graphics2D g = defaultGauge.getContentSvg(info.isShadow());
+      Graphics2D g = gauge.getContentSvg(info.isShadow());
+
+      if(g == null) {
+         // the face could not build its SVG; the caller falls back to the raster image
+         return null;
+      }
+
       // get root would include the <defs> (for gradient). it's not in the base document
       SVGSupport svgSupport = SVGSupport.getInstance();
       Element root = svgSupport.getSVGRootElement(g);

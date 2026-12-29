@@ -52,7 +52,14 @@ public final class VSGaugeRecommendationFactory
       return gaugeRecommendation;
    }
 
+   /**
+    * The recommended faces, the first being the default selection: the modern semicircle, 240
+    * degree arc, ring, progress bar, bullet, needle arc, needle 240 and segmented arc, then the earlier faces.
+    */
    public static final List<VSSubType> GAUGE_FACES = Arrays.asList(
+      new VSSubType("11000"), new VSSubType("11010"), new VSSubType("11020"),
+      new VSSubType("11040"), new VSSubType("11050"), new VSSubType("11060"),
+      new VSSubType("11070"), new VSSubType("11080"),
       new VSSubType("90820"), new VSSubType("10920"), new VSSubType("10120"),
       new VSSubType("10910"), new VSSubType("10220"), new VSSubType("13000"));
 }

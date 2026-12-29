@@ -55,20 +55,22 @@
             <I>I</I>
           </button>
         </span>
-        <span class="input-group-btn">
-          <button class="form-control btn"
-            [class.selected]="_font?.fontUnderline === 'underline'"
-            (click)="toggleUnderline()" title="_#(Underline)">
-            <U>U</U>
-          </button>
-        </span>
-        <span class="input-group-btn">
-          <button class="form-control btn"
-            [class.selected]="_font?.fontStrikethrough === 'strikethrough'"
-            (click)="toggleStrikethrough()" title="_#(Strikethrough)">
-            <S>S</S>
-          </button>
-        </span>
+        @if (decorations) {
+          <span class="input-group-btn">
+            <button class="form-control btn"
+              [class.selected]="_font?.fontUnderline === 'underline'"
+              (click)="toggleUnderline()" title="_#(Underline)">
+              <U>U</U>
+            </button>
+          </span>
+          <span class="input-group-btn">
+            <button class="form-control btn"
+              [class.selected]="_font?.fontStrikethrough === 'strikethrough'"
+              (click)="toggleStrikethrough()" title="_#(Strikethrough)">
+              <S>S</S>
+            </button>
+          </span>
+        }
       </div>
     </div>
   </div>

@@ -202,6 +202,14 @@ public class VSObjectFormatInfoModel extends FormatInfoModel {
       return valueFillColor;
    }
 
+   public void setBandFillColor(String bandFillColor) {
+      this.bandFillColor = bandFillColor;
+   }
+
+   public String getBandFillColor() {
+      return bandFillColor;
+   }
+
    public boolean isRoundTopCornersOnly() {
       return roundTopCornersOnly;
    }
@@ -241,4 +249,5 @@ public class VSObjectFormatInfoModel extends FormatInfoModel {
    private boolean alignEnabled;
    private boolean presenterHasDescriptors;
    private String valueFillColor;
+   private String bandFillColor;
 }

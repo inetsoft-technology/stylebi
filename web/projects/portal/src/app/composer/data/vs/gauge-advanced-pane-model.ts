@@ -20,4 +20,25 @@ import { RangePaneModel } from "./range-pane-model";
 export interface GaugeAdvancedPaneModel {
    rangePaneModel: RangePaneModel;
    showValue: boolean;
+   /** Whether the end marker (the dot at the end of the value) is shown on the modern faces. */
+   showMarker: boolean;
+   /** Whether the range indicator (outer band, strip, unlit segment tints) is drawn. */
+   showRangeBand?: boolean;
+   /** The target line colour as #rrggbb, or null for the face's default. */
+   targetColor?: string;
+   /** A target colour the colour editor cannot show; carried back unchanged on save. */
+   targetColorRaw?: string;
+   /** The caption text of the modern faces (empty for none). */
+   caption?: string;
+   /** The caption colour as #rrggbb, or null for the face's default. */
+   captionColor?: string;
+   /** The caption font family ("Default" for the face's default). */
+   captionFontFamily?: string;
+   /** The caption font size in pixels; 0 for the face's default. */
+   captionFontSize?: number;
+   captionBold?: boolean;
+   captionItalic?: boolean;
+   /** A caption colour or font the fields cannot express; carried back unchanged on save. */
+   captionColorRaw?: string;
+   captionFontRaw?: string;
 }

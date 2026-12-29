@@ -46,7 +46,7 @@
     [style.z-index]="viewer ? model.objectFormat.zIndex : null">
     @if (vsInfo?.linkUri) {
       <img [wTooltip]="getTooltip()" class="vs-gauge__image"
-        [attr.alt]="model.objectType + ' ' + model.absoluteName" role="img"
+        [attr.alt]="model.summary || (model.objectType + ' ' + model.absoluteName)" role="img"
         [class.cursor-pointer]="viewer && model.hyperlinks && model.hyperlinks.length"
         [style.opacity]="opacity"
         (load)="loaded(true)" (error)="loaded(false)"

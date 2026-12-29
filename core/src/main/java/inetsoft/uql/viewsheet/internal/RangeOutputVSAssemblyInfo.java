@@ -149,7 +149,8 @@ public class RangeOutputVSAssemblyInfo extends OutputVSAssemblyInfo {
     * Set the target value.
     */
    public void setTargetValue(String val) {
-      this.targetValue.setDValue(val);
+      // a blank target means none
+      this.targetValue.setDValue(val == null || val.trim().isEmpty() ? null : val);
    }
 
    /**
@@ -253,6 +254,30 @@ public class RangeOutputVSAssemblyInfo extends OutputVSAssemblyInfo {
    public double getTarget() {
       Double val = (Double) targetValue.getRuntimeValue(true);
       return val == null ? 80 : val.doubleValue();
+   }
+
+   /**
+    * Whether a target is defined (not blank). The modern faces draw a target line only then;
+    * {@link #getTarget()} still answers 80 for none, as the older bullet graph expects.
+    */
+   public boolean hasTarget() {
+      return targetValue.getRuntimeValue(true) != null;
+   }
+
+   /**
+    * Get the runtime target as the text a script reads and writes. Blank when there is none.
+    */
+   public String getTargetString() {
+      return hasTarget() ?
+         java.math.BigDecimal.valueOf(getTarget()).stripTrailingZeros().toPlainString() : "";
+   }
+
+   /**
+    * Set the runtime target (script).
+    */
+   public void setTarget(String val) {
+      // a blank runtime value (not null) overrides the design target, so a script can clear it
+      this.targetValue.setRValue(val == null ? "" : val.trim());
    }
 
    /**
@@ -889,8 +914,10 @@ public class RangeOutputVSAssemblyInfo extends OutputVSAssemblyInfo {
          isReset ? resetValues[1] + "" : "20"));
       minorIncValue.setDValue(getContentsStr(elem, "minorInc",
          isReset ? resetValues[2] + "" : "5"));
-      targetValue.setDValue(getContentsStr(elem, "target",
-         isReset ? resetValues[0] + "" : "8"));
+      // written as <targetValue>; "target" is the legacy name
+      String targetDefault = isReset ? resetValues[0] + "" : "8";
+      setTargetValue(getContentsStr(elem, "targetValue",
+         getContentsStr(elem, "target", targetDefault)));
 
       Element rangeValuesNode =
          Tool.getChildNodeByTagName(elem, "rangeValues");

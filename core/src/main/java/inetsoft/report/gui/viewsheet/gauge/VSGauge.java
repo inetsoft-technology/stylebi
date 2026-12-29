@@ -35,6 +35,8 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.net.URL;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -141,7 +143,19 @@ public abstract class VSGauge extends VSImageable implements Cloneable {
          }
       }
 
-      return VSFaceUtil.getPrefixIDs(ids);
+      String[] sorted = VSFaceUtil.getPrefixIDs(ids);
+      // the modern faces are listed first; the sort is stable, so each group stays in id order
+      Arrays.sort(sorted, Comparator.comparingInt(id -> isModernFace(Integer.parseInt(id)) ? 0 : 1));
+      return sorted;
+   }
+
+   /**
+    * Whether the face is one of the modern faces (picker ids 11000 to 11999), which are drawn in
+    * code by {@link ModernVSGauge}.
+    * @param faceId a face id, with or without the theme part.
+    */
+   public static boolean isModernFace(int faceId) {
+      return faceId >= 11000 && faceId < 12000;
    }
 
    /**

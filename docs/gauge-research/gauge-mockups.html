@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Gauge mockups - research-driven</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  color-scheme:light;
+  --page:#f9f9f9; --surface:#fff; --ink:#191919; --ink2:#666; --hair:#e7e7e7; --track:#ececec;
+  --s1:#257de0; --s3:#00b894; --s7:#6a4ce2;
+  --good:#0aac23; --warn:#fbb315; --serious:#f18a59; --crit:#dc3c3d;
+  --good-ink:#006c10; --warn-ink:#8a5a00; --crit-ink:#b42324;
+  --glow:0;
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --hair:#303030; --track:#2c2c2c;
+  --s1:#338ced; --s3:#00a888; --s7:#9887ef;
+  --good-ink:#0aac23; --warn-ink:#fbb315; --crit-ink:#eb6263;
+  --glow:1;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;gap:16px;align-items:center;justify-content:space-between;padding:20px 32px;flex-wrap:wrap}
+h1{font-size:20px;margin:0;font-weight:650}
+header p{margin:2px 0 0;color:var(--ink2);font-size:13px;max-width:70ch}
+.ctl{display:flex;gap:8px}
+button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--hair);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--ink2)} button:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px;padding:0 32px 40px}
+.card{background:var(--surface);border:1px solid var(--hair);border-radius:16px;padding:18px 20px 16px;display:flex;flex-direction:column;gap:6px;min-height:380px}
+.card h2{font-size:13px;margin:0;font-weight:600;letter-spacing:.01em}
+.card .num{color:var(--ink2);font-weight:500;margin-right:6px}
+.card .why{font-size:12px;color:var(--ink2);margin:0}
+.stage{flex:1;display:flex;align-items:center;justify-content:center;position:relative}
+.card footer{font-size:11px;color:var(--ink2);border-top:1px solid var(--hair);padding-top:8px}
+svg{overflow:visible;max-width:100%}
+.track{fill:none;stroke:var(--track);stroke-linecap:round}
+.val{fill:none;stroke-linecap:round;transition:stroke-dasharray 1.1s cubic-bezier(.2,.7,.2,1)}
+.big{font-weight:650;font-variant-numeric:tabular-nums;fill:var(--ink)}
+.sub{fill:var(--ink2);font-size:11px}
+.tick{stroke:var(--ink2);stroke-width:1}
+.glowable{filter:drop-shadow(0 0 calc(var(--glow)*6px) currentColor)}
+.chip{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;border:1px solid currentColor}
+.chip.good{color:var(--good-ink)} .chip.warn{color:var(--warn-ink)} .chip.crit{color:var(--crit-ink)}
+.status{white-space:nowrap;position:absolute;bottom:-4px;left:50%;transform:translateX(-50%)}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12px;padding:6px 10px;border-radius:6px;opacity:0;transition:opacity .12s;z-index:9;white-space:nowrap}
+.hit{cursor:default}
+.bul{width:100%;display:flex;flex-direction:column;gap:20px;padding:8px 0}
+.bul .row{display:grid;grid-template-columns:90px 1fr 56px;align-items:center;gap:10px;font-size:12px}
+.bul .bar{position:relative;height:22px;border-radius:4px;overflow:hidden;display:flex}
+.bul .bar i{display:block;height:100%}
+.bul .m{position:absolute;left:0;top:7px;height:8px;background:var(--ink);border-radius:0 4px 4px 0;width:0;transition:width 1s cubic-bezier(.2,.7,.2,1)}
+.bul .t{position:absolute;top:2px;width:3px;height:18px;background:var(--ink);border-radius:1px}
+.bul b{font-variant-numeric:tabular-nums;text-align:right}
+.lcd{width:100%;display:flex;flex-direction:column;gap:18px}
+.lcd .row{font-size:12px;display:grid;gap:6px}
+.lcd .row div:first-child{display:flex;justify-content:space-between}
+.lcd .cells{display:grid;grid-template-columns:repeat(24,1fr);gap:3px}
+.lcd .cells i{height:14px;border-radius:2px;background:var(--track);transition:background .2s}
+.sr{position:absolute;left:-9999px}
+@media (prefers-reduced-motion:reduce){.val,.bul .m{transition:none}}
+.still .lcd .cells i,.still .val,.still .bul .m,.still #g7n{transition:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Gauge mockups: modern look and feel</h1>
+    <p>Built from the research in <code>gauge-research.md</code>: thin rounded strokes, one big number, a visible target, status by icon + label (never colour alone), a load sweep, and glow only in dark mode. Data is illustrative.</p>
+  </div>
+  <div class="ctl">
+    <button id="theme" aria-pressed="false">Dark mode</button>
+    <button id="replay">Replay animation</button>
+  </div>
+</header>
+<main id="grid"></main>
+<div id="tip" role="tooltip"></div>
+
+<script>
+const NS='http://www.w3.org/2000/svg';
+const $=(h)=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstChild};
+const rad=d=>(d-90)*Math.PI/180;               // 0deg = 12 o'clock, clockwise
+const pt=(cx,cy,r,d)=>[cx+r*Math.cos(rad(d)),cy+r*Math.sin(rad(d))];
+function arc(cx,cy,r,a0,a1){const [x0,y0]=pt(cx,cy,r,a0),[x1,y1]=pt(cx,cy,r,a1);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${(a1-a0)>180?1:0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`}
+const state=(v,t)=>v>=t?['good','On track','&#10003;']:v>=t*.8?['warn','At risk','&#9650;']:['crit','Off track','&#10005;'];
+const col=s=>({good:'var(--good)',warn:'var(--warn)',crit:'var(--crit)'}[s]);
+const tip=document.getElementById('tip');
+function bindTip(el,text){
+  el.addEventListener('pointermove',e=>{tip.textContent=text;tip.style.opacity=1;tip.style.left=(e.clientX+12)+'px';tip.style.top=(e.clientY+12)+'px'});
+  el.addEventListener('pointerleave',()=>tip.style.opacity=0);
+  el.addEventListener('focus',()=>{const r=el.getBoundingClientRect();tip.textContent=text;tip.style.opacity=1;tip.style.left=r.left+'px';tip.style.top=(r.bottom+6)+'px'});
+  el.addEventListener('blur',()=>tip.style.opacity=0);
+}
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches||location.search.includes('still');
+if(reduce)document.documentElement.classList.add('still');
+const later=(f,ms)=>reduce?f():setTimeout(f,ms);
+const anims=[];   // functions that (re)play
+function countUp(el,to,fmt,ms=1100){
+  const run=()=>{ if(reduce){el.textContent=fmt(to);return}
+    const t0=performance.now();(function f(t){const k=Math.min(1,(t-t0)/ms),e=1-Math.pow(1-k,3);el.textContent=fmt(to*e);if(k<1)requestAnimationFrame(f)})(t0)};
+  return run;
+}
+function card(n,title,why,stageHTML,foot){
+  const c=$(`<section class="card"><h2><span class="num">${n}</span>${title}</h2><p class="why">${why}</p><div class="stage">${stageHTML}</div><footer>${foot}</footer></section>`);
+  document.getElementById('grid').appendChild(c);return c;
+}
+function sweep(path,frac,len=1){ // path has pathLength=1
+  const set=f=>path.setAttribute('stroke-dasharray',`${f} 1`);
+  anims.push(()=>{ if(reduce){set(frac);return} set(0.0001); requestAnimationFrame(()=>requestAnimationFrame(()=>set(frac))) });
+}
+
+/* ---------- 1. Arc 240 hero ---------- */
+(()=>{
+  const v=78,t=75,min=0,max=100,a0=-120,a1=120,R=96,cx=130,cy=125;
+  const f=(v-min)/(max-min), [s,label,ic]=state(v,t);
+  const c=card(2,'Arc 240&deg; variant','Rounded caps, target tick, status chip. Grafana/ServiceNow offer 240&deg;, but the 2025 Frontiers study tested only 180&deg; and 360&deg;, so 240&deg; is unproven.',
+  `<svg viewBox="0 0 260 230" width="280" role="img" aria-label="Quota attainment ${v} percent, target ${t}, ${label}">
+    <path class="track" d="${arc(cx,cy,R,a0,a1)}" stroke-width="12" pathLength="1"/>
+    <path class="val glowable" id="g1" style="color:${col(s)}" d="${arc(cx,cy,R,a0,a1)}" stroke="${col(s)}" stroke-width="12" pathLength="1" stroke-dasharray="0 1"/>
+    <line class="tick" id="g1t" stroke-width="2" stroke="var(--ink)"/>
+    <text x="${cx}" y="${cy+4}" text-anchor="middle" class="big" font-size="48"><tspan id="g1v">0</tspan><tspan font-size="22" dx="2">%</tspan></text>
+    <text x="${cx}" y="${cy+26}" text-anchor="middle" class="sub">Quota attainment</text>
+    <text x="${pt(cx,cy,R+4,a0)[0]}" y="${pt(cx,cy,R,a0)[1]+22}" text-anchor="middle" class="sub">0</text>
+    <text x="${pt(cx,cy,R,a1)[0]}" y="${pt(cx,cy,R,a1)[1]+22}" text-anchor="middle" class="sub">100</text>
+  </svg><span class="status chip ${s}">${ic} ${label} &middot; +4.2 pts</span>`,
+  'Target tick = 75. Number is the focal point; status uses icon + label, not colour alone.');
+  const tg=a0+(t-min)/(max-min)*(a1-a0),[x1,y1]=pt(cx,cy,R-12,tg),[x2,y2]=pt(cx,cy,R+12,tg);
+  const tk=c.querySelector('#g1t');tk.setAttribute('x1',x1);tk.setAttribute('y1',y1);tk.setAttribute('x2',x2);tk.setAttribute('y2',y2);
+  const p=c.querySelector('#g1');sweep(p,f);
+  const cu=countUp(c.querySelector('#g1v'),v,x=>Math.round(x));anims.push(cu);
+  bindTip(c.querySelector('svg'),`Quota attainment: ${v}% (target ${t}%)`);
+})();
+
+/* ---------- 2. Semicircle 180 + threshold band ---------- */
+(()=>{
+  const v=62,cx=130,cy=130,R=92,min=0,max=100;
+  const zones=[[0,40,'var(--crit)'],[40,70,'var(--warn)'],[70,100,'var(--good)']];
+  const [s,label,ic]=v<40?['crit','Critical','&#10005;']:v<70?['warn','Watch','&#9650;']:['good','Healthy','&#10003;'];
+  const f=(v-min)/(max-min);
+  const bands=zones.map(([a,b,c])=>`<path d="${arc(cx,cy,R+14,-90+a*1.8+1,-90+b*1.8-1)}" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="butt" opacity=".9"/>`).join('');
+  const c=card(1,'Semicircle 180&deg; + threshold band (recommended default)','Fastest and most accurate dial form in the 2025 Frontiers study (full circle was slowest). Fill + pointer dot gave lowest error. Zones sit in a thin outer band.',
+  `<svg viewBox="0 0 260 160" width="300" role="img" aria-label="Capacity ${v} percent, ${label}">
+    ${bands}
+    <path class="track" d="${arc(cx,cy,R,-90,90)}" stroke-width="16" pathLength="1"/>
+    <path class="val glowable" id="g2" style="color:${col(s)}" d="${arc(cx,cy,R,-90,90)}" stroke="${col(s)}" stroke-width="16" pathLength="1" stroke-dasharray="0 1"/>
+    <circle id="g2d" r="6" fill="var(--surface)" stroke="var(--ink)" stroke-width="2.5"/>
+    <text x="${cx}" y="${cy-14}" text-anchor="middle" class="big" font-size="44"><tspan id="g2v">0</tspan><tspan font-size="20" dx="2">%</tspan></text>
+    <text x="${cx}" y="${cy+8}" text-anchor="middle" class="sub">Warehouse capacity</text>
+  </svg><span class="status chip ${s}" style="bottom:-6px">${ic} ${label}</span>`,
+  'Fill AND pointer dot (study: lowest error). Coarse scale. Reuse the same bands wherever this KPI appears.');
+  c.style.order=-1;const p=c.querySelector('#g2');sweep(p,f);
+  const [dx,dy]=pt(cx,cy,R,-90+f*180);const d=c.querySelector('#g2d');d.setAttribute('cx',dx);d.setAttribute('cy',dy);
+  anims.push(countUp(c.querySelector('#g2v'),v,x=>Math.round(x)));
+  bindTip(c.querySelector('svg'),`Capacity ${v}% - ${label} (watch 40-70)`);
+})();
+
+/* ---------- 3. Ring + sparkline ---------- */
+(()=>{
+  const v=84,cx=100,cy=100,R=78;
+  const data=[52,55,54,60,63,61,68,72,70,76,80,84], mx=Math.max(...data),mn=Math.min(...data);
+  const sp=data.map((d,i)=>`${i?'L':'M'}${(70+i*5.5).toFixed(1)} ${(148-(d-mn)/(mx-mn)*18).toFixed(1)}`).join('');
+  const c=card(3,'Ring progress with centre value + sparkline','Use only for completion %. Full circles were slowest in the 2025 Frontiers study and Plotly (Oct 2026) rates rings worse since they imply part-of-whole; the 2025 CGF study found radial bars good for completion ratio. Sparkline adds trend (Grafana 12.4).',
+  `<svg viewBox="0 0 200 200" width="240" role="img" aria-label="Project completion ${v} percent, rising">
+    <circle class="track" cx="${cx}" cy="${cy}" r="${R}" stroke-width="10"/>
+    <circle class="val glowable" id="g3" style="color:var(--s1)" cx="${cx}" cy="${cy}" r="${R}" stroke="var(--s1)" stroke-width="10" pathLength="1" stroke-dasharray="0 1" transform="rotate(-90 ${cx} ${cy})"/>
+    <text x="${cx}" y="${cy-4}" text-anchor="middle" class="big" font-size="42"><tspan id="g3v">0</tspan><tspan font-size="18" dx="2">%</tspan></text>
+    <text x="${cx}" y="${cy+14}" text-anchor="middle" class="sub">Project complete</text>
+    <path d="${sp}" fill="none" stroke="var(--ink2)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>`,'Sparkline: last 12 weeks. Stroke 10px track/value, same weight as siblings.');
+  sweep(c.querySelector('#g3'),v/100);
+  anims.push(countUp(c.querySelector('#g3v'),v,x=>Math.round(x)));
+  bindTip(c.querySelector('svg'),`Project complete: ${v}% (+32 pts over 12 weeks)`);
+})();
+
+/* ---------- 4. Segmented arc ---------- */
+(()=>{
+  const v=7.4,max=10,N=24,cx=130,cy=125,R=92,a0=-120,a1=120,gap=2.2;
+  const seg=(a1-a0)/N, lit=Math.round(v/max*N);
+  let s='';for(let i=0;i<N;i++){
+    const A=a0+i*seg+gap/2,B=a0+(i+1)*seg-gap/2;
+    s+=`<path class="seg" data-i="${i}" d="${arc(cx,cy,R,A,B)}" fill="none" stroke-width="14" stroke-linecap="butt" stroke="var(--track)"/>`}
+  const c=card(4,'Segmented arc','Grafana segments (1-100, spacing). Reads as discrete steps - good for scores, ratings, NPS. Each segment lights in sequence.',
+  `<svg viewBox="0 0 260 200" width="280" role="img" aria-label="Customer score ${v} out of ${max}">
+    ${s}
+    <text x="${cx}" y="${cy+6}" text-anchor="middle" class="big" font-size="46"><tspan id="g4v">0</tspan></text>
+    <text x="${cx}" y="${cy+26}" text-anchor="middle" class="sub">Customer score / ${max}</text>
+  </svg>`,'Segment fill is whole-segment (value rounds to nearest), as in Grafana.');
+  const segs=[...c.querySelectorAll('.seg')];
+  anims.push(()=>{segs.forEach(p=>p.setAttribute('stroke','var(--track)'));
+    segs.forEach((p,i)=>{ if(i<lit){const d=reduce?0:i*28;later(()=>p.setAttribute('stroke',i<N*.4?'var(--crit)':i<N*.65?'var(--warn)':'var(--s3)'),d)}})});
+  anims.push(countUp(c.querySelector('#g4v'),v,x=>x.toFixed(1)));
+  bindTip(c.querySelector('svg'),`Customer score ${v}/${max}`);
+})();
+
+/* ---------- 5. Concentric rings ---------- */
+(()=>{
+  const rings=[['Revenue',92,'var(--s1)','$4.6M of $5.0M'],['Pipeline',71,'var(--s3)','$21M of $30M'],['Win rate',48,'var(--s7)','24% of 50% goal']];
+  const cx=100,cy=100,sw=14,g=5;
+  let svg='',leg='';
+  rings.forEach(([n,p,col,d],i)=>{const r=84-i*(sw+g);
+    svg+=`<circle class="track" cx="${cx}" cy="${cy}" r="${r}" stroke-width="${sw}"/>
+    <circle class="val r5" data-p="${p}" cx="${cx}" cy="${cy}" r="${r}" stroke="${col}" stroke-width="${sw}" pathLength="1" stroke-dasharray="0 1" transform="rotate(-90 ${cx} ${cy})" tabindex="0" aria-label="${n} ${p}%"/>`;
+    leg+=`<div style="display:flex;align-items:center;gap:8px;font-size:12px"><i style="width:10px;height:10px;border-radius:50%;background:${col}"></i><span style="flex:1">${n}</span><b style="font-variant-numeric:tabular-nums">${p}%</b></div>`});
+  const c=card(5,'Concentric rings (max 3)','Apple/Untitled UI pattern: identical stroke on every ring so none looks more important; legend required. Legend entries double as the table view.',
+  `<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;justify-content:center"><svg viewBox="0 0 200 200" width="190" role="img" aria-label="Three goals">${svg}</svg><div style="display:grid;gap:8px;min-width:140px">${leg}</div></div>`,
+  'Ring order = outer to inner. Fixed colour per KPI, never by rank.');
+  const rs=[...c.querySelectorAll('.r5')];
+  anims.push(()=>rs.forEach((r,i)=>{const f=r.dataset.p/100,set=x=>r.setAttribute('stroke-dasharray',`${x} 1`);
+    if(reduce){set(f);return}set(.0001);later(()=>set(f),80*i)}));
+  rs.forEach((r,i)=>bindTip(r,`${rings[i][0]}: ${rings[i][3]}`));
+})();
+
+/* ---------- 6. Bullet graphs ---------- */
+(()=>{
+  const rows=[['Revenue',92,100,[60,85,100],'$4.6M'],['Margin',31,35,[20,30,40],'31%'],['NPS',44,60,[30,50,70],'44'],['Churn',4.8,4,[0,0,0],'4.8%']];
+  const html=rows.slice(0,3).map(([n,v,t,z,l],i)=>{
+    const mx=z[2],bands=[z[0],z[1]-z[0],z[2]-z[1]].map((w,k)=>`<i style="width:${w/mx*100}%;background:var(--ink);opacity:${[.28,.17,.08][k]}"></i>`).join('');
+    return `<div class="row"><span>${n}</span><div class="bar" tabindex="0" data-tip="${n}: ${l} vs target ${t}">${bands}<div class="m" data-w="${v/mx*100}"></div><div class="t" style="left:calc(${t/mx*100}% - 1px)"></div></div><b>${l}</b></div>`}).join('');
+  const c=card(6,'Bullet graph (the purist alternative)','Plotly (Oct 2026) still recommends the bullet gauge for a panel of KPIs on a shared scale. Shows target + ranges in one hue (CVD-safe).',
+  `<div class="bul">${html}</div>`,'Dark tick = target. Bands are poor / OK / good as grey intensities.');
+  const ms=[...c.querySelectorAll('.m')];
+  anims.push(()=>ms.forEach((m,i)=>{if(reduce){m.style.width=m.dataset.w+'%';return}m.style.width='0';later(()=>m.style.width=m.dataset.w+'%',60*i+30)}));
+  c.querySelectorAll('.bar').forEach(b=>bindTip(b,b.dataset.tip));
+})();
+
+/* ---------- 7. Refined needle dial ---------- */
+(()=>{
+  const v=68,cx=130,cy=130,R=92,a0=-120,a1=120,min=0,max=100;
+  const ang=x=>a0+(x-min)/(max-min)*(a1-a0);
+  let ticks='';for(let i=0;i<=20;i++){const major=i%5===0,a=ang(i*5),[x1,y1]=pt(cx,cy,R-(major?20:14),a),[x2,y2]=pt(cx,cy,R-8,a);
+    ticks+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--ink2)" stroke-width="${major?1.6:1}" opacity="${major?1:.55}"/>`;
+    if(major){const [tx,ty]=pt(cx,cy,R-32,a);ticks+=`<text x="${tx}" y="${ty+3}" text-anchor="middle" class="sub">${i*5}</text>`}}
+  const zones=[[0,50,'var(--crit)'],[50,80,'var(--warn)'],[80,100,'var(--good)']].map(([a,b,c])=>`<path d="${arc(cx,cy,R,ang(a)+.8,ang(b)-.8)}" fill="none" stroke="${c}" stroke-width="5" opacity=".85"/>`).join('');
+  const c=card(7,'Refined needle dial','Optional for users who want a dial. Keep the metaphor, drop the chrome: hairline ticks, muted zone arc, thin needle, readout below.',
+  `<svg viewBox="0 0 260 220" width="300" role="img" aria-label="Pressure ${v} of ${max}, warning zone">
+    ${zones}${ticks}
+    <g id="g7n" style="transform-origin:${cx}px ${cy}px;transform:rotate(${a0}deg);transition:transform 1.2s cubic-bezier(.2,.7,.2,1)">
+      <path d="M${cx-3} ${cy} L${cx} ${cy-R+22} L${cx+3} ${cy} Z" fill="var(--ink)"/>
+    </g>
+    <circle cx="${cx}" cy="${cy}" r="7" fill="var(--surface)" stroke="var(--ink)" stroke-width="2"/>
+    <text x="${cx}" y="${cy+44}" text-anchor="middle" class="big" font-size="30"><tspan id="g7v">0</tspan> <tspan class="sub" font-size="13">psi</tspan></text>
+    <text x="${cx}" y="${cy+62}" text-anchor="middle" class="sub">&#9650; Warning range</text>
+  </svg>`,'Sweeps on a spring with no bounce (as in bklit, Nov 2026). No bezel, glass or shadow.');
+  const n=c.querySelector('#g7n');
+  anims.push(()=>{n.style.transition='none';n.style.transform=`rotate(${a0}deg)`;(reduce?(f=>f()):(f=>requestAnimationFrame(()=>requestAnimationFrame(f))))(()=>{n.style.transition=reduce?'none':'transform 1.2s cubic-bezier(.2,.7,.2,1)';n.style.transform=`rotate(${ang(v)}deg)`})});
+  anims.push(countUp(c.querySelector('#g7v'),v,x=>Math.round(x)));
+  bindTip(c.querySelector('svg'),`Pressure ${v} psi - warning range 50-80`);
+})();
+
+/* ---------- 8. Linear segmented (retro LCD, modernised) ---------- */
+(()=>{
+  const rows=[['CPU',73],['Memory',91],['Disk I/O',38]];
+  const html=rows.map(([n,v])=>`<div class="row"><div><span>${n}</span><b style="font-variant-numeric:tabular-nums">${v}%</b></div><div class="cells" data-v="${v}" tabindex="0" data-tip="${n}: ${v}%">${'<i></i>'.repeat(24)}</div></div>`).join('');
+  const c=card(8,'Linear segmented bar gauge','Grafana bar-gauge "LCD" mode: compact, many-of-the-same-thing monitoring panels where arcs would waste space.',`<div class="lcd">${html}</div>`,
+  'Cells colour by threshold: &lt;60% teal, 60-85% amber, &gt;85% red.');
+  const cells=[...c.querySelectorAll('.cells')];
+  anims.push(()=>cells.forEach(g=>{const v=+g.dataset.v,n=Math.round(v/100*24),kids=[...g.children];
+    kids.forEach(k=>k.style.background='');
+    kids.forEach((k,i)=>{if(i<n)later(()=>k.style.background=v>85?'var(--crit)':v>60?'var(--warn)':'var(--s3)',reduce?0:i*22)})}));
+  cells.forEach(g=>bindTip(g,g.dataset.tip));
+})();
+
+/* ---------- 9. KPI card: number + delta + sparkline ---------- */
+(()=>{
+  const data=[3.1,3.3,3.2,3.6,3.9,3.8,4.1,4.3,4.2,4.45,4.5,4.62],t=5.0,mn=2.8,mx=5.2,W=280,H=70;
+  const X=i=>6+i*(W-12)/(data.length-1),Y=v=>H-6-(v-mn)/(mx-mn)*(H-14);
+  const line=data.map((d,i)=>`${i?'L':'M'}${X(i).toFixed(1)} ${Y(d).toFixed(1)}`).join('');
+  const c=card(9,'KPI card: number + delta + sparkline','What Geckoboard (Mar 2026), Think Design (Mar 2026) and Plotly (Oct 2026) recommend over a lone gauge for most dashboards: same status info, more context, less space.',
+  `<div style="width:100%;display:grid;gap:8px">
+    <div style="font-size:12px;color:var(--ink2)">Monthly revenue</div>
+    <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><span style="font-size:44px;font-weight:650;font-variant-numeric:tabular-nums" id="g9v">$0</span><span class="chip good">&#9650; 8.1% vs last month</span></div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Revenue trend over 12 months, target 5.0M">
+      <line x1="0" x2="${W}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--ink2)" stroke-dasharray="3 3" stroke-width="1"/>
+      <text x="${W}" y="${Y(t)-4}" text-anchor="end" class="sub">Target $5.0M</text>
+      <path d="${line}" fill="none" stroke="var(--s1)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="0 1" class="val" id="g9l"/>
+      <circle cx="${X(11)}" cy="${Y(4.62)}" r="4.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"/>
+    </svg>
+    <div style="font-size:12px;color:var(--ink2)">92% of target &middot; $0.38M to go</div>
+  </div>`,'Up is good here, so the delta is green. Color deltas by good/bad per KPI, not by direction (Plotly).');
+  sweep(c.querySelector('#g9l'),1);
+  anims.push(countUp(c.querySelector('#g9v'),4.62,x=>'$'+x.toFixed(2)+'M'));
+  bindTip(c.querySelector('svg'),'Revenue $4.62M, 92% of $5.0M target');
+})();
+
+/* ---------- 10. Notched ruler dial with centre glow ---------- */
+(()=>{
+  const v=72,cx=130,cy=125,R=92,a0=-120,a1=120,N=48,ang=x=>a0+x/100*(a1-a0);
+  let ticks='';for(let i=0;i<=N;i++){const val=i/N*100,[x1,y1]=pt(cx,cy,R-14,ang(val)),[x2,y2]=pt(cx,cy,R,ang(val));
+    ticks+=`<line class="nt" data-v="${val}" x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="var(--track)" stroke-width="${i%6==0?3:2}" stroke-linecap="round"/>`}
+  const c=card(10,'Notched ruler dial + centre glow','Newest releases: bklit (Nov 2026) notched track whose ticks light as the fill passes; Grafana 12.4 (Jan-Feb 2026) centre glow, status colour behind the number so the text stays legible.',
+  `<svg viewBox="0 0 260 220" width="290" role="img" aria-label="Throughput ${v} percent of capacity">
+    <defs><radialGradient id="cg10"><stop offset="0" stop-color="var(--s1)" stop-opacity=".28"/><stop offset="1" stop-color="var(--s1)" stop-opacity="0"/></radialGradient></defs>
+    <circle cx="${cx}" cy="${cy}" r="70" fill="url(#cg10)"/>
+    ${ticks}
+    <text x="${cx}" y="${cy+4}" text-anchor="middle" class="big" font-size="46"><tspan id="g10v">0</tspan><tspan font-size="20" dx="2">%</tspan></text>
+    <text x="${cx}" y="${cy+24}" text-anchor="middle" class="sub">Throughput</text>
+  </svg>`,'240&deg; layout (unproven in studies, see card 2). Ticks light in sequence; reduced motion shows the final state.');
+  const nt=[...c.querySelectorAll('.nt')];
+  anims.push(()=>{nt.forEach(t=>t.setAttribute('stroke','var(--track)'));
+    nt.forEach((t,i)=>{if(+t.dataset.v<=v)later(()=>t.setAttribute('stroke','var(--s1)'),reduce?0:i*18)})});
+  anims.push(countUp(c.querySelector('#g10v'),v,x=>Math.round(x)));
+  bindTip(c.querySelector('svg'),`Throughput ${v}% of capacity`);
+})();
+
+/* ---------- chrome ---------- */
+const play=()=>anims.forEach(f=>f());
+document.getElementById('replay').onclick=play;
+const tb=document.getElementById('theme');
+tb.onclick=()=>{const d=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=d;tb.textContent=d==='dark'?'Light mode':'Dark mode';tb.setAttribute('aria-pressed',d==='dark')};
+requestAnimationFrame(play);
+</script>
+</body>
+</html>

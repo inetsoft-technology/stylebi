@@ -99,6 +99,7 @@ class ScriptPropertyRoundTripTest {
       KNOWN.put("SlidingScale.ranges", "the ranges are numbers");
       KNOWN.put("Cylinder.ranges", "read as the range list of the gauge, not the written array");
       KNOWN.put("Gauge.ranges", "read as the range list of the gauge, not the written array");
+      KNOWN.put("Gauge.target", "a number; text that is not a number cannot be a target and reads as none");
       KNOWN.put("Calendar.selectedObjects", "only dates are accepted");
       // Date field properties (Bug #85437): ignored unless the calendar is a Date field; the valid round trips
       // are covered by CalendarVSAScriptableDateFieldTest

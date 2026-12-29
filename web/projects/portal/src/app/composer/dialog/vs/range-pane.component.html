@@ -66,6 +66,7 @@
           [editable]="true" [vsId]="vsId" [assemblyName]="assemblyName" [wizScopedColumns]="true" dynamicProperty="targetValue" [mode]="mode">
         </dynamic-combo-box>
       </div>
+      <ng-content select="[targetColor]"></ng-content>
     </div>
   </fieldset>
 }

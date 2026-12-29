@@ -98,6 +98,29 @@
       </div>
     </div>
   }
+  @if (isBandFillVisible()) {
+    <div class="row g-0 shell-form-row--field" #bandFillField>
+      <div class="col pe-0">
+        <div class="form-floating"
+          [class.disabled]="formatDisabled || colorDisabled || dynamicColorDisabled">
+          <dynamic-combo-box [value]="getColorLabel(vsObjectFormat.bandFillColor)"
+            [disable]="formatDisabled || colorDisabled || dynamicColorDisabled"
+            [vsId]="vsId" [variables]="variableValues"
+            (valueChange)="changeColor($event == '_#(Static)' ? 0 : $event, 'bandFillColor')">
+          </dynamic-combo-box>
+          <label>_#(Band Background)</label>
+        </div>
+      </div>
+      <div class="col-auto ps-1">
+        <color-dropdown [color]="paletteColor(vsObjectFormat?.bandFillColor)"
+          [popupAnchor]="vizShell ? bandFillField : null" [framed]="vizShell"
+          [transEnabled]="true"
+          [enabled]="!!_format && !Tool.isDynamic(vsObjectFormat.bandFillColor)"
+          (colorChange)="changeColor($event, 'bandFillColor')">
+        </color-dropdown>
+      </div>
+    </div>
+  }
 </ng-template>
 <ng-template #alphaRow>
   <div class="row g-0 shell-form-row--field">

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" width="24px" height="24px" viewBox="0 0 24 24">
+<g fill="none" stroke-width="3.4">
+	<path stroke="#9AA1A9" d="M4,18 A8,8 0 0 1 20,18" stroke-dasharray="1.9 1"/>
+	<path stroke="#0490FF" d="M4,18 A8,8 0 0 1 14.2,10.4" stroke-dasharray="1.9 1"/>
+</g>
+</svg>
