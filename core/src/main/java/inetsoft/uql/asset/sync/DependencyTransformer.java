@@ -566,7 +566,13 @@ public abstract class DependencyTransformer {
       List<RenameInfo> rinfos = new ArrayList<>();
 
       for(String source : childrenSources) {
-         String nsource = source.replace(oldDatasourceFolder + "/", newDatasourceFolder + "/");
+         String nsource = source;
+
+         // only the leading folder, a later segment may end with the same text
+         if(source.startsWith(oldDatasourceFolder + "/")) {
+            nsource = newDatasourceFolder + source.substring(oldDatasourceFolder.length());
+         }
+
          XDataSource ds = null;
 
          try {
@@ -1301,7 +1307,8 @@ public abstract class DependencyTransformer {
          else if(!isTotal && val != null && (Tool.equals(val, oname) ||
             val.startsWith(oname + "/") || val.startsWith(oname + "^_^")) && !Tool.equals(val, nname))
          {
-            replaceCDATANode(valueElem, val.replace(oname, nname));
+            // only the leading path, a table or model segment may contain the same text
+            replaceCDATANode(valueElem, nname + val.substring(oname.length()));
          }
       }
    }
