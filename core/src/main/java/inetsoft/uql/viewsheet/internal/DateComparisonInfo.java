@@ -803,6 +803,7 @@ public class DateComparisonInfo implements Cloneable, XMLSerializable {
          DCMergeDatesCell mergeDatesCell = new DCMergeDatesCell(isShowMostRecentDateOnly,
                                                                 dim.getDateLevel(), rangeDates,
                                                                 inner);
+         mergeDatesCell.setPosition(entry.getKey() + 1);
          Set<Map.Entry<Integer, Date>> entrySet0 = partGroup.entrySet();
 
          for(Map.Entry<Integer, Date> entry0 : entrySet0) {
