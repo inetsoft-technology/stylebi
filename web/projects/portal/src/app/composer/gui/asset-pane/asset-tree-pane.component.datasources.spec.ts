@@ -222,6 +222,17 @@ describe("AssetTreePane - Data Source root", () => {
          expect(show).not.toHaveBeenCalled();
       });
 
+      it("should show a clicked database table in the shared Info tab (#85719)", () => {
+         comp.focusedSheet = { type: "viewsheet" } as any;
+         const table = node(AssetType.PHYSICAL_TABLE, "Examples/Orders/TABLE/SA/CONTACTS",
+            { prefix: "Examples/Orders" });
+         comp.onNodeClicked(table);
+
+         expect(open).toHaveBeenCalledWith({ kind: "assetInfo", assetType: "physicalTable",
+            path: "Examples/Orders/TABLE/SA/CONTACTS", database: "Examples/Orders",
+            name: "CONTACTS", entry: table.data });
+      });
+
       it("should open nothing on the mouse down that starts a drag, only on the click", () => {
          comp.focusedSheet = { type: "viewsheet" } as any;
          comp.onNodesSelected([model()]);

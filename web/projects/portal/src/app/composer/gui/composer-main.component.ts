@@ -503,6 +503,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          this.principal = this.setPrincipalCommand.principal;
          this.securityEnabled = this.setPrincipalCommand.securityEnabled;
          this.worksheetPermission = this.setPrincipalCommand.worksheetPermission;
+         this.datasourceEditorService.worksheetAllowed = !!this.worksheetPermission;
          this.viewsheetPermission = this.setPrincipalCommand.viewsheetPermission;
          this.scriptPermission = this.setPrincipalCommand.scriptPermission;
          this.tableStylePermission = this.setPrincipalCommand.tableStylePermission;
@@ -554,6 +555,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          .subscribe(() => this.onNewTableStyle()));
       this.subscriptions.add(this.datasourcesManagerService.newScriptRequests
          .subscribe(() => this.openNewScriptAsset()));
+      this.subscriptions.add(this.datasourceEditorService.tableWorksheetRequests
+         .subscribe(table => this.openNewWorksheet(null, [table])));
       this.subscriptions.add(this.datasourceEditorService.infoCloseRequests
          .subscribe(path => this.closeInfoTab(path)));
       this.subscriptions.add(this.datasourceEditorService.closeRequests
@@ -2154,12 +2157,13 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
     * Open a new worksheet. `folder` is the folder a root page showed: the first Save As proposes
     * it while it exists.
     */
-   openNewWorksheet(folder?: AssetEntry): void {
+   openNewWorksheet(folder?: AssetEntry, initialAssets?: AssetEntry[]): void {
       const ws: Worksheet = new Worksheet();
 
       ws.localId = sheetCounter++;
       ws.newSheet = true;
       ws.saveFolder = folder ?? null;
+      ws.initialAssets = initialAssets ?? null;
       const index = this.sheets.push(ws) - 1;
       this.openedTabs.push(new ComposerTabModel(ws.type, ws));
       this.navigateToExisting(index);

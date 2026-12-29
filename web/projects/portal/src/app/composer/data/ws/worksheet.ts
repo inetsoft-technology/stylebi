@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { AssetEntry } from "../../../../../../shared/data/asset-entry";
 import { Sheet } from "../sheet";
 import { AbstractTableAssembly } from "./abstract-table-assembly";
 import { CompositeTableAssembly } from "./composite-table-assembly";
@@ -33,6 +34,8 @@ export class Worksheet extends Sheet {
    public compositeViewInfo: WSCompositeViewInfo;
    public hasVPMPrincipal: boolean = false;
    public autoSaveFile: string;
+   /** Assets to put into a new worksheet as soon as the server has opened it. */
+   public initialAssets: AssetEntry[];
    public closeProhibited: boolean = false;
    public singleQuery: boolean;
    // runtime id of the viewsheet this worksheet was opened from (e.g. the base
