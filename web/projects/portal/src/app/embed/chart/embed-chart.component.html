@@ -32,14 +32,14 @@
       (onChartLoaded)="dispatchLoaded()">
     </vs-chart>
   }
-  @if (showError) {
+  @if (showError || wrongAssemblyType) {
     <div class="error-chart txt-danger">
       <span class="error-label">
         _#(Failed to generate graph)
       </span>
     </div>
   }
-  @if (!showError && timeoutError) {
+  @if (!showError && !wrongAssemblyType && timeoutError) {
     <div class="error-chart txt-danger">
       <span class="error-label">
         _#(vs.viewsheet.chart.timeout)
