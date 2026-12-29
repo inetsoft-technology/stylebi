@@ -252,7 +252,10 @@ class GaugeRangeGradientBlendPathTest {
    private static VSAssembly create(String kind, Viewsheet vs) {
       switch(kind) {
       case "gauge":
-         return new GaugeVSAssembly(vs, "A1");
+         // the legacy dial: this test drives the legacy renderers' fillRanges
+         GaugeVSAssembly gauge = new GaugeVSAssembly(vs, "A1");
+         ((GaugeVSAssemblyInfo) gauge.getVSAssemblyInfo()).setFace(10120);
+         return gauge;
       case "cylinder":
          return new CylinderVSAssembly(vs, "A1");
       case "thermometer":

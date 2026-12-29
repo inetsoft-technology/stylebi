@@ -21,4 +21,6 @@ import { VSOutputModel } from "./vs-output-model";
 export interface VSGaugeModel extends VSOutputModel {
    hyperlinks: HyperlinkModel[];
    face?: number;
+   /** A text description (name, value, scale) used as the image alternative text. */
+   summary?: string;
 }

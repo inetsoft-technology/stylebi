@@ -20,6 +20,7 @@ package inetsoft.web.viewsheet.model;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.gui.viewsheet.VSImageable;
 import inetsoft.uql.viewsheet.GaugeVSAssembly;
 import inetsoft.uql.viewsheet.internal.GaugeVSAssemblyInfo;
 import inetsoft.web.composer.model.vs.HyperlinkModel;
@@ -34,6 +35,7 @@ public class VSGaugeModel extends VSOutputModel<GaugeVSAssembly> {
       GaugeVSAssemblyInfo info = (GaugeVSAssemblyInfo) assembly.getVSAssemblyInfo();
       Hyperlink.Ref[] hrefs = info.getHyperlinks();
       this.face = info.getFace();
+      this.summary = summary(assembly.getAbsoluteName(), info);
       // defensive copy: Insets is mutable, and the assembly's stored instance must not be aliased
       Insets infoPadding = info.getPadding();
       this.padding = infoPadding == null ? null : (Insets) infoPadding.clone();
@@ -58,6 +60,26 @@ public class VSGaugeModel extends VSOutputModel<GaugeVSAssembly> {
       return face;
    }
 
+   /**
+    * A text description of the gauge for assistive technology and for the image alternative text:
+    * the name, the formatted value and the scale, for example "Gauge1: 62 [0, 100]". It uses no
+    * words, so it needs no translation.
+    */
+   public String getSummary() {
+      return summary;
+   }
+
+   /**
+    * Build the summary text of a gauge.
+    * @param name the gauge's absolute name.
+    * @param info the gauge's info.
+    */
+   public static String summary(String name, GaugeVSAssemblyInfo info) {
+      return name + ": " + VSImageable.formatValue(info, info.getDoubleValue(), true) + " [" +
+         VSImageable.formatValue(info, info.getMin(), false) + ", " +
+         VSImageable.formatValue(info, info.getMax(), false) + "]";
+   }
+
    public Insets getPadding() {
       return padding;
    }
@@ -78,5 +100,6 @@ public class VSGaugeModel extends VSOutputModel<GaugeVSAssembly> {
 
    private final HyperlinkModel[] hyperlinks;
    private int face;
+   private final String summary;
    private Insets padding;
 }

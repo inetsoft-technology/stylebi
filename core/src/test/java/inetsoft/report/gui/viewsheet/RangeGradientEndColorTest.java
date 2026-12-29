@@ -433,6 +433,11 @@ class RangeGradientEndColorTest {
    }
 
    private static void setDesign(RangeOutputVSAssemblyInfo info) {
+      if(info instanceof GaugeVSAssemblyInfo) {
+         // these tests cover the legacy dial renderer; a new gauge defaults to a modern face
+         info.setFace(10120);
+      }
+
       info.setMin("0");
       info.setMax("25");
       info.setRangeValues(new String[] { "5", "10", "15", "20", "25" });
@@ -452,8 +457,12 @@ class RangeGradientEndColorTest {
 
    private static RangeOutputVSAssemblyInfo createInfo(Kind kind) {
       switch(kind) {
-      case GAUGE:
-         return new GaugeVSAssemblyInfo();
+      case GAUGE: {
+         // these tests cover the legacy dial renderer; a new gauge defaults to a modern face
+         GaugeVSAssemblyInfo info = new GaugeVSAssemblyInfo();
+         info.setFace(10120);
+         return info;
+      }
       case CYLINDER:
          return new CylinderVSAssemblyInfo();
       case SLIDING_SCALE:

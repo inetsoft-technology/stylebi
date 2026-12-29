@@ -80,6 +80,17 @@ public class GaugeVSAScriptableTest {
    void testAddProperties() {
       gaugeVSAScriptable.addProperties();
       assertEquals(true, gaugeVSAScriptable.getMember("labelVisible"));
+      assertEquals(true, gaugeVSAScriptable.getMember("markerVisible"));
+      assertTrue(gaugeVSAScriptable.isPublicProperty("markerVisible"));
+      assertTrue(gaugeVSAScriptable.isPublicProperty("valueFillColor"));
+      assertTrue(gaugeVSAScriptable.isPublicProperty("rangeGradient"));
+      assertTrue(gaugeVSAScriptable.isPublicProperty("bandColor"));
+      assertTrue(gaugeVSAScriptable.isPublicProperty("targetColor"));
+      assertTrue(gaugeVSAScriptable.isPublicProperty("caption"));
+      assertTrue(gaugeVSAScriptable.isPublicProperty("target"));
+      assertTrue(gaugeVSAScriptable.isPublicProperty("rangeBandVisible"));
+      assertTrue(gaugeVSAScriptable.isPublicProperty("captionColor"));
+      assertTrue(gaugeVSAScriptable.isPublicProperty("captionFont"));
 
       assertTrue(gaugeVSAScriptable.isPublicProperty("visible"));
    }

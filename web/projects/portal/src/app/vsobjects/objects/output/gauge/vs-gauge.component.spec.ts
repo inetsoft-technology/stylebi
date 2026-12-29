@@ -247,4 +247,25 @@ describe("VSGauge", () => {
       fixture.componentInstance.loaded(false);
       expect(failureSpy).toHaveBeenCalledWith(false);
    });
+
+   it("should use the model summary as the image alternative text", () => {
+      model.summary = "Gauge1: 62 [0, 100]";
+      const fixture = TestBed.createComponent(VSGauge);
+      fixture.componentInstance.model = model;
+      fixture.componentInstance.vsInfo = new ViewsheetInfo([], "/link/");
+      fixture.detectChanges();
+
+      const gauge = fixture.nativeElement.querySelector("img.vs-gauge__image");
+      expect(gauge.getAttribute("alt")).toBe("Gauge1: 62 [0, 100]");
+   });
+
+   it("should fall back to the object type and name when the model has no summary", () => {
+      const fixture = TestBed.createComponent(VSGauge);
+      fixture.componentInstance.model = model;
+      fixture.componentInstance.vsInfo = new ViewsheetInfo([], "/link/");
+      fixture.detectChanges();
+
+      const gauge = fixture.nativeElement.querySelector("img.vs-gauge__image");
+      expect(gauge.getAttribute("alt")).toBe(model.objectType + " " + model.absoluteName);
+   });
 });
