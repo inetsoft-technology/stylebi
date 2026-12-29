@@ -72,6 +72,11 @@ class OneDriveStaleDownloadTest {
       Tool.getUserMessage();
    }
 
+   @AfterEach
+   void clearMessageAfter() {
+      Tool.getUserMessage();
+   }
+
    @Test
    void changedPathReadsTheNewFile() throws Exception {
       StubQuery query = query("a.csv");
@@ -173,6 +178,67 @@ class OneDriveStaleDownloadTest {
       assertEquals("Second", find(reopened.getViews(), "excelSheet").getEditor().getValue());
    }
 
+   /** The order of a wiz table edit: omitted sheet reset, new path set, then the sheet check. */
+   @Test
+   void editToAMultiSheetWorkbookWithoutASheetIsRefused() {
+      StubQuery query = restateWithoutASheet();
+
+      query.setPath("c.xlsx");
+      String refusal = query.getAmbiguousSheetRefusal();
+
+      assertNotNull(refusal);
+      assertTrue(refusal.contains("North") && refusal.contains("South"), refusal);
+      assertEquals("c.xlsx", query.requests.get(query.requests.size() - 1));
+   }
+
+   @Test
+   void editToASingleSheetWorkbookWithoutASheetIsAccepted() {
+      StubQuery query = restateWithoutASheet();
+
+      query.setPath("single.xlsx");
+
+      assertNull(query.getAmbiguousSheetRefusal());
+   }
+
+   @Test
+   void editThatNamesTheSheetDoesNotDownloadToCheckIt() {
+      StubQuery query = restateWithoutASheet();
+      query.requests.clear();
+
+      query.setPath("c.xlsx");
+      query.setExcelSheetName("South");
+
+      assertNull(query.getAmbiguousSheetRefusal());
+      assertEquals(List.of(), query.requests);
+   }
+
+   @Test
+   void cloneOfAQueryWithADroppedFileIsStillChecked() {
+      StubQuery query = restateWithoutASheet();
+      query.setPath("c.xlsx");
+
+      assertNotNull(((StubQuery) query.clone()).getAmbiguousSheetRefusal());
+   }
+
+   @Test
+   void queryThatNeverHeldAFileDoesNotDownloadToCheckIt() {
+      StubQuery query = new StubQuery();
+      query.setDataSource(OneDriveTestSupport.fakeDataSource("OneDrive Test"));
+      query.setPath("c.xlsx");
+
+      assertNull(query.getAmbiguousSheetRefusal());
+      assertEquals(List.of(), query.requests);
+   }
+
+   /** A table on a named sheet of a.xlsx, with the sheet reset as an edit that omits it does. */
+   private static StubQuery restateWithoutASheet() {
+      StubQuery query = query("a.xlsx");
+      query.setExcelSheet("Second");
+      query.setExcelSheet(null);
+      query.setExcelSheetName(null);
+      return query;
+   }
+
    private static TabularView openDialog(OneDriveQuery query) {
       // the @View annotation is not inherited by the stub, so lay out a plain query and then
       // fill the view from the stub, as createLayout() does
@@ -240,17 +306,20 @@ class OneDriveStaleDownloadTest {
          }
 
          if(path.endsWith(".xlsx")) {
-            return new ByteArrayInputStream(workbook(value));
+            String[] sheets = path.startsWith("c.") ? new String[] { "North", "South" } :
+               path.startsWith("single") ? new String[] { "Only" } :
+               new String[] { "First", "Second" };
+            return new ByteArrayInputStream(workbook(value, sheets));
          }
 
          throw new IllegalStateException("not found");
       }
 
-      private static byte[] workbook(String value) {
+      private static byte[] workbook(String value, String[] sheets) {
          try(XSSFWorkbook book = new XSSFWorkbook();
              ByteArrayOutputStream output = new ByteArrayOutputStream())
          {
-            for(String name : new String[] { "First", "Second" }) {
+            for(String name : sheets) {
                var sheet = book.createSheet(name);
                sheet.createRow(0).createCell(0).setCellValue("name");
                sheet.createRow(1).createCell(0)
