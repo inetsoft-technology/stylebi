@@ -47,6 +47,25 @@
       </div>
     </div>
   }
+  @if (missingCityParent; as parent) {
+    <div class="row">
+      <div class="col">
+        <div class="alert alert-warning city-parent-hint" role="alert">
+          @switch (parent) {
+            @case ("state") {
+              _#(Cities are matched by name only and may be placed in the wrong location. To match them accurately, add a state field to the Geographic binding of the chart.)
+            }
+            @case ("province") {
+              _#(Cities are matched by name only and may be placed in the wrong location. To match them accurately, add a province field to the Geographic binding of the chart.)
+            }
+            @default {
+              _#(Cities are matched by name only and may be placed in the wrong location. To match them accurately, add a country field to the Geographic binding of the chart.)
+            }
+          }
+        </div>
+      </div>
+    </div>
+  }
   @if (mappingVisible) {
     <div class="row form-row-float-label">
       <div class="col pe-0 form-floating">
