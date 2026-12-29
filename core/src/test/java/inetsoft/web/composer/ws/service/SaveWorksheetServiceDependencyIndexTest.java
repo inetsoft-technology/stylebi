@@ -26,6 +26,7 @@ import inetsoft.uql.XRepository;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.sync.*;
+import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.util.audit.Audit;
 import inetsoft.web.composer.ws.event.SaveSheetEvent;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
@@ -91,8 +92,11 @@ class SaveWorksheetServiceDependencyIndexTest {
    private void toolbarSave(String rid) throws Exception {
       MVManager mvManager = mock(MVManager.class);
       when(mvManager.findSheets(any(), anyBoolean())).thenReturn(new String[0]);
+      // the pre-save check warns about a data source that is not in the registry
+      DataSourceRegistry registry = mock(DataSourceRegistry.class);
+      when(registry.getDataSource(anyString())).thenReturn(mock(XDataSource.class));
       SaveWorksheetService service = new SaveWorksheetService(
-         AssetUtil.getAssetRepository(false), engine, mvManager, null,
+         AssetUtil.getAssetRepository(false), engine, mvManager, registry,
          mock(RenameTransformHandler.class));
 
       try(MockedStatic<Audit> audit = mockStatic(Audit.class)) {
