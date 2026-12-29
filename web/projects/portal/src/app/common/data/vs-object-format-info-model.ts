@@ -41,4 +41,5 @@ export interface VSObjectFormatInfoModel extends FormatInfoModel {
    alignEnabled?: boolean;
    presenterHasDescriptors?: boolean;
    valueFillColor?: string;
+   bandFillColor?: string;
 }

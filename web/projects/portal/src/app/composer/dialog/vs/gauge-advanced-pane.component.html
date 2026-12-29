@@ -19,6 +19,13 @@
             [targetSupported]="targetSupported"
             [gradientSupported]="gradientSupported"
             [numRangesToDisplay]="numRangesToDisplay">
+  @if (targetColorSupported) {
+    <div targetColor class="col-auto">
+      <color-editor [(color)]="model.targetColor" [palette]="palette" data-test="targetColor"
+                    title="_#(Target Line Color)">
+      </color-editor>
+    </div>
+  }
 </range-pane>
 <form ngNoForm class="container-fluid">
   <fieldset>
@@ -31,5 +38,57 @@
         </label>
       </div>
     </div>
+    @if (rangeBandSupported) {
+      <div class="col">
+        <div class="form-check">
+          <input type="checkbox" class="form-check-input" [(ngModel)]="model.showRangeBand"
+                 id="show-range-band" data-test="showRangeBand">
+          <label class="form-check-label" for="show-range-band">
+            _#(Show Range Indicator)
+          </label>
+        </div>
+      </div>
+    }
+    @if (markerSupported) {
+      <div class="col">
+        <div class="form-check">
+          <input type="checkbox" class="form-check-input" [(ngModel)]="model.showMarker"
+                 id="show-marker">
+          <label class="form-check-label" for="show-marker">
+            _#(Show Marker)
+          </label>
+        </div>
+      </div>
+    }
   </fieldset>
 </form>
+@if (captionSupported) {
+  <form ngNoForm class="container-fluid">
+    <fieldset>
+      <legend>_#(Caption)</legend>
+      <div class="shell-form-row--field row">
+        <label class="col-2" for="caption-text">_#(Text)</label>
+        <div class="col">
+          <input type="text" class="form-control" id="caption-text" data-test="captionText"
+                 [(ngModel)]="model.caption" placeholder="_#(Caption text)">
+        </div>
+        <div class="col-auto">
+          <color-editor [(color)]="model.captionColor" [palette]="palette"
+                        data-test="captionColor">
+          </color-editor>
+        </div>
+      </div>
+      <div class="shell-form-row--field row">
+        <label class="col-2">_#(Font)</label>
+        <div class="col">
+          <dropdown-view #fontDropdown [label]="captionFontLabel" data-test="captionFont">
+            <font-pane [fontModel]="captionFont" [decorations]="false" [footer]="true"
+                       (onFontChange)="captionFontChanged()"
+                       (onApply)="captionFontChanged(); fontDropdown.close()">
+            </font-pane>
+          </dropdown-view>
+        </div>
+      </div>
+    </fieldset>
+  </form>
+}

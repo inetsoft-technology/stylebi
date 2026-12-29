@@ -44,8 +44,12 @@
         <ng-template ngbNavContent>
           <gauge-advanced-pane [model]="model.gaugeAdvancedPaneModel"
             [variableValues]="variableValues" [vsId]="runtimeId" [assemblyName]="assemblyName"
-            [targetSupported]="isBulletGraphGauge()"
-            [gradientSupported]="!isBulletGraphGauge()"
+            [targetSupported]="isTargetSupported()"
+            [markerSupported]="isMarkerSupported()"
+            [rangeBandSupported]="isRangeBandSupported()"
+            [captionSupported]="isModernFace()"
+            [gradientSupported]="isGradientSupported()"
+            [targetColorSupported]="isModernFace()"
             [numRangesToDisplay]="getNumRangesToDisplay()">
           </gauge-advanced-pane></ng-template>
         </ng-container>

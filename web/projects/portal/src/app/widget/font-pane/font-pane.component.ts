@@ -51,6 +51,8 @@ export class FontPane implements OnInit, OnChanges, OnDestroy {
       return this.footer && this.vizShell;
    }
 
+   /** Show the underline and strikethrough buttons; hosts that cannot draw them turn them off. */
+   @Input() decorations: boolean = true;
    @Input() fontModel: FontInfo;
    @Input() isOpen: boolean;
    @Input() fonts: string[] = [];

@@ -120,7 +120,8 @@ let createModel = () => {
             rangeValues: [],
             rangeColorValues: []
          },
-         showValue: false
+         showValue: false,
+         showMarker: true
       },
       vsAssemblyScriptPaneModel: <VSAssemblyScriptPaneModel> {
       }

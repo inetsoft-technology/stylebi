@@ -328,10 +328,18 @@ export class VSFormatsPane implements OnInit, OnChanges {
             obj => obj.objectType == "VSGauge" &&
                ((<VSGaugeModel> obj).face == 10910 ||
                 (<VSGaugeModel> obj).face == 10920 ||
-                (<VSGaugeModel> obj).face == 90820));
+                (<VSGaugeModel> obj).face == 90820 ||
+                // the modern faces (picker ids 11000 to 11999) take their colour from Value Fill
+                ((<VSGaugeModel> obj).face >= 11000 && (<VSGaugeModel> obj).face < 12000)));
       }
 
       return false;
+   }
+
+   /** The band background of the modern bullet graph (picker id 11050). */
+   isBandFillVisible(): boolean {
+      return !!this._focusedAssemblies && !!this._focusedAssemblies.find(
+         obj => obj.objectType == "VSGauge" && (<VSGaugeModel> obj).face == 11050);
    }
 
    private isNonEditableChartVOSelected(object: VSObjectModel): boolean {

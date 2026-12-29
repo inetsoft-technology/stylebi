@@ -121,6 +121,54 @@ export class GaugePropertyDialog extends PropertyDialog implements OnInit {
       return this.model.gaugeGeneralPaneModel.facePaneModel.face === 90820;
    }
 
+   /**
+    * Whether the face has a target: the Bullet graph and the modern bullet (face 11056, whose
+    * picker id is the prefix 11050).
+    */
+   isTargetSupported(): boolean {
+      const face = this.model.gaugeGeneralPaneModel.facePaneModel.face;
+      // every modern face but none of the older dials; a blank target shows no line
+      return face === 90820 || this.isModernFace();
+   }
+
+   /**
+    * The modern faces that draw the ranges apart from the value (outer band, strip, segment
+    * tints); the bullet's bands are its background.
+    */
+   isRangeBandSupported(): boolean {
+      return this.isModernFace() &&
+         this.model.gaugeGeneralPaneModel.facePaneModel.face !== 11050;
+   }
+
+   /**
+    * The range gradient has no effect on the bullets, which draw bands, or on the segmented arc,
+    * which draws separate segments.
+    */
+   isGradientSupported(): boolean {
+      const face = this.model.gaugeGeneralPaneModel.facePaneModel.face;
+      return !(face === 90820 || face === 11050 || face === 11080);
+   }
+
+   /**
+    * Whether the face is one of the modern faces (picker ids 11000 to 11999), which draw the end
+    * marker.
+    */
+   isModernFace(): boolean {
+      const face = this.model.gaugeGeneralPaneModel.facePaneModel.face;
+      return face >= 11000 && face < 12000;
+   }
+
+   /**
+    * The end marker applies to the modern faces that have a value arc or bar end; the needle and
+    * segmented arcs have their own indicator.
+    */
+   isMarkerSupported(): boolean {
+      const face = this.model.gaugeGeneralPaneModel.facePaneModel.face;
+      // the bullet has a target tick, the needle faces a pointer and the segmented arc segments
+      return this.isModernFace() && face !== 11050 && face !== 11060 && face !== 11070 &&
+         face !== 11080;
+   }
+
    getNumRangesToDisplay(): number {
       return this.isBulletGraphGauge() ? 3 : 5;
    }

@@ -337,6 +337,7 @@ public class FormatPainterService {
       if(assembly instanceof GaugeVSAssembly) {
          GaugeVSAssemblyInfo gaugeInfo = (GaugeVSAssemblyInfo) info;
          formatModel.setValueFillColor(gaugeInfo.getValueFillColorValue());
+         formatModel.setBandFillColor(gaugeInfo.getBandColorValue());
       }
 
       VSCSSFormat cssFormat = format.getCSSFormat();
@@ -572,6 +573,8 @@ public class FormatPainterService {
                GaugeVSAssemblyInfo gaugeInfo = (GaugeVSAssemblyInfo) info;
                gaugeInfo.setValueFillColorValue(event.getFormat() == null ? null :
                                                    event.getFormat().getValueFillColor());
+               gaugeInfo.setBandColorValue(event.getFormat() == null ? null :
+                                              event.getFormat().getBandFillColor());
             }
 
             FormatInfo formatInfo = info.getFormatInfo();
