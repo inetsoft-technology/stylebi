@@ -111,6 +111,18 @@ class DateComparisonMergedCellPositionTest {
       assertEquals(Integer.valueOf(3), positions.get("2026-06-01"), positions.toString());
    }
 
+   /** An interval level below all, which builds the positions from the interval's ranges. */
+   @Test
+   void positionsFollowTheAxisForIntervalRanges() throws Exception {
+      intervalLevel = DateComparisonInfo.MONTH;
+      List<String> rows = rows(DateComparisonInfo.DAY, DateComparisonInfo.VALUE,
+                               range("2025-06-01", "2025-06-03"),
+                               range("2026-06-01", "2026-06-03"));
+
+      assertEquals(List.of("2025-06-01=1", "2025-06-02=2", "2025-06-03=3",
+                           "2026-06-01=1", "2026-06-02=2", "2026-06-03=3"), rows);
+   }
+
    @Test
    void theLabelCellAndTheCloneReadTheOuterPosition() {
       DCMergeDatesCell cell =
@@ -185,7 +197,9 @@ class DateComparisonMergedCellPositionTest {
       return result;
    }
 
-   private static DateComparisonInfo custom(int granularity, int option, LocalDate[]... periods) {
+   private int intervalLevel = DateComparisonInfo.ALL;
+
+   private DateComparisonInfo custom(int granularity, int option, LocalDate[]... periods) {
       DateComparisonInfo dc = new DateComparisonInfo();
       List<DatePeriod> list = new ArrayList<>();
 
@@ -198,7 +212,7 @@ class DateComparisonMergedCellPositionTest {
       dc.setDateComparisonPeriods(custom);
 
       DateComparisonInterval interval = new DateComparisonInterval();
-      interval.setLevel(DateComparisonInfo.ALL);
+      interval.setLevel(intervalLevel);
       interval.setGranularity(granularity);
       dc.setDateComparisonInterval(interval);
       dc.setComparisonOption(option);
