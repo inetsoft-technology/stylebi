@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Server-drawn vs client-rendered gauges, and modern defaults</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light;--page:#F8F7F4;--card:#fff;--ink:#2b2b2b;--ink2:#6b6872;--hair:#D9D5CC;--track:rgba(43,43,43,.12);--accent:#0490FF;
+  --good:#22C55E;--warn:#F59E0B;--crit:#EF4444;--s:#0a7d1c;--c:#1757ac;--n:#b26a00}
+:root[data-theme="dark"]{color-scheme:dark;--page:#1C1B1F;--card:#252428;--ink:#E6E0E9;--ink2:#938F99;--hair:#49454F;--track:rgba(230,224,233,.14);--accent:#4FA5FF;
+  --good:#4ACD78;--warn:#F6AE2F;--crit:#F26C6C;--s:#0aac23;--c:#6aabf1;--n:#f2a600}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:18px 32px 4px}h1{font-size:20px;margin:0}header p{margin:4px 0 0;color:var(--ink2);font-size:13px;max-width:110ch}
+h2{font-size:16px;margin:26px 32px 4px}.lead{margin:0 32px 10px;color:var(--ink2);font-size:13px;max-width:115ch}
+.bar{position:sticky;top:0;z-index:5;background:var(--page);border-bottom:1px solid var(--hair);padding:10px 32px;display:flex;gap:18px;flex-wrap:wrap;align-items:center;font-size:12px}
+.bar label{display:flex;gap:6px;align-items:center;color:var(--ink2)}.bar b{color:var(--ink);font-variant-numeric:tabular-nums;min-width:3ch;display:inline-block}
+button{font:inherit;font-size:12px;color:var(--ink);background:var(--card);border:1px solid var(--hair);border-radius:8px;padding:4px 10px;cursor:pointer}
+button[aria-pressed="true"]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.cmp{margin:10px 32px;display:grid;grid-template-columns:90px 1fr 1fr;gap:10px;align-items:stretch}
+.hd{font-size:12px;font-weight:650;color:var(--ink2);padding:0 4px}.hd small{font-weight:400;display:block}
+.rowname{font-size:12px;font-weight:650;align-self:center}
+.cell{background:var(--card);border:1px solid var(--hair);border-radius:12px;padding:10px;min-height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;position:relative}
+.cell .w{display:block}
+.cell .st{position:absolute;right:8px;top:6px;font-size:10px;color:var(--ink2)}
+.cell .st.busy{color:var(--n);font-weight:700}
+svg{overflow:visible;display:block}
+.big{font-weight:650;font-variant-numeric:tabular-nums;fill:var(--ink)}.s2{fill:var(--ink2)}
+.tag{display:inline-block;font-size:10px;font-weight:700;border:1px solid currentColor;border-radius:999px;padding:0 7px;white-space:nowrap}
+.tag.s{color:var(--s)}.tag.c{color:var(--c)}.tag.n{color:var(--n)}
+table{border-collapse:collapse;margin:0 32px;width:calc(100% - 64px);background:var(--card);border:1px solid var(--hair);font-size:12px}
+th,td{border-top:1px solid var(--hair);padding:7px 9px;text-align:left;vertical-align:top}thead th{background:var(--track)}td:first-child{font-weight:650;white-space:nowrap}
+code{font-size:11px;background:var(--track);padding:0 4px;border-radius:4px}
+.defs{margin:8px 32px;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.dcard{background:var(--card);border:1px solid var(--hair);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px;align-items:center}
+.dcard h3{margin:0;font-size:13px;align-self:flex-start}.dcard .id{font-size:11px;color:var(--ink2);align-self:flex-start}
+.dcard .today{width:100%;height:120px;position:relative;background:#fff;border-radius:8px;border:1px dashed var(--hair)}
+.dcard .today img{position:absolute;left:50%;top:50%;width:110px;height:110px;margin:-55px 0 0 -55px}
+.note{margin:10px 32px 40px;font-size:12px;color:var(--ink2);max-width:120ch}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--card);font-size:12px;padding:6px 10px;border-radius:6px;opacity:0;transition:opacity .12s;z-index:9}
+.dark-card{background:#252428;border-radius:12px;padding:10px;--card:#252428;--ink:#E6E0E9;--ink2:#938F99;--track:rgba(230,224,233,.14);--accent:#4FA5FF;--good:#4ACD78;--warn:#F6AE2F;--crit:#F26C6C}
+</style>
+</head>
+<body>
+<header>
+  <h1>Server-drawn vs client-rendered, and modern defaults</h1>
+  <p>Part 1 renders the same five styles twice under each approach's real constraints: left is what the existing server renderer (Java2D/Batik, shown in an <code>&lt;img&gt;</code>) can do; right is a client SVG component. Part 2 proposes the modern default set, built on the colours and chrome the product's modern-viz system already defines.</p>
+</header>
+
+<div class="bar" id="bar">
+  <label>Value <input type="range" id="val" min="0" max="100" value="72"><b id="vv">72</b></label>
+  <label>Widget width <input type="range" id="wid" min="70" max="300" value="220"><b id="wv">220</b>px</label>
+  <span class="seg"><button data-k="ranges" aria-pressed="false">3 ranges</button> <button data-k="grad" aria-pressed="true">Gradient</button> <button data-k="target" aria-pressed="true">Target 75</button> <button data-k="dark" aria-pressed="false">Dark</button></span>
+  <button id="replay">Replay client animation</button>
+</div>
+
+<h2>1. Same data, two renderers</h2>
+<p class="lead">Drag <em>Widget width</em>. Both sides use the same degrade ladder (full, then no scale labels, then arc plus number, then number only). The client re-lays out instantly; the server side keeps showing the previous image stretched until its re-render returns (about 300 ms in the viewer's <code>scale</code> mode). The tonal accent sweep looks alike on both sides. Turn on <em>3 ranges</em> and compare the ring: Java2D has no conic gradient, so the server falls back to a chord-direction linear gradient and the colour no longer follows the arc.</p>
+<div class="cmp" id="cmp">
+  <div></div><div class="hd">Server-drawn <span class="tag s">TODAY'S PIPELINE</span><small>Java2D to SVG/PNG, shown as &lt;img&gt;. Linear gradients only, no blur, no animation, one tooltip for the whole image.</small></div><div class="hd">Client-rendered <span class="tag c">NEEDS MODEL + COMPONENT</span><small>SVG in the DOM. Conic-style gradient, blur glow, tweening, per-element hover and focus, role="meter".</small></div>
+</div>
+
+<h2>2. What each approach can and cannot do</h2>
+<table id="matrix"></table>
+<p class="note" id="matrixnote"></p>
+
+<h2>3. Proposed modern defaults</h2>
+<p class="lead">"Modern" here means the assembly carries the modern viz mark (<code>VizContext.of(info).modern</code>). Legacy assemblies and every existing face are untouched. New gauges created under modern viz would be seeded through the same <code>seedChromeDefaults</code> hook that Chart, Calendar and Check Box already use. Colours below are the ones <code>VSObjectChromeDefaults</code> and <code>VSChartPaletteDefaults</code> already define, so the gauge matches the tables and bullets around it.</p>
+<div class="defs" id="defs"></div>
+<table id="tokens" style="margin-top:14px"></table>
+<p class="note" id="deflnote"></p>
+<div id="tip"></div>
+
+<script>
+const NS='http://www.w3.org/2000/svg';
+const S={val:72,wid:220,ranges:false,grad:true,target:true,dark:false,tv:75};
+const P={light:{accent:'#0490FF',ink:'#2b2b2b',card:'#ffffff',good:'#22C55E',warn:'#F59E0B',crit:'#EF4444',track:'rgba(43,43,43,.12)',ink2:'#6b6872'},
+         dark:{accent:'#4FA5FF',ink:'#E6E0E9',card:'#252428',good:'#4ACD78',warn:'#F6AE2F',crit:'#F26C6C',track:'rgba(230,224,233,.14)',ink2:'#938F99'}};
+const pal=()=>S.dark?P.dark:P.light;
+const hex=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16));
+const mix=(a,b,t)=>{const A=hex(a),B=hex(b);return '#'+A.map((x,i)=>Math.round(x+(B[i]-x)*t).toString(16).padStart(2,'0')).join('')};
+const rad=d=>(d-90)*Math.PI/180,pt=(cx,cy,r,d)=>[cx+r*Math.cos(rad(d)),cy+r*Math.sin(rad(d))];
+const arcD=(cx,cy,r,a0,a1)=>{const[x0,y0]=pt(cx,cy,r,a0),[x1,y1]=pt(cx,cy,r,a1);return`M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${Math.abs(a1-a0)>180?1:0} ${a1>a0?1:0} ${x1.toFixed(2)} ${y1.toFixed(2)}`};
+const frac=v=>Math.max(0,Math.min(1,v/100));
+const BANDS=()=>{const p=pal();return[[0,40,p.crit],[40,70,p.warn],[70,100,p.good]]};
+const bandAt=v=>{for(const[a,b,c]of BANDS())if(v<=b)return c;return BANDS()[2][2]};
+const thr=p=>{const m=BANDS().map(([a,b,c])=>[(a+b)/2,c]);if(p<=m[0][0])return m[0][1];for(let i=0;i<2;i++){if(p<=m[i+1][0])return mix(m[i][1],m[i+1][1],(p-m[i][0])/(m[i+1][0]-m[i][0]))}return m[2][1]};
+const solid=()=>S.ranges?bandAt(S.val):pal().accent;
+const valueColorAt=(p,vp)=>{if(!S.grad)return solid();const t=Math.min(1,p/Math.max(vp,1));
+  return S.ranges?mix(thr(p),bandAt(vp),Math.pow(t,6)):mix(mix(pal().accent,pal().card,.5),pal().accent,t)};
+const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e};
+const txt=(g,x,y,s,size,cls,anchor)=>{const t=el('text',{x,y,'font-size':size,'text-anchor':anchor||'middle',class:cls||''},g);t.textContent=s;return t};
+let uid=0;
+
+/* degrade ladder by rendered width */
+const ladder=w=>w>=200?3:w>=140?2:w>=100?1:0; // 3 full, 2 no scale labels, 1 arc+number, 0 number only
+
+/* ---- shared geometry for the arc family; mode='server'|'client' ---- */
+function arcWidget(kind,W,mode){
+  const p=pal(),L=ladder(W),client=mode==='client';
+  const spec={a180:{a0:-90,a1:90,vb:[200,118],cy:100},a240:{a0:-120,a1:120,vb:[200,170],cy:100},ring:{a0:0,a1:330,vb:[200,200],cy:100}}[kind];
+  const k=W/200, H=spec.vb[1]*k;
+  const svg=el('svg',{viewBox:`0 0 ${spec.vb[0]} ${spec.vb[1]}`,width:W,height:H,role:client?'meter':'img','aria-label':kind+' '+S.val,'aria-valuenow':S.val,'aria-valuemin':0,'aria-valuemax':100});
+  const cx=100,cy=spec.cy,w=14,R=kind==='ring'?78:80,{a0,a1}=spec,round=true,vp=S.val;
+  const capD=(w/2)/R*180/Math.PI,s=a0+capD,e=a1-capD,valEnd=s+(e-s)*frac(S.val);
+  // ranges band
+  if(S.ranges&&L>=2)BANDS().forEach(([b0,b1,c])=>el('path',{d:arcD(cx,cy,R+w/2+7,a0+(a1-a0)*b0/100+.8,a0+(a1-a0)*b1/100-.8),fill:'none',stroke:c,'stroke-width':4,opacity:.9},svg));
+  // track
+  el('path',{d:arcD(cx,cy,R,s,e),fill:'none',stroke:p.track,'stroke-width':w,'stroke-linecap':'round'},svg);
+  // value arc
+  const g=el('g',{class:'val'},svg);
+  const dark=S.dark;
+  if(valEnd>s+.01||true){
+   const vEnd=Math.max(valEnd,s+.01);
+   if(dark&&S.grad===false||dark){ // glow in dark mode only
+     if(client){const f=el('filter',{id:'gl'+(++uid),x:'-40%',y:'-40%',width:'180%',height:'180%'},el('defs',{},g));el('feGaussianBlur',{stdDeviation:4},f);
+       el('path',{d:arcD(cx,cy,R,s,vEnd),fill:'none',stroke:solid(),'stroke-width':w,'stroke-linecap':'round',filter:`url(#${f.id})`,opacity:.6},g)}
+     else[[w+10,.07],[w+6,.1],[w+3,.16]].forEach(([ww,o])=>el('path',{d:arcD(cx,cy,R,s,vEnd),fill:'none',stroke:solid(),'stroke-width':ww,'stroke-linecap':'round',opacity:o},g));
+   }
+   if(!S.grad){el('path',{d:arcD(cx,cy,R,s,vEnd),fill:'none',stroke:solid(),'stroke-width':w,'stroke-linecap':'round',class:'varc'},g)}
+   else if(client){ // many short segments approximate a conic gradient; round caps as circles
+     const N=Math.max(3,Math.ceil((vEnd-s)/2.5)),vpct=S.val;
+     for(let i=0;i<N;i++){const t0=i/N,t1=(i+1)/N;el('path',{d:arcD(cx,cy,R,s+(vEnd-s)*t0,s+(vEnd-s)*t1+.4),fill:'none',stroke:valueColorAt(t0*vpct,vpct),'stroke-width':w},g)}
+     [[s,0],[vEnd,1]].forEach(([a,t])=>{const[x,y]=pt(cx,cy,R,a);el('circle',{cx:x,cy:y,r:w/2,fill:valueColorAt(t*vp,vp)},g)});
+   } else { // server: one chord-direction linear gradient (the best Java2D/Batik can do)
+     const id='sg'+(++uid),[x0,y0]=pt(cx,cy,R,s),[x1,y1]=pt(cx,cy,R,vEnd);
+     const lg=el('linearGradient',{id,gradientUnits:'userSpaceOnUse',x1:x0,y1:y0,x2:x1,y2:y1},el('defs',{},g));
+     const stops=S.ranges?[thr(0),thr(vp/2),bandAt(vp)]:[mix(p.accent,p.card,.5),p.accent];
+     stops.forEach((c,i)=>el('stop',{offset:i/(stops.length-1),'stop-color':c},lg));
+     el('path',{d:arcD(cx,cy,R,s,vEnd),fill:'none',stroke:`url(#${id})`,'stroke-width':w,'stroke-linecap':'round'},g)}
+  }
+  if(S.target&&L>=1){const a=s+(e-s)*frac(S.tv),[x1,y1]=pt(cx,cy,R-w/2-4,a),[x2,y2]=pt(cx,cy,R+w/2+4,a);el('line',{x1,y1,x2,y2,stroke:p.ink,'stroke-width':2.4,'stroke-linecap':'round',class:'tgt'},svg)}
+  if(L>=2&&kind!=='ring'){const[x,y]=pt(cx,cy,R,valEnd);el('circle',{cx:x,cy:y,r:w*.58,fill:p.card,stroke:p.ink,'stroke-width':2.4,class:'dot'},svg)}
+  if(L>=3&&kind!=='ring'){const[x0,y0]=pt(cx,cy,R,a0),[x1,y1]=pt(cx,cy,R,a1);txt(svg,x0,y0+w/2+14,'0',10,'s2');txt(svg,x1,y1+w/2+14,'100',10,'s2')}
+  const ty=kind==='a180'?cy-14:kind==='a240'?cy+8:cy+6, fs=L===0?(kind==='a180'?44:50):(kind==='ring'?40:36);
+  const big=txt(svg,cx,ty,'',fs,'big');big.dataset.final=S.val;big.textContent=S.val;
+  if(L>=3){txt(svg,cx,ty+18,kind==='ring'?'Storage used':'Capacity',11,'s2')}
+  svg._parts={g,big};
+  return svg;
+}
+function barWidget(kind,W,mode){
+  const p=pal(),L=ladder(W),client=mode==='client',k=W/220,h=kind==='bar'?50:56,svg=el('svg',{viewBox:`0 0 220 ${h}`,width:W,height:h*k,role:client?'meter':'img','aria-valuenow':S.val,'aria-valuemin':0,'aria-valuemax':100,'aria-label':kind+' '+S.val});
+  const x=4,w=212;
+  if(kind==='bar'){const y=L>=1?22:14,bh=L>=1?12:10;
+   if(L>=1)txt(svg,x,12,'Completion',11,'s2','start');txt(svg,x+w,L>=1?12:11,S.val+'%',L>=1?14:13,'big','end');
+   el('rect',{x,y:y+(L>=1?0:6),width:w,height:bh,rx:bh/2,fill:p.track},svg);
+   const vw=Math.max(bh,w*frac(S.val)),id='pb'+(++uid);
+   const lg=el('linearGradient',{id,x1:0,x2:1},el('defs',{},svg));
+   const st=!S.grad?[solid(),solid()]:(S.ranges?[thr(0),thr(S.val/2),bandAt(S.val)]:[mix(p.accent,p.card,.5),p.accent]);
+   st.forEach((c,i)=>el('stop',{offset:i/(st.length-1),'stop-color':c},lg));
+   const vb=el('rect',{x,y:y+(L>=1?0:6),width:vw,height:bh,rx:bh/2,fill:`url(#${id})`,class:'vbar'},svg);
+   if(S.ranges&&L>=2)BANDS().forEach(([a,b,c])=>el('rect',{x:x+w*a/100+1,y:y+bh+6,width:w*(b-a)/100-2,height:3,fill:c},svg));
+   if(S.target&&L>=1){const tx=x+w*frac(S.tv);el('line',{x1:tx,x2:tx,y1:y-4,y2:y+bh+4,stroke:p.ink,'stroke-width':2.4,'stroke-linecap':'round'},svg)}
+   svg._parts={vbar:vb,full:vw}
+  } else { // bullet: bands are tints of the accent over the card (VSObjectChromeDefaults.bulletBandColors)
+   const y=L>=1?18:10,bh=26,strength=[.55,.40,.26,.14];
+   if(L>=1)txt(svg,x,11,'Revenue',11,'s2','start');txt(svg,x+w,L>=1?11:9,'$'+(S.val*1.24/100).toFixed(2)+'M',L>=1?13:12,'big','end');
+   const bounds=[0,40,70,100];BANDS();
+   for(let i=0;i<3;i++)el('rect',{x:x+w*bounds[i]/100,y,width:w*(bounds[i+1]-bounds[i])/100,height:bh,fill:mix(p.card,p.accent,strength[2-i]*1.0)},svg);
+   const bar=mix(p.accent,p.ink,.35),vw=Math.max(3,w*frac(S.val));
+   const vb=el('rect',{x,y:y+bh/2-5,width:vw,height:10,rx:2,fill:bar,class:'vbar'},svg);
+   if(S.target){const tx=x+w*frac(S.tv);el('line',{x1:tx,x2:tx,y1:y+3,y2:y+bh-3,stroke:bar,'stroke-width':2.6,'stroke-linecap':'round'},svg)}
+   if(L>=2)for(let i=0;i<=4;i++){const tx=x+w*i/4;el('line',{x1:tx,x2:tx,y1:y+bh+3,y2:y+bh+6,stroke:p.ink2,'stroke-width':1},svg);txt(svg,tx,y+bh+17,String(i*25),10,'s2')}
+   svg._parts={vbar:vb,full:vw}
+  }
+  return svg;
+}
+const ROWS=[['Semicircle 180\u00b0','a180'],['Arc 240\u00b0','a240'],['Full circle ring','ring'],['Progress bar','bar'],['Bullet','bullet']];
+const build=(kind,W,mode)=>['bar','bullet'].includes(kind)?barWidget(kind,W,mode):arcWidget(kind,W,mode);
+const tipEl=document.getElementById('tip');
+function tip(node,text){node.addEventListener('pointermove',e=>{tipEl.textContent=text;tipEl.style.opacity=1;tipEl.style.left=e.clientX+12+'px';tipEl.style.top=e.clientY+12+'px'});node.addEventListener('pointerleave',()=>tipEl.style.opacity=0)}
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches||location.search.includes('still');
+let serverW=null,staleTimer=null;
+
+function mount(first){
+  document.documentElement.dataset.theme=S.dark?'dark':'light';
+  document.getElementById('vv').textContent=S.val;document.getElementById('wv').textContent=S.wid;
+  const cmp=document.getElementById('cmp');[...cmp.querySelectorAll('.row')].forEach(n=>n.remove());
+  ROWS.forEach(([name,kind])=>{
+    const nm=document.createElement('div');nm.className='rowname row';nm.textContent=name;
+    const a=document.createElement('div');a.className='cell row';const b=document.createElement('div');b.className='cell row';
+    a.dataset.kind=b.dataset.kind=kind;cmp.append(nm,a,b);
+    // server: previous width until the re-render lands
+    const sw=serverW??S.wid,stale=serverW!==null&&serverW!==S.wid;
+    const sv=build(kind,sw,'server'); if(stale){sv.style.transform=`scale(${S.wid/sw})`;sv.style.transformOrigin='center';sv.style.filter='blur(.7px)'}
+    const sl=document.createElement('span');sl.className='st'+(stale?' busy':'');sl.textContent=stale?'re-rendering\u2026':'rendered '+sw+'px';a.append(sl,sv);
+    a.title=`${name}: ${S.val}% (one tooltip for the whole image)`;
+    const cv=build(kind,S.wid,'client');b.append(Object.assign(document.createElement('span'),{className:'st',textContent:'live '+S.wid+'px'}),cv);
+    const p=cv._parts; if(p){
+      const hit=cv.querySelector('.varc,.val,.vbar');
+      cv.querySelectorAll('.val,.vbar,.tgt,.dot').forEach(n=>{n.style.cursor='default';tip(n,n.classList.contains('tgt')?`Target ${S.tv}%`:n.classList.contains('dot')?`Value ${S.val}%`:`${name}: ${S.val}% of 100, ${S.ranges?(S.val>=70?'on track':S.val>=40?'at risk':'off track'):'no ranges'}`)});
+      cv.setAttribute('tabindex','0');
+      cv.addEventListener('focus',()=>{const r=cv.getBoundingClientRect();tipEl.textContent=`${name}: ${S.val}% (role=meter, value ${S.val} of 0-100)`;tipEl.style.opacity=1;tipEl.style.left=r.left+'px';tipEl.style.top=r.bottom+6+'px'});
+      cv.addEventListener('blur',()=>tipEl.style.opacity=0);
+    }
+    cv._play=()=>playClient(cv);
+    if(first||!reduce)playClient(cv);
+  });
+  if(serverW!==S.wid){clearTimeout(staleTimer);staleTimer=setTimeout(()=>{serverW=S.wid;mount(false)},300)}
+}
+function playClient(cv){
+  const big=cv.querySelector('.big');const parts=cv._parts||{};
+  if(reduce){return}
+  if(big){const to=+big.dataset.final,t0=performance.now();(function f(t){const k=Math.min(1,(t-t0)/900),e=1-Math.pow(1-k,3);big.textContent=Math.round(to*e);if(k<1)requestAnimationFrame(f)})(t0)}
+  const v=cv.querySelector('.val');
+  if(v){v.style.transformOrigin='center';const m=document.createElementNS(NS,'clipPath');}
+  const targets=[...cv.querySelectorAll('.val')];
+  targets.forEach(n=>{n.animate([{opacity:0},{opacity:1}],{duration:700,easing:'cubic-bezier(.2,.7,.2,1)'})});
+  if(parts.vbar){const full=parts.full;parts.vbar.animate([{width:0},{width:full}],{duration:900,easing:'cubic-bezier(.2,.7,.2,1)'})}
+}
+/* controls */
+document.getElementById('val').oninput=e=>{S.val=+e.target.value;mount(false)};
+document.getElementById('wid').oninput=e=>{S.wid=+e.target.value;mount(false)};
+document.querySelectorAll('.bar button[data-k]').forEach(b=>b.onclick=()=>{const k=b.dataset.k;S[k==='grad'?'grad':k]=!S[k==='grad'?'grad':k];b.setAttribute('aria-pressed',S[k]);serverW=S.wid;mount(false);renderDefs()});
+document.getElementById('replay').onclick=()=>document.querySelectorAll('.cell:nth-child(3n+1) svg').forEach(s=>s._play&&s._play());
+
+/* capability matrix */
+const T=(c,t)=>`<span class="tag ${c}">${t}</span>`;
+document.getElementById('matrix').innerHTML=`<thead><tr><th>Capability</th><th>Server-drawn (extend today's renderer)</th><th>Client-rendered (new component)</th></tr></thead><tbody>
+<tr><td>Look achievable</td><td>Thin track, round caps, outer band, dot, target tick, big value, light and dark. All of Part 3 works.</td><td>Same, plus everything below.</td></tr>
+<tr><td>Gradient on the arc</td><td>${T('n','LIMITED')} Linear gradient along the chord only (Java2D has no conic gradient; the SVG path supports <code>LinearGradientPaint</code> only). Good on a 180&deg; arc, visibly wrong on a ring. Workaround: short segments, as the client does, at higher SVG size.</td><td>${T('s','FULL')} Segments or a conic CSS/SVG approach.</td></tr>
+<tr><td>Glow</td><td>${T('n','LIMITED')} No blur filter in the SVG path; layered translucent strokes give a static soft halo.</td><td>${T('s','FULL')} Real blur.</td></tr>
+<tr><td>Animation and count-up</td><td>${T('n','NO')} Each refresh replaces the whole image, so values jump.</td><td>${T('s','YES')} Tween from the previous value; respects reduced motion.</td></tr>
+<tr><td>Hover and focus</td><td>${T('n','COARSE')} One tooltip for the image (existing <code>tooltipVisible</code>/<code>customTooltipString</code>). No per-element hover.</td><td>${T('s','YES')} Arc, dot and target each get a tooltip and a keyboard focus stop.</td></tr>
+<tr><td>Resize</td><td>${T('n','ROUND TRIP')} New <code>getAssemblyImage</code> request with the new size (debounced 300&nbsp;ms in <code>scale</code> mode); otherwise it keeps the design size. The degrade ladder can still be coded in Java, using the pixel size.</td><td>${T('s','INSTANT')} Container query or ResizeObserver, no request.</td></tr>
+<tr><td>HiDPI</td><td>${T('s','OK')} when delivered as SVG (most faces); PNG paths render at 72 dpi and look soft.</td><td>${T('s','OK')}</td></tr>
+<tr><td>Theme and dark mode</td><td>${T('n','PER ASSEMBLY')} Follows <code>VizContext.of(info)</code> (modern, dark), decided on the server. Needs new code in the gauge package, which does not consult it today.</td><td>${T('s','TOKENS')} CSS custom properties; can follow the host page, but must still honour the assembly's viz mark.</td></tr>
+<tr><td>Accessibility</td><td>${T('n','BASIC')} <code>alt</code> text only (can be improved to carry value and target).</td><td>${T('s','BEST')} <code>role="meter"</code>, <code>aria-valuenow/min/max</code>, focus, reduced motion.</td></tr>
+<tr><td>Export, email, PDF, print</td><td>${T('s','NATIVE')} The same drawing code feeds every exporter; what you see is what exports.</td><td>${T('n','FALLBACK')} Exporters still rasterize via the server renderer, so a server-drawn twin is required anyway.</td></tr>
+<tr><td>Parity risk</td><td>${T('s','NONE')} One renderer.</td><td>${T('n','REAL')} Two renderers must look identical; needs shared geometry spec and visual regression tests.</td></tr>
+<tr><td>Works in <code>&lt;inetsoft-viewer&gt;</code> today</td><td>${T('s','YES')} Nothing changes in the embed path.</td><td>${T('n','AFTER WORK')} Needs numeric fields in <code>VSGaugeModel</code>, a new Angular renderer, zoneless change-detection ticks, viz classes on the gauge.</td></tr>
+<tr><td>Rough effort</td><td>${T('s','SMALL')} New face classes plus tests (Phase 1 plan).</td><td>${T('n','MEDIUM+')} Model, component, tests, fallback, parity.</td></tr></tbody>`;
+document.getElementById('matrixnote').innerHTML='<b>Reading it:</b> the server-drawn approach reaches the same <em>look</em> and loses only motion, per-element interaction and instant resize. The client approach buys those at the price of a second renderer. A sensible path is to ship server-drawn first (Phase 1), define the geometry in a shared spec, and add the client component later for the faces where motion matters. Nothing in Phase 1 blocks that.';
+
+/* ---- Part 3: defaults ---- */
+function defs(){
+  const host=document.getElementById('defs');host.innerHTML='';
+  const save={...S};Object.assign(S,{ranges:false,grad:false,target:false});
+  const cards=[
+   ['Modern Semicircle (new default)','11006 \u00b7 180\u00b0, round caps, value dot, end labels','a180',`face 10126 (flat full, thin ring + needle)`,'flat/full/02'],
+   ['Modern Arc 240\u00b0','11016 \u00b7 full-circle family','a240','', ''],
+   ['Modern Ring (full circle)','11026 \u00b7 330\u00b0, no dot, caption under value','ring','',''],
+   ['Modern Progress Bar','11046 \u00b7 replaces the removed thermometer / sliding scale','bar','',''],
+   ['Modern Bullet','11056 \u00b7 bands = accent tints (existing bulletBandColors)','bullet','','']];
+  cards.forEach(([t,id,kind,today])=>{
+    const c=document.createElement('section');c.className='dcard';c.innerHTML=`<h3>${t}</h3><div class="id">${id}</div>`;
+    if(kind==='a180'){const td=document.createElement('div');td.className='today';
+      const R='../../core/src/main/resources/inetsoft/report/gui/viewsheet/gauge/svg/flat/full/';
+      td.innerHTML=['02_panel','02_needle','02_needleCircle'].map(n=>`<img src="${R}${n}.svg" alt="">`).join('')+'<span class="st" style="position:absolute;left:6px;top:4px;font-size:10px;color:#666">today\u2019s default (10120)</span>';c.append(td)}
+    const w=['bar','bullet'].includes(kind)?210:200;
+    ['light','dark'].forEach(m=>{const wrap=document.createElement('div');wrap.style.cssText='width:100%;display:flex;justify-content:center';
+      S.dark=m==='dark';if(m==='dark')wrap.className='dark-card';wrap.append(build(kind,w,'server'));c.append(wrap)});
+    if(kind==='a180'){const wrap=document.createElement('div');wrap.style.cssText='width:100%;display:flex;flex-direction:column;align-items:center;gap:2px';const cap=document.createElement('div');cap.className='id';cap.textContent='with ranges + target (author adds them)';S.dark=false;S.ranges=true;S.target=true;wrap.append(cap,build(kind,w,'server'));c.append(wrap);S.ranges=false;S.target=false}
+    S.dark=save.dark;host.append(c)});
+  Object.assign(S,save);
+}
+function renderDefs(){defs()}
+document.getElementById('tokens').innerHTML=`<thead><tr><th>Setting</th><th>Light</th><th>Dark</th><th>Source of truth (already in the repo)</th></tr></thead><tbody>
+<tr><td>Accent / value colour</td><td>#0490FF</td><td>#4FA5FF</td><td><code>VSChartPaletteDefaults.activePalette(ctx)[0]</code></td></tr>
+<tr><td>Range colours (green, amber, red)</td><td>#22C55E #F59E0B #EF4444</td><td>same, lifted 15% toward white</td><td><code>VSObjectChromeDefaults.trafficLightColors(ctx)</code></td></tr>
+<tr><td>Track</td><td>ink at 12%</td><td>ink at 14%</td><td>derived from <code>ink(ctx)</code> (#2B2B2B / #E6E0E9)</td></tr>
+<tr><td>Target tick</td><td colspan="2">accent deepened 35% with ink (same colour as the bullet bar)</td><td><code>bulletTargetColor(ctx)</code> / <code>bulletBarColor(ctx)</code></td></tr>
+<tr><td>Bullet bands</td><td colspan="2">four steps of accent over the card: 55%, 40%, 26%, 14%</td><td><code>bulletBandColors(ctx)</code></td></tr>
+<tr><td>Card, border, corner</td><td>#FFFFFF / #D9D5CC / 6 px</td><td>#252428 / #49454F / 6 px</td><td><code>cardBackground</code>, <code>objectBorderColor</code>, <code>cardCornerRadius</code></td></tr>
+<tr><td>Value text</td><td colspan="2">bold, auto-fit (existing <code>adjustValueLabelFont</code>), tabular figures</td><td>existing label logic</td></tr>
+<tr><td>Behaviour defaults</td><td colspan="2">Gradient off, round caps, value dot on, ranges none until the author adds them (then the thin outer band), scale labels at the ends, tick marks hidden</td><td>new face parameters</td></tr>
+<tr><td>How it is applied</td><td colspan="2">Only when <code>VizContext.of(info).modern</code>: seed the new face id and <code>valueFillColor</code> at creation through <code>GaugeVSAssemblyInfo.seedChromeDefaults(ctx)</code>, following <code>CheckBoxVSAssemblyInfo</code> (lines ~431-450). Legacy assemblies and existing dashboards keep their face and colours.</td><td><code>VizContext</code>, <code>VSAssemblyInfo.seedChromeDefaults</code></td></tr></tbody>`;
+document.getElementById('deflnote').innerHTML='<b>About the palette values:</b> read from <code>VSChartPaletteDefaults</code> (first modern palette entries 0490FF light and 4FA5FF dark) and <code>VSObjectChromeDefaults</code>; I did not run the app, so confirm the active palette in a modern org. <b>About "today\u2019s default":</b> face id 10120 plus the granite theme digit resolves to the flat full-circle face with a thin ring and needle (shown composited from its SVG layers, untested against a live render). <b>Face ids:</b> 180&deg; gets the lowest id (11006) because the picker lists faces by numeric id, so the recommended default is first.';
+mount(true);defs();
+</script>
+</body>
+</html>

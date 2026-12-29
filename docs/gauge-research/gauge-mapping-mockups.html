@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Gauge mapping mockups - what maps onto today's implementation</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--hair:#e7e7e7;--track:#ececec;
+  --s1:#257de0;--s3:#00b894;--good:#0aac23;--warn:#fbb315;--crit:#dc3c3d;--warn-ink:#8a5a00;--good-ink:#006c10;--crit-ink:#b42324;
+  --direct:#0a7d1c;--ext:#b26a00;--client:#1757ac}
+:root[data-theme="dark"]{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--hair:#303030;--track:#2c2c2c;
+  --s1:#338ced;--s3:#00a888;--warn-ink:#fbb315;--good-ink:#0aac23;--crit-ink:#eb6263;--direct:#0aac23;--ext:#f2a600;--client:#6aabf1}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;gap:16px;justify-content:space-between;align-items:flex-start;padding:20px 32px;flex-wrap:wrap}
+h1{font-size:20px;margin:0}h2{font-size:16px;margin:28px 32px 4px}
+header p,.lead{margin:4px 0 0;color:var(--ink2);font-size:13px;max-width:90ch}
+.lead{margin:0 32px 12px}
+button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--hair);border-radius:8px;padding:6px 12px;cursor:pointer}
+.key{display:flex;gap:14px;flex-wrap:wrap;padding:0 32px;font-size:12px;color:var(--ink2)}
+.pill{display:inline-block;font-size:11px;font-weight:650;border:1px solid currentColor;border-radius:999px;padding:0 8px;white-space:nowrap}
+.pill.d{color:var(--direct)}.pill.e{color:var(--ext)}.pill.c{color:var(--client)}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:16px;padding:12px 32px}
+.card{background:var(--surface);border:1px solid var(--hair);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+.card h3{margin:0;font-size:14px}.card .sub{font-size:12px;color:var(--ink2);margin:0}
+.cmp{display:grid;grid-template-columns:1fr 1.5fr;gap:12px;align-items:center}
+.today{border:1px dashed var(--hair);border-radius:12px;padding:8px;text-align:center;font-size:11px;color:var(--ink2);background:#fff}
+.today img{width:100%;height:150px;object-fit:contain;display:block}
+.mock{display:flex;justify-content:center}
+ol.map{margin:0;padding:0;list-style:none;display:grid;gap:5px;font-size:12px}
+ol.map li{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:start}
+ol.map .n{width:20px;height:20px;border-radius:50%;background:var(--ink);color:var(--surface);font-size:11px;font-weight:700;display:grid;place-items:center}
+ol.map code{font-size:11px;background:var(--track);padding:0 4px;border-radius:4px}
+svg{overflow:visible;max-width:100%}
+.track{fill:none;stroke:var(--track);stroke-linecap:round}
+.big{font-weight:650;font-variant-numeric:tabular-nums;fill:var(--ink)}
+.sub2{fill:var(--ink2);font-size:10px}
+.mk circle{fill:var(--ink)}.mk text{fill:var(--surface);font-size:10px;font-weight:700;text-anchor:middle}
+.dark{background:#191919;border-radius:12px;padding:8px;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--track:#2c2c2c;--warn-ink:#fbb315;--good-ink:#0aac23;--s1:#338ced}
+.verdict{margin:12px 32px 40px;background:var(--surface);border:1px solid var(--hair);border-radius:16px;padding:16px 20px;font-size:13px}
+.verdict table{border-collapse:collapse;width:100%;margin-top:8px}.verdict td,.verdict th{border-top:1px solid var(--hair);padding:6px 8px;text-align:left;vertical-align:top}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12px;padding:6px 10px;border-radius:6px;opacity:0;transition:opacity .12s;z-index:9}
+@media (prefers-reduced-motion:reduce){.sw{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Gauge mapping mockups</h1>
+    <p>What a modern gauge looks like when built from the properties and pipeline we <em>already have</em> (the VSGauge server renderer), versus what needs new drawing code, versus what needs a client-side renderer. "Today" images are the real face assets from <code>core/.../gauge/svg</code>. Mock data is illustrative.</p>
+  </div>
+  <div style="display:flex;gap:8px"><button id="theme">Dark mode</button><button id="replay">Replay animation</button></div>
+</header>
+<div class="key">
+  <span><span class="pill d">DIRECT</span> existing property / face attribute, no new code beyond a new face definition</span>
+  <span><span class="pill e">EXTENSION</span> new Java2D drawing in the existing server renderer; static, export-safe</span>
+  <span><span class="pill c">CLIENT</span> needs more data in <code>VSGaugeModel</code> + an Angular renderer</span>
+</div>
+
+<h2>1. Direct mappings: modern skin on existing properties</h2>
+<p class="lead">Same assembly, same dialog, same scripting. Static image, so PNG/PDF/email export stays identical to the viewer.</p>
+<main id="s1"></main>
+
+<h2>2. Small extensions inside the existing renderer</h2>
+<p class="lead">New drawing code in a new <code>VSGauge</code> subclass (e.g. <code>ModernArcGauge</code>), still a server-rendered static image, still the same properties.</p>
+<main id="s2"></main>
+
+<h2>3. Needs a client-side renderer (the case for a separate "ModernGauge" component)</h2>
+<p class="lead">These cannot be done in a static <code>&lt;img&gt;</code>. The Angular component today only displays <code>getAssemblyImage</code>, and <code>VSGaugeModel</code> only sends the face id (no value, range, or target).</p>
+<main id="s3"></main>
+
+<section class="verdict" id="verdict"></section>
+<div id="tip"></div>
+
+<script>
+const R_='../../core/src/main/resources/inetsoft/report/gui/viewsheet/gauge/svg';
+const rad=d=>(d-90)*Math.PI/180, pt=(cx,cy,r,d)=>[cx+r*Math.cos(rad(d)),cy+r*Math.sin(rad(d))];
+const arc=(cx,cy,r,a0,a1)=>{const[x0,y0]=pt(cx,cy,r,a0),[x1,y1]=pt(cx,cy,r,a1);return`M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${(a1-a0)>180?1:0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`};
+const mk=(x,y,n)=>`<g class="mk"><circle cx="${x}" cy="${y}" r="8"/><text x="${x}" y="${y+3.5}">${n}</text></g>`;
+const tipEl=document.getElementById('tip');
+function bindTip(el,t){el.addEventListener('pointermove',e=>{tipEl.textContent=t;tipEl.style.opacity=1;tipEl.style.left=e.clientX+12+'px';tipEl.style.top=e.clientY+12+'px'});el.addEventListener('pointerleave',()=>tipEl.style.opacity=0)}
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches||location.search.includes('still');
+const anims=[];
+const pill=t=>`<span class="pill ${t[0].toLowerCase()}">${t}</span>`;
+function card(host,title,sub,todayImg,todayLabel,mockHTML,items,dark){
+  const c=document.createElement('section');c.className='card';
+  c.innerHTML=`<h3>${title}</h3><p class="sub">${sub}</p>
+  <div class="cmp"><div class="today"><img src="${todayImg}" alt="">${todayLabel}</div><div class="mock ${dark?'dark':''}">${mockHTML}</div></div>
+  <ol class="map">${items.map((i,k)=>`<li><span class="n">${k+1}</span><span>${i[0]}</span>${pill(i[1])}</li>`).join('')}</ol>`;
+  document.getElementById(host).appendChild(c);return c;}
+const rc={crit:'#dc3c3d',warn:'#fbb315',good:'#0aac23'};
+
+/* ---- A: Semicircle 180 ---- */
+(()=>{const cx=130,cy=125,R=88,v=62;
+ const band=[[0,40,rc.crit],[40,70,rc.warn],[70,100,rc.good]].map(([a,b,c])=>`<path d="${arc(cx,cy,R+16,-90+a*1.8+1,-90+b*1.8-1)}" fill="none" stroke="${c}" stroke-width="4"/>`).join('');
+ let ticks='';for(let i=0;i<=10;i++){const[x1,y1]=pt(cx,cy,R-12,-90+i*18),[x2,y2]=pt(cx,cy,R-6,-90+i*18);ticks+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--ink2)" stroke-width="1"/>`}
+ const[dx,dy]=pt(cx,cy,R,-90+v*1.8);
+ const svg=`<svg viewBox="0 0 260 175" width="320" role="img" aria-label="Capacity ${v} percent">
+  <path class="track" d="${arc(cx,cy,R,-90,90)}" stroke-width="16"/>
+  <path d="${arc(cx,cy,R,-90,-90+v*1.8)}" fill="none" stroke="${rc.warn}" stroke-width="16" stroke-linecap="round"/>
+  ${band}${ticks}
+  <circle cx="${dx}" cy="${dy}" r="6" fill="var(--surface)" stroke="var(--ink)" stroke-width="2.5"/>
+  <text x="${cx}" y="${cy-14}" text-anchor="middle" class="big" font-size="40">62<tspan font-size="18" dx="2">%</tspan></text>
+  <text x="${cx}" y="${cy+4}" text-anchor="middle" class="sub2" font-size="11">Warehouse capacity</text>
+  <text x="${cx-R}" y="${cy+16}" text-anchor="middle" class="sub2">0</text><text x="${cx+R}" y="${cy+16}" text-anchor="middle" class="sub2">100</text>
+  ${mk(40,52,1)}${mk(cx-R+1,cy-30,2)}${mk(cx+50,cy-6,3)}${mk(cx+64,cy-72,4)}${mk(cx-62,cy-38,5)}${mk(cx+R+28,cy-2,6)}
+ </svg>`;
+ const c=card('s1','A. Semicircle 180&deg; with outer threshold band','The recommended default from the research, built only from existing parameters.',`${R_}/flat/half/half_01_all.svg`,'Today: flat/half/half_01_all.svg',svg,[
+  ['Half-circle shape, 180&deg; (<code>DefaultHalfVSGauge</code>, face <code>angle</code>)','DIRECT'],
+  ['Value arc with rounded ends (<code>sRoundRanges</code> / <code>isRoundRanges()</code>)','DIRECT'],
+  ['Big centre value + caption (<code>&lt;label&gt;</code> font; <code>showValue</code>)','DIRECT'],
+  ['Thin outer threshold band: <code>rangeValues</code>/<code>rangeColors</code> with <code>rangeRadius</code>+<code>rangeWidth</code> placed outside the value arc','DIRECT'],
+  ['Pointer dot at the value instead of the needle image (replaces <code>needle.svg</code>)','EXTENSION'],
+  ['Tick marks and end labels (<code>majorTick</code>/<code>minorTick</code>, number range)','DIRECT']]);
+ bindTip(c.querySelector('svg'),'Mock: 62%, warning band 40-70');})();
+
+/* ---- B: 240 arc with gradient ---- */
+(()=>{const cx=130,cy=120,R=84,v=78,a0=-120,a1=120,ang=x=>a0+x/100*(a1-a0);
+ const grad=`<defs><linearGradient id="gb" x1="0" x2="1"><stop offset="0" stop-color="${rc.crit}"/><stop offset=".5" stop-color="${rc.warn}"/><stop offset="1" stop-color="${rc.good}"/></linearGradient></defs>`;
+ const[tx1,ty1]=pt(cx,cy,R-14,ang(75)),[tx2,ty2]=pt(cx,cy,R+14,ang(75));
+ const svg=`<svg viewBox="0 0 260 210" width="320" role="img" aria-label="Attainment ${v} percent, target 75">${grad}
+  <path class="track" d="${arc(cx,cy,R,a0,a1)}" stroke-width="14"/>
+  <path d="${arc(cx,cy,R,a0,ang(v))}" fill="none" stroke="url(#gb)" stroke-width="14" stroke-linecap="round"/>
+  <line x1="${tx1}" y1="${ty1}" x2="${tx2}" y2="${ty2}" stroke="var(--ink)" stroke-width="2.5"/>
+  <text x="${cx}" y="${cy+6}" text-anchor="middle" class="big" font-size="44">78<tspan font-size="20" dx="2">%</tspan></text>
+  <text x="${cx}" y="${cy+26}" text-anchor="middle" class="sub2" font-size="11">Quota attainment</text>
+  ${mk(cx-R-18,cy+10,1)}${mk(cx-R-14,cy-58,2)}${mk(tx2+8,ty2-4,3)}${mk(cx+52,cy-4,4)}${mk(cx+R+22,cy+30,5)}
+ </svg>`;
+ const c=card('s1','B. 240&deg; arc, gradient value arc, target tick','Same data, full-circle family with the existing 240&deg; geometry.',`${R_}/flat/full/01_panel.svg`,'Today: flat/full/01_panel.svg (panel only)',svg,[
+  ['240&deg; geometry (<code>DefaultFullVSGauge angle="240"</code>)','DIRECT'],
+  ['Gradient between range colours (<code>rangeGradient</code>, final blend colour)','DIRECT'],
+  ['Target tick on the dial (<code>targetValue</code> is read only by <code>BulletGraphGauge</code> today)','EXTENSION'],
+  ['Centre value with larger font (label <code>Default-BOLD-28</code> equivalent)','DIRECT'],
+  ['Rounded ends via <code>sRoundRanges</code>; thin track as a second, neutral range','DIRECT']]);
+ bindTip(c.querySelector('svg'),'Mock: 78% vs target 75%');})();
+
+/* ---- C: Bullet ---- */
+(()=>{const rows=[['Revenue',92,100,[60,85,100]],['Margin',31,35,[20,30,40]],['NPS',44,60,[30,50,70]]];
+ const svg=`<svg viewBox="0 0 280 150" width="320" role="img" aria-label="Bullet graphs">${rows.map(([n,v,t,z],i)=>{const y=14+i*44,w=190,x0=70,mx=z[2];
+  return `<text x="0" y="${y+14}" class="sub2" font-size="11">${n}</text>
+   <rect x="${x0}" y="${y}" width="${z[0]/mx*w}" height="22" fill="var(--ink)" opacity=".28"/><rect x="${x0+z[0]/mx*w}" y="${y}" width="${(z[1]-z[0])/mx*w}" height="22" fill="var(--ink)" opacity=".17"/><rect x="${x0+z[1]/mx*w}" y="${y}" width="${(z[2]-z[1])/mx*w}" height="22" fill="var(--ink)" opacity=".08"/>
+   <rect x="${x0}" y="${y+7}" width="${v/mx*w}" height="8" rx="2" fill="var(--ink)"/><rect x="${x0+t/mx*w-1}" y="${y+2}" width="3" height="18" fill="var(--ink)"/>
+   <text x="${x0+w+10}" y="${y+15}" class="big" font-size="12">${v}</text>`}).join('')}${mk(62,8,1)}${mk(150,-2,2)}${mk(76,138,3)}</svg>`;
+ const c=card('s1','C. Bullet graph (restyled)','The product already ships a Bullet face; this only changes its skin.',`web:../../web/projects/portal/src/assets/vs-wizard/gauge-90820.svg`.replace('web:',''),'Today: wizard preview of face 90826 (Bullet)',svg,[
+  ['Bullet face exists (<code>BulletGraphGauge</code>, face 90826)','DIRECT'],
+  ['Target line (<code>targetValue</code>) already drawn by this face','DIRECT'],
+  ['Single-hue range bands and thinner value bar instead of current blue/orange','DIRECT']]);
+ bindTip(c.querySelector('svg'),'Mock bullets');})();
+
+/* ---- D: dark variant ---- */
+(()=>{const cx=130,cy=125,R=88,v=62;
+ const band=[[0,40,rc.crit],[40,70,rc.warn],[70,100,rc.good]].map(([a,b,c])=>`<path d="${arc(cx,cy,R+16,-90+a*1.8+1,-90+b*1.8-1)}" fill="none" stroke="${c}" stroke-width="4"/>`).join('');
+ const[dx,dy]=pt(cx,cy,R,-90+v*1.8);
+ const svg=`<svg viewBox="0 0 260 175" width="320" role="img" aria-label="Capacity ${v} percent, dark">
+  <defs><filter id="gl" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="4"/></filter></defs>
+  <path class="track" d="${arc(cx,cy,R,-90,90)}" stroke-width="16"/>
+  <path d="${arc(cx,cy,R,-90,-90+v*1.8)}" fill="none" stroke="${rc.warn}" stroke-width="16" stroke-linecap="round" filter="url(#gl)" opacity=".7"/>
+  <path d="${arc(cx,cy,R,-90,-90+v*1.8)}" fill="none" stroke="${rc.warn}" stroke-width="16" stroke-linecap="round"/>
+  ${band}<circle cx="${dx}" cy="${dy}" r="6" fill="#191919" stroke="#efefef" stroke-width="2.5"/>
+  <text x="${cx}" y="${cy-14}" text-anchor="middle" class="big" font-size="40">62<tspan font-size="18" dx="2">%</tspan></text>
+  <text x="${cx}" y="${cy+4}" text-anchor="middle" class="sub2" font-size="11">Warehouse capacity</text>${mk(cx+R+30,cy-20,1)}${mk(cx+64,cy-72,2)}${mk(40,40,3)}</svg>`;
+ const c=card('s1','D. Dark surface variant','Today the server draws faces with fixed colours and no background, so dark dashboards show light-theme art on a tile (see <code>shell-dark-gauge-faces.spec.ts</code>).',`${R_}/glass_dark/full_all.svg`,'Today: glass_dark/full_all.svg (a dark <em>face</em>, not a dark <em>mode</em>)',svg,[
+  ['Ink colours switch to light values when the dashboard is dark (text, track, tick colours are fixed per face today)','EXTENSION'],
+  ['Static glow under the value arc (Java2D blur or layered strokes; no animation)','EXTENSION'],
+  ['Transparent background so the dashboard colour shows through (<code>isDrawbg</code> exists)','DIRECT']],true);
+ bindTip(c.querySelector('svg'),'Mock: dark surface');})();
+
+/* ---- E: notched ruler ---- */
+(()=>{const cx=130,cy=122,R=88,a0=-120,a1=120,N=48,v=72,ang=x=>a0+x/100*(a1-a0);let t='';
+ for(let i=0;i<=N;i++){const val=i/N*100,[x1,y1]=pt(cx,cy,R-14,ang(val)),[x2,y2]=pt(cx,cy,R,ang(val));t+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${val<=v?'var(--s1)':'var(--track)'}" stroke-width="${i%6==0?3:2}" stroke-linecap="round"/>`}
+ const svg=`<svg viewBox="0 0 260 205" width="300" role="img" aria-label="72 percent">${t}<text x="${cx}" y="${cy+6}" text-anchor="middle" class="big" font-size="44">72<tspan font-size="20" dx="2">%</tspan></text><text x="${cx}" y="${cy+26}" text-anchor="middle" class="sub2" font-size="11">Throughput</text>${mk(cx+R+16,cy-30,1)}${mk(cx-R-14,cy-30,2)}</svg>`;
+ card('s2','E. Notched ruler dial','Ticks light up to the value (bklit, Nov 2026).',`${R_}/flat/half/half_03_all.svg`,'Today: flat/half/half_03_all.svg',svg,[
+  ['Ticks already drawn by <code>drawTicksAndValues</code>; colouring them by value is new','EXTENSION'],
+  ['Number range / increment supply tick positions','DIRECT']]);})();
+
+/* ---- F: segmented ---- */
+(()=>{const cx=130,cy=120,R=88,N=24,a0=-120,a1=120,seg=(a1-a0)/N,v=7.4,lit=Math.round(v/10*N);let s='';
+ for(let i=0;i<N;i++){const A=a0+i*seg+1.1,B=a0+(i+1)*seg-1.1;s+=`<path d="${arc(cx,cy,R,A,B)}" fill="none" stroke="${i<lit?(i<N*.4?rc.crit:i<N*.65?rc.warn:rc.good):'var(--track)'}" stroke-width="14"/>`}
+ const svg=`<svg viewBox="0 0 260 205" width="300" role="img" aria-label="Score 7.4 of 10">${s}<text x="${cx}" y="${cy+6}" text-anchor="middle" class="big" font-size="44">7.4</text><text x="${cx}" y="${cy+26}" text-anchor="middle" class="sub2" font-size="11">Customer score / 10</text>${mk(cx+R+16,cy-20,1)}</svg>`;
+ card('s2','F. Segmented arc','Discrete steps for scores and ratings (Grafana segments).',`${R_}/flat/full/02_panel.svg`,'Today: flat/full/02_panel.svg',svg,[
+  ['N equal arcs coloured by range; reuses range colours and geometry','EXTENSION']]);})();
+
+/* ---- G: status + a11y ---- */
+(()=>{const svg=`<div style="display:grid;gap:10px;width:320px"><svg viewBox="0 0 280 70" width="320"><rect width="280" height="70" rx="10" fill="var(--track)" opacity=".4"/><g><rect x="14" y="22" width="132" height="26" rx="13" fill="none" stroke="var(--warn-ink)" stroke-width="1.5"/><text x="80" y="40" text-anchor="middle" fill="var(--warn-ink)" font-size="12" font-weight="650">&#9650; At risk &middot; +4.2 pts</text></g><text x="164" y="40" class="sub2" font-size="11">status chip drawn into the image</text>${mk(158,22,1)}</svg>
+ <div style="font:12px ui-monospace,Consolas,monospace;background:var(--track);border-radius:8px;padding:8px 10px;line-height:1.4;color:var(--ink)"><span style="color:var(--ink2)">today</span> alt="Gauge Gauge1"<br><span style="color:var(--ink2)">mock </span> alt="Capacity: 62 of 100, target 75, At risk (40-70)"<span style="position:static"></span></div></div>`;
+ card('s2','G. Status label and real alt text','Colour never carries status alone; the image gets an accessible description.',`${R_}/flat/full/01_label.svg`,'Today: label backdrop only',svg,[
+  ['Status text needs range <em>names</em>, which do not exist today (ranges have colours and values only), so this needs a model change','CLIENT'],
+  ['<code>alt</code> built from value, target, range (today <code>objectType + absoluteName</code> in <code>vs-gauge.component.html</code>)','DIRECT'],
+  ['Hover tooltip text (<code>tooltipVisible</code>, <code>customTooltipString</code>) already exists as image <code>title</code>','DIRECT']]);})();
+
+/* ---- Section 3 ---- */
+(()=>{const cx=130,cy=125,R=88,v=62;
+ const svg=`<svg viewBox="0 0 260 175" width="320" role="img" aria-label="Animated gauge">
+  <path class="track" d="${arc(cx,cy,R,-90,90)}" stroke-width="16"/>
+  <path id="sw" class="sw" d="${arc(cx,cy,R,-90,90)}" fill="none" stroke="${rc.warn}" stroke-width="16" stroke-linecap="round" pathLength="1" stroke-dasharray="0 1" style="transition:stroke-dasharray 1.1s cubic-bezier(.2,.7,.2,1)"/>
+  <text x="${cx}" y="${cy-14}" text-anchor="middle" class="big" font-size="40"><tspan id="cu">0</tspan><tspan font-size="18" dx="2">%</tspan></text>
+  <text x="${cx}" y="${cy+4}" text-anchor="middle" class="sub2" font-size="11">Hover for live tooltip</text>${mk(cx+R+26,cy-30,1)}${mk(cx,cy-60,2)}${mk(cx-R-24,cy-30,3)}</svg>`;
+ const c=card('s3','H. Sweep, count-up, live hover','Needs the value, range and format in the client model plus an SVG/Canvas component.',`${R_}/vista/half_all.svg`,'Today: static image, no animation',svg,[
+  ['Sweep animation on load and on refresh, reduced-motion aware','CLIENT'],
+  ['Count-up of the number (needs the numeric value and format in <code>VSGaugeModel</code>)','CLIENT'],
+  ['Per-element hover/keyboard focus tooltip; <code>role="meter"</code> with real value','CLIENT']]);
+ const p=c.querySelector('#sw'),cu=c.querySelector('#cu');
+ anims.push(()=>{if(reduce){p.setAttribute('stroke-dasharray',`${v/100} 1`);cu.textContent=v;return}
+  p.setAttribute('stroke-dasharray','0 1');requestAnimationFrame(()=>requestAnimationFrame(()=>p.setAttribute('stroke-dasharray',`${v/100} 1`)));
+  const t0=performance.now();(function f(t){const k=Math.min(1,(t-t0)/1100),e=1-Math.pow(1-k,3);cu.textContent=Math.round(v*e);if(k<1)requestAnimationFrame(f)})(t0)});
+ bindTip(c.querySelector('svg'),'Live: 62% - warning range 40-70 (hover tooltip)');})();
+
+(()=>{const cx=130,cy=120,R=80,v=84,data=[52,55,54,60,63,61,68,72,70,76,80,84],mx=84,mn=52;
+ const sp=data.map((d,i)=>`${i?'L':'M'}${(88+i*7).toFixed(1)} ${(164-(d-mn)/(mx-mn)*22).toFixed(1)}`).join('');
+ const svg=`<svg viewBox="0 0 260 200" width="300" role="img" aria-label="84 percent with trend"><path class="track" d="${arc(cx,cy,R,-120,120)}" stroke-width="14"/><path d="${arc(cx,cy,R,-120,-120+v/100*240)}" fill="none" stroke="var(--s1)" stroke-width="14" stroke-linecap="round"/>
+  <text x="${cx}" y="${cy-2}" text-anchor="middle" class="big" font-size="42">84<tspan font-size="18" dx="2">%</tspan></text><path d="${sp}" fill="none" stroke="var(--ink2)" stroke-width="1.5" stroke-linecap="round"/>${mk(cx+R+22,cy+30,1)}${mk(62,164,2)}</svg>`;
+ card('s3','I. Sparkline inside the gauge','Restores trend context (Grafana). A gauge binds one value today, so this adds a second binding.',`${R_}/alloy/full_all.svg`,'Today: single value only',svg,[
+  ['Time series for the sparkline: new data binding on the assembly (<code>GaugeVSAssemblyInfo</code> has one value binding)','CLIENT'],
+  ['Series must travel in the model; could also be rendered server-side, but loses hover','CLIENT']]);})();
+
+(()=>{const cx=100,cy=100,sw=14,g=5,rs=[['Revenue',92,'var(--s1)'],['Pipeline',71,'var(--s3)'],['Win rate',48,'#6a4ce2']];
+ const svg=`<svg viewBox="0 0 200 200" width="200">${rs.map(([n,p,c],i)=>{const r=84-i*(sw+g);return `<circle class="track" cx="${cx}" cy="${cy}" r="${r}" stroke-width="${sw}"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linecap="round" pathLength="1" stroke-dasharray="${p/100} 1" transform="rotate(-90 ${cx} ${cy})"/>`}).join('')}${mk(190,20,1)}</svg>`;
+ card('s3','J. Concentric rings (multi-measure)','Multi-value in one object. Not a gauge today (one value per assembly); likely a new component or a chart variant.',`${R_}/blue/full_all.svg`,'Today: one value per gauge',svg,[
+  ['Needs several measures bound to one object (new assembly capability, not just a face)','CLIENT']]);})();
+
+/* ---- verdict ---- */
+document.getElementById('verdict').innerHTML=`<h3 style="margin:0 0 6px;font-size:15px">Reading the mapping</h3>
+<table><tr><th>Layer</th><th>Verdict</th><th>Why</th></tr>
+<tr><td>Data model, dialog, scripting, wizard, export</td><td><span class="pill d">KEEP</span></td><td>Face id, number range, a small fixed set of range slots with colours + gradient, <code>targetValue</code>, tooltip, hyperlinks, pop component, scripting (<code>ranges</code>/<code>rangeColors</code>) and the wizard recommendation all work and have a long bug-fix history (dozens of gauge fixes in 2026 alone).</td></tr>
+<tr><td>Look: 140+ faces in 14 themes (vista, real, glass_dark, alloy...)</td><td><span class="pill e">REPLACE</span></td><td>The Vista-era art is the problem. It is SVG art assets per face, not parameters, so a modern look means a new rendering class, not a new theme folder.</td></tr>
+<tr><td>Interaction: animation, live tooltip, sparkline, a11y</td><td><span class="pill c">NEW</span></td><td>Impossible in a static &lt;img&gt;; needs model expansion and an Angular component.</td></tr></table>`;
+
+/* ---- chrome ---- */
+document.getElementById('replay').onclick=()=>anims.forEach(f=>f());
+const tb=document.getElementById('theme');
+tb.onclick=()=>{const d=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=d;tb.textContent=d==='dark'?'Light mode':'Dark mode'};
+requestAnimationFrame(()=>anims.forEach(f=>f()));
+</script>
+</body>
+</html>
