@@ -266,6 +266,13 @@ public abstract class VSObject {
    }
 
    /**
+    * Get the scale the image dpi is changed.
+    */
+   protected double getDpiScale() {
+      return dpiScale;
+   }
+
+   /**
     * Draw Borders.
     */
    protected void drawBorders(Graphics g) {

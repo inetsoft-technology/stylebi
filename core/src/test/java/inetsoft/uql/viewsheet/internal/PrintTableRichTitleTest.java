@@ -71,7 +71,9 @@ class PrintTableRichTitleTest {
                    fixture.bounds(painter));
       assertEquals(lane.width - in.left - in.right, drawn.getWidth(), "laid out at the box");
       assertEquals("", box.getTextLens().getText(), "no second title");
-      assertEquals(box.getZIndex() + 1, painter.getZIndex());
+      // drawn over the box, and read before the rows
+      assertEquals(box.getZIndex(), painter.getZIndex());
+      assertTrue(elements.indexOf(painter) > elements.indexOf(box), "added after the box");
       assertEquals(fixture.info.getSpokenTitle(),
                    ((RichTitlePainter) painter.getPainter()).getAltText());
 

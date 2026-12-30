@@ -281,7 +281,7 @@ describe("RichTitleDialog of a footer", () => {
 
    it("offers no state badge for a rule that only colours", () => {
       const rule: any = {
-         name: "Late", conditions: [], foreground: "tone:bad", background: null, font: null
+         name: "Late", conditions: [{ operation: 4 }], foreground: "tone:bad", background: null, font: null
       };
       const draft = () => footer([[run("r1", { highlights: [rule], driver: "=1" })], []]);
 

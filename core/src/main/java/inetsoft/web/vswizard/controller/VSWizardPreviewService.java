@@ -23,6 +23,7 @@ import inetsoft.cluster.*;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.uql.viewsheet.VSAssembly;
+import inetsoft.uql.viewsheet.internal.RichTitleAssemblyInfo;
 import inetsoft.web.composer.vs.objects.event.ChangeVSObjectTextEvent;
 import inetsoft.web.viewsheet.service.*;
 import inetsoft.web.vswizard.event.SetPreviewPaneSizeEvent;
@@ -63,8 +64,17 @@ public class VSWizardPreviewService {
 
       RuntimeViewsheet rvs = viewsheetService.getViewsheet(id, principal);
       VSTemporaryInfo vsTemporaryInfo = temporaryInfoService.getVSTemporaryInfo(rvs);
-      vsTemporaryInfo.setDescription(event.getText());
       VSAssembly latestAssembly = WizardRecommenderUtil.getTempAssembly(rvs.getViewsheet());
+      RichTitleAssemblyInfo richInfo = RichTitleAssemblyInfo.of(latestAssembly);
+
+      // the plain text is not shown while a rich title is stored, so the browser gets the
+      // title back
+      if(richInfo != null && richInfo.getRichTitle() != null) {
+         coreLifecycleService.refreshVSAssembly(rvs, latestAssembly, dispatcher);
+         return null;
+      }
+
+      vsTemporaryInfo.setDescription(event.getText());
       bindingHandler.updateTitle(rvs, latestAssembly);
       viewsheetService.flushRuntimeSheet(id);
 

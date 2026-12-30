@@ -180,7 +180,8 @@ public class PoiImportXLSService implements ImportXLSService {
             dataRows = rows == null ? 0 : Math.max(0, rows.size() - 1);
             namedRows = stats.namedRows;
             unbacked = stats.unbackedRows;
-            fileColumns = headerColumnCount(getValidCellName(vsAssembly), scope);
+            fileColumns = headerColumnCount(
+               getValidCellName(vsAssembly, scope.sheetNames), scope);
          }
 
          out.add(new ImportXLSInspection.TableCheck(name, visible, table != null, inFile,
@@ -397,7 +398,7 @@ public class PoiImportXLSService implements ImportXLSService {
       }
 
       if(assembly instanceof TableVSAssembly) {
-         String assemblyName = getValidCellName(assembly);
+         String assemblyName = getValidCellName(assembly, sheetNames);
          Name name = sheetNames.get(assemblyName);
 
          if(name == null && (assembly instanceof TableVSAssembly)) {
@@ -438,7 +439,7 @@ public class PoiImportXLSService implements ImportXLSService {
                                            FormTableLens tableLens,
                                            TableVSAssemblyInfo tinfo, TableStats stats)
    {
-      String tName = getValidCellName(assembly);
+      String tName = getValidCellName(assembly, sheetNames);
       ColumnOption[] options = PoiExcelVSUtil.getTableOption(tinfo);
       Name tableName = sheetNames.get(tName);
       Name tableHeaderName = sheetNames.get(tName + "_Header");
@@ -671,7 +672,6 @@ public class PoiImportXLSService implements ImportXLSService {
                                             Map<String, Name> bSheetNames,
                                             FormTableLens tableLens)
    {
-      String name = getValidCellName(assembly);
       int colCount = tableLens.getColCount();
       List<FormTableRow> delRows = new ArrayList<>();
 
@@ -680,7 +680,7 @@ public class PoiImportXLSService implements ImportXLSService {
          return delRows;
       }
 
-      Pattern rowName = backupRowName(name);
+      Pattern rowName = backupRowName(getValidCellName(assembly, bSheetNames));
 
       for(Map.Entry<String, Name> entry : bSheetNames.entrySet()) {
          if(rowName.matcher(entry.getKey()).matches()) {
@@ -788,8 +788,10 @@ public class PoiImportXLSService implements ImportXLSService {
     *  in ExcelVSUtil.setCellName function, and "\" will be "_" by Tool.toIdentifier function,
     *  so when import the excel, we need to convert "." to "_" for embedded assembly name to
     *  match the cell names.
+    *  @param names the cell names of the sheet. A file written before the exporter changed the
+    *               names that Excel does not accept has the assembly's own name.
     */
-   private String getValidCellName(VSAssembly assembly) {
+   private String getValidCellName(VSAssembly assembly, Map<String, Name> names) {
       if(assembly == null) {
          return null;
       }
@@ -798,6 +800,14 @@ public class PoiImportXLSService implements ImportXLSService {
 
       if(assembly.isEmbedded()) {
          assemblyName = assemblyName.replace(".", "_");
+      }
+
+      String base = PoiExcelVSUtil.getRangeBaseName(assemblyName);
+
+      if(!base.equals(assemblyName) && names.keySet().stream().anyMatch(
+         name -> name.equals(base) || name.startsWith(base + "_")))
+      {
+         return base;
       }
 
       return assemblyName;

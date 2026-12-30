@@ -192,6 +192,16 @@ function driverSet(run: RichTitleRunDraft): boolean {
    return !!run.driver && run.driver.trim() !== "";
 }
 
+// a rule without a condition never matches
+export function hasCondition(rule: RichTitleRuleDraft): boolean {
+   return rule.conditions?.length > 0;
+}
+
+// a badge gets its state word from a matching rule
+export function showsStateWord(run: RichTitleRunDraft): boolean {
+   return run.type === "badge" && !!run.showStateWord && (run.highlights || []).some(hasCondition);
+}
+
 export function driverUsers(run: RichTitleRunDraft, seriesColours: boolean = true): string[] {
    const users: string[] = [];
 
@@ -203,8 +213,7 @@ export function driverUsers(run: RichTitleRunDraft, seriesColours: boolean = tru
       users.push("_#(js:Leading symbol)");
    }
 
-   // a rule counts only once it has a condition
-   const rules = (run.highlights || []).filter(r => r.conditions?.length > 0).length;
+   const rules = (run.highlights || []).filter(hasCondition).length;
 
    if(rules > 0) {
       users.push("_#(js:Highlight rules) (" + rules + ")");
@@ -249,14 +258,14 @@ function showsState(run: RichTitleRunDraft, driver: string): boolean {
    }
 
    return run.type === "symbol" && run.shape === "AUTO" ||
-      run.type === "badge" && !!run.showStateWord ||
+      showsStateWord(run) ||
       showsLeadingDriver(run) && (!run.leadingDriver?.trim() || run.leadingDriver === driver);
 }
 
 export function colourAloneHint(cell: RichTitleCellDraft, run: RichTitleRunDraft)
    : "text" | "badge" | null
 {
-   const rules = run.highlights || [];
+   const rules = (run.highlights || []).filter(hasCondition);
 
    if(run.type === "badge") {
       return rules.some(r => !!r.foreground || !!r.background) && !run.showStateWord ?

@@ -31,10 +31,12 @@ import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
 import inetsoft.web.binding.handler.VSChartDataHandler;
 import inetsoft.web.binding.service.VSBindingService;
 import inetsoft.web.graph.handler.ChartRegionHandler;
+import inetsoft.web.composer.vs.objects.event.ChangeVSObjectTextEvent;
 import inetsoft.web.viewsheet.model.VSObjectModelFactoryService;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.viewsheet.service.CoreLifecycleService;
 import inetsoft.web.vswizard.controller.VSCloseObjectWizardService;
+import inetsoft.web.vswizard.controller.VSWizardPreviewService;
 import inetsoft.web.vswizard.event.CloseObjectWizardEvent;
 import inetsoft.web.vswizard.model.VSWizardOriginalModel;
 import inetsoft.web.vswizard.model.recommender.*;
@@ -56,7 +58,8 @@ import java.io.StringWriter;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /**
  * A crosstab or a table edited in the wizard keeps its own look, and with it its rich title.
@@ -177,6 +180,72 @@ class WizardTableRichTitleTest {
 
       change(RichTitleTable.CROSSTAB);
       assertLook(mark, title, preview(), "the crosstab is back");
+   }
+
+   // a classic look shows the text of a stored rich title, so a typed one would be hidden
+   @ParameterizedTest
+   @EnumSource(value = RichTitleTable.class, names = { "TABLE", "CROSSTAB" })
+   void aTypedTitleDoesNotReplaceTheTextUnderARichTitle(RichTitleTable kind) throws Exception {
+      add(kind, null);
+      String stored = info().getTitleValue();
+      open(NAME);
+      type("Typed text");
+      close();
+
+      assertEquals(stored, info().getTitleValue());
+      assertEquals("Sales now", info().getTitle());
+   }
+
+   @Test
+   void aTypedTitleDoesNotReplaceTheTextUnderAChartsRichTitle() throws Exception {
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart().getVSAssemblyInfo();
+      info.setVizMark(null);
+      info.setRichTitle(TitleRunScriptFixture.title(new TextRun("title", "Sales")));
+      open(TitleRunScriptFixture.CHART);
+      ChartVSAssembly preview =
+         (ChartVSAssembly) WizardRecommenderUtil.getTempAssembly(vs());
+      String stored = preview.getTitleValue();
+      String description = tempInfo().getDescription();
+      type("Typed text");
+
+      assertEquals(description, tempInfo().getDescription());
+      assertEquals(stored, preview.getTitleValue());
+      assertEquals("Sales", preview.getTitle());
+   }
+
+   @ParameterizedTest
+   @EnumSource(value = RichTitleTable.class, names = { "TABLE", "CROSSTAB" })
+   void aTypedTitleReplacesAPlainTitle(RichTitleTable kind) throws Exception {
+      add(kind, null);
+      info().setRichTitle(null);
+      open(NAME);
+      previewService(mock(CoreLifecycleService.class)).changeDescription(
+         composer.getRuntimeId(), typed("Typed text"), dispatcher, null);
+      close();
+
+      assertEquals("Typed text", info().getTitleValue());
+      assertEquals("Typed text", info().getTitle());
+   }
+
+   // types over a title that stays, which the browser gets back
+   private void type(String text) throws Exception {
+      CoreLifecycleService lifecycle = mock(CoreLifecycleService.class);
+      previewService(lifecycle).changeDescription(
+         composer.getRuntimeId(), typed(text), dispatcher, null);
+      verify(lifecycle).refreshVSAssembly(
+         any(RuntimeViewsheet.class), same(WizardRecommenderUtil.getTempAssembly(vs())),
+         same(dispatcher));
+   }
+
+   private VSWizardPreviewService previewService(CoreLifecycleService lifecycle) {
+      return new VSWizardPreviewService(
+         viewsheetService, handler, lifecycle, temporaryInfoService);
+   }
+
+   private static ChangeVSObjectTextEvent typed(String text) {
+      ChangeVSObjectTextEvent event = new ChangeVSObjectTextEvent();
+      event.setText(text);
+      return event;
    }
 
    private static void assertLook(VizMark mark, RichTitle title, TableDataVSAssemblyInfo info,

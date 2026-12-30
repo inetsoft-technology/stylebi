@@ -40,6 +40,7 @@ import org.apache.poi.ss.usermodel.Hyperlink;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.CellRangeAddressList;
+import org.apache.poi.ss.util.CellReference;
 import org.apache.poi.util.Units;
 import org.apache.poi.xssf.usermodel.*;
 import org.openxmlformats.schemas.drawingml.x2006.main.STPresetLineDashVal;
@@ -57,6 +58,8 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static inetsoft.report.io.viewsheet.excel.ExcelVSUtil.*;
@@ -1770,6 +1773,42 @@ public class PoiExcelVSUtil {
       }
    }
 
+   /**
+    * Get the start of the defined names of a table. It is the table's name, changed only where
+    * Excel does not accept the defined names made from it.
+    */
+   public static String getRangeBaseName(String tableName) {
+      String name = tableName.replace('$', '_');
+      return !name.equals(tableName) || isReservedRangeName(name) ? "__" + name : name;
+   }
+
+   /**
+    * Check if Excel reads the name, or the start of it, as a cell, row or column reference.
+    */
+   private static boolean isReservedRangeName(String name) {
+      if(RESERVED_NAME.matcher(name).matches()) {
+         return true;
+      }
+
+      Matcher cell = CELL_REFERENCE.matcher(name);
+
+      if(cell.matches() && CellReference.cellReferenceIsWithinRange(
+         cell.group(1), cell.group(2), SpreadsheetVersion.EXCEL2007))
+      {
+         return true;
+      }
+
+      Matcher rowOrColumn = R1C1_REFERENCE.matcher(name);
+
+      if(!rowOrColumn.lookingAt()) {
+         return false;
+      }
+
+      int max = "R".equalsIgnoreCase(rowOrColumn.group(1)) ?
+         SpreadsheetVersion.EXCEL2007.getMaxRows() : SpreadsheetVersion.EXCEL2007.getMaxColumns();
+      return Integer.parseInt(rowOrColumn.group(2)) <= max;
+   }
+
    /*
     * Get range cells's reference name
     */
@@ -2778,6 +2817,14 @@ public class PoiExcelVSUtil {
 
    private static final Logger LOG =
       LoggerFactory.getLogger(PoiExcelVSUtil.class);
+
+   private static final Pattern RESERVED_NAME =
+      Pattern.compile("R|C|RC|TRUE|FALSE", Pattern.CASE_INSENSITIVE);
+   private static final Pattern CELL_REFERENCE =
+      Pattern.compile("([A-Z]{1,3})(0*[1-9][0-9]{0,6})", Pattern.CASE_INSENSITIVE);
+   // the whole number after the letters
+   private static final Pattern R1C1_REFERENCE =
+      Pattern.compile("(RC|R|C)0*([1-9][0-9]{0,6})(?![0-9])", Pattern.CASE_INSENSITIVE);
 
    private static final short EXCEL_COLUMN_WIDTH_FACTOR = 256;
    private static final int EXCEL_COLUMN_WIDTH_LIMIT = 255 * EXCEL_COLUMN_WIDTH_FACTOR;
