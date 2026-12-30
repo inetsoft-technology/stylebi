@@ -54,6 +54,7 @@ import java.util.List;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
@@ -6661,14 +6662,9 @@ public class CrossTabFilter extends AbstractTableLens
 
             if(idx != -1 && idx2 != -1 && idx2 > idx) {
                String oheader = exp.substring(idx + 7, idx2);
-               idx = oheader.indexOf('(');
-               idx2 = oheader.indexOf(')');
-
-               if(idx >= 0 && idx2 >= 0 && idx < idx2) {
-                  oheader = oheader.substring(0, idx + 1) +
-                     oheader.substring(idx + 2, idx2 - 1) + ")";
-               }
-
+               // the brackets around a column are optional: Sum([q]) and Sum(q) name the
+               // same aggregate
+               oheader = BRACKETED_ARGUMENT.matcher(oheader).replaceAll("$1");
                calcHeader2OHeader.put(header, oheader);
             }
          }
@@ -7537,6 +7533,9 @@ public class CrossTabFilter extends AbstractTableLens
    private int topNAggregateN = 0;
 
    private final Map<String, String> calcHeader2OHeader = new HashMap<>();
+   // a whole argument of an aggregate name in brackets, e.g. the [a] and [b] of F([a], [b])
+   private static final Pattern BRACKETED_ARGUMENT =
+      Pattern.compile("(?<=\\(|, )\\[(.*?)\\](?=\\)|, )");
    private final SparseMatrix totalPos = new SparseMatrix();
    protected Map<TableDataPath, XMetaInfo> minfos = null;
    protected Map<TableDataPath, Integer> levels = null;

@@ -21,6 +21,10 @@ import inetsoft.graph.data.DataSet;
 import inetsoft.mv.MVManager;
 import inetsoft.report.*;
 import inetsoft.report.composition.ChangedAssemblyList;
+import inetsoft.report.filter.CalcFieldFormula;
+import inetsoft.report.filter.CrossTabFilter;
+import inetsoft.report.filter.Formula;
+import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.test.*;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.ConditionItem;
@@ -48,6 +52,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.sql.Timestamp;
 import java.util.*;
@@ -721,6 +726,11 @@ class VSCalcFieldQueryTest {
 
    /** The values (last column) of a crosstab of city / the given aggregates. */
    private List<Object> crosstab(VSAggregateRef... aggregates) throws Exception {
+      TableLens lens = crosstabLens(aggregates);
+      return column(body(lens, lens.getColCount()), lens.getColCount() - 1);
+   }
+
+   private TableLens crosstabLens(VSAggregateRef... aggregates) throws Exception {
       CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, "X1");
       crosstab.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, "D"));
       VSCrosstabInfo info = new VSCrosstabInfo();
@@ -734,7 +744,76 @@ class VSCalcFieldQueryTest {
       start();
       TableLens lens = new CrosstabVSAQuery(box, "X1", false).getTableLens();
       lens.moreRows(TableLens.EOT);
-      return column(body(lens, lens.getColCount()), lens.getColCount() - 1);
+      return lens;
+   }
+
+   @Test
+   @DisplayName("Bug #85837: an aggregate calc field over a one-character column, " +
+      "written without brackets, is shown in a crosstab")
+   void unbracketedOneCharacterColumnInCrosstab() throws Exception {
+      // q: A 1..4 (sum 10, count 4), B 5..8 (sum 26, count 4)
+      Object[][] cases = {
+         { "q", "field['Sum(q)']", AggregateFormula.SUM, 10.0, 26.0 },
+         { "q", "field['Sum([q])']", AggregateFormula.SUM, 10.0, 26.0 },
+         { "q", "field['Count(q)']", AggregateFormula.COUNT_ALL, 4.0, 4.0 },
+         { "\u91cf", "field['Sum(\u91cf)']", AggregateFormula.SUM, 10.0, 26.0 },
+         { "qty", "field['Sum(qty)']", AggregateFormula.SUM, 10.0, 26.0 },
+         { "a(1)", "field['Sum(a(1))']", AggregateFormula.SUM, 10.0, 26.0 },
+      };
+
+      for(Object[] test : cases) {
+         tearDown();
+         String column = (String) test[0];
+         init(new String[] { XSchema.STRING, XSchema.INTEGER },
+              new Object[][] { { "city", column }, { "A", 1 }, { "A", 2 }, { "A", 3 }, { "A", 4 },
+                               { "B", 5 }, { "B", 6 }, { "B", 7 }, { "B", 8 } });
+         vs.addAggrField("D", new AggregateRef(new ColumnRef(new AttributeRef(null, column)),
+                                               (AggregateFormula) test[2]));
+         addCalc("cq", false, (String) test[1], XSchema.DOUBLE);
+         TableLens lens = crosstabLens(aggregate("cq", "None", XSchema.DOUBLE));
+         String label = (String) test[1];
+         assertEquals("city", lens.getObject(0, 0), label);
+         assertEquals(Arrays.asList(test[3], test[4]),
+                      column(body(lens, lens.getColCount()), lens.getColCount() - 1), label);
+      }
+   }
+
+   @Test
+   @DisplayName("Bug #85837: the aggregate name a crosstab keeps for a calc header has the " +
+      "argument brackets removed, whether or not the expression has them")
+   void calcHeaderAggregateName() throws Exception {
+      String[][] cases = {
+         { "Sum([q])", "Sum(q)" },
+         { "Sum(q)", "Sum(q)" },
+         { "Sum([qty])", "Sum(qty)" },
+         { "Sum(qty)", "Sum(qty)" },
+         { "Sum(Count(q))", "Sum(Count(q))" },
+         { "Max([Month(Date)])", "Max(Month(Date))" },
+         { "Sum(a(1))", "Sum(a(1))" },
+         { "Sum([a(1)])", "Sum(a(1))" },
+         { "Sum([a[1]])", "Sum(a[1])" },
+         { "Sum(a[1])", "Sum(a[1])" },
+         { "Correlation([a], [b])", "Correlation(a, b)" },
+         { "Correlation(a, b)", "Correlation(a, b)" },
+         { "NthLargest([a], 2)", "NthLargest(a, 2)" },
+         { "NthLargest(a, 2)", "NthLargest(a, 2)" },
+      };
+      wbox = new AssetQuerySandbox(new Worksheet());
+      Field names = CrossTabFilter.class.getDeclaredField("calcHeader2OHeader");
+      names.setAccessible(true);
+
+      for(String[] test : cases) {
+         CalcFieldFormula formula = new CalcFieldFormula(
+            "field['" + test[0] + "'] * 2", new String[0], new Formula[0], new int[0],
+            wbox.getScriptEnv(), wbox.getScope());
+         CrossTabFilter filter = new CrossTabFilter(
+            new DefaultTableLens(new Object[][] { { "city", "q" }, { "A", 1 } }),
+            new int[] { 0 }, new int[0], new int[] { 1 }, new Formula[] { formula });
+         filter.setMeasureNames(new String[] { "cq" });
+         filter.getCalcHeaders();
+
+         assertEquals(Map.of("cq", test[1]), names.get(filter), test[0]);
+      }
    }
 
    @Test
