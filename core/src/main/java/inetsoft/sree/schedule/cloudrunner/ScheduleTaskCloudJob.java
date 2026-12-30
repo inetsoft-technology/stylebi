@@ -22,17 +22,13 @@ import inetsoft.sree.internal.cluster.*;
 import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.util.Tool;
 import inetsoft.util.config.*;
-import org.apache.commons.io.IOUtils;
 import org.quartz.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.util.UriUtils;
 
-import java.io.IOException;
-import java.io.Reader;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Paths;
+import java.time.Duration;
 import java.util.ServiceLoader;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -95,8 +91,17 @@ public class ScheduleTaskCloudJob implements InterruptableJob {
                   }
                }
 
+               // before the job is created, so that an unusable CA fails the task and does not
+               // leave a container that cannot connect
+               ClusterConfig clusterConfig = InetsoftConfig.getInstance().getCluster();
+               RunnerCredential credential = ClusterTls.isEnabled(clusterConfig) ?
+                  ClusterTls.issueRunnerCredential(
+                     clusterConfig, "cloud-runner-" + executionId, Duration.ofMillis(timeout)) :
+                  null;
+
                job = factory.createCloudJob(
-                  UriUtils.encode(taskName, StandardCharsets.UTF_8), cycle, orgID, executionId);
+                  UriUtils.encode(taskName, StandardCharsets.UTF_8), cycle, orgID, executionId,
+                  credential);
                job.start();
                LOG.debug("Started cloud job: {}", job.getClass().getName());
                break;
@@ -127,15 +132,33 @@ public class ScheduleTaskCloudJob implements InterruptableJob {
          // already carries the timeout or the runner's failure message; do not wrap it again
          throw e;
       }
+      catch(ClusterTlsException e) {
+         throw new JobExecutionException(
+            "Scheduled task '" + SUtil.getTaskNameWithoutOrg(taskName) + "' failed to complete: " +
+               e.getMessage(), e);
+      }
       catch(Throwable e) {
          throw new JobExecutionException(
             "Scheduled task '" + SUtil.getTaskNameWithoutOrg(taskName) + "' failed to complete", e);
       }
       finally {
          cluster.removeMessageListener(listener);
+         cleanupJob();
 
          if(interrupted) {
             context.getJobDetail().getJobDataMap().put("inetsoft.cancelled", true);
+         }
+      }
+   }
+
+   private void cleanupJob() {
+      if(job != null) {
+         try {
+            job.cleanup();
+         }
+         catch(Exception e) {
+            // the task has already ended, its result does not depend on this
+            LOG.warn("Failed to clean up after the cloud job of task {}", taskName, e);
          }
       }
    }
@@ -239,43 +262,14 @@ public class ScheduleTaskCloudJob implements InterruptableJob {
       clusterConfig.setFailureDetectionTimeout(config.getCluster().getFailureDetectionTimeout());
       // without this a server that is exempt from TLS publishes a config the runner rejects
       clusterConfig.setTlsDisabled(config.getCluster().isTlsDisabled());
-      copyRootCA(config.getCluster(), clusterConfig);
-   }
-
-   private void copyRootCA(ClusterConfig inConfig, ClusterConfig outConfig) {
-      if(inConfig != null) {
-         if(inConfig.getCaKey() != null) {
-            outConfig.setCaKey(inConfig.getCaKey());
-         }
-         else if(inConfig.getCaKeyFile() != null) {
-            try(Reader reader = Files.newBufferedReader(
-               Paths.get(inConfig.getCaKeyFile()), StandardCharsets.US_ASCII))
-            {
-               outConfig.setCaKey(IOUtils.toString(reader));
-            }
-            catch(IOException e) {
-               throw new RuntimeException("Failed to read CA key file", e);
-            }
-         }
-
-         if(inConfig.getCaKeyPassword() != null) {
-            outConfig.setCaKeyPassword(inConfig.getCaKeyPassword());
-         }
-
-         if(inConfig.getCaCertificate() != null) {
-            outConfig.setCaCertificate(inConfig.getCaCertificate());
-         }
-         else if(inConfig.getCaCertificateFile() != null) {
-            try(Reader reader = Files.newBufferedReader(
-               Paths.get(inConfig.getCaCertificateFile()), StandardCharsets.US_ASCII))
-            {
-               outConfig.setCaCertificate(IOUtils.toString(reader));
-            }
-            catch(IOException e) {
-               throw new RuntimeException("Failed to read CA certificate file", e);
-            }
-         }
-      }
+      // the runner gets its own certificate and never the CA key. This also cleans an entry that
+      // was made by an older server.
+      clusterConfig.setCaKey(null);
+      clusterConfig.setCaKeyFile(null);
+      clusterConfig.setCaKeyPassword(null);
+      clusterConfig.setCaKeyPasswordFile(null);
+      clusterConfig.setCaCertificate(null);
+      clusterConfig.setCaCertificateFile(null);
    }
 
    private CloudJob job;
