@@ -100,8 +100,8 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
    @Input() stickySearch: boolean = false;
    @Input() autoExpandRoot: boolean = false;
    /** Regroups or adds to the children the server sent for a node, before they are shown. */
-   @Input() decorateChildren: (node: TreeNodeModel, children: TreeNodeModel[]) =>
-      Observable<TreeNodeModel[]>;
+   @Input() decorateChildren: (node: TreeNodeModel, children: TreeNodeModel[],
+                               loadAll: boolean) => Observable<TreeNodeModel[]>;
    @Output() nodesSelected = new EventEmitter<TreeNodeModel[]>();
    @Output() nodeSelected = new EventEmitter<TreeNodeModel>();
    @Output() pathSelected = new EventEmitter<TreeNodeModel[]>();
@@ -528,7 +528,8 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
                   );
             }
             else if(this.decorateChildren) {
-               this.decorateChildren(root, res.treeNodeModel.children).subscribe(apply);
+               this.decorateChildren(root, res.treeNodeModel.children, rootEvent.isLoadAll())
+                  .subscribe(apply);
                return;
             }
             else {

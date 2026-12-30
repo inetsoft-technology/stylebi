@@ -114,19 +114,24 @@ export function groupModels(database: string, children: TreeNodeModel[],
 /**
  * Group the models of every database that came with its children: `node` itself and any
  * descendant of the children the server sent (a reopened or a searched branch).
+ *
+ * A database with no table or logical model the user can see still has views and VPMs, so an
+ * empty child list counts once it was loaded: `node`'s own, an expanded descendant's, and
+ * every descendant's when the whole branch was loaded (`loadAll`).
  */
 export function decorateDataModels(
    node: TreeNodeModel, children: TreeNodeModel[],
    list: (database: string) => Observable<DataModelEntry[]>,
-   previous: Map<string, TreeNodeModel>): Observable<TreeNodeModel[]>
+   previous: Map<string, TreeNodeModel>, loadAll: boolean = false): Observable<TreeNodeModel[]>
 {
-   const nested = (children || []).filter(c => c.children?.length > 0)
-      .map(child => decorateDataModels(child, child.children, list, previous)
+   const nested = (children || [])
+      .filter(c => c.children?.length > 0 || isDatabase(c) && (loadAll || c.expanded))
+      .map(child => decorateDataModels(child, child.children || [], list, previous, loadAll)
          .pipe(map(result => {
             child.children = result;
             return result;
          })));
-   const own = isDatabase(node) && children?.length > 0 ?
+   const own = isDatabase(node) && !!children ?
       list(node.data.path).pipe(catchError(() => of(<DataModelEntry[]> []))) : null;
 
    if(!own && nested.length === 0) {
