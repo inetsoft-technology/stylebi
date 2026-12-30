@@ -38,15 +38,15 @@ public class ClusterHealthIndicator implements HealthIndicator {
    public Health health() {
       ClusterHealthStatus status = service.getStatus();
 
-      if(!status.isReady()) {
-         return Health.down()
-            .withDetail("message", status.getMessage())
-            .build();
+      Health.Builder builder = status.isReady() ? Health.up() : Health.down();
+      builder.withDetail("message", status.getMessage());
+
+      // information only, a cluster without TLS is not unhealthy
+      if(status.getTlsStatus() != null) {
+         builder.withDetail("tls", status.getTlsStatus().getId());
       }
 
-      return Health.up()
-         .withDetail("message", status.getMessage())
-         .build();
+      return builder.build();
    }
 
    private final ClusterHealthService service;

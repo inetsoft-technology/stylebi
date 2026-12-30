@@ -229,7 +229,10 @@ public class ClusterStatusController implements MessageListener {
    private void updateStatus(ServerClusterStatus current) {
       boolean ignoreMemoryState = "true".equals(SreeEnv.getProperty("ignore.swapper.memory.state"));
       boolean paused = current != null && current.isPaused();
+      ClusterTlsStatus tlsStatus = cluster.getTlsStatus();
       client.setStatus(status -> {
+         status.setTlsStatus(tlsStatus);
+
          if(paused) {
             status.setPaused(true);
             status.setStatus(ServerClusterStatus.Status.PAUSED);

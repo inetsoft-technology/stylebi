@@ -126,6 +126,16 @@ public interface Cluster extends AutoCloseable {
       return null;
    }
 
+   /**
+    * Gets whether this node really runs with TLS, which can differ from the configured value.
+    * The call is answered from the local node only and never blocks.
+    *
+    * @return the TLS status, or {@code null} if this cluster implementation cannot tell.
+    */
+   default ClusterTlsStatus getTlsStatus() {
+      return null;
+   }
+
    void debug();
 
    /**
