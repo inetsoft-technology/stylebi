@@ -240,11 +240,28 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
    clickFavoritesBtn(): void {
       this.searchMode = false;
       this.favoritesMode = !this.favoritesMode;
+      this.reopenShownFolder();
       setTimeout(() => {
          this.refreshTree();
          this.scheduleHighlight(true);
       });
       LocalStorage.setItem("favorites-tree-mode", String(this.favoritesMode));
+   }
+
+   /** A folder in the workspace lists what the tree now lists. */
+   private reopenShownFolder(): void {
+      if(!this.folderService) {
+         return;
+      }
+
+      this.folderService.favoritesTree = this.favoritesMode;
+      const shown = this.folderService.shown.value;
+
+      if(shown) {
+         const folder = {path: shown.path, global: shown.global, favorites: this.favoritesMode};
+         // replaced, so that Back does not return to a list the tree no longer matches
+         this.folderService.openFolder.next({folder, focusHeading: false, replaceUrl: true});
+      }
    }
 
    showFavoritesTree(): void {
