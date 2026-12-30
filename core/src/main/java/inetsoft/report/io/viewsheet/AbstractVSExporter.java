@@ -2460,7 +2460,7 @@ public abstract class AbstractVSExporter implements VSExporter {
          }
 
          if(vinfo instanceof TitledVSAssemblyInfo) {
-            Color fill = getTitleFill(vinfo, card, cardTint);
+            Color fill = getTitleFill(assembly, card, cardTint);
 
             // a title on a dark fill, the card's or an author's, keeps its modern ink
             if(fill == null || !PageMarkCheck.isDark(fill)) {
@@ -2523,7 +2523,8 @@ public abstract class AbstractVSExporter implements VSExporter {
     * @param cardTint true if the card colour replaces the default card tint.
     * @return the fill, or null if the title is on unfilled white.
     */
-   private static Color getTitleFill(VSAssemblyInfo info, Color card, boolean cardTint) {
+   private static Color getTitleFill(VSAssembly assembly, Color card, boolean cardTint) {
+      VSAssemblyInfo info = assembly.getVSAssemblyInfo();
       FormatInfo formats = info.getFormatInfo();
 
       // a cell written without the object's fill, see getCalendarTitleFormat
@@ -2543,7 +2544,7 @@ public abstract class AbstractVSExporter implements VSExporter {
 
       // drawn in a picture
       if(info instanceof CalendarVSAssemblyInfo || info instanceof ListInputVSAssemblyInfo ||
-         info instanceof TimeSliderVSAssemblyInfo)
+         info instanceof TimeSliderVSAssemblyInfo && !isInSelectionContainer(assembly))
       {
          return fill == null ? card : VSObjectChromeDefaults.flattenOver(fill, card);
       }
@@ -3727,6 +3728,14 @@ public abstract class AbstractVSExporter implements VSExporter {
     */
    protected boolean isDateFieldText(CalendarVSAssembly assembly) {
       return ((CalendarVSAssemblyInfo) assembly.getVSAssemblyInfo()).rendersAsDateField();
+   }
+
+   /**
+    * Check if the assembly is in a selection container, where a spreadsheet writes a range slider's
+    * title as a cell above its picture.
+    */
+   protected static boolean isInSelectionContainer(VSAssembly assembly) {
+      return assembly.getContainer() instanceof CurrentSelectionVSAssembly;
    }
 
    /**

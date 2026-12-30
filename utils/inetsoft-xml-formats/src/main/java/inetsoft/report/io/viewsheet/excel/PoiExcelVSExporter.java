@@ -1541,9 +1541,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
             return;
          }
 
-         VSAssembly containerAssembly = assm.getContainer();
-
-         if(containerAssembly instanceof CurrentSelectionVSAssembly) {
+         if(isInSelectionContainer(assm)) {
             FormatInfo finfo = info.getFormatInfo();
             VSCompositeFormat format = new VSCompositeFormat();
 
@@ -1556,7 +1554,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
 
             if(info.isTitleVisible()) {
                CurrentSelectionVSAssemblyInfo cinfo =
-                (CurrentSelectionVSAssemblyInfo) containerAssembly.getInfo();
+                (CurrentSelectionVSAssemblyInfo) assm.getContainer().getInfo();
 
                PoiExcelVSUtil.writeTitleInContainer(pos, size, 0,
                                                     Tool.localize(info.getTitle()),

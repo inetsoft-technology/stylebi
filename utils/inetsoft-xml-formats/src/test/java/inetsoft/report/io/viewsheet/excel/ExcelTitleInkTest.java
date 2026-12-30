@@ -160,6 +160,60 @@ class ExcelTitleInkTest {
       assertInk(titleImage(info), LIGHT_INK, NEAR_BLACK);
    }
 
+   // a cell in the container, also for a range slider, whose picture is under the cell
+   @ParameterizedTest
+   @CsvSource({ "SLIDER,false", "SLIDER,true", "LIST,false", "TREE,false" })
+   void aTitleInASelectionContainerReadsOnItsSolidCell(String kind, boolean embedded)
+      throws Exception
+   {
+      Viewsheet vs = chart.vs();
+      vs.removeAssembly(TitleRunScriptFixture.CHART);
+
+      if(embedded) {
+         vs = new Viewsheet();
+         vs.setEntry(chart.vs().getRuntimeEntry());
+         vs.createVSAssembly("VS1");
+         chart.vs().addAssembly(vs);
+      }
+
+      VSAssembly child = switch(kind) {
+         case "LIST" -> new SelectionListVSAssembly(vs, NAME);
+         case "TREE" -> new SelectionTreeVSAssembly(vs, NAME);
+         default -> new TimeSliderVSAssembly(vs, NAME);
+      };
+      VSAssemblyInfo info = init(child, VizMark.MODERN_DARK);
+      vs.addAssembly(child);
+      CurrentSelectionVSAssembly container = new CurrentSelectionVSAssembly(vs, "Container");
+      init(container, VizMark.MODERN_DARK);
+      container.setTitleValue("Container");
+      vs.addAssembly(container);
+      container.setAssemblies(new String[] { NAME });
+      info.setPixelOffset(new Point(40, 100));
+      info.setPixelSize(new Dimension(400, 100));
+      vs.layout();
+      chart.vs().layout();
+
+      for(int alpha : new int[] { 100, 10, 0 }) {
+         fill(info, OBJECT, "#1c1b1f", alpha);
+
+         for(boolean match : new boolean[] { true, false }) {
+            assertEquals(new Written(LIGHT_INK, "1C1B1F"), title(kind, match), "alpha " + alpha);
+         }
+      }
+
+      fill(info, TITLE, "#ffff99", 100);
+      assertEquals(new Written(NEAR_BLACK, "FFFF99"), title(kind, true), "a light title");
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "CALENDAR", "CHECKBOX", "RADIO" })
+   void aPaintedTitlesOwnDarkFillKeepsTheLightInk(String kind) throws Exception {
+      VSAssemblyInfo info = add(kind, VizMark.MODERN_DARK);
+      fill(info, OBJECT, "#ffffff", 100);
+      fill(info, TITLE, "#202020", 100);
+      assertInk(titleImage(info), LIGHT_INK, NEAR_BLACK);
+   }
+
    // drawn in a picture, which keeps the fill's alpha
    @ParameterizedTest
    @CsvSource({ "CALENDAR,100,true", "CHECKBOX,100,true", "RADIO,100,true",
@@ -281,6 +335,17 @@ class ExcelTitleInkTest {
          vs.addAssembly(assembly);
       }
 
+      VSAssemblyInfo info = init(assembly, mark);
+
+      if(info instanceof TableVSAssemblyInfo table) {
+         table.setMaxRows(5);
+      }
+
+      vs.layout();
+      return info;
+   }
+
+   private static VSAssemblyInfo init(VSAssembly assembly, VizMark mark) {
       VSAssemblyInfo info = assembly.getVSAssemblyInfo();
       info.setFormatInfo(new FormatInfo());
       info.setVizMark(mark);
@@ -290,12 +355,6 @@ class ExcelTitleInkTest {
       TitledVSAssemblyInfo titled = (TitledVSAssemblyInfo) info;
       titled.setTitleValue(TEXT);
       titled.setTitleVisibleValue(true);
-
-      if(info instanceof TableVSAssemblyInfo table) {
-         table.setMaxRows(5);
-      }
-
-      vs.layout();
       return info;
    }
 
