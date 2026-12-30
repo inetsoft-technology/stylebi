@@ -36,10 +36,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
-import java.lang.reflect.Field;
 import java.security.Principal;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -105,12 +104,9 @@ class CloseWorksheetCancelTest {
       assertEquals(1, pending.cancels.get(), "close must cancel the pending query");
    }
 
-   @SuppressWarnings("unchecked")
-   private static void cache(AssetQuerySandbox box, TableLens lens) throws Exception {
-      Field f = AssetQuerySandbox.class.getDeclaredField("tmap");
-      f.setAccessible(true);
-      Map<Object, TableLens> tmap = (Map<Object, TableLens>) f.get(box);
-      tmap.put("t", lens); // erased key type; cancelTableLens only reads the values
+   private static void cache(AssetQuerySandbox box, TableLens lens) {
+      ReflectionTestUtils.invokeMethod(
+         box, "putTableLens0", "t", AssetQuerySandbox.RUNTIME_MODE, false, lens, 0L, 0);
    }
 
    public static final class Cancellable extends DefaultTableLens implements CancellableTableLens {

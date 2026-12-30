@@ -380,7 +380,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
 
          for(TableEntry entry : entries) {
             if(entry.matches(oname)) {
-               TableLens data = tmap.remove(entry);
+               CachedTable data = tmap.remove(entry);
                entry = new TableEntry(nname, entry.mode, entry.aggregate, entry.chash);
                tmap.put(entry, data);
             }
@@ -938,7 +938,9 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
 
          synchronized(table) {
             ColumnSelection columns = table.getColumnSelection(pub);
-            data = getTableLens0(name, mode, table.isAggregate(), columns.hashCode());
+            CachedTable cached =
+               getTableLens0(name, mode, table.isAggregate(), columns.hashCode());
+            data = cached == null ? null : cached.data();
             int ncol = columns.getAttributeCount();
 
             // the columns of a crosstab don't match its data, the column header columns
@@ -948,8 +950,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
             if(data != null && (data.getColCount() == ncol || pub && ainfo.isCrosstab()) &&
                AssetDataCache.getLoadException(data) == null)
             {
-               DataReadTime.add(readTimes.getOrDefault(name + "^" + mode, DataReadTime.NONE));
-               return data;
+               return useCachedTable(cached);
             }
 
             table2 = (TableAssembly) table.clone();
@@ -1142,7 +1143,8 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
       throws Exception
    {
       ColumnSelection columns = table.getColumnSelection(pub);
-      TableLens data = getTableLens0(name, mode, table.isAggregate(), columns.hashCode());
+      CachedTable cached = getTableLens0(name, mode, table.isAggregate(), columns.hashCode());
+      TableLens data = cached == null ? null : cached.data();
       int ncol = columns.getAttributeCount();
 
       // the columns of a crosstab don't match its data, the column header columns
@@ -1150,10 +1152,18 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
       if(data != null &&
          (data.getColCount() == ncol || pub && table.getAggregateInfo().isCrosstab()))
       {
-         return data;
+         return useCachedTable(cached);
       }
 
       return executeQuery(table, table, name, mode, pub, vars);
+   }
+
+   /**
+    * Gets the data of a cached table for the current read, which is then as old as the data.
+    */
+   private static TableLens useCachedTable(CachedTable cached) {
+      DataReadTime.add(cached.readTime());
+      return cached.data();
    }
 
    /**
@@ -1409,6 +1419,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
          table2, mode, this, false, touchTime, true, false);
 
       TableLens base;
+      long readTime;
 
       try {
          VariableTable vars2;
@@ -1446,7 +1457,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
             reads.end();
          }
 
-         readTimes.put(name + "^" + mode, reads.get());
+         readTime = reads.get();
 
          // no data if the query was cancelled (e.g. stopped by the user)
          // base is null when the query failed in RUNTIME_MODE (the cause is left in
@@ -1497,7 +1508,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
          chash = table.getColumnSelection(pub).hashCode();
       }
 
-      putTableLens0(name, mode, table.isAggregate(), base, chash);
+      putTableLens0(name, mode, table.isAggregate(), base, readTime, chash);
 
       return base;
    }
@@ -1529,10 +1540,8 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
 
       synchronized(this) {
          if(tmap != null) {
-            for(TableLens data : tmap.values()) {
-               if(data != null) {
-                  disposeList.add(data);
-               }
+            for(CachedTable cached : tmap.values()) {
+               disposeList.add(cached.data());
             }
 
             tmap.clear();
@@ -1592,7 +1601,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
     * running).
     */
    public TableLens getCachedTableLens(String name, int mode) {
-      Map<TableEntry, TableLens> tmap = this.tmap;
+      Map<TableEntry, CachedTable> tmap = this.tmap;
       Worksheet ws = this.ws;
 
       if(tmap == null || ws == null) {
@@ -1606,7 +1615,9 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
       }
 
       // an entry without a column hash matches the entry of any column selection
-      return tmap.get(new TableEntry(name, mode, ((TableAssembly) assembly).isAggregate()));
+      CachedTable cached =
+         tmap.get(new TableEntry(name, mode, ((TableAssembly) assembly).isAggregate()));
+      return cached == null ? null : cached.data();
    }
 
    /**
@@ -1670,10 +1681,10 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
 
       synchronized(this) {
          if(tmap != null) {
-            for(TableLens obj : tmap.values()) {
+            for(CachedTable cached : tmap.values()) {
                // the cached lens is wrapped (e.g. TextSizeLimitTableLens), so look through
                // the filter chain for the cancellable lens
-               TableLens nested = Util.getNestedTable(obj, CancellableTableLens.class);
+               TableLens nested = Util.getNestedTable(cached.data(), CancellableTableLens.class);
 
                if(nested != null) {
                   cancelList.add((CancellableTableLens) nested);
@@ -1705,10 +1716,10 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
       }
 
       for(int i = 0; i < removed.size(); i++) {
-         TableLens data = tmap.remove(removed.get(i));
+         CachedTable cached = tmap.remove(removed.get(i));
 
-         if(data != null) {
-            data.dispose();
+         if(cached != null) {
+            cached.data().dispose();
          }
       }
    }
@@ -1733,10 +1744,10 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
       TableEntry entry = new TableEntry(table, mode, aggregate);
 
       if(tmap != null) {
-         TableLens data = tmap.remove(entry);
+         CachedTable cached = tmap.remove(entry);
 
-         if(data != null) {
-            data.dispose();
+         if(cached != null) {
+            cached.data().dispose();
          }
       }
    }
@@ -1860,25 +1871,27 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
     * @param mode the specified mode which should one of the predefined modes
     * namely <code>DESIGN_MODE</code>, <code>LIVE_MODE</code> and
     * <code>RUNTIME_MODE</code>.
-    * @return the data of the table in the mode.
+    * @return the data of the table in the mode with when it was read.
     */
-   private synchronized TableLens getTableLens0(String table, int mode, boolean aggregate, int chash) {
+   private synchronized CachedTable getTableLens0(String table, int mode, boolean aggregate,
+                                                  int chash)
+   {
       if(tmap == null) {
          return null;
       }
 
       TableEntry entry = new TableEntry(table, mode, aggregate, chash);
-      TableLens obj = tmap.get(entry);
+      CachedTable obj = tmap.get(entry);
 
       // a table whose formula a script timeout stopped is computed again (bug #77949); only
       // that table is removed, not one put meanwhile
-      if(obj != null && AssetDataCache.isStopped(obj)) {
+      if(obj != null && AssetDataCache.isStopped(obj.data())) {
          tmap.remove(entry, obj);
          obj = null;
       }
 
       // a cancelled lens is cut short; serving it again would return incomplete rows
-      if(obj != null && AssetDataCache.isCancelled(obj)) {
+      if(obj != null && AssetDataCache.isCancelled(obj.data())) {
          tmap.remove(entry, obj);
          obj = null;
       }
@@ -1899,7 +1912,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
     * <code>RUNTIME_MODE</code>.
     */
    private synchronized void putTableLens0(String table, int mode, boolean aggregate,
-                                           TableLens data, int chash)
+                                           TableLens data, long readTime, int chash)
    {
       if(table.startsWith(Assembly.TABLE_VS) || tmap == null || data == null) {
          return;
@@ -1913,7 +1926,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
       }
 
       TableEntry entry = new TableEntry(table, mode, aggregate, chash);
-      tmap.put(entry, data);
+      tmap.put(entry, new CachedTable(data, readTime));
    }
 
    /**
@@ -2225,7 +2238,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
     * Remove cached data that is no longer needed by the worksheet.
     */
    public void shrink() {
-      Map<TableEntry, TableLens> tmap = this.tmap;
+      Map<TableEntry, CachedTable> tmap = this.tmap;
 
       if(tmap != null) {
          // copy to array first to avoid racing condition
@@ -2409,6 +2422,10 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
       private final int mode;
       private final boolean aggregate;
       private final int chash;
+   }
+
+   // the data of a table and when it was read (see DataReadTime), kept and dropped together
+   private record CachedTable(TableLens data, long readTime) implements Serializable {
    }
 
    // a table query the user stopped, see setQueryStopped
@@ -2595,11 +2612,9 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
    private boolean ifiltering; // ignoring filtering flag
    private VariableTable vars = new VariableTable(); // box variable table
    private transient VariableTable ovars; // old box variable table
-   private Map<TableEntry, TableLens> tmap; // data map, TableEntry -> TableLens
+   private Map<TableEntry, CachedTable> tmap; // data map, TableEntry -> CachedTable
    // fetch records, table name -> when its data was fetched (bug #83868)
    private final Map<String, DataFreshnessTracker.Fetch> fetchRecords = new ConcurrentHashMap<>();
-   // when the data in the table cache was read, by table and mode
-   private final Map<String, Long> readTimes = new ConcurrentHashMap<>();
    // the same by viewsheet assembly name, the last data the assembly was given
    private final Map<String, DataFreshnessTracker.Fetch> assemblyFetchRecords =
       new ConcurrentHashMap<>();
