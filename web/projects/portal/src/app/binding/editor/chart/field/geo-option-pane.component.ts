@@ -19,13 +19,13 @@ import { Component, EventEmitter, Input, OnInit, Output } from "@angular/core";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { GeoProvider } from "../../../../common/data/geo-provider";
 import { ComponentTool } from "../../../../common/util/component-tool";
+import {
+   CITY_LAYER, CityParentType, getCityParentType, hasParentGeoField
+} from "../../../util/geo-util";
 import { ChartGeoRef } from "../../../data/chart/chart-geo-ref";
 import { FeatureMappingInfo } from "../../../data/chart/feature-mapping-info";
 import { GeoMappingDialog } from "./geo-mapping-dialog.component";
 import { FormsModule } from "@angular/forms";
-
-// layer ids, see mapdata.xml
-const CITY_LAYER = 1001;
 
 @Component({
     selector: "geo-option-pane",
@@ -71,45 +71,15 @@ export class GeoOptionPane implements OnInit {
     * The kind of parent area to suggest when the City layer is selected and no other bound geo
     * field can act as the parent, so city names are matched alone. Null if no hint is needed.
     */
-   get missingCityParent(): "state" | "province" | "country" {
+   get missingCityParent(): CityParentType {
       if(!this.layerVisible ||
-         Number(this.chartGeoModel?.option?.layerValue) !== CITY_LAYER || this.hasParentGeoField())
+         Number(this.chartGeoModel?.option?.layerValue) !== CITY_LAYER ||
+         hasParentGeoField(this.provider.getBindingModel(), this.refName))
       {
          return null;
       }
 
-      switch(this.mapType) {
-      case "U.S.":
-         return "state";
-      case "Canada":
-      case "Mexico":
-         return "province";
-      default:
-         return "country";
-      }
-   }
-
-   private hasParentGeoField(): boolean {
-      const bindingModel = this.provider.getBindingModel();
-      const geoCols = (bindingModel.geoCols || []) as ChartGeoRef[];
-
-      return ((bindingModel.geoFields || []) as ChartGeoRef[]).some((field) => {
-         if([field.fullName, field.name, field.columnValue].includes(this.refName)) {
-            return false;
-         }
-
-         // the chart is drawn with the option of the geographic column, the copy on the
-         // bound field may be stale or unset
-         const col = geoCols.find((c) => c.name === field.name);
-         const layer = (col?.option ?? field.option)?.layerValue;
-
-         if(layer == null || layer === "") {
-            return false;
-         }
-
-         // a variable or expression layer is unknown here, don't warn about it
-         return isNaN(Number(layer)) || Number(layer) < CITY_LAYER;
-      });
+      return getCityParentType(this.mapType);
    }
 
    private populateMappingStatus(): void {

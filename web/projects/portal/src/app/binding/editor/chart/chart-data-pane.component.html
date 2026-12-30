@@ -40,6 +40,21 @@
           <chart-data-editor [fieldType]="'geofields'" [refs]="bindingModel.geoFields"
             [bindingModel]="bindingModel" [grayedOutValues]="grayedOutValues">
           </chart-data-editor>
+          @if (missingCityParent; as parent) {
+            <div class="alert alert-warning city-parent-hint" role="alert">
+              @switch (parent) {
+                @case ("state") {
+                  _#(Cities are matched by name only and may be placed in the wrong location. To match them accurately, add a state field to the Geographic binding of the chart.)
+                }
+                @case ("province") {
+                  _#(Cities are matched by name only and may be placed in the wrong location. To match them accurately, add a province field to the Geographic binding of the chart.)
+                }
+                @default {
+                  _#(Cities are matched by name only and may be placed in the wrong location. To match them accurately, add a country field to the Geographic binding of the chart.)
+                }
+              }
+            </div>
+          }
         </div>
       </div>
     }
