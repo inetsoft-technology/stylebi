@@ -370,6 +370,8 @@ export class FolderContentsComponent extends RepositoryBaseComponent
 
    private showFolder(folder: FolderRef): void {
       this.folder = folder;
+      // the menus offer what they offer in the Favorites tree; set before the rows are built
+      this.isFavoritesTree = !!folder.favorites;
       this.sortKey = null;
       this.descending = false;
       this.renaming = null;
@@ -484,8 +486,7 @@ export class FolderContentsComponent extends RepositoryBaseComponent
       this.showCrumbs([levels[0].label, ...nodes.map(node => node.label)]);
       this.rows = (listing.children || []).map(node => this.createRow(node));
       this.viewRows = sortRows(this.rows, this.sortKey, this.descending);
-      // a new folder is not a favorite, the list would not show it
-      this.canNewFolder = !this.folder.favorites && !!this.newFolderAction(this.folderNode);
+      this.canNewFolder = !!this.newFolderAction(this.folderNode);
 
       if(this.rows.length === 0) {
          this.announcement = "_#(js:This folder is empty)";

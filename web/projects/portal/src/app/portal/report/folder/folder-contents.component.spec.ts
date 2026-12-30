@@ -180,6 +180,23 @@ describe("FolderContentsComponent (Bug #85721)", () => {
          "add-favorites"].map(id => "repository-tree " + id));
    });
 
+   it("in Favorites, offers a folder row what the Favorites tree offers and stays filtered", () => {
+      const favorite = folderNode("A", "Alias A");
+      (favorite.data as any).favoritesUser = true;
+      listings["/"] = folderNode("/", "Favorites", ALL, [favorite]);
+      const root = create(null, undefined, false, true);
+
+      root.querySelector<HTMLElement>("tbody .col-menu button").click();
+      const ids = menu.actions.flatMap((group: any) => group.actions.map((a: any) => a.id()));
+
+      expect(ids).not.toContain("repository-tree new-folder");
+      expect(ids).not.toContain("repository-tree rename-entry");
+      expect(ids).not.toContain("repository-tree remove-entry");
+
+      root.querySelector<HTMLElement>("tbody .col-name a").click();
+      expect(opened[0].folder).toEqual({path: "A", global: false, favorites: true});
+   });
+
    it("[22b] moves focus to the next row's name when the focused row is gone", () => {
       const root = create("A");
       document.body.appendChild(root);
