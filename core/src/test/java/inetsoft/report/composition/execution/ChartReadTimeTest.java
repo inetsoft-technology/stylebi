@@ -68,6 +68,7 @@ import java.io.ByteArrayOutputStream;
 import java.security.Principal;
 import java.sql.Connection;
 import java.sql.Statement;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -643,6 +644,41 @@ class ChartReadTimeTest {
       assertTrue(again.time() >= changed, changed + " " + again.time());
    }
 
+   // the slower of two reads is kept last, with older data
+   @Test
+   void aReadOvertakenByAnotherKeepsItsOwnTime() throws Exception {
+      Worksheet ws = new Worksheet();
+      source(ws, "T1", "readtime");
+      AssetQuerySandbox sandbox = sandbox(ws);
+      HeldRead held = new HeldRead();
+      Principal principal = ThreadContext.getPrincipal();
+      ExecutorService thread = Executors.newSingleThreadExecutor();
+
+      try {
+         Future<Read> slow = thread.submit(() -> {
+            ThreadContext.setPrincipal(principal);
+            return read(sandbox, "T1", held);
+         });
+         assertTrue(held.done.await(30, TimeUnit.SECONDS), "premise: held after its query");
+         sourceChanges();
+         Read fast = read(sandbox, "T1");
+         held.release.countDown();
+         Read first = slow.get(30, TimeUnit.SECONDS);
+         Read again = read(sandbox, "T1");
+
+         assertEquals(4, fast.rows(), "premise: read after the change");
+         assertTrue(first.time() > 0 && fast.time() > first.time(), "premise: read later");
+         assertSame(first.data(), again.data(), "premise: kept last");
+         assertEquals(3, again.rows());
+         assertEquals(first.time(), again.time());
+      }
+      finally {
+         held.release.countDown();
+         thread.shutdownNow();
+         assertTrue(thread.awaitTermination(30, TimeUnit.SECONDS));
+      }
+   }
+
    @Test
    void aRenamedWorksheetTableKeepsItsTime() throws Exception {
       Worksheet ws = new Worksheet();
@@ -776,10 +812,16 @@ class ChartReadTimeTest {
    }
 
    private static Read read(AssetQuerySandbox sandbox, String name) throws Exception {
+      return read(sandbox, name, null);
+   }
+
+   private static Read read(AssetQuerySandbox sandbox, String name, VariableTable vars)
+      throws Exception
+   {
       DataReadTime reads = DataReadTime.begin();
 
       try {
-         TableLens data = sandbox.getTableLens(name, AssetQuerySandbox.RUNTIME_MODE);
+         TableLens data = sandbox.getTableLens(name, AssetQuerySandbox.RUNTIME_MODE, vars);
          data.moreRows(Integer.MAX_VALUE);
          return new Read(reads.get(), data, data.getRowCount() - 1);
       }
@@ -876,6 +918,30 @@ class ChartReadTimeTest {
    }
 
    private record Read(long time, TableLens data, int rows) {
+   }
+
+   // holds a read after its query, before its data is kept: the row limit is put back there
+   private static final class HeldRead extends VariableTable {
+      @Override
+      public void put(String name, Object value) {
+         super.put(name, value);
+
+         if(XQuery.HINT_MAX_ROWS.equals(name) && "executeQuery".equals(StackWalker.getInstance()
+            .walk(frames -> frames.skip(1).findFirst().orElseThrow().getMethodName())))
+         {
+            done.countDown();
+
+            try {
+               release.await(60, TimeUnit.SECONDS);
+            }
+            catch(InterruptedException ex) {
+               Thread.currentThread().interrupt();
+            }
+         }
+      }
+
+      private final transient CountDownLatch done = new CountDownLatch(1);
+      private final transient CountDownLatch release = new CountDownLatch(1);
    }
 
    private enum Source { TABLE, JOIN, CROSSTAB, TYPED, TYPED_CROSSTAB }
