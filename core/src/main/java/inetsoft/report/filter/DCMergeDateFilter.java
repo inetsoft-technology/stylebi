@@ -58,6 +58,11 @@ public class DCMergeDateFilter extends AbstractTableLens implements TableFilter 
          }
       }
 
+      // must be done before the cells are cloned in getMergeCell.
+      if(chart && dcMergeGroup != null) {
+         markFullDateLabels();
+      }
+
       int row = 0;
 
       for(int i = 0; i < table.getRowCount(); i++) {
@@ -70,6 +75,29 @@ public class DCMergeDateFilter extends AbstractTableLens implements TableFilter 
             rowMapping.put(row, i);
             row++;
          }
+      }
+   }
+
+   /**
+    * Keep the full dates on all labels if two positions of the comparison would get the same short
+    * label, e.g. 'Jul' for both 2025 Jul and 2026 Jul.
+    */
+   private void markFullDateLabels() {
+      // several keys share the cell of a position, and different cells may be equal.
+      Set<DCMergeDatesCell> cells = Collections.newSetFromMap(new IdentityHashMap<>());
+      cells.addAll(dcMergeGroup.values());
+
+      Set<Object> parts = new HashSet<>();
+      boolean repeated = false;
+
+      for(DCMergeDatesCell cell : cells) {
+         Object part = cell.getShortLabelPart(d -> existingDates.contains(d.getTime()));
+         repeated = repeated || part != null && !parts.add(part);
+      }
+
+      // the cells outlive this filter, so the mark is always assigned.
+      for(DCMergeDatesCell cell : cells) {
+         cell.setFullDateLabel(repeated);
       }
    }
 
