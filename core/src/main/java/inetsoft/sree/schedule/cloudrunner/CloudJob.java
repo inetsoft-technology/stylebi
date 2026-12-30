@@ -21,4 +21,11 @@ public interface CloudJob {
    void start();
 
    void stop();
+
+   /**
+    * Deletes what was created to give the container its cluster credential. It is called once,
+    * after the execution has ended for any reason, also if {@link #start()} failed.
+    */
+   default void cleanup() {
+   }
 }

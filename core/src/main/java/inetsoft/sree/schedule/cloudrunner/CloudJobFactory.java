@@ -17,6 +17,8 @@
  */
 package inetsoft.sree.schedule.cloudrunner;
 
+import inetsoft.sree.internal.cluster.RunnerCredential;
+
 public interface CloudJobFactory {
    /**
     * The name of the cloud runner argument that carries the execution id, passed to the container
@@ -41,5 +43,29 @@ public interface CloudJobFactory {
                                    String executionId)
    {
       return createCloudJob(taskName, cycle, orgID);
+   }
+
+   /**
+    * Creates a cloud job for one execution of a task in a cluster that may use TLS. An
+    * implementation must deliver the credential to the container with a secret mechanism of the
+    * platform, never as plain text in an environment variable, an argument, a label or a log, and
+    * delete what it created for that in {@link CloudJob#cleanup()}.
+    *
+    * @param executionId the unique id of this execution.
+    * @param credential  the credential that the container joins the cluster with, or {@code null}
+    *                    if the cluster does not use TLS.
+    *
+    * @throws UnsupportedOperationException if there is a credential and this factory cannot
+    *                                       deliver it.
+    */
+   default CloudJob createCloudJob(String taskName, String cycle, String orgID,
+                                   String executionId, RunnerCredential credential)
+   {
+      if(credential != null) {
+         throw new UnsupportedOperationException(
+            "The cloud runner type '" + getType() + "' does not support a cluster that uses TLS");
+      }
+
+      return createCloudJob(taskName, cycle, orgID, executionId);
    }
 }
