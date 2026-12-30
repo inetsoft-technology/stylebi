@@ -1512,7 +1512,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
       case "layout":
          return !!this.sheet && this.isViewsheet;
       case "ws":
-         return this.isInitializedWorksheet() && !this.deployed;
+         return this.isInitializedWorksheet() && !this.deployed && !this.compositeEditing;
       default:
          return false;
       }
@@ -1752,6 +1752,12 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
       return (<Viewsheet> this.sheet);
    }
 
+   // modern look: while a join or concatenation is being edited, the table commands are not shown
+   get compositeEditing(): boolean {
+      return this.vizShell && this.isWorksheet && this.isInitializedWorksheet() &&
+         (<Worksheet> this.sheet).isCompositeView();
+   }
+
    get worksheetOperationsDisabled(): boolean {
       return !this.isInitializedWorksheet() || (<Worksheet> this.sheet).isCompositeView();
    }
@@ -1883,7 +1889,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             tooltip: () => "<b>_#(js:composer.action.cutToolTip)</b>",
             enabled: () => this.sheet && !this.isPreview &&
                            this.isObjectSelected && !this.layoutShowing,
-            visible: () => !this.isScript && !this.isTableStyle,
+            visible: () => !this.isScript && !this.isTableStyle && !this.compositeEditing,
             action: () => this.cut()
          },
          {
@@ -1894,7 +1900,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             tooltip: () => "<b>_#(js:composer.action.copyToolTip)</b>",
             enabled: () => this.sheet && !this.isPreview &&
                            this.isObjectSelected && !this.layoutShowing,
-            visible: () => !this.isScript && !this.isTableStyle,
+            visible: () => !this.isScript && !this.isTableStyle && !this.compositeEditing,
             action: () => this.copy()
          },
          {
@@ -1905,7 +1911,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             tooltip: () => "<b>_#(js:composer.action.pasteToolTip)</b>",
             enabled: () => this.sheet && !this.isPreview &&
                            this.showPaste && !this.layoutShowing && this.pasteEnabled(),
-            visible: () => !this.isScript && !this.isTableStyle,
+            visible: () => !this.isScript && !this.isTableStyle && !this.compositeEditing,
             action: () => this.paste()
          },
          {

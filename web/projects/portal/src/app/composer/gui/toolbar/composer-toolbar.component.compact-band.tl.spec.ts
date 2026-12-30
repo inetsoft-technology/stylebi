@@ -315,6 +315,30 @@ describe("compact band: dividers [C15, C16]", () => {
       dividers(root).forEach(d => expect(d.previousElementSibling.classList.contains("tb-divider")).toBe(false));
    });
 
+   it("editing a join or concatenation hides Cut, Copy, Paste and the table operations", async () => {
+      const ws = new Worksheet();
+      (ws as any).init = true;
+      ws.isCompositeView = () => true;
+      const { root } = await render(ws);
+
+      expect(root.querySelector(".cut-button, .copy-button, .paste-button")).toBeNull();
+      expect(root.querySelector("#newWorksheetObjectButton")).toBeNull();
+      expect(root.querySelector(".undo-button")).not.toBeNull();
+      // Create/Save | Undo/Redo, with no orphan divider left behind
+      expect(dividers(root).length).toBe(1);
+   });
+
+   it("classic keeps the table commands while a join is edited", async () => {
+      document.body.classList.remove("viz-shell");
+      const ws = new Worksheet();
+      (ws as any).init = true;
+      ws.isCompositeView = () => true;
+      const { root } = await render(ws);
+
+      expect(root.querySelector(".cut-button")).not.toBeNull();
+      expect(root.querySelector("#newWorksheetObjectButton")).not.toBeNull();
+   });
+
    it("C15.c: an empty Composer shows three dividers", async () => {
       const { root } = await render(undefined, { focusedTab: null });
 

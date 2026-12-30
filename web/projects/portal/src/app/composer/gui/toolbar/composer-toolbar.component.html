@@ -409,7 +409,7 @@ _#(viewer.viewsheet.action.layoutFooterEditDes)</div>
   </div>
 }
 
-@if (isInitializedWorksheet() && !deployed) {
+@if (isInitializedWorksheet() && !deployed && !compositeEditing) {
   @if (modernBand && bandDividerBefore("ws")) {
     <span class="tb-divider" aria-hidden="true"></span>
   }
