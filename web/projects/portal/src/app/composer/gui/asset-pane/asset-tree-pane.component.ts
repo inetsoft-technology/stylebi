@@ -40,7 +40,8 @@ import { DatasourcesManagerService } from "../../services/datasources-manager.se
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { AssetEntry, createAssetEntry } from "../../../../../../shared/data/asset-entry";
 import { AssetType } from "../../../../../../shared/data/asset-type";
-import { DatasourceModelsService } from "../../services/datasource-models.service";
+import { DatasourceModelsService, ModelKind } from "../../services/datasource-models.service";
+import { decorateDataModels, isClientModel, isClientNode } from "./data-model-group";
 import { FormValidators } from "../../../../../../shared/util/form-validators";
 import { Tool } from "../../../../../../shared/util/tool";
 import { AssemblyAction } from "../../../common/action/assembly-action";
@@ -72,8 +73,8 @@ import { TabularDataSourceTypeModel } from "../../../../../../shared/util/model/
 import { CurrentUser } from "../../../portal/current-user";
 import { ComposerRecentService } from "../composer-recent.service";
 import { TreeView } from "../../../widget/tree/tree.component";
-import { Observable } from "rxjs";
-import { map } from "rxjs/operators";
+import { Observable, of } from "rxjs";
+import { catchError, map, shareReplay, switchMap } from "rxjs/operators";
 import { OpenLibraryAssetEvent } from "../../data/open-libraryAsset-event";
 import { ComposerTabModel } from "../composer-tab-model";
 import { WizService } from "../wiz/services/wiz.service";
@@ -240,6 +241,29 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          entry.path === "/";
    }
 
+   /** Modern Composer: the models of a database sit in its "Data Model" group. */
+   get modelGroups(): boolean {
+      return !this.wizComposer && !this.deployed && GuiTool.isVizShell();
+   }
+
+   private readonly dataModelGroups = new Map<string, TreeNodeModel>();
+   private vpmAvailable: Observable<boolean>;
+
+   readonly decorateDataModelNodes = (node: TreeNodeModel, children: TreeNodeModel[]) =>
+      this.modelGroups ?
+         decorateDataModels(node, children, db => this.listModels(db), this.dataModelGroups) :
+         of(children);
+
+   /** The models of a database; VPMs only where the Data Sources manager offers them. */
+   private listModels(database: string) {
+      this.vpmAvailable ??= this.http.get<any>("../api/data/datasources/browser").pipe(
+         map(model => !!model?.newVpmEnabled), catchError(() => of(false)), shareReplay(1));
+
+      return this.vpmAvailable.pipe(
+         switchMap(vpm => this.datasourceModels.list(database, vpm).pipe(
+            catchError(() => this.datasourceModels.list(database, false)))));
+   }
+
    /** A logical model listed under a database; its prefix is the database, its source the name. */
    private isModelEntry(entry: AssetEntry): boolean {
       return !!entry && entry.scope === AssetConstants.QUERY_SCOPE &&
@@ -317,7 +341,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
       const entry: AssetEntry = nodes[0].data;
 
-      if(!this.isDataSourceEntry(entry) && !this.isModelEntry(entry) &&
+      if(!this.isDataSourceEntry(entry) && !this.isModelEntry(entry) && !isClientModel(entry) &&
          !this.isWorksheetEntry(entry) && !this.isWorksheetRoot(entry) &&
          !this.isDashboardRoot(entry) && !this.isLibraryRoot(entry))
       {
@@ -339,7 +363,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
       // a plain selection (the tree selects on mouse down) shows nothing: the Info tab opens on
       // the click, which does not happen when the mouse goes on to drag the item
-      if(this.isModelEntry(entry)) {
+      if(this.isModelEntry(entry) || isClientModel(entry)) {
          if(enter) {
             this.openModelEditor(entry);
          }
@@ -393,6 +417,11 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       {
          this.showInfo(entry);
       }
+      else if(isClientModel(entry)) {
+         // a view or VPM has no Info tab: show its database, as a click on the database does
+         const database = entry.properties["prefix"];
+         this.datasourcesManager.show({ path: this.parentFolder(database), select: database });
+      }
    }
 
    /**
@@ -424,13 +453,16 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       this.openSheetFromAsset([entry]);
    }
 
-   /** Open the logical model in an editor tab; the editor needs its physical view. */
+   /** Open the model, view or VPM in an editor tab; a logical model needs its physical view. */
    private openModelEditor(entry: AssetEntry): void {
       const database = entry.properties["prefix"];
       const name = entry.properties["source"];
 
-      this.datasourceModels.list(database, false).subscribe(models => {
-         const model = models.find(m => m.kind === "logicalModel" && m.name === name);
+      const kind: ModelKind = entry.type === AssetType.PARTITION ? "physicalView" :
+         entry.type === AssetType.VPM ? "vpm" : "logicalModel";
+
+      this.datasourceModels.list(database, kind === "vpm").subscribe(models => {
+         const model = models.find(m => m.kind === kind && m.name === name);
 
          if(model?.editable) {
             // the editor replaces the Info tab of the same model; a model that cannot be opened
@@ -507,7 +539,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
          if(this.enterPending && !this.enterHandled && !this.rootKeyHandled && nodes?.length === 1 &&
             (this.isDataSourceEntry(nodes[0].data) || this.isModelEntry(nodes[0].data) ||
-             this.isWorksheetEntry(nodes[0].data)) &&
+             this.isWorksheetEntry(nodes[0].data) || isClientModel(nodes[0].data)) &&
             !this.deployed)
          {
             this.showDataSource(nodes[0].data, true);
@@ -554,8 +586,8 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          return;
       }
 
-      if(this.selectedNodes?.some(node => this.isDataSourceEntry(node.data) &&
-         !this.isDataSourceRoot(node.data)))
+      if(this.selectedNodes?.some(node => this.isModelEntry(node.data) ||
+         this.isDataSourceEntry(node.data) && !this.isDataSourceRoot(node.data)))
       {
          event.preventDefault();
          event.stopPropagation();
@@ -636,7 +668,13 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          return;
       }
 
-      if(GuiTool.isVizShell() && !this.deployed && this.isModelEntry(node?.data)) {
+      if(isClientNode(node?.data) && !isClientModel(node.data)) {
+         return;
+      }
+
+      if(GuiTool.isVizShell() && !this.deployed &&
+         (this.isModelEntry(node?.data) || isClientModel(node?.data)))
+      {
          this.openModelEditor(node.data);
          return;
       }
@@ -744,7 +782,8 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       let selectedNodes = event[2];
       let entries: AssetEntry[] = selectedNodes.map((treeNode) => treeNode.data);
 
-      if(entry == null || AssetEntryHelper.isQuery(entry) ||
+      // the group, view and VPM rows are not server assets: no menu
+      if(entry == null || AssetEntryHelper.isQuery(entry) || entries.some(e => isClientNode(e)) ||
          (entry.scope === AssetConstants.REPORT_SCOPE && AssetEntryHelper.isRoot(entry)))
       {
          return groups;

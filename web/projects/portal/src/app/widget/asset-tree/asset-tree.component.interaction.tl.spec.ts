@@ -426,3 +426,39 @@ describe("AssetTreeComponent — addDeleteDataSources when root is null", () => 
       expect(ASSET_TREE_SERVICE_MOCK.getAssetTreeNode).not.toHaveBeenCalled();
    });
 });
+
+// ---------------------------------------------------------------------------
+// Group 11: a group the client added is transparent to reloads [Risk 3]
+// ---------------------------------------------------------------------------
+
+describe("AssetTreeComponent — client groups", () => {
+   const database = (groupExpanded: boolean) => {
+      const model = { ...makeNode("model", "Model", [], false), expanded: true };
+      const group = makeNode("group", "Data Model", [model], false);
+      group.data.properties = { clientNode: "true" };
+      group.expanded = groupExpanded;
+      return { ...makeNode("db", "Orders", [group], false), expanded: true };
+   };
+
+   it("should reload a logical model that is open inside the group as open", async () => {
+      const { comp } = await renderComponent();
+      const event = (comp as any).createRefreshNodeEvent(database(true));
+
+      expect(event.getExpandedDescendants().map((e: any) => e.getTargetEntry().identifier))
+         .toEqual(["model"]);
+   });
+
+   it("should drop what is open inside a closed group", async () => {
+      const { comp } = await renderComponent();
+      const event = (comp as any).createRefreshNodeEvent(database(false));
+
+      expect(event.getExpandedDescendants()).toEqual([]);
+   });
+
+   it("should name the database, not the group, as the parent of a model", async () => {
+      const { comp } = await renderComponent();
+      const db = database(true);
+
+      expect(comp.findAssetTreeNodeParentFromIdentifier(db, "model")).toBe(db);
+   });
+});
