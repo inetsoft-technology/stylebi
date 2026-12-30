@@ -72,24 +72,146 @@ Property | Description | Required | Default Value
 `caKeyPassword` | The password for the root CA private key. If this property is specifed using an environment variable, it will be encrypted using the master password PBKDF2 key if saved to disk. | No | None
 `caKeyPasswordFile` | The path to a file that contains the password for the root CA private key. This may be used instead of the `caKeyPassword` property, which wins if both are set. Line breaks at the end of the file are ignored, any other white space is part of the password. | No | None
 `caCertificateFile` | The path to the root CA certificate file. This is used to generate SSL certificates for the cluster nodes and clients. | No | None
-`caCertificate` | The contents of the root CA certificate file. This may be used instead of the `caKeyFile` property. | No | None
+`caCertificate` | The contents of the root CA certificate file. This may be used instead of the `caCertificateFile` property. | No | None
 `singleNode` | Run a single node that listens only on the loopback address, so no TLS is needed. All services must run on the same host and share the installation. | No | `false`
 `tlsDisabled` | Run a cluster without TLS. Nothing then authenticates the nodes that join, so any node that can reach the discovery port can join, and the thin-client port is unauthenticated too. A warning is logged on every start. TLS is off even if the CA settings are complete. | No | `false`
 
-A cluster (`singleNode` is `false`) requires TLS. The root CA private key, private key password, and certificate must be supplied to all containers. A node does not start if they are missing or cannot be used, unless `tlsDisabled` is `true`. The error message names the reason, for example a wrong password, a private key that is not encrypted or not an RSA key, a certificate without a common name (CN), or an expired certificate.
-
-Each node signs its own certificate with the CA and keeps it in `node.jks` and `trust.jks` in its home directory. On every start, a node replaces these files if the certificate has expired, if the files are damaged, or if they do not belong to the configured CA and password, so they never have to be deleted by hand. Certificates of further CAs that you add to `trust.jks` are kept as long as the file also holds the configured CA certificate; their subjects are logged on every start. A container that runs a scheduled cloud task does not get the CA private key or its password. The server issues it a certificate that expires one hour after the task timeout (`schedule.task.timeout`), or with the CA if that is earlier.
+A cluster (`singleNode` is `false`) requires TLS. See [Cluster TLS](#cluster-tls).
 
 Each server node also listens on the Ignite thin-client port (`10800` or the next free port up to `10900`). The other nodes of the cluster use it to detect a split cluster. This port should not be exposed. When the cluster uses TLS, a client of this port must present a certificate signed by the cluster CA. If `tlsDisabled` is `true` the port is unauthenticated: anyone who can reach it can read cluster data and node attributes. Nodes that only run scheduled cloud tasks (client mode) do not open it, and no node opens the Ignite binary REST port (`11211`).
 
 Node attributes, which every node and thin client of the cluster can read, do not contain environment variables or Java system properties. They do contain the JVM arguments of the node, and this cannot be turned off. Do not put passwords or other secrets in JVM arguments, whether they are passed with `-D`, `JAVA_OPTS`, `JAVA_TOOL_OPTIONS`, the `schedule.java.opts` property or `-DinetsoftConfig.*` overrides.
 
-**Replacing the CA:** how to do this depends on the private key.
+#### Cluster TLS
 
-- A CA certificate that is renewed with the **same key** can be rolled out: replace the certificate on one node after the other and restart it. Restarted nodes and nodes that still use the old certificate accept each other until the old certificate expires.
-- A CA with a **new key** needs all nodes to be stopped, including the scheduler, before the CA files or settings are replaced. A node reads them on every start and makes its certificate again, so a node or scheduler that restarts with the new CA while others still run with the old one cannot join them.
+The nodes of a cluster authenticate each other and encrypt their connections with TLS. All nodes use the same certificate authority (CA). This has nothing to do with the HTTPS certificate of the web application.
 
-**Upgrading:** an existing installation with more than one node, or with a default `inetsoft.yaml` (which is cluster mode), and no CA settings no longer starts. Before upgrading, configure the CA settings, set `singleNode` to `true` for a single node, or set `tlsDisabled` to `true` (environment variable `INETSOFTCONFIG_CLUSTER_TLSDISABLED`). Nodes with TLS and nodes without it cannot join the same cluster, so stop all nodes when turning TLS on or off. This includes an upgrade of a cluster that has complete CA settings and `tlsDisabled` set to `true`: earlier versions used TLS in this case, now it is off.
+##### Default Behavior
+
+A node that is not in single node mode (`singleNode` is `false`, the default) does not start without a CA, unless [TLS is turned off](#turning-tls-off). The CA certificate, its private key and the password of the key must be supplied to the storage, server, and scheduler containers. A node also does not start if they cannot be used. The error message names the reason, for example a wrong password, a private key that is not encrypted or not an RSA key, a certificate without a common name (CN), or an expired certificate.
+
+Each node signs its own certificate with the CA and keeps it in `node.jks` and `trust.jks` in its home directory. On every start, a node replaces these files if the certificate has expired, if the files are damaged, or if they do not belong to the configured CA and password, so they never have to be deleted by hand. Certificates of further CAs that you add to `trust.jks` are kept as long as the file also holds the configured CA certificate; their subjects are logged on every start.
+
+The [example Docker Compose file](./docker-compose.yaml) and the templates for AWS, Azure and Google create a CA, but they still turn TLS off. The StyleBI Kubernetes operator creates a CA and uses TLS, unless the resource turns it off. The example resources for the operator turn it off.
+
+##### Creating a CA
+
+The StyleBI images of version 2.1 or later contain a script that creates a CA:
+
+```
+/usr/local/inetsoft/bin/create-cluster-ca.sh <output-dir> [--days <days>] [--subject <dn>]
+```
+
+Option | Description | Default Value
+--- | --- | ---
+`--days` | The number of days that the certificate is valid, from 1 to 99999. | `3650`
+`--subject` | The subject of the certificate. It must contain a CN. | `CN=StyleBI Cluster CA, O=StyleBI`
+
+It writes three files:
+
+File | Content | Property | Environment Variable
+--- | --- | --- | ---
+`cluster-ca.crt` | The certificate | `caCertificateFile` | `INETSOFTCONFIG_CLUSTER_CACERTIFICATEFILE`
+`cluster-ca.key` | The encrypted private key | `caKeyFile` | `INETSOFTCONFIG_CLUSTER_CAKEYFILE`
+`cluster-ca.password` | The generated password of the private key | `caKeyPasswordFile` | `INETSOFTCONFIG_CLUSTER_CAKEYPASSWORDFILE`
+
+The script never changes an existing CA, so it can run before every start:
+
+Exit code | Meaning
+--- | ---
+`0` | The CA was created, or all three files exist and were kept.
+`1` | Nothing was created. Either only some of the files exist (the message names the missing ones), or an error occurred.
+`2` | An option is wrong, or the subject has no CN.
+
+The `cluster_ca` service of the example Docker Compose file runs the script and stores the files in the `inetsoft_ca` volume, which the storage, server, and scheduler containers mount at `/var/lib/inetsoft/cluster-ca`. To use TLS there, replace `INETSOFTCONFIG_CLUSTER_TLSDISABLED` in the shared configuration with these variables, and then restart all containers with `docker compose down` and `docker compose up -d`:
+
+```yaml
+INETSOFTCONFIG_CLUSTER_CACERTIFICATEFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.crt"
+INETSOFTCONFIG_CLUSTER_CAKEYFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.key"
+INETSOFTCONFIG_CLUSTER_CAKEYPASSWORDFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.password"
+```
+
+##### Using Your Own CA
+
+Requirements:
+
+- The certificate and the private key are PEM encoded.
+- The private key is an RSA key, it belongs to the certificate, and it is encrypted with a password.
+- The subject of the certificate has a common name (CN).
+- The certificate is valid now. Node certificates end with it, so choose a long validity.
+- The certificate should be marked as a CA (basic constraints `CA:TRUE`). A certificate without it works, but every node logs a warning when it starts.
+- In FIPS mode, the password must have at least 14 characters, and the key must be a PKCS#8 key that is encrypted with PBES2, AES-256-CBC and PBKDF2 with HMAC-SHA-256 and a salt of at least 16 bytes. Some versions of OpenSSL write a salt of only 8 bytes by default, which FIPS mode rejects. The script above creates a key that meets these requirements.
+
+Use a CA only for one StyleBI cluster. Every certificate that the CA has signed gives access to the cluster.
+
+The files must be readable by the user ID 1000, the user of the StyleBI images, and should not be readable by anybody else.
+
+##### Backup and Expiry
+
+Back up the three files together, in a safe place: who has the private key and its password can join the cluster. The CA does not encrypt stored data, so nothing is lost with it. If it is lost, create a new one and [replace the CA](#replacing-the-ca).
+
+After the CA certificate has expired, nodes do not start and cannot connect to each other any more, and scheduled cloud tasks fail. There is no warning when a node starts shortly before that date, so note the date and replace the CA in time. This command shows it:
+
+```
+keytool -printcert -file cluster-ca.crt
+```
+
+##### Replacing the CA
+
+How to do this depends on the private key.
+
+- A CA certificate that is renewed with the **same key** can be rolled out: replace the certificate on one node after the other and restart it. Restarted nodes and nodes that still use the old certificate accept each other until the old certificate expires. The script cannot renew a certificate, it always creates a new key.
+- A CA with a **new key** needs all nodes to be stopped, including the scheduler, before the CA files or settings are replaced. A node reads them on every start and makes its certificate again, so a node or scheduler that restarts with the new CA while others still run with the old one cannot join them. To create the new CA with the script, move the three old files to another place first.
+
+##### Turning TLS Off
+
+Set `tlsDisabled` to `true` (environment variable `INETSOFTCONFIG_CLUSTER_TLSDISABLED`) on all nodes. TLS is then off even if the CA settings are complete, and every node logs a warning when it starts.
+
+**Risk:** nothing authenticates the nodes that join. Anyone who can reach the discovery port (`5701`) can join the cluster, and anyone who can reach the thin-client port (`10800` and up) can read cluster data and node attributes. Connections between the nodes are not encrypted. Only do this in a network that you trust, and never expose these ports.
+
+A single node does not need TLS: set `singleNode` to `true` instead.
+
+##### Upgrading an Existing Cluster
+
+An existing installation with more than one node, or with a default `inetsoft.yaml` (which is cluster mode), and no CA settings no longer starts. Before upgrading, configure the CA settings, set `singleNode` to `true` for a single node, or set `tlsDisabled` to `true`.
+
+**Nodes with TLS and nodes without it cannot join the same cluster, so there is no rolling update when TLS is turned on or off.** StyleBI is not available during the change:
+
+1. Stop all nodes, including the scheduler. Do not delete the storage.
+2. Change the settings on all nodes, and upgrade them if you do both together.
+3. Start the nodes again.
+
+This includes an upgrade of a cluster that has complete CA settings and `tlsDisabled` set to `true`: earlier versions used TLS in this case, now it is off.
+
+With the Kubernetes operator, keep TLS off until everything is upgraded:
+
+1. In the StyleBI resource, remove the CA settings from `cluster` and add `INETSOFTCONFIG_CLUSTER_TLSDISABLED` with the value `true` to `serverEnvironment`.
+2. Upgrade the chart and the operator together.
+3. Upgrade the StyleBI image in the resource, and the image of the cloud runner to the same release.
+4. Remove `INETSOFTCONFIG_CLUSTER_TLSDISABLED`, and add your own CA if you want to use one. The operator then stops all servers and starts them with TLS.
+
+An upgraded operator turns TLS on for every resource without this variable. An older StyleBI image must not run with TLS, because its scheduled tasks cannot join the cluster.
+
+##### Scheduled Tasks in a Cloud Runner
+
+This applies to StyleBI Enterprise with a cloud runner, which runs every scheduled task in its own container. The container does not get the CA private key or its password. The server issues it a certificate that expires one hour after the task timeout (`schedule.task.timeout`), or with the CA if that is earlier.
+
+When the cluster uses TLS, the image of the cloud runner must be of the same release as the server. The table lists what else is needed. The README files are in the StyleBI Enterprise repository.
+
+Platform | Required with TLS | Who can read the credential of a task | README
+--- | --- | --- | ---
+Docker | A custom image must run as the user ID 1000 | Whoever has access to the Docker daemon | `integration/inetsoft-integration-docker/README.md`
+Kubernetes | The server can `create` `secrets` in its namespace. The operator grants this | Whoever can read secrets or create pods or jobs in the namespace | `integration/stylebi-operator/src/main/helm/stylebi-operator/README.md`
+AWS Fargate | `INETSOFT_MASTER_PASSWORD` is set on the server, and the task definition of the runner has the same value | Whoever can read the details of the ECS task and knows the master password | `integration/cloud/aws/README.md`
+Azure | `Microsoft.App/jobs/delete` | Whoever has `Microsoft.App/jobs/listSecrets/action` | `integration/cloud/azure/README.md`
+Google Cloud | `secretmanager.secrets.create`, `secretmanager.versions.add`, `secretmanager.versions.access` and `secretmanager.secrets.delete` | Whoever has `secretmanager.versions.access` | `integration/cloud/google/README.md`
+
+##### Known Limits
+
+- Someone who can read the credential of a task can join the cluster until it expires. Limit the rights in the table above.
+- AWS: if you do not configure a task definition, StyleBI registers one that contains the master password in plain text. Use your own task definition, which gets it from a secret.
+- Azure: do not set `AZURE_HTTP_LOG_DETAIL_LEVEL` to a value that logs the body of requests, because they contain the credential.
+- The health port (`8081`) answers without a login and shows whether the cluster uses TLS. Keep it private.
 
 #### Key-Value Store Properties
 
