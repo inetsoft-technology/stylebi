@@ -489,6 +489,41 @@ describe("Group 8 — clickFavoritesBtn: toggles favoritesMode and persists to l
       expect(localStorage.getItem("__inetsoft__favorites-tree-mode")).toBe("false");
    });
 
+   it("re-opens the folder in the workspace in the new mode, both ways", async () => {
+      const comp = await renderComponent();
+      vi.spyOn(comp, "refreshTree").mockImplementation(() => {});
+      const openFolder = {next: vi.fn()};
+      const shown = {value: {path: "Examples", global: false}};
+      (comp as any).folderService = {favoritesTree: false, shown, openFolder};
+
+      comp.clickFavoritesBtn();
+      expect(openFolder.next).toHaveBeenLastCalledWith({
+         folder: {path: "Examples", global: false, favorites: true},
+         focusHeading: false,
+         replaceUrl: true
+      });
+
+      comp.clickFavoritesBtn();
+      expect(openFolder.next).toHaveBeenLastCalledWith({
+         folder: {path: "Examples", global: false, favorites: false},
+         focusHeading: false,
+         replaceUrl: true
+      });
+      await new Promise<void>(r => setTimeout(r, 0));
+   });
+
+   it("leaves the workspace alone when it shows no folder", async () => {
+      const comp = await renderComponent();
+      vi.spyOn(comp, "refreshTree").mockImplementation(() => {});
+      const openFolder = {next: vi.fn()};
+      (comp as any).folderService = {favoritesTree: false, shown: {value: null}, openFolder};
+
+      comp.clickFavoritesBtn();
+      await new Promise<void>(r => setTimeout(r, 0));
+
+      expect(openFolder.next).not.toHaveBeenCalled();
+   });
+
    it("should call showFavoritesTree after setTimeout when toggling on", async () => {
       server.use(
          http.get("*/api/portal/tree", () =>
