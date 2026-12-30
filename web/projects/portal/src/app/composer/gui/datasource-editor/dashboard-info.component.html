@@ -1,0 +1,93 @@
+<!--
+  ~ This file is part of StyleBI.
+  ~ Copyright (C) 2026  InetSoft Technology
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+  -->
+<div class="description-scroll-container asset-description-shell">
+  <div class="asset-description-layout">
+    <section class="asset-hero">
+      <div class="asset-hero__copy">
+        <div class="asset-hero__eyebrow">_#(Dashboard)</div>
+        <h1 class="asset-hero__title">{{dashboard.name}}</h1>
+        @if (dashboard.description) {
+          <div class="asset-hero__description">{{dashboard.description}}</div>
+        }
+      </div>
+      <button type="button" class="btn-close cursor-pointer asset-hero__close"
+              (click)="onClose.emit()" aria-label="close">
+      </button>
+    </section>
+
+    <section class="info-section">
+      <div class="info-section__title">_#(Overview)</div>
+      <div class="overview-grid">
+          <div class="overview-item">
+            <div class="overview-item__label">_#(Path)</div>
+            <div class="overview-item__value">
+              @if (dashboard.path) {
+                {{dashboard.path}}
+              } @else {
+                _#(None)
+              }
+            </div>
+          </div>
+          <div class="overview-item">
+            <div class="overview-item__label">_#(data.datasources.creationDate)</div>
+            <div class="overview-item__value">
+              @if (dashboard.createdDateLabel) {
+                {{dashboard.createdDateLabel}}
+              } @else {
+                _#(None)
+              }
+            </div>
+          </div>
+          <div class="overview-item">
+            <div class="overview-item__label">_#(Creation By)</div>
+            <div class="overview-item__value">
+              @if (dashboard.createdBy) {
+                {{dashboard.createdBy}}
+              } @else {
+                _#(None)
+              }
+            </div>
+          </div>
+          <div class="overview-item">
+            <div class="overview-item__label">_#(Last Modified)</div>
+            <div class="overview-item__value">
+              @if (dashboard.modifiedDateLabel) {
+                {{dashboard.modifiedDateLabel}}
+              } @else {
+                _#(None)
+              }
+            </div>
+          </div>
+      </div>
+    </section>
+
+    <section class="info-section">
+      <div class="info-section__title">_#(Data Source)</div>
+      @if (dashboard.basePath) {
+        <div class="dependent-asset-item">
+          <div class="dependent-asset-item__header">
+            <div class="dependent-asset-name">{{dashboard.basePath}}</div>
+            <div class="dependent-asset-meta">{{baseTypeLabel}}</div>
+          </div>
+        </div>
+      } @else {
+        <div class="section-empty">_#(None)</div>
+      }
+    </section>
+  </div>
+</div>

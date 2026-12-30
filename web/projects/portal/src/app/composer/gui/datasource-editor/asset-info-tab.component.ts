@@ -27,13 +27,15 @@ import { AssetItem } from "../../../portal/data/model/datasources/database/asset
 import { DatasourceEditorService } from "../../services/datasource-editor.service";
 import { DatasourceModelsService } from "../../services/datasource-models.service";
 import { ComposerDatasourceEditorHost } from "./composer-datasource-editor-host";
+import { DashboardInfo, DashboardInfoComponent } from "./dashboard-info.component";
 import { TableInfo, TableInfoComponent } from "./table-info.component";
 
 const BROWSER_URI = "../api/portal/data/browser";
+const DASHBOARD_URI = "../api/portal/data/dashboard/description";
 
 /**
  * The one shared Info tab of the Composer workspace: the Portal's asset description page of the
- * worksheet or data model, or the preview of the database table, that was last clicked in the
+ * worksheet, data model or dashboard, or the preview of the database table, that was last clicked in the
  * asset tree. Read only; clicking another
  * item changes what it shows, it never opens a second tab.
  */
@@ -43,12 +45,15 @@ const BROWSER_URI = "../api/portal/data/browser";
       @if(table) {
          <table-info [table]="table" (onClose)="close()"></table-info>
       }
+      @else if(dashboard) {
+         <dashboard-info [dashboard]="dashboard" (onClose)="close()"></dashboard-info>
+      }
       @else if(item) {
          <asset-description [selectedFile]="item" [isWorksheet]="worksheet"
                             (onClose)="close()"></asset-description>
       }`,
    styles: [":host { display: block; height: 100%; overflow: auto; }"],
-   imports: [AssetDescriptionComponent, TableInfoComponent],
+   imports: [AssetDescriptionComponent, DashboardInfoComponent, TableInfoComponent],
    standalone: true
 })
 export class AssetInfoTabComponent implements OnInit, OnDestroy {
@@ -60,6 +65,7 @@ export class AssetInfoTabComponent implements OnInit, OnDestroy {
    item: AssetItem = null;
    worksheet = true;
    table: TableInfo = null;
+   dashboard: DashboardInfo = null;
 
    ngOnInit(): void {
       this.subscription = this.host.paramMap.pipe(
@@ -71,17 +77,24 @@ export class AssetInfoTabComponent implements OnInit, OnDestroy {
                   entry: JSON.parse(Tool.byteDecode(params.get("entry")))
                };
 
-               return of({ item: null, worksheet: false, table });
+               return of({ item: null, worksheet: false, table, dashboard: <DashboardInfo> null });
+            }
+
+            if(params.get("assetType") === "dashboard") {
+               return this.loadDashboard(params).pipe(map(dashboard =>
+                  ({ item: null, worksheet: false, table: <TableInfo> null, dashboard })));
             }
 
             const worksheet = params.get("assetType") !== "logicalModel";
-            return this.load(params).pipe(map(item => ({ item, worksheet, table: <TableInfo> null })));
+            return this.load(params).pipe(map(item =>
+               ({ item, worksheet, table: <TableInfo> null, dashboard: <DashboardInfo> null })));
          })
       ).subscribe(shown => {
          // the kind flag changes together with the item it describes
          this.worksheet = shown.worksheet;
          this.item = shown.item;
          this.table = shown.table;
+         this.dashboard = shown.dashboard;
       });
    }
 
@@ -93,6 +106,16 @@ export class AssetInfoTabComponent implements OnInit, OnDestroy {
       if(this.host instanceof ComposerDatasourceEditorHost) {
          this.editors.closeTab(this.host.asset);
       }
+   }
+
+   private loadDashboard(params: ParamMap): Observable<DashboardInfo> {
+      const path = Tool.byteDecode(params.get("path") ?? "");
+      const name = Tool.byteDecode(params.get("name") ?? "");
+      const query = new HttpParams().set("path", path).set("scope", params.get("scope"));
+
+      return this.http.get<DashboardInfo>(DASHBOARD_URI, { params: query }).pipe(
+         map(data => ({ ...data, name, path })),
+         catchError(() => of(<DashboardInfo> { name, path })));
    }
 
    private load(params: ParamMap): Observable<AssetItem> {

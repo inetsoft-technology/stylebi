@@ -63,7 +63,7 @@ export interface DatasourceEditorOptions {
    connection?: string;
    /** The info tab: the scope of a worksheet, and whether it describes a worksheet or a logical model. */
    scope?: number;
-   assetType?: "worksheet" | "logicalModel" | "physicalTable";
+   assetType?: "worksheet" | "logicalModel" | "physicalTable" | "dashboard";
    /** The info tab of a database table: its tree entry. */
    entry?: AssetEntry;
 }
@@ -77,7 +77,18 @@ export const INFO_TAB_KEY = "info";
 
 /** What an info request describes: the path that closing or opening that item matches. */
 export function infoTargetPath(request: DatasourceEditorRequest): string | null {
-   return request?.kind === "assetInfo" ? dec(request.params.path) : null;
+   if(request?.kind !== "assetInfo") {
+      return null;
+   }
+
+   const path = dec(request.params.path);
+   return request.params.assetType === "dashboard" ?
+      dashboardInfoKey(Number(request.params.scope), path) : path;
+}
+
+/** A dashboard may have the path of a worksheet, so its Info tab is matched by this key. */
+export function dashboardInfoKey(scope: number, path: string): string {
+   return "dashboard:" + scope + ":" + path;
 }
 
 export const DATA_ROUTE_PREFIX = ["portal", "tab", "data", "datasources"];

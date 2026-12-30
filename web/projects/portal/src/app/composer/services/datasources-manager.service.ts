@@ -59,6 +59,18 @@ export class DatasourcesManagerService {
    private readonly newScriptSubject = new Subject<void>();
    private pending: DatasourcesTarget | null = null;
 
+   private readonly rootFolderSubject =
+      new BehaviorSubject<{ kind: "worksheet" | "dashboard", path: string } | null>(null);
+
+   /** The sidebar asks a root page for one of its folders; null: the request is taken. */
+   showRootFolder(kind: "worksheet" | "dashboard", path: string): void {
+      this.rootFolderSubject.next(path == null ? null : { kind, path });
+   }
+
+   get rootFolder(): Observable<{ kind: "worksheet" | "dashboard", path: string } | null> {
+      return this.rootFolderSubject.asObservable();
+   }
+
    private readonly librarySectionSubject = new BehaviorSubject<string | null>(null);
 
    /** The sidebar asks the Library page for a tab; null: the request is taken. */

@@ -28,6 +28,7 @@ import inetsoft.uql.ConditionListWrapper;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.sync.DependencyTool;
 import inetsoft.uql.viewsheet.CalculateRef;
+import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.asset.internal.AssetFolder;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.sync.RenameInfo;
@@ -579,6 +580,46 @@ public class DataSetService {
          metadata.transformationSummary(),
          usedBy,
          metadata.rootTableAssemblies());
+   }
+
+   /**
+    * What the Composer's Info tab shows of a dashboard. Requires read permission on the
+    * dashboard; a base worksheet the user cannot read is left out.
+    */
+   public DashboardDescription getDashboardDescription(String path, int scope, Principal principal)
+      throws Exception
+   {
+      IdentityID user = getUser(principal, scope);
+      AssetEntry entry = assetRepository.getAssetEntry(
+         new AssetEntry(scope, AssetEntry.Type.VIEWSHEET, path, user));
+
+      if(entry == null) {
+         throw new FileNotFoundException("Dashboard not found: " + path);
+      }
+
+      if(!checkAssetPermission(principal, entry, ResourceAction.READ)) {
+         throw new SecurityException("Permission denied: " + path);
+      }
+
+      Viewsheet viewsheet = (Viewsheet) assetRepository.getSheet(entry, principal, false,
+         AssetContent.NO_DATA, false);
+      AssetEntry base = viewsheet == null ? null : viewsheet.getBaseEntry();
+
+      if(base != null && base.isWorksheet() &&
+         !checkAssetPermission(principal, base, ResourceAction.READ))
+      {
+         base = null;
+      }
+
+      return new DashboardDescription(
+         entry.getProperty("description"),
+         entry.getCreatedUsername(),
+         entry.getCreatedDate() == null ? "" :
+            gregorianDateFormat().format(entry.getCreatedDate()),
+         entry.getModifiedDate() == null ? "" :
+            gregorianDateFormat().format(entry.getModifiedDate()),
+         base == null ? null : base.getType().name(),
+         base == null ? null : base.getPath().replace("^", "/"));
    }
 
    private WorksheetRootTableAssembliesMetadata getWorksheetRootTableAssembliesMetadata(
