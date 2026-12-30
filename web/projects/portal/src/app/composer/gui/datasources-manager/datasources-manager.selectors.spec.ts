@@ -19,7 +19,8 @@
  * Bug #84831 step 1: the Data Sources page keeps its selectors, element ids, classes and
  * role / aria / data attributes. The snapshot files in __snapshots__ were recorded once from the
  * page before it was split into the shared root page and the data source strategy; they are not
- * regenerated afterwards, a difference is a change of the page.
+ * regenerated for a refactoring, a difference is a change of the page. They were updated once when
+ * Data Sources became single-selection.
  */
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
@@ -139,13 +140,6 @@ describe("Data Sources page selectors (snapshot of the base before step 1)", () 
       await create(1189);
       click(rowOf("Sales"));
       await expectSnapshot("row-selected");
-   });
-
-   it("should keep the bulk bar and the checkbox column of a multiple selection", async () => {
-      await create(1189);
-      click(rowOf("Sales"));
-      click(rowOf("Orders"), { ctrlKey: true });
-      await expectSnapshot("bulk-selected");
    });
 
    it("should keep the row menu of a database", async () => {

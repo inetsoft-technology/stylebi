@@ -383,6 +383,17 @@
   }
 }
 
+// Data Sources selects one row at a time: a light tint, with no marker bar (the bar stays the
+// mark of the tree's current location).
+.dsm-grid--sources .dsm-row--selected,
+.dsm-grid--sources .dsm-row--selected:hover {
+  background: var(--inet-primary-soft-color);
+
+  &::before {
+    display: none;
+  }
+}
+
 .dsm-cell {
   box-sizing: border-box;
   padding: 0 4px;

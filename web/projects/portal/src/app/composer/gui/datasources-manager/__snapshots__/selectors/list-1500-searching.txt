@@ -30,7 +30,7 @@ div
         div.dsm-banner
           span.dsm-banner-text
           a.dsm-clear-search.dsm-link [href="javascript:void(0)"]
-        div.dsm-grid [aria-label="_#(Data Sources)" aria-multiselectable="true" aria-rowcount="7" role="treegrid"]
+        div.dsm-grid.dsm-grid--sources [aria-label="_#(Data Sources)" aria-multiselectable="false" aria-rowcount="7" role="treegrid"]
           div.dsm-row.dsm-row--head [role="row"]
             div.dsm-cell.dsm-cell--name [aria-sort="ascending" role="columnheader"]
               button.dsm-sort.dsm-sort--active [type="button"]
