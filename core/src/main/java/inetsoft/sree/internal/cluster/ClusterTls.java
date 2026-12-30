@@ -133,6 +133,15 @@ public final class ClusterTls {
       }
 
       CertificateAuthority ca = loadCertificateAuthority(config);
+
+      // the trust check of the nodes accepts it, so it must not stop a cluster that works
+      if(ca.certificate().getBasicConstraints() < 0 && !config.isSingleNode()) {
+         LOG.warn(
+            "The cluster CA certificate \"{}\" is not marked as a CA certificate (basic " +
+            "constraints CA:TRUE). The cluster accepts it, but a certificate that is marked as a " +
+            "CA is recommended. {}", ca.certificate().getSubjectX500Principal().getName(), HELP);
+      }
+
       Path keyStore = home.resolve("node.jks").toAbsolutePath();
       Path trustStore = home.resolve("trust.jks").toAbsolutePath();
       String problem = getStoreProblem(ca, keyStore, trustStore);

@@ -79,14 +79,18 @@ public final class TestCertificateAuthority {
    }
 
    /**
-    * Creates a CA whose certificate does not have the CA extension (basic constraints).
+    * Creates a CA whose certificate is not marked as one.
+    *
+    * @param extension {@code true} for a certificate that says CA:FALSE, {@code false} for one
+    *                  without basic constraints.
     */
-   public static TestCertificateAuthority createWithoutExtension() throws Exception {
+   public static TestCertificateAuthority createUnmarked(boolean extension) throws Exception {
       String subject = "O=Test,CN=Test CA";
       KeyPair keyPair = newKeyPair("RSA");
       return new TestCertificateAuthority(
          subject, keyPair, sign(subject, keyPair.getPrivate(), subject, keyPair.getPublic(),
-                                Instant.now().minusSeconds(60), Instant.now().plusSeconds(86_400)));
+                                Instant.now().minusSeconds(60), Instant.now().plusSeconds(86_400),
+                                extension ? false : null));
    }
 
    public static KeyPair newKeyPair(String algorithm) throws Exception {
@@ -109,12 +113,12 @@ public final class TestCertificateAuthority {
                                       PublicKey publicKey, Instant notBefore, Instant notAfter)
       throws Exception
    {
-      return sign(issuer, issuerKey, subject, publicKey, notBefore, notAfter, false);
+      return sign(issuer, issuerKey, subject, publicKey, notBefore, notAfter, null);
    }
 
    private static X509Certificate sign(String issuer, PrivateKey issuerKey, String subject,
                                        PublicKey publicKey, Instant notBefore, Instant notAfter,
-                                       boolean ca) throws Exception
+                                       Boolean ca) throws Exception
    {
       installProvider();
       String algorithm = "RSA".equals(issuerKey.getAlgorithm()) ?
@@ -123,8 +127,8 @@ public final class TestCertificateAuthority {
          new X500Name(issuer), new BigInteger(100, new SecureRandom()).add(BigInteger.ONE),
          Date.from(notBefore), Date.from(notAfter), new X500Name(subject), publicKey);
 
-      if(ca) {
-         builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(true));
+      if(ca != null) {
+         builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(ca));
       }
 
       return new JcaX509CertificateConverter()

@@ -30,6 +30,8 @@ import org.apache.ignite.spi.discovery.tcp.ipfinder.vm.TcpDiscoveryVmIpFinder;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -123,9 +125,12 @@ class RunnerCredentialClusterTest {
    /**
     * The servers accept such a CA, which clusters may already use, so a runner must join too.
     */
-   @Test
-   void runnerJoinsWithACertificateAuthorityWithoutExtension() throws Exception {
-      startServer(TestCertificateAuthority.createWithoutExtension());
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void runnerJoinsWithACertificateAuthorityThatIsNotMarkedAsOne(boolean extension)
+      throws Exception
+   {
+      startServer(TestCertificateAuthority.createUnmarked(extension));
       assertEquals(-1, ca.getCertificate().getBasicConstraints());
       assertRunnerJoins(ClusterTls.issueRunnerCredential(
          serverConfig, "cloud-runner-1", Duration.ofMinutes(5)));

@@ -245,6 +245,32 @@ class ClusterTlsTest {
       assertNotNull(IgniteCluster.getStartupConfig(tempDir).getSslContextFactory());
    }
 
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void certificateThatIsNotMarkedAsCaStartsWithOneWarning(boolean extension) throws Exception {
+      TestCertificateAuthority unmarked = TestCertificateAuthority.createUnmarked(extension);
+      useCertificateAuthority(unmarked);
+
+      try(ClusterTlsLog log = new ClusterTlsLog()) {
+         assertNotNull(IgniteCluster.getStartupConfig(tempDir).getSslContextFactory().create());
+         assertEquals(1, log.warnings().size(), log.warnings().toString());
+         assertTrue(log.warnings().get(0).contains("CN=Test CA"), log.warnings().get(0));
+         assertTrue(log.warnings().get(0).contains("CA:TRUE"), log.warnings().get(0));
+
+         // only a start warns, not each task
+         ClusterTls.issueRunnerCredential(config, "runner", Duration.ofMinutes(1));
+         assertEquals(1, log.warnings().size(), log.warnings().toString());
+      }
+   }
+
+   @Test
+   void certificateThatIsMarkedAsCaStartsWithoutWarning() {
+      try(ClusterTlsLog log = new ClusterTlsLog()) {
+         assertNotNull(IgniteCluster.getStartupConfig(tempDir).getSslContextFactory());
+         assertEquals(List.of(), log.warnings());
+      }
+   }
+
    @Test
    void runnerCredentialIsIssuedForTheTask() throws Exception {
       Instant before = Instant.now().minusSeconds(1);
