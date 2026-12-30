@@ -67,6 +67,8 @@ const SHEETS = {
    dataTree: join(app, "portal", "data", "data-navigation-tree", "data-sources-tree-view.component.scss"),
    customSelect: join(app, "widget", "custom-select", "custom-select.component.scss"),
    gridLine: join(app, "widget", "format", "grid-line-dropdown.component.scss"),
+   taskCondition: join(app, "portal", "schedule", "schedule-task-editor", "conditions", "task-condition-pane.component.scss"),
+   rowList: join(app, "portal", "schedule", "schedule-task-editor", "schedule-row-list", "schedule-row-list.component.scss"),
    vpm: join(app, "portal", "dialog", "vpm-condition-dialog", "vpm-condition-pane", "vpm-condition-item-pane",
       "vpm-condition-editor", "vpm-condition-editor.component.scss"),
 };
@@ -250,6 +252,7 @@ const READS = {
    color: ["color"],
    cursor: ["cursor"],
    radius: ["border-radius"],
+   weight: ["font-weight", "font"],
    iconToken: ["--inet-icon-color"],
    hoverBorderToken: ["--bs-btn-hover-border-color"],
 };
@@ -306,6 +309,8 @@ const SELECTED = "var(--inet-selected-item-bg-color)";
 const SELECTED_TEXT = "var(--inet-selected-item-text-color)";
 // the same declaration wins as without the state: the state changes nothing
 const REST = "as at rest";
+// no rule sets it
+const NONE: string = undefined;
 const chip = (spread: string) => `0 0 0 ${spread} ${NEUTRAL}`;
 const chipRing = (spread: string) =>
    `${chip(spread)}, 0 0 0 calc(${spread} + var(--inet-focus-ring-width)) var(--inet-focus-ring-color)`;
@@ -371,6 +376,13 @@ const OPTIONS: [Sheet, string][] = [
    ["gridLine", "<div id=\"t\" class=\"dropdown-item custom-select-option selected\"></div>"],
    ["vpm", "<li id=\"t\" class=\"dropdown-item custom-select-option editor-container__type-option selected\"></li>"],
 ];
+
+// a type pill of the schedule task's Condition tab
+const pill = (cls = "") => "<ul class=\"condition-edit-view__type-nav nav nav-pills mb-1\"><li class=\"nav-item\">" +
+   `<button id="t" class="href-style nav-link condition-edit-view__type-link ${cls}"></button></li></ul>`;
+const PILL_MARK = "var(--inet-nav-tabs-selected-border-color)";
+const ROW_SELECTED = "var(--inet-shell-selected-bg-color)";
+const ROW_BAR = "inset 3px 0 0 var(--inet-focus-ring-color)";
 
 const CASES: Record<string, Case[]> = {
    "G1 icon button": [
@@ -630,6 +642,76 @@ const CASES: Record<string, Case[]> = {
          plain: { shadow: "inset 0 0 0 var(--inet-focus-ring-width) var(--inet-focus-ring-color)" },
       },
    ]),
+   "schedule condition type pills (#85978)": [
+      {
+         name: "the strip", sheet: "taskCondition", on: [],
+         html: "<ul id=\"t\" class=\"condition-edit-view__type-nav nav nav-pills mb-1\"></ul>",
+         themed: { fill: NONE },
+         plain: { fill: "var(--inet-shell-surface-subtle)" },
+      },
+      {
+         name: "an unselected pill", sheet: "taskCondition", html: pill(), on: [],
+         themed: { fill: "transparent", color: "var(--inet-text-color)", weight: "500", border: "1px solid transparent" },
+         plain: { fill: "transparent", color: "var(--inet-text-muted-color)", weight: "500", border: "1px solid transparent" },
+      },
+      {
+         name: "an unselected pill, hover", sheet: "taskCondition", html: pill(), on: HOVER,
+         themed: { fill: REST, color: "var(--inet-text-color)" },
+         plain: { fill: NEUTRAL, color: "var(--inet-text-color)" },
+      },
+      ...[[], HOVER].map((on): Case => ({
+         name: ["the selected pill", ...on].join(", "), sheet: "taskCondition", html: pill("selected"), on,
+         themed: { fill: "transparent", color: "var(--inet-text-color)", weight: "600", border: PILL_MARK },
+         plain: {
+            fill: on.length ? NEUTRAL : ROW_SELECTED, color: "var(--inet-text-color)", weight: "500",
+            border: "1px solid transparent",
+         },
+      })),
+   ],
+   "schedule and action list (#85978)": [
+      {
+         name: "the header", sheet: "rowList", modern: true, on: [],
+         html: "<header id=\"t\" class=\"schedule-row-list__head\"></header>",
+         themed: { fill: NONE },
+         plain: { fill: "var(--inet-shell-surface-subtle)" },
+      },
+      {
+         name: "Add, hover", sheet: "rowList", modern: true, on: HOVER,
+         html: "<button id=\"t\" class=\"schedule-row-list__add\"></button>",
+         themed: { fill: REST, color: REST },
+         plain: { fill: NEUTRAL, color: REST },
+      },
+      {
+         name: "a row, hover", sheet: "rowList", modern: true, on: HOVER,
+         html: "<li id=\"t\" class=\"schedule-row-list__row\"></li>",
+         themed: { fill: NONE },
+         plain: { fill: NEUTRAL },
+      },
+      ...[[], HOVER].map((on): Case => ({
+         name: ["the selected row", ...on].join(", "), sheet: "rowList", modern: true, on,
+         html: "<li id=\"t\" class=\"schedule-row-list__row is-selected\"></li>",
+         themed: { fill: NONE, shadow: ROW_BAR },
+         plain: { fill: ROW_SELECTED, shadow: ROW_BAR },
+      })),
+      {
+         name: "Needs attention", sheet: "rowList", modern: true, on: [],
+         html: "<span id=\"t\" class=\"schedule-row-list__status\"></span>",
+         themed: { color: "var(--inet-text-color)" },
+         plain: { color: "var(--inet-dark-danger-text-color, var(--inet-danger-color-dark))" },
+      },
+      {
+         name: "the Needs attention icon", sheet: "rowList", modern: true, on: [],
+         html: "<span id=\"t\" class=\"schedule-row-list__status\"><i id=\"g\" class=\"alert-circle-icon icon-size1\"></i></span>",
+         themed: { color: "var(--inet-text-color)" },
+         plain: { color: "var(--inet-icon-color)" },
+      },
+      {
+         name: "delete, hover", sheet: "rowList", modern: true, on: HOVER,
+         html: "<button id=\"t\" class=\"schedule-row-list__del\"></button>",
+         themed: { fill: REST, color: "var(--inet-text-color)" },
+         plain: { fill: NEUTRAL, color: "var(--inet-text-color)" },
+      },
+   ],
 };
 
 describe("custom-themed pages keep their theme's hover, focus and selected colours (Feature #85031)", () => {
@@ -799,7 +881,9 @@ describe("custom-themed pages keep their theme's hover, focus and selected colou
       expect(specificity(NOT_THEMED)).toEqual([0, 0, 0]);
       expect(specificity(THEMED)).toEqual([0, 0, 0]);
 
-      const themed = (Object.keys(SHEETS) as Sheet[]).flatMap(sheetDecls).filter(d => d.selector.includes(THEMED));
+      // a weight is not a colour (the selected schedule type pill, #85978)
+      const themed = (Object.keys(SHEETS) as Sheet[]).flatMap(sheetDecls)
+         .filter(d => d.selector.includes(THEMED) && d.prop !== "font-weight");
       expect(themed.length).toBeGreaterThan(0);
 
       for(const d of themed) {
@@ -814,7 +898,7 @@ describe("custom-themed pages keep their theme's hover, focus and selected colou
          / \.popup-editor__container--panel\S* \.font-option/, // the Format panel's Font popup, #84086
       ];
       const FILLS = /--inet-(ui-neutral-hover|list-hover|collapse-handle-hover|overlay-hover)-bg-color/;
-      const ELEMENTS = /\.(icon-btn-ghost|icon-btn-in-row|btn-close|nav-tabs|table-data__row|ngb-dp-day|dropdown-item)(?![\w-])/;
+      const ELEMENTS = /\.(icon-btn-ghost|icon-btn-in-row|btn-close|nav-tabs|nav-pills|table-data__row|ngb-dp-day|dropdown-item)(?![\w-])/;
       const open: string[] = [];
 
       for(const sheet of ["global", ...COMPONENTS] as Sheet[]) {

@@ -500,7 +500,10 @@ How it works (Feature #80673):
   get the keyboard ring, the hovered card's border and shadow in the theme's primary colour, and the white
   circle behind data source logos. The modern dialog tabs (#84399, `_bootstrap-override.scss`) keep their
   underline style on a themed page, but the neutral hover fill is gated there: hovering an inactive tab
-  changes only its text colour, also when the theme sets `--inet-ui-neutral-hover-bg-color` (#85060). Some
+  changes only its text colour, also when the theme sets `--inet-ui-neutral-hover-bg-color` (#85060). The schedule
+  task's condition type pills and its schedule and action list draw no strip, header, hover or selected fill
+  there; the pills take the theme's text colour, and the selected one is marked by weight 600 and the
+  selected-tab border colour (#85978). Some
   neutral hovers from other issues are not gated, for example the Format panel's Font popup (#84086).
 
 Status: the portal (phase 1) is converted: token block, chrome and dialogs, `widget/`, third-party

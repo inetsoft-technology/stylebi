@@ -1895,13 +1895,20 @@ $zoom-cue-gutter: 1.25rem;
 }
 
 .nav-pills .nav-link.selected {
-  background-color: var(--inet-shell-selected-bg-color);
   color: var(--inet-text-color);
 }
 
 .nav-pills .nav-link:not(.selected):hover {
-  background-color: var(--inet-ui-neutral-hover-bg-color);
   color: var(--inet-text-color);
+}
+
+// no fill on a custom-themed page, whose text colour may not suit it (#85978)
+.nav-pills .nav-link.selected#{$not-themed} {
+  background-color: var(--inet-shell-selected-bg-color);
+}
+
+.nav-pills .nav-link:not(.selected)#{$not-themed}:hover {
+  background-color: var(--inet-ui-neutral-hover-bg-color);
 }
 
 a, .btn-link {
