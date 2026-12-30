@@ -8,12 +8,12 @@ x-shared-config: &sharedenv
   INETSOFT_ADMIN_PASSWORD: "${INETSOFT_ADMIN_PASSWORD}"
   # the directory used for local plugin storage
   INETSOFTCONFIG_PLUGINDIRECTORY: "/var/lib/inetsoft/plugins"
-  # The server and scheduler form a cluster, which requires TLS unless it is turned off on
-  # purpose. This example creates a certificate authority (CA), see the cluster_ca service, but
-  # keeps TLS off: nothing authenticates a node that joins the cluster. Do not expose the cluster
-  # ports. For production, turn TLS on: remove this and configure the cluster CA settings, see
-  # advanced-configuration.md.
-  INETSOFTCONFIG_CLUSTER_TLSDISABLED: "true"
+  # The server and scheduler form a cluster, which uses TLS. The cluster_ca service creates the
+  # certificate authority (CA) on the first start. To use your own CA, see the section "Cluster TLS"
+  # in advanced-configuration.md.
+  INETSOFTCONFIG_CLUSTER_CACERTIFICATEFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.crt"
+  INETSOFTCONFIG_CLUSTER_CAKEYFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.key"
+  INETSOFTCONFIG_CLUSTER_CAKEYPASSWORDFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.password"
   # use the MapDB key-value engine
   INETSOFTCONFIG_KEYVALUE_TYPE: "mapdb"
   # the path to the directory containing the MapDB database files
@@ -55,10 +55,8 @@ services:
     restart: no
     volumes:
       - "inetsoft_ca:/var/lib/inetsoft/cluster-ca"
-    # The cluster does not use the CA while TLS is turned off, so an image without the script is fine
-    entrypoint: [ "/bin/bash", "-c" ]
-    command:
-      - "if [ ! -f /usr/local/inetsoft/bin/create-cluster-ca.sh ]; then exit 0; fi; exec /usr/local/inetsoft/bin/create-cluster-ca.sh /var/lib/inetsoft/cluster-ca"
+    entrypoint: [ "/usr/local/inetsoft/bin/create-cluster-ca.sh" ]
+    command: [ "/var/lib/inetsoft/cluster-ca" ]
     depends_on:
       storage_perms:
         condition: service_completed_successfully
