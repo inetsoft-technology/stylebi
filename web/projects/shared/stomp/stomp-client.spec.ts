@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { Subject } from "rxjs";
+import { LogoutService } from "../util/logout.service";
 import { StompClient } from "./stomp-client";
 import { StompClientConnection } from "./stomp-client-connection";
 
@@ -172,18 +173,31 @@ describe("StompClient reconnect", () => {
       return stomps[stomps.length - 1];
    }
 
-   function connect(customElement: boolean = false) {
+   function connect(customElement: boolean = false, logoutService: any = {}) {
       const client = new FreshStompClient(
-         "../vs-events", vi.fn(), vi.fn(), { heartbeat: vi.fn() } as any, {} as any, false, "/sree", customElement,
-         new Subject<void>());
+         "../vs-events", vi.fn(), vi.fn(), { heartbeat: vi.fn() } as any, logoutService, false,
+         "/sree", customElement, new Subject<void>());
       let connection: StompClientConnection;
       client.connect().subscribe((c) => connection = c);
       latest().succeed();
       return { client, connection };
    }
 
-   function drop(): void {
-      latest().ws.onclose({ code: 1006 });
+   function drop(code: number = 1006): void {
+      latest().ws.onclose({ code });
+   }
+
+   // fail the pending attempt and the delayed one after it, answering 401 to any session check
+   function failTwice(): void {
+      for(let i = 0; i < 2; i++) {
+         latest().fail();
+         requests.splice(0).forEach((request) => request.respond(401));
+         vi.advanceTimersByTime(10000);
+      }
+   }
+
+   function createLogoutService(): LogoutService {
+      return new LogoutService({ location: { replace: vi.fn() } } as any);
    }
 
    // open a sheet the way ViewsheetClientService does
@@ -257,6 +271,10 @@ describe("StompClient reconnect", () => {
       connect();
       drop();
       latest().fail();
+      // not after the immediate attempt, the session may only be being replaced
+      expect(requests.length).toBe(0);
+      vi.advanceTimersByTime(10000);
+      latest().fail();
       expect(requests.length).toBe(1);
       expect(requests[0].url).toBe("/sree/../vs-events/info");
       expect(requests[0].headers["X-Requested-With"]).toBe("XMLHttpRequest");
@@ -270,6 +288,8 @@ describe("StompClient reconnect", () => {
    it("keeps retrying without a reload on any other answer", () => {
       connect();
       drop();
+      latest().fail();
+      vi.advanceTimersByTime(10000);
 
       for(const status of [200, 502, 503]) {
          latest().fail();
@@ -280,7 +300,7 @@ describe("StompClient reconnect", () => {
       // a network error never calls onload
       latest().fail();
       vi.advanceTimersByTime(10000);
-      expect(stomps.length).toBe(6);
+      expect(stomps.length).toBe(7);
       expect(reload).not.toHaveBeenCalled();
    });
 
@@ -297,6 +317,8 @@ describe("StompClient reconnect", () => {
       drop();
       latest().fail();
       vi.advanceTimersByTime(10000);
+      latest().fail();
+      vi.advanceTimersByTime(10000);
       latest().succeed();
       requests[0].respond(401);
       expect(reload).not.toHaveBeenCalled();
@@ -305,7 +327,8 @@ describe("StompClient reconnect", () => {
    it("does not check the session for an embedded element with a remote server", () => {
       connect(true);
       drop();
-      latest().fail();
+      failTwice();
+      expect(reload).not.toHaveBeenCalled();
       expect(requests.length).toBe(0);
    });
 
@@ -314,7 +337,60 @@ describe("StompClient reconnect", () => {
       (window as any).inetsoftConnected = {};
       connect();
       drop();
+      failTwice();
+      expect(reload).not.toHaveBeenCalled();
+   });
+
+   for(const code of [4001, 4002, 4004]) {
+      it(`does not reload after the session was ended with ${code}`, () => {
+         connect(false, { logout: vi.fn(), sessionExpired: vi.fn() });
+         drop(code);
+         failTwice();
+         failTwice();
+         expect(reload).not.toHaveBeenCalled();
+      });
+   }
+
+   it("does not add a second reload path to a guest session expiry", () => {
+      window.sessionStorage.setItem("inetsoftGuestSessionReload", `${Date.now()}`);
+      connect();
+      drop(4003);
+      vi.advanceTimersByTime(60000);
+      failTwice();
+      expect(reload).not.toHaveBeenCalled();
+   });
+
+   it("does not reload over an explicit logout", () => {
+      const logoutService = createLogoutService();
+      connect(false, logoutService);
+      logoutService.logout();
+      drop();
+      failTwice();
+      expect(reload).not.toHaveBeenCalled();
+   });
+
+   it("does not reload over a session expired navigation", () => {
+      const logoutService = createLogoutService();
+      connect(false, logoutService);
+      drop();
       latest().fail();
-      expect(requests.length).toBe(0);
+      vi.advanceTimersByTime(10000);
+      latest().fail();
+      // the navigation starts while the session check is pending
+      logoutService.sessionExpired();
+      requests[0].respond(401);
+      expect(reload).not.toHaveBeenCalled();
+   });
+
+   it("reloads once the interval has passed after a recent reload", () => {
+      window.sessionStorage.setItem("inetsoftGuestSessionReload", `${Date.now()}`);
+      connect();
+      drop();
+      failTwice();
+      failTwice();
+      failTwice();
+      expect(reload).not.toHaveBeenCalled();
+      failTwice();
+      expect(reload).toHaveBeenCalledTimes(1);
    });
 });
