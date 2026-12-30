@@ -103,14 +103,16 @@ public final class ClusterTls {
          return null;
       }
 
-      // only the line end is not part of the password, other white space may be
-      String password = StringUtils.stripEnd(
-         readFile("cluster.caKeyPasswordFile", config.getCaKeyPasswordFile()), "\r\n");
+      // only the line end and the byte order mark, which some editors write, are not part of the
+      // password. Other white space may be.
+      String password = StringUtils.stripEnd(StringUtils.removeStart(
+         readFile("cluster.caKeyPasswordFile", config.getCaKeyPasswordFile()), "\uFEFF"), "\r\n");
 
       if(password.isEmpty()) {
          throw new ClusterTlsException(
             ClusterTlsException.Reason.UNREADABLE_FILE,
-            "cluster.caKeyPasswordFile " + config.getCaKeyPasswordFile() + " is empty");
+            describeFile("cluster.caKeyPasswordFile", config.getCaKeyPasswordFile()) +
+            " is empty");
       }
 
       return password.toCharArray();
@@ -119,7 +121,8 @@ public final class ClusterTls {
    /**
     * Creates the SSL context factory of a node that holds the CA key. The node certificate is kept
     * in {@code node.jks} and {@code trust.jks} in the home directory. They are used again as long
-    * as they fit the configured CA, and created again if they do not.
+    * as they fit the configured CA, and created again if they do not. The trust store may hold
+    * further CAs, which the administrator added.
     *
     * @param home the home directory.
     *
@@ -144,11 +147,20 @@ public final class ClusterTls {
 
       Path keyStore = home.resolve("node.jks").toAbsolutePath();
       Path trustStore = home.resolve("trust.jks").toAbsolutePath();
-      String problem = getStoreProblem(ca, keyStore, trustStore);
+      String trustProblem = getTrustStoreProblem(ca, trustStore);
+      String problem = trustProblem != null ? trustProblem : getKeyStoreProblem(ca, keyStore);
 
       if(problem != null) {
          LOG.info("Creating a new cluster certificate for this node: {}", problem);
-         createStores(ca, keyStore, trustStore);
+         // a trust store that can be used is kept, it may hold further CAs
+         createStores(ca, keyStore, trustStore, trustProblem != null);
+      }
+
+      List<String> furtherAuthorities = getFurtherAuthorities(ca, trustStore);
+
+      if(!furtherAuthorities.isEmpty()) {
+         LOG.info("{} also trusts certificates of: {}",
+                  trustStore, String.join("; ", furtherAuthorities));
       }
 
       SslContextFactory factory = new SslContextFactory();
@@ -321,13 +333,14 @@ public final class ClusterTls {
 
    private static String getKeySource(ClusterConfig config) {
       return isEmpty(config.getCaKey()) ?
-         "the CA key in cluster.caKeyFile " + config.getCaKeyFile() :
+         "the CA key in " + describeFile("cluster.caKeyFile", config.getCaKeyFile()) :
          "the CA key in cluster.caKey";
    }
 
    private static String getCertificateSource(ClusterConfig config) {
       return isEmpty(config.getCaCertificate()) ?
-         "the CA certificate in cluster.caCertificateFile " + config.getCaCertificateFile() :
+         "the CA certificate in " +
+            describeFile("cluster.caCertificateFile", config.getCaCertificateFile()) :
          "the CA certificate in cluster.caCertificate";
    }
 
@@ -345,7 +358,18 @@ public final class ClusterTls {
       }
 
       throw new ClusterTlsException(
-         ClusterTlsException.Reason.UNREADABLE_FILE, property + " " + path + " " + problem);
+         ClusterTlsException.Reason.UNREADABLE_FILE,
+         describeFile(property, path) + " " + problem);
+   }
+
+   /**
+    * Names a file setting and its path. Someone may have set the content of the file instead, and
+    * that must not get into a message.
+    */
+   private static String describeFile(String property, String path) {
+      return path.contains("-----BEGIN") || StringUtils.containsAny(path, '\r', '\n') ?
+         property + " (must be the path of a file, but its value looks like the content of one)" :
+         property + " " + path;
    }
 
    private static boolean hasCommonName(String subject) {
@@ -359,31 +383,66 @@ public final class ClusterTls {
    }
 
    /**
-    * Checks if the stores fit the CA. A CA that has the same name but another key does not count
-    * as the same, so the signature is checked and not the issuer.
+    * Checks if the trust store holds the configured CA. It may hold other ones too.
     *
-    * @return why the stores cannot be used, or {@code null} if they can.
+    * @return why the store cannot be used, or {@code null} if it can.
     */
-   private static String getStoreProblem(CertificateAuthority ca, Path keyStoreFile,
-                                         Path trustStoreFile)
-   {
-      for(Path file : new Path[] { keyStoreFile, trustStoreFile }) {
-         if(!Files.exists(file)) {
-            return file + " does not exist";
-         }
+   private static String getTrustStoreProblem(CertificateAuthority ca, Path trustStoreFile) {
+      if(!Files.exists(trustStoreFile)) {
+         return trustStoreFile + " does not exist";
       }
 
       try {
          KeyStore trustStore = loadStore(trustStoreFile, ca.password());
 
-         if(trustStore.size() != 1 || !isSame(
-            trustStore.getCertificate(trustStore.aliases().nextElement()), ca.certificate()))
-         {
-            return trustStoreFile + " does not hold the configured CA certificate";
+         for(String alias : Collections.list(trustStore.aliases())) {
+            if(isSame(trustStore.getCertificate(alias), ca.certificate())) {
+               return null;
+            }
          }
+
+         return trustStoreFile + " does not hold the configured CA certificate";
       }
       catch(Exception e) {
          return trustStoreFile + " cannot be read with the CA key password (" + e + ")";
+      }
+   }
+
+   /**
+    * Gets the subjects of the certificates in the trust store other than the configured CA.
+    */
+   private static List<String> getFurtherAuthorities(CertificateAuthority ca,
+                                                     Path trustStoreFile)
+   {
+      List<String> subjects = new ArrayList<>();
+
+      try {
+         KeyStore trustStore = loadStore(trustStoreFile, ca.password());
+
+         for(String alias : Collections.list(trustStore.aliases())) {
+            if(trustStore.getCertificate(alias) instanceof X509Certificate certificate &&
+               !isSame(certificate, ca.certificate()))
+            {
+               subjects.add(certificate.getSubjectX500Principal().getName());
+            }
+         }
+      }
+      catch(Exception e) {
+         LOG.debug("Failed to list the certificates in {}", trustStoreFile, e);
+      }
+
+      return subjects;
+   }
+
+   /**
+    * Checks if the certificate of the node fits the CA. A CA that has the same name but another
+    * key does not count as the same, so the signature is checked and not the issuer.
+    *
+    * @return why the store cannot be used, or {@code null} if it can.
+    */
+   private static String getKeyStoreProblem(CertificateAuthority ca, Path keyStoreFile) {
+      if(!Files.exists(keyStoreFile)) {
+         return keyStoreFile + " does not exist";
       }
 
       X509Certificate certificate = null;
@@ -440,7 +499,9 @@ public final class ClusterTls {
          Arrays.equals(certificate1.getEncoded(), certificate2.getEncoded());
    }
 
-   private static void createStores(CertificateAuthority ca, Path keyStore, Path trustStore) {
+   private static void createStores(CertificateAuthority ca, Path keyStore, Path trustStore,
+                                    boolean replaceTrustStore)
+   {
       SSLCertificateHelper helper = ca.helper();
       SSLCertificateHelper.CertificateAndKey node;
 
@@ -458,12 +519,17 @@ public final class ClusterTls {
       try {
          replaceStore(keyStore, file -> helper.saveKeyStore(
             file, node.certificate(), node.privateKey(), ca.certificate(), ca.password()));
-         replaceStore(trustStore, file -> helper.saveKeyStore(
-            file, ca.certificate(), ca.password()));
+
+         if(replaceTrustStore) {
+            replaceStore(trustStore, file -> helper.saveKeyStore(
+               file, ca.certificate(), ca.password()));
+         }
       }
       catch(Exception e) {
          // another process with the same home, e.g. the scheduler, may have just written them
-         if(getStoreProblem(ca, keyStore, trustStore) != null) {
+         if(getTrustStoreProblem(ca, trustStore) != null ||
+            getKeyStoreProblem(ca, keyStore) != null)
+         {
             throw new ClusterTlsException(
                ClusterTlsException.Reason.STORE_NOT_WRITABLE,
                "the node certificate cannot be saved as " + keyStore + " and " + trustStore +

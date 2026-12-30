@@ -20,7 +20,6 @@ package inetsoft.sree.internal.cluster.ignite;
 import inetsoft.sree.internal.cluster.*;
 import inetsoft.sree.internal.cluster.ClusterTlsException.Reason;
 import inetsoft.test.*;
-import inetsoft.util.ConfigurationContext;
 import inetsoft.util.config.ClusterConfig;
 import inetsoft.util.config.InetsoftConfig;
 import org.bouncycastle.asn1.ASN1Primitive;
@@ -29,7 +28,6 @@ import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -41,8 +39,6 @@ import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.PBEParameterSpec;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -55,7 +51,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Bug #85244: a CA that cannot be used is refused with its own reason, and the password of the CA
- * key can come from a file.
+ * key can come from a file. {@link ClusterTlsSlowTest} has the other cases.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class,
@@ -63,33 +59,7 @@ import static org.junit.jupiter.api.Assertions.*;
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
 @Tag("core")
-class ClusterTlsTest {
-   @TempDir
-   Path tempDir;
-
-   @BeforeAll
-   static void createCertificateAuthority() throws Exception {
-      ca = TestCertificateAuthority.create();
-      encryptedKey = ca.getEncryptedKeyPem(PASSWORD);
-   }
-
-   @BeforeEach
-   void useClusterConfig() throws Exception {
-      originalConfig = InetsoftConfig.getInstance().getCluster();
-      config = new ClusterConfig();
-      config.setCaCertificate(ca.getCertificatePem());
-      config.setCaKey(encryptedKey);
-      config.setCaKeyPassword(PASSWORD);
-      InetsoftConfig.getInstance().setCluster(config);
-      IgniteClusterTlsStartupTest.deleteKeyStores();
-   }
-
-   @AfterEach
-   void restoreClusterConfig() throws Exception {
-      InetsoftConfig.getInstance().setCluster(originalConfig);
-      IgniteClusterTlsStartupTest.deleteKeyStores();
-   }
-
+class ClusterTlsTest extends ClusterTlsTestBase {
    @ParameterizedTest
    @EnumSource(Defect.class)
    void defectIsRefusedWithItsOwnReason(Defect defect) throws Exception {
@@ -112,10 +82,9 @@ class ClusterTlsTest {
       assertNull(IgniteCluster.getStartupConfig(tempDir).getSslContextFactory());
    }
 
-   @ParameterizedTest
-   @EnumSource(Defect.class)
-   void singleNodeStartsWithoutTlsInstead(Defect defect) throws Exception {
-      defect.apply(this);
+   @Test
+   void singleNodeWithAnUnusableKeyStartsWithoutTls() throws Exception {
+      Defect.DAMAGED_KEY.apply(this);
       config.setSingleNode(true);
       assertNull(IgniteCluster.getStartupConfig(tempDir).getSslContextFactory());
    }
@@ -161,6 +130,43 @@ class ClusterTlsTest {
       ClusterConfig fileConfig = new ClusterConfig();
       fileConfig.setCaKeyPasswordFile(write("password", " pass word \t" + lineEnd));
       assertEquals(" pass word \t", new String(ClusterTls.getCaKeyPassword(fileConfig)));
+   }
+
+   @Test
+   void byteOrderMarkIsNotPartOfThePassword() throws Exception {
+      ClusterConfig fileConfig = new ClusterConfig();
+      fileConfig.setCaKeyPasswordFile(write("password", "\uFEFFpassword\r\n"));
+      assertEquals("password", new String(ClusterTls.getCaKeyPassword(fileConfig)));
+   }
+
+   /**
+    * Someone sets the key, the certificate or the password where a path belongs.
+    */
+   @ParameterizedTest
+   @ValueSource(strings = { "caKeyFile", "caCertificateFile", "caKeyPasswordFile" })
+   void contentInsteadOfAPathIsNotShown(String property) {
+      switch(property) {
+      case "caKeyFile" -> {
+         config.setCaKeyFile(encryptedKey);
+         config.setCaKey(null);
+      }
+      case "caCertificateFile" -> {
+         config.setCaCertificateFile(config.getCaCertificate());
+         config.setCaCertificate(null);
+      }
+      default -> {
+         config.setCaKeyPasswordFile(PASSWORD + "\n");
+         config.setCaKeyPassword(null);
+      }
+      }
+
+      ClusterTlsException ex = assertThrows(
+         ClusterTlsException.class, () -> IgniteCluster.getStartupConfig(tempDir));
+      assertEquals(Reason.UNREADABLE_FILE, ex.getReason());
+      assertTrue(ex.getMessage().contains(
+         "cluster." + property + " (must be the path of a file"), ex.getMessage());
+      assertFalse(ex.getMessage().contains("-----BEGIN"), ex.getMessage());
+      assertNoSecret(ex);
    }
 
    @ParameterizedTest
@@ -245,10 +251,9 @@ class ClusterTlsTest {
       assertNotNull(IgniteCluster.getStartupConfig(tempDir).getSslContextFactory());
    }
 
-   @ParameterizedTest
-   @ValueSource(booleans = { false, true })
-   void certificateThatIsNotMarkedAsCaStartsWithOneWarning(boolean extension) throws Exception {
-      TestCertificateAuthority unmarked = TestCertificateAuthority.createUnmarked(extension);
+   @Test
+   void certificateThatIsNotMarkedAsCaStartsWithOneWarning() throws Exception {
+      TestCertificateAuthority unmarked = TestCertificateAuthority.createUnmarked(false);
       useCertificateAuthority(unmarked);
 
       try(ClusterTlsLog log = new ClusterTlsLog()) {
@@ -296,11 +301,6 @@ class ClusterTlsTest {
          config, "cloud-runner-2", Duration.ofMinutes(30));
       assertNotEquals(certificate.getSerialNumber(), getCertificate(other).getSerialNumber());
       assertNotEquals(certificate.getPublicKey(), getCertificate(other).getPublicKey());
-
-      // the text for a platform without files, as a FIPS server makes it
-      String text = credential.encrypt("Test-Master-Password".toCharArray(), "execution");
-      assertEquals(credential.toPem(), RunnerCredential.decrypt(
-         text, "Test-Master-Password".toCharArray(), "execution").toPem());
    }
 
    @ParameterizedTest
@@ -349,10 +349,6 @@ class ClusterTlsTest {
       config.setCaKeyPasswordFile(write("ca.password", password));
    }
 
-   private String write(String name, String content) throws Exception {
-      return Files.writeString(tempDir.resolve(name), content).toString();
-   }
-
    private void assertPasswordFileRefused(String problem) {
       ClusterTlsException ex = assertThrows(
          ClusterTlsException.class, () -> IgniteCluster.getStartupConfig(tempDir));
@@ -361,134 +357,4 @@ class ClusterTlsTest {
          "cluster.caKeyPasswordFile " + config.getCaKeyPasswordFile() + " " + problem),
          ex.getMessage());
    }
-
-   private void assertNoSecret(Throwable ex) {
-      StringWriter buffer = new StringWriter();
-      ex.printStackTrace(new PrintWriter(buffer));
-      String text = buffer.toString();
-      assertFalse(text.contains(PASSWORD));
-      assertFalse(text.contains(WRONG_PASSWORD));
-
-      if(config.getCaKey() != null) {
-         for(String line : config.getCaKey().split("\n")) {
-            assertFalse(line.length() > 40 && text.contains(line), "holds a part of the key");
-         }
-      }
-   }
-
-   private void useCertificateAuthority(TestCertificateAuthority other) throws Exception {
-      other.configure(config, PASSWORD);
-   }
-
-   private enum Defect {
-      WRONG_PASSWORD(Reason.WRONG_PASSWORD, "cannot be decrypted with the configured password") {
-         @Override
-         void apply(ClusterTlsTest test) {
-            test.config.setCaKeyPassword(ClusterTlsTest.WRONG_PASSWORD);
-         }
-      },
-      DAMAGED_KEY(Reason.WRONG_PASSWORD, "the key is damaged") {
-         @Override
-         void apply(ClusterTlsTest test) {
-            String key = encryptedKey;
-            int middle = key.length() / 2;
-            test.config.setCaKey(key.substring(0, middle) + key.substring(middle + 40));
-         }
-      },
-      UNENCRYPTED_KEY(Reason.KEY_NOT_ENCRYPTED, "is not encrypted") {
-         @Override
-         void apply(ClusterTlsTest test) throws Exception {
-            test.config.setCaKey(ca.getPlainKeyPem());
-         }
-      },
-      UNENCRYPTED_RSA_KEY(Reason.KEY_NOT_ENCRYPTED, "is not encrypted") {
-         @Override
-         void apply(ClusterTlsTest test) {
-            test.config.setCaKey(
-               "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n");
-         }
-      },
-      EC_KEY(Reason.KEY_NOT_RSA, "is not an RSA key") {
-         @Override
-         void apply(ClusterTlsTest test) throws Exception {
-            test.useCertificateAuthority(TestCertificateAuthority.create(
-               "CN=EC CA", TestCertificateAuthority.newKeyPair("EC"), Duration.ofDays(1)));
-         }
-      },
-      NO_COMMON_NAME(Reason.NO_COMMON_NAME, "has no common name (CN)") {
-         @Override
-         void apply(ClusterTlsTest test) throws Exception {
-            test.useCertificateAuthority(TestCertificateAuthority.create(
-               "O=Test,OU=CN", ca.getKeyPair(), Duration.ofDays(1)));
-         }
-      },
-      EXPIRED(Reason.EXPIRED, "expired at") {
-         @Override
-         void apply(ClusterTlsTest test) throws Exception {
-            TestCertificateAuthority expired = TestCertificateAuthority.create(
-               "CN=Old CA", ca.getKeyPair(), Duration.ofMinutes(-1));
-            test.expiry = expired.getCertificate().getNotAfter().toInstant();
-            test.useCertificateAuthority(expired);
-         }
-      },
-      NOT_YET_VALID(Reason.NOT_YET_VALID, "is not valid before") {
-         @Override
-         void apply(ClusterTlsTest test) throws Exception {
-            test.useCertificateAuthority(TestCertificateAuthority.create(
-               "CN=New CA", ca.getKeyPair(), Instant.now().plusSeconds(3600),
-               Instant.now().plusSeconds(7200)));
-         }
-      },
-      OTHER_KEY(Reason.KEY_MISMATCH, "does not belong to") {
-         @Override
-         void apply(ClusterTlsTest test) throws Exception {
-            test.config.setCaCertificate(TestCertificateAuthority.create().getCertificatePem());
-         }
-      },
-      NO_KEY(Reason.INVALID_KEY, "is not a PEM-encoded private key") {
-         @Override
-         void apply(ClusterTlsTest test) throws Exception {
-            test.config.setCaKey(ca.getCertificatePem());
-         }
-      },
-      NO_CERTIFICATE(Reason.INVALID_CERTIFICATE, "is not a PEM-encoded certificate") {
-         @Override
-         void apply(ClusterTlsTest test) {
-            test.config.setCaCertificate("not a certificate");
-         }
-      },
-      MISSING_KEY_FILE(Reason.UNREADABLE_FILE, "missing.key does not exist") {
-         @Override
-         void apply(ClusterTlsTest test) {
-            test.config.setCaKey(null);
-            test.config.setCaKeyFile(test.tempDir.resolve("missing.key").toString());
-         }
-      },
-      STORE_NOT_WRITABLE(Reason.STORE_NOT_WRITABLE, "cannot be saved as") {
-         @Override
-         void apply(ClusterTlsTest test) throws Exception {
-            Files.createDirectory(
-               Path.of(ConfigurationContext.getContext().getHome()).resolve("node.jks"));
-         }
-      };
-
-      Defect(Reason reason, String text) {
-         this.reason = reason;
-         this.text = text;
-      }
-
-      abstract void apply(ClusterTlsTest test) throws Exception;
-
-      final Reason reason;
-      final String text;
-   }
-
-   private static final String PASSWORD = "Test-Ca-Password-85244";
-   // the FIPS provider rejects a password shorter than 14 characters before it tries it
-   private static final String WRONG_PASSWORD = "Wrong-Ca-Password-85244";
-   private static TestCertificateAuthority ca;
-   private static String encryptedKey;
-   private Instant expiry;
-   private ClusterConfig originalConfig;
-   private ClusterConfig config;
 }

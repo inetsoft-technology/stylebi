@@ -18,35 +18,23 @@
 package inetsoft.sree.internal.cluster.ignite;
 
 import ch.qos.logback.classic.Level;
-import inetsoft.sree.internal.cluster.TestCertificateAuthority;
 import inetsoft.test.*;
-import inetsoft.util.ConfigurationContext;
-import inetsoft.util.config.ClusterConfig;
-import inetsoft.util.config.InetsoftConfig;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
-import java.io.*;
 import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.*;
-import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Bug #85244: {@code node.jks} and {@code trust.jks} are used again on the next start only if they
- * fit the configured CA.
+ * fit the configured CA. {@link ClusterTlsStoreSlowTest} has the other cases.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class,
@@ -54,42 +42,7 @@ import static org.junit.jupiter.api.Assertions.*;
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
 @Tag("core")
-class ClusterTlsStoreTest {
-   @TempDir
-   Path tempDir;
-
-   @BeforeAll
-   static void createCertificateAuthority() throws Exception {
-      ca = TestCertificateAuthority.create();
-      otherCa = TestCertificateAuthority.create(
-         "O=Test,CN=Other CA", TestCertificateAuthority.newKeyPair("RSA"), Duration.ofDays(1));
-      // the same name as the first one, but another key
-      sameNameCa = TestCertificateAuthority.create();
-      renewedCa = TestCertificateAuthority.create(
-         "O=Test,CN=Test CA", ca.getKeyPair(), Duration.ofDays(2));
-   }
-
-   @BeforeEach
-   void createStores() throws Exception {
-      originalConfig = InetsoftConfig.getInstance().getCluster();
-      config = new ClusterConfig();
-      ca.configure(config, PASSWORD);
-      InetsoftConfig.getInstance().setCluster(config);
-      IgniteClusterTlsStartupTest.deleteKeyStores();
-      Path home = Path.of(ConfigurationContext.getContext().getHome());
-      nodeStore = home.resolve("node.jks");
-      trustStore = home.resolve("trust.jks");
-      IgniteCluster.getStartupConfig(tempDir);
-      oldNodeStore = Files.readAllBytes(nodeStore);
-      oldTrustStore = Files.readAllBytes(trustStore);
-   }
-
-   @AfterEach
-   void restoreClusterConfig() throws Exception {
-      InetsoftConfig.getInstance().setCluster(originalConfig);
-      IgniteClusterTlsStartupTest.deleteKeyStores();
-   }
-
+class ClusterTlsStoreTest extends ClusterTlsStoreTestBase {
    @Test
    void matchingStoresAreKept() throws Exception {
       assertStoresFit(ca, PASSWORD);
@@ -115,21 +68,9 @@ class ClusterTlsStoreTest {
    }
 
    @Test
-   void nodeCertificateFromTheFutureIsReplaced() throws Exception {
-      writeNodeStore(ca, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
-      assertStoresAreReplaced(ca, PASSWORD);
-   }
-
-   @Test
    void otherCertificateAuthorityReplacesTheStores() throws Exception {
       otherCa.configure(config, PASSWORD);
       assertStoresAreReplaced(otherCa, PASSWORD);
-   }
-
-   @Test
-   void otherCertificateAuthorityOfTheSameNameReplacesTheStores() throws Exception {
-      sameNameCa.configure(config, PASSWORD);
-      assertStoresAreReplaced(sameNameCa, PASSWORD);
    }
 
    @Test
@@ -139,44 +80,52 @@ class ClusterTlsStoreTest {
    }
 
    /**
-    * A start that was cut off between the two stores leaves one of them stale.
+    * An administrator may have added a CA, e.g. the next one.
     */
-   @ParameterizedTest
-   @ValueSource(booleans = { true, false })
-   void oneStaleStoreIsReplaced(boolean staleNodeStore) throws Exception {
-      sameNameCa.configure(config, PASSWORD);
-      IgniteCluster.getStartupConfig(tempDir);
-      Files.write(staleNodeStore ? nodeStore : trustStore,
-                  staleNodeStore ? oldNodeStore : oldTrustStore);
-      IgniteCluster.getStartupConfig(tempDir);
-      assertStoresFit(sameNameCa, PASSWORD);
+   @Test
+   void trustStoreWithAFurtherCertificateAuthorityIsKept() throws Exception {
+      addTrusted(otherCa);
+
+      try(ClusterTlsLog log = new ClusterTlsLog()) {
+         IgniteCluster.getStartupConfig(tempDir);
+         List<String> messages = log.messages(Level.INFO);
+         assertEquals(1, messages.size(), messages.toString());
+         assertTrue(messages.get(0).contains("CN=Other CA"), messages.get(0));
+         assertFalse(messages.get(0).contains("CN=Test CA"), messages.get(0));
+      }
+
+      assertArrayEquals(oldNodeStore, Files.readAllBytes(nodeStore));
+      assertArrayEquals(oldTrustStore, Files.readAllBytes(trustStore));
    }
 
    @Test
-   void otherKeyPasswordReplacesTheStores() throws Exception {
-      ca.configure(config, OTHER_PASSWORD);
-      assertStoresAreReplaced(ca, OTHER_PASSWORD);
+   void changeToTheFurtherCertificateAuthorityKeepsTheTrustStore() throws Exception {
+      addTrusted(otherCa);
+      otherCa.configure(config, PASSWORD);
+
+      try(ClusterTlsLog log = new ClusterTlsLog()) {
+         IgniteCluster.getStartupConfig(tempDir);
+         List<String> messages = log.messages(Level.INFO);
+         assertEquals(2, messages.size(), messages.toString());
+         assertTrue(messages.get(0).contains("is not signed by the configured CA"),
+                    messages.get(0));
+         assertTrue(messages.get(1).contains("CN=Test CA"), messages.get(1));
+      }
+
+      assertArrayEquals(oldTrustStore, Files.readAllBytes(trustStore));
+      getNodeCertificate(PASSWORD).verify(otherCa.getKeyPair().getPublic());
    }
 
-   @ParameterizedTest
-   @ValueSource(strings = { "truncated", "random", "empty", "missing", "no key" })
-   void damagedStoresAreReplaced(String damage) throws Exception {
-      for(Path store : new Path[] { nodeStore, trustStore }) {
-         byte[] data = Files.readAllBytes(store);
-         byte[] random = new byte[500];
-         new Random(85244).nextBytes(random);
+   @Test
+   void truncatedStoresAreReplaced() throws Exception {
+      assertDamagedStoresAreReplaced("truncated");
+   }
 
-         switch(damage) {
-         case "truncated" -> Files.write(store, Arrays.copyOf(data, data.length / 2));
-         case "random" -> Files.write(store, random);
-         case "empty" -> Files.write(store, new byte[0]);
-         case "missing" -> Files.delete(store);
-         default -> Files.write(nodeStore, oldTrustStore);
-         }
-
-         IgniteCluster.getStartupConfig(tempDir);
-         assertStoresFit(ca, PASSWORD);
-      }
+   @Test
+   void trustStoreWithoutTheConfiguredCertificateAuthorityIsReplaced() throws Exception {
+      addTrusted(otherCa);
+      sameNameCa.configure(config, PASSWORD);
+      assertStoresAreReplaced(sameNameCa, PASSWORD);
    }
 
    @Test
@@ -192,80 +141,4 @@ class ClusterTlsStoreTest {
          assertFalse(messages.get(0).contains(PASSWORD));
       }
    }
-
-   private void assertStoresAreReplaced(TestCertificateAuthority expected, String password)
-      throws Exception
-   {
-      IgniteCluster.getStartupConfig(tempDir);
-      assertFalse(Arrays.equals(oldNodeStore, Files.readAllBytes(nodeStore)));
-      assertStoresFit(expected, password);
-   }
-
-   private void assertStoresFit(TestCertificateAuthority expected, String password)
-      throws Exception
-   {
-      KeyStore trust = load(trustStore, password);
-      assertEquals(1, trust.size());
-      Certificate trusted = trust.getCertificate(trust.aliases().nextElement());
-      assertArrayEquals(expected.getCertificate().getEncoded(), trusted.getEncoded());
-
-      X509Certificate certificate = getNodeCertificate(password);
-      certificate.verify(expected.getKeyPair().getPublic());
-      certificate.checkValidity();
-      assertNotNull(IgniteCluster.getStartupConfig(tempDir).getSslContextFactory().create());
-
-      try(Stream<Path> files = Files.list(nodeStore.getParent())) {
-         assertEquals(List.of(), files.filter(f -> f.getFileName().toString().endsWith(".tmp"))
-            .toList());
-      }
-   }
-
-   private X509Certificate getNodeCertificate(String password) throws Exception {
-      KeyStore store = load(nodeStore, password);
-      String alias = store.aliases().nextElement();
-      assertNotNull(store.getKey(alias, password.toCharArray()));
-      return (X509Certificate) store.getCertificate(alias);
-   }
-
-   private static KeyStore load(Path file, String password) throws Exception {
-      KeyStore store = KeyStore.getInstance(KeyStore.getDefaultType());
-
-      try(InputStream in = Files.newInputStream(file)) {
-         store.load(in, password.toCharArray());
-      }
-
-      return store;
-   }
-
-   private void writeNodeStore(TestCertificateAuthority issuer, Instant notBefore,
-                               Instant notAfter) throws Exception
-   {
-      KeyPair pair = TestCertificateAuthority.newKeyPair("RSA");
-      X509Certificate certificate = TestCertificateAuthority.sign(
-         "O=Test,CN=Test CA", issuer.getKeyPair().getPrivate(), "O=Test,CN=127.0.0.1",
-         pair.getPublic(), notBefore, notAfter);
-      KeyStore store = KeyStore.getInstance(KeyStore.getDefaultType());
-      store.load(null, null);
-      store.setKeyEntry("127.0.0.1", pair.getPrivate(), PASSWORD.toCharArray(),
-                        new Certificate[] { certificate, issuer.getCertificate() });
-
-      try(OutputStream out = Files.newOutputStream(nodeStore)) {
-         store.store(out, PASSWORD.toCharArray());
-      }
-
-      oldNodeStore = Files.readAllBytes(nodeStore);
-   }
-
-   private static final String PASSWORD = "Test-Ca-Password-85244";
-   private static final String OTHER_PASSWORD = "Other-Ca-Password-85244";
-   private static TestCertificateAuthority ca;
-   private static TestCertificateAuthority otherCa;
-   private static TestCertificateAuthority sameNameCa;
-   private static TestCertificateAuthority renewedCa;
-   private ClusterConfig originalConfig;
-   private ClusterConfig config;
-   private Path nodeStore;
-   private Path trustStore;
-   private byte[] oldNodeStore;
-   private byte[] oldTrustStore;
 }

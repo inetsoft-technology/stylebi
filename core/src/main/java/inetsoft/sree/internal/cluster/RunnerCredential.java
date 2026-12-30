@@ -17,6 +17,8 @@
  */
 package inetsoft.sree.internal.cluster;
 
+import org.apache.ignite.ssl.SslContextFactory;
+
 import javax.cache.configuration.Factory;
 import javax.crypto.*;
 import javax.crypto.spec.*;
@@ -341,10 +343,10 @@ public final class RunnerCredential {
    private static final String CERTIFICATE = "CERTIFICATE";
    private static final Pattern PEM_BLOCK = Pattern.compile(
       "-----BEGIN ([A-Z0-9 ]+)-----(.*?)-----END \\1-----", Pattern.DOTALL);
-   // the algorithm of Ignite's SslContextFactory, which the servers use. The JDK's default for
-   // trust also refuses a CA certificate without the CA extension, so a runner could not join
-   // servers that run with such a CA.
-   private static final String TLS_ALGORITHM = "SunX509";
+   // what the servers use: the system property ssl.KeyManagerFactory.algorithm, or SunX509. The
+   // JDK's default for trust also refuses a CA certificate without the CA extension, so a runner
+   // could not join servers that run with such a CA.
+   private static final String TLS_ALGORITHM = SslContextFactory.DFLT_KEY_ALGORITHM;
    private static final String FIPS_PROVIDER = "BCFIPS";
    private static final String KEY_DERIVATION = "PBKDF2WithHmacSHA256";
    private static final String CIPHER = "AES/GCM/NoPadding";
