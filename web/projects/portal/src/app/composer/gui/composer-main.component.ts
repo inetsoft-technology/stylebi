@@ -940,8 +940,14 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          this.formatPaneDisabled = true;
       }
 
-      this.navTabHidden = this.toolboxDisabled && this.componentsPaneDisabled &&
-         this.formatPaneDisabled && this.scriptDisabled && this.regionsDisabled;
+      // Bug #85962: a page tab (list page, Info, data source editor) leaves the bar as it was.
+      // Hiding the modern top bar moved the tree up, under the pointer of a double-click.
+      const page = !!library && library.type !== "script" && library.type !== "tableStyle";
+
+      if(!page || !this.modernTabs) {
+         this.navTabHidden = this.toolboxDisabled && this.componentsPaneDisabled &&
+            this.formatPaneDisabled && this.scriptDisabled && this.regionsDisabled;
+      }
    }
 
    private getUpdatedLayoutPreviewSheet(vs: Viewsheet): Sheet {

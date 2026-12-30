@@ -900,6 +900,41 @@ describe("ComposerMain - left panel tabs, modern", () => {
          .toEqual(["_#(Assets)", "_#(Insert)", "_#(Format)"]);
    });
 
+   // Bug #85962
+   const page: any = { type: "rootPage", id: "root-page:worksheet" };
+
+   it("should keep the bar when a page opens from a dashboard, so the tree does not move", async () => {
+      const { comp, fixture } = await renderTabs();
+      showDashboardTabs(comp, fixture);
+
+      comp.onFocusedLibraryAssetChanged(page, true);
+      fixture.detectChanges();
+
+      expect(comp.navTabHidden).toBe(false);
+      expect(comp.selectedTab).toBe(SidebarTab.ASSET_TREE);
+      expect(visibleLinks(fixture.nativeElement).map(a => a.textContent.trim()))
+         .toEqual(["_#(Assets)"]);
+   });
+
+   it("should leave the bar hidden when a page opens with no bar shown", async () => {
+      const { comp } = await renderTabs();
+      comp.navTabHidden = true;
+
+      comp.onFocusedLibraryAssetChanged(page, true);
+
+      expect(comp.navTabHidden).toBe(true);
+   });
+
+   it("should hide the bar for a page in Classic, as before", async () => {
+      document.body.classList.remove("viz-shell");
+      const { comp, fixture } = await renderTabs();
+      showDashboardTabs(comp, fixture);
+
+      comp.onFocusedLibraryAssetChanged(page, true);
+
+      expect(comp.navTabHidden).toBe(true);
+   });
+
    it("K2a-K2d: should expose tablist, tab, aria-selected and a roving tabindex", async () => {
       const { comp, fixture } = await renderTabs();
       showDashboardTabs(comp, fixture);
