@@ -37,7 +37,8 @@ import java.time.Instant;
 import java.util.Date;
 
 /**
- * A cluster CA made for a test. The keys are generated when the test runs.
+ * A cluster CA made for a test. The keys are generated when the test runs. The certificate has no
+ * CA extension (basic constraints), which the servers accept, so a runner must accept it too.
  */
 public final class TestCertificateAuthority {
    private TestCertificateAuthority(String subject, KeyPair keyPair, X509Certificate certificate) {

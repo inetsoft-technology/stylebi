@@ -149,15 +149,13 @@ public final class RunnerCredential {
          keyStore.load(null, password);
          keyStore.setKeyEntry(
             "runner", key, password, new X509Certificate[] { certificate, caCertificate });
-         KeyManagerFactory keyManagers =
-            KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+         KeyManagerFactory keyManagers = KeyManagerFactory.getInstance(TLS_ALGORITHM);
          keyManagers.init(keyStore, password);
 
          KeyStore trustStore = KeyStore.getInstance(KeyStore.getDefaultType());
          trustStore.load(null, password);
          trustStore.setCertificateEntry("ca", caCertificate);
-         TrustManagerFactory trustManagers =
-            TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+         TrustManagerFactory trustManagers = TrustManagerFactory.getInstance(TLS_ALGORITHM);
          trustManagers.init(trustStore);
 
          SSLContext context = SSLContext.getInstance("TLS");
@@ -214,8 +212,10 @@ public final class RunnerCredential {
          byte[] salt = new byte[SALT_LENGTH];
          new SecureRandom().nextBytes(salt);
          Cipher cipher = getCipher();
-         // the cipher makes the IV, the FIPS provider does not accept one for encryption
-         cipher.init(Cipher.ENCRYPT_MODE, deriveKey(masterPassword, salt, iterations));
+         // the cipher makes the IV, the FIPS provider does not accept one for encryption and only
+         // makes one with its own random generator
+         cipher.init(Cipher.ENCRYPT_MODE, deriveKey(masterPassword, salt, iterations),
+                     getSecureRandom());
          cipher.updateAAD(executionId.getBytes(StandardCharsets.UTF_8));
          byte[] iv = cipher.getIV();
          byte[] data = cipher.doFinal(compress(toPem()));
@@ -223,7 +223,8 @@ public final class RunnerCredential {
             .put(salt).put((byte) iv.length).put(iv).put(data).array();
          return VERSION + Base64.getUrlEncoder().withoutPadding().encodeToString(output);
       }
-      catch(GeneralSecurityException | IOException e) {
+      // the FIPS provider throws an error for what it does not allow, e.g. a short password
+      catch(GeneralSecurityException | IOException | AssertionError e) {
          throw new IllegalStateException("Failed to encrypt the cluster credential", e);
       }
    }
@@ -263,7 +264,7 @@ public final class RunnerCredential {
          cipher.updateAAD(executionId.getBytes(StandardCharsets.UTF_8));
          pem = decompress(cipher.doFinal(data));
       }
-      catch(GeneralSecurityException | IOException | RuntimeException e) {
+      catch(GeneralSecurityException | IOException | RuntimeException | AssertionError e) {
          throw new IllegalStateException(
             "The cluster credential cannot be decrypted: INETSOFT_MASTER_PASSWORD of the cloud " +
             "runner differs from the one of the server, or the credential is damaged or belongs " +
@@ -304,6 +305,12 @@ public final class RunnerCredential {
       return provider == null ? Cipher.getInstance(CIPHER) : Cipher.getInstance(CIPHER, provider);
    }
 
+   private static SecureRandom getSecureRandom() throws GeneralSecurityException {
+      Provider provider = Security.getProvider(FIPS_PROVIDER);
+      return provider == null ?
+         new SecureRandom() : SecureRandom.getInstance("DEFAULT", provider);
+   }
+
    private static byte[] compress(String text) throws IOException {
       ByteArrayOutputStream buffer = new ByteArrayOutputStream();
 
@@ -334,6 +341,10 @@ public final class RunnerCredential {
    private static final String CERTIFICATE = "CERTIFICATE";
    private static final Pattern PEM_BLOCK = Pattern.compile(
       "-----BEGIN ([A-Z0-9 ]+)-----(.*?)-----END \\1-----", Pattern.DOTALL);
+   // the algorithm of Ignite's SslContextFactory, which the servers use. The JDK's default for
+   // trust also refuses a CA certificate without the CA extension, so a runner could not join
+   // servers that run with such a CA.
+   private static final String TLS_ALGORITHM = "SunX509";
    private static final String FIPS_PROVIDER = "BCFIPS";
    private static final String KEY_DERIVATION = "PBKDF2WithHmacSHA256";
    private static final String CIPHER = "AES/GCM/NoPadding";

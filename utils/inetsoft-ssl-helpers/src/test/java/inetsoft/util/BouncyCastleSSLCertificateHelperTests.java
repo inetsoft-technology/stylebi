@@ -26,6 +26,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Date;
 import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -70,6 +73,38 @@ class BouncyCastleSSLCertificateHelperTests {
       assertNotNull(certificate);
       assertNotNull(certificate.certificate());
       assertNotNull(certificate.privateKey());
+   }
+
+   @Test
+   void shouldGenerateCertificateWithRequestedValidity() throws Exception {
+      Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+      X509Certificate issuerCertificate = loadCertificate();
+      X509Certificate certificate = helper.generateCertificate(
+         issuerCertificate, loadPrivateKey(), helper.getChildDN(issuerCertificate, "runner"),
+         Date.from(now.minusSeconds(60)), Date.from(now.plusSeconds(600))).certificate();
+      assertEquals(now.minusSeconds(60), certificate.getNotBefore().toInstant());
+      assertEquals(now.plusSeconds(600), certificate.getNotAfter().toInstant());
+      certificate.verify(issuerCertificate.getPublicKey());
+   }
+
+   @Test
+   void shouldNotGenerateCertificateAuthorityOrRepeatSerialNumber() throws Exception {
+      X509Certificate issuerCertificate = loadCertificate();
+      PrivateKey issuerKey = loadPrivateKey();
+      String subjectDN = helper.getChildDN(issuerCertificate, "127.0.0.1");
+      char[] password = "password".toCharArray();
+      X509Certificate certificate1 =
+         helper.generateCertificate(issuerCertificate, issuerKey, subjectDN, password)
+            .certificate();
+      X509Certificate certificate2 =
+         helper.generateCertificate(issuerCertificate, issuerKey, subjectDN, password)
+            .certificate();
+      assertEquals(-1, certificate1.getBasicConstraints());
+      assertTrue(certificate1.getCriticalExtensionOIDs().contains("2.5.29.19"));
+      assertEquals(issuerCertificate.getNotAfter(), certificate1.getNotAfter());
+      assertEquals(1, certificate1.getSerialNumber().signum());
+      assertTrue(certificate1.getSerialNumber().bitLength() <= 160);
+      assertNotEquals(certificate1.getSerialNumber(), certificate2.getSerialNumber());
    }
 
    @Test
