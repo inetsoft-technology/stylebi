@@ -174,6 +174,29 @@ class ScheduleTaskCloudJobAttributionTest {
       assertEquals(job.executionId, cancel.getExecutionId());
    }
 
+   /**
+    * Bug #85842: the execution id is the fire instance id, which the job store records for the run,
+    * so another node can attribute the result if this one leaves the cluster.
+    */
+   @Test
+   void executionIdIsTheFireInstanceId() throws Exception {
+      fireInstanceId = "store-1234-7";
+      ScheduleTaskCloudJob cloudJob = new ScheduleTaskCloudJob();
+      Future<String> run = execute(cloudJob);
+      AttributionJob job = awaitStarted();
+
+      cloudJob.interrupt();
+
+      assertEquals(SUCCESS, run.get(5, TimeUnit.SECONDS));
+      assertEquals(fireInstanceId, job.executionId);
+      CancelCloudJob cancel = sent.stream()
+         .filter(CancelCloudJob.class::isInstance)
+         .map(CancelCloudJob.class::cast)
+         .findFirst()
+         .orElseThrow(() -> new AssertionError("interrupt() must send a CancelCloudJob"));
+      assertEquals(fireInstanceId, cancel.getExecutionId());
+   }
+
    @Test
    void runnerFailureMessageIsNotWrappedIntoAGenericMessage() throws Exception {
       Future<String> run = execute(new ScheduleTaskCloudJob());
@@ -207,6 +230,7 @@ class ScheduleTaskCloudJobAttributionTest {
       detail.getJobDataMap().put(ScheduleTask.class.getName(), new ScheduleTask(TASK));
       JobExecutionContext context = mock(JobExecutionContext.class);
       when(context.getJobDetail()).thenReturn(detail);
+      when(context.getFireInstanceId()).thenReturn(fireInstanceId);
 
       return executor.submit(() -> {
          try {
@@ -241,6 +265,7 @@ class ScheduleTaskCloudJobAttributionTest {
    private Cluster cluster;
    private PropertiesEngine properties;
    private ApplicationContext savedAppContext;
+   private String fireInstanceId;
 
    public static class AttributionJobFactory implements CloudJobFactory {
       @Override

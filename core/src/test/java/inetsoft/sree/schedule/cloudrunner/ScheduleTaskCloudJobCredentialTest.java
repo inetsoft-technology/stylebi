@@ -39,7 +39,17 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import inetsoft.sree.schedule.jobstore.ClusterJobStore;
+import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x500.style.BCStyle;
+import org.bouncycastle.asn1.x500.style.IETFUtils;
+import org.bouncycastle.cert.jcajce.JcaX509CertificateHolder;
+import org.springframework.test.util.ReflectionTestUtils;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -134,6 +144,36 @@ class ScheduleTaskCloudJobCredentialTest {
       assertFalse(end.isAfter(Instant.now().plusMillis(timeout).plus(margin)), end.toString());
       assertTrue(credential.toString().contains("CN=cloud-runner-" + executionId),
                  credential.toString());
+   }
+
+   /**
+    * Bug #85842: the execution id is the fire instance id of the job store, and it is part of the
+    * common name of the runner certificate, which may not be longer than 64 characters (RFC 5280,
+    * ub-common-name). The id is made by the store itself, so a longer one fails here.
+    */
+   @Test
+   void certificateAcceptsTheFireInstanceIdOfTheJobStore() throws Exception {
+      fireInstanceId =
+         ReflectionTestUtils.invokeMethod(new ClusterJobStore(), "getFiredTriggerRecordId");
+
+      execute();
+
+      assertEquals(fireInstanceId, executionId);
+      // the first certificate of the PEM is the one of the runner
+      String pem = credential.toPem();
+      X509Certificate certificate = (X509Certificate) CertificateFactory.getInstance("X.509")
+         .generateCertificate(new ByteArrayInputStream(
+            pem.substring(pem.indexOf("-----BEGIN CERTIFICATE"))
+               .getBytes(StandardCharsets.US_ASCII)));
+      X500Name subject = new JcaX509CertificateHolder(certificate).getSubject();
+      String cn = IETFUtils.valueToString(subject.getRDNs(BCStyle.CN)[0].getFirst().getValue());
+      assertEquals("cloud-runner-" + fireInstanceId, cn);
+      assertTrue(cn.length() <= 64, cn.length() + " characters: " + cn);
+      char[] password = "Test-Master-Password-85842".toCharArray();
+      assertEquals(
+         credential.toPem(),
+         RunnerCredential.decrypt(
+            credential.encrypt(password, executionId), password, executionId).toPem());
    }
 
    @Test
@@ -285,6 +325,7 @@ class ScheduleTaskCloudJobCredentialTest {
       detail.getJobDataMap().put(ScheduleTask.class.getName(), new ScheduleTask(TASK));
       JobExecutionContext context = mock(JobExecutionContext.class);
       when(context.getJobDetail()).thenReturn(detail);
+      when(context.getFireInstanceId()).thenReturn(fireInstanceId);
       job = new ScheduleTaskCloudJob();
       job.execute(context);
    }
@@ -400,5 +441,6 @@ class ScheduleTaskCloudJobCredentialTest {
    private int created;
    private int cleanups;
    private String executionId;
+   private String fireInstanceId;
    private RunnerCredential credential;
 }

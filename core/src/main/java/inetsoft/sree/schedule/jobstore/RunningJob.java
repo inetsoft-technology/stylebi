@@ -56,6 +56,15 @@ public final class RunningJob implements Serializable {
    }
 
    /**
+    * Gets a copy of this record that is owned by another node, which completes the run because its
+    * owner left the cluster (Bug #85842). Everything else is kept, so the run still holds back the
+    * other triggers of the job until it is completed.
+    */
+   RunningJob claimedBy(String node, String member) {
+      return new RunningJob(fireInstanceId, triggerKey, node, member, startTime, orphaned);
+   }
+
+   /**
     * Checks if the task was removed while this run was in progress, so the completion of the run
     * must not write the status of, or trigger the dependants of, a task of the same name. A record
     * written by a node of an older version has no mark, which reads as false.
