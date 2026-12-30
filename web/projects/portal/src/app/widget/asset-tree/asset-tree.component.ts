@@ -99,6 +99,9 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
    @Input() manyNodesUseVirtualScroll: boolean;
    @Input() stickySearch: boolean = false;
    @Input() autoExpandRoot: boolean = false;
+   /** Regroups or adds to the children the server sent for a node, before they are shown. */
+   @Input() decorateChildren: (node: TreeNodeModel, children: TreeNodeModel[]) =>
+      Observable<TreeNodeModel[]>;
    @Output() nodesSelected = new EventEmitter<TreeNodeModel[]>();
    @Output() nodeSelected = new EventEmitter<TreeNodeModel>();
    @Output() pathSelected = new EventEmitter<TreeNodeModel[]>();
@@ -468,6 +471,31 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
          .subscribe((res) => {
             let searchMode = this.searchMode;
 
+            const apply = (children: TreeNodeModel[]) => {
+               if(children) {
+                  root.children = children;
+
+                  if(this.reopenEvents.has(rootEvent)) {
+                     this.reopenBranches(root, rootEvent);
+                  }
+               }
+
+               this.setLoadingIndicator(root, false, () => {
+                  if(searchMode && !expandNode) {
+                     this.activeRoot = Tool.clone(this.root);
+                     this.updateUseVirtualScroll();
+                  }
+               });
+
+               this.updateUseVirtualScroll();
+
+               if(this.virtualScrollTree && this.useVirtualScroll) {
+                  this.virtualScrollTree.nodeStateChanged(root, true);
+               }
+
+               this.changeDetector.markForCheck();
+            };
+
             if(res.parameters && res.parameters.length) {
                this.dialogData = {varInfos: res.parameters};
 
@@ -499,28 +527,16 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
                      () => {}
                   );
             }
+            else if(this.decorateChildren) {
+               this.decorateChildren(root, res.treeNodeModel.children).subscribe(apply);
+               return;
+            }
             else {
-               root.children = res.treeNodeModel.children;
-
-               if(this.reopenEvents.has(rootEvent)) {
-                  this.reopenBranches(root, rootEvent);
-               }
+               apply(res.treeNodeModel.children);
+               return;
             }
 
-            this.setLoadingIndicator(root, false, () => {
-               if(searchMode && !expandNode) {
-                  this.activeRoot = Tool.clone(this.root);
-                  this.updateUseVirtualScroll();
-               }
-            });
-
-            this.updateUseVirtualScroll();
-
-            if(this.virtualScrollTree && this.useVirtualScroll) {
-               this.virtualScrollTree.nodeStateChanged(root, true);
-            }
-
-            this.changeDetector.markForCheck();
+            apply(null);
          });
 
       this.changeDetector.markForCheck();
@@ -644,7 +660,10 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
       if(!loadAll && root && entry && !root.leaf) {
          if(root.expanded && root.children && root.children.length > 0) {
             root.children.forEach((child) => {
-               if(!!child && child.data && child.expanded) {
+               // a node the client added is not one the server can expand
+               if(!!child && child.data && child.expanded &&
+                  child.data.properties?.["clientNode"] !== "true")
+               {
                   event.getExpandedDescendants().push(this.createRefreshNodeEvent(child, loadAll));
                }
             });
