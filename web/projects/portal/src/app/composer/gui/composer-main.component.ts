@@ -1245,6 +1245,9 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
    }
 
+   /** The tab to go back to once a sheet that was shown only to ask about saving it closes. */
+   private returnAfterClose: { sheet: Sheet, tab: ComposerTabModel } = null;
+
    onSheetClosed(sheet: Sheet, forceClose: boolean = false): void {
       if(sheet.type === "worksheet" && (sheet as Worksheet).closeProhibited) {
          ComponentTool.showMessageDialog(this.modalService, "Warn",
@@ -1255,9 +1258,14 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
 
       if(sheet.isModified() && !forceClose && sheet.type !== "wiz") {
+         this.showSheetBeforeAsking(sheet);
          this.showCloseSheetConfirmMessage(sheet);
       }
       else {
+         if(!forceClose) {
+            this.returnAfterClose = null;
+         }
+
          this.closeSheet(sheet);
 
          if(this.sheets.length == 0) {
@@ -1386,6 +1394,18 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       window.location.href = this.homeLink;
    }
 
+   /** A sheet closed from a background tab is shown first, so the question is about what is seen. */
+   private showSheetBeforeAsking(sheet: Sheet): void {
+      const previous = this.focusedTab;
+      const tab = this.openedTabs[this.getIndexOfTab(sheet)];
+      this.returnAfterClose = null;
+
+      if(tab && previous && previous.asset !== sheet) {
+         this.returnAfterClose = { sheet: sheet, tab: previous };
+         this.selectTab(tab);
+      }
+   }
+
    private showCloseSheetConfirmMessage(sheet: Sheet, thenHome: boolean = false): void {
       const message = "_#(js:common.saveUnsavedChanges)";
 
@@ -1397,6 +1417,9 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                if(thenHome) {
                   this.goHome();
                }
+            }
+            else {
+               this.returnAfterClose = null;
             }
          });
       }
@@ -1419,6 +1442,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
                      break;
                   default:
+                     this.returnAfterClose = null;
                      break;
                }
             });
@@ -1835,49 +1859,48 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       if(index >= 0) {
          let focusedSheetIndex: number;
          let focusedTabIndex: number;
+         const closingFocused = !!this.focusedSheet && this.focusedSheet.localId === sheet.localId;
+         // an editor or page tab stays where it is when a sheet closes behind it
+         const keepTab = !closingFocused && !!this.focusedTab && !this.isSheet(this.focusedTab.asset);
+         let returnTab: ComposerTabModel = null;
+
+         if(this.returnAfterClose?.sheet === sheet) {
+            returnTab = this.returnAfterClose.tab;
+            this.returnAfterClose = null;
+         }
+
          this.sheets.splice(index, 1);
          this.openedTabs.splice(tabIndex, 1);
 
-         if(sheet instanceof Viewsheet && (<Viewsheet>sheet).preview) {
-            focusedSheetIndex = this.getIndexOfSheet((<Viewsheet>sheet).parentSheet);
+         if(closingFocused && returnTab && this.openedTabs.includes(returnTab)) {
+            this.navigateToExistingTab(returnTab);
          }
+         else if(!keepTab) {
+            if(closingFocused && sheet instanceof Viewsheet && (<Viewsheet>sheet).preview) {
+               // closing the preview in view goes back to the sheet it previews, without a
+               // refresh: that could prompt for the parameters again (#22303)
+               focusedSheetIndex = this.getIndexOfSheet((<Viewsheet>sheet).parentSheet);
+            }
 
-         if(focusedSheetIndex != undefined && focusedSheetIndex !== -1) {
-            // shouldn't need to refresh vs after preview since the viewsheet
-            // has not changed. it could cause parameters to be re-prompted (#22303)
-            // this.refreshSelectViewsheet((<Viewsheet>(<Viewsheet> sheet).parentSheet));
-            // select parent sheet of previewed vs
-         }
-         else if(this.focusedSheet && this.focusedSheet.localId === sheet.localId ||
-            (this.focusedTab && (this.focusedTab.type == "tableStyle" || this.focusedTab.type == "script" ||
-             this.focusedTab.type == "datasourceEditor" || this.focusedTab.type == "datasources" ||
-             this.focusedTab.type == "rootPage"))) {
-            if(this.openedTabs.length > 0) {
-               if(tabIndex >= this.openedTabs.length) {
-                  focusedTabIndex = this.openedTabs.length - 1;
+            if(focusedSheetIndex == undefined || focusedSheetIndex === -1) {
+               if(!closingFocused) {
+                  focusedSheetIndex = this.getIndexOfSheet(this.focusedSheet);
                }
-               else {
-                  focusedTabIndex = tabIndex;
+               else if(this.openedTabs.length > 0) {
+                  focusedTabIndex = Math.min(tabIndex, this.openedTabs.length - 1);
                }
+            }
+
+            if(focusedSheetIndex >= 0) {
+               this.navigateToExisting(focusedSheetIndex);
+               this.onSheetSelected(this.focusedSheet);
+            }
+            else if(focusedTabIndex >= 0) {
+               this.navigateToExistingTab(this.openedTabs[focusedTabIndex]);
             }
             else {
-               focusedTabIndex = undefined;
-               focusedSheetIndex = undefined;
+               this.onFocusedSheetChanged(null);
             }
-         }
-         else {
-            focusedSheetIndex = this.getIndexOfSheet(this.focusedSheet);
-         }
-
-         if(focusedSheetIndex >= 0) {
-            this.navigateToExisting(focusedSheetIndex);
-            this.onSheetSelected(this.focusedSheet);
-         }
-         else if(focusedTabIndex >= 0) {
-            this.navigateToExistingTab(this.openedTabs[focusedTabIndex]);
-         }
-         else {
-            this.onFocusedSheetChanged(null);
          }
 
          if(sheet.closeOnServer && !sheet.closedOnServer) {
