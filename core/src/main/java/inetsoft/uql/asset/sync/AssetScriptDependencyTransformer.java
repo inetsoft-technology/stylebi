@@ -66,7 +66,8 @@ public class AssetScriptDependencyTransformer extends AssetDependencyTransformer
     */
    private void renameCellFormulas(Element doc, RenameInfo info) {
       renameScript(getChildNodes(doc,
-         "//assemblies/oneAssembly/assembly//cellBinding[@type='3']/value"), info);
+         "//assemblies/oneAssembly/assembly//cellBinding[@type='3']/value |" +
+         "//state_calctable//cellBinding[@type='3']/value"), info);
    }
 
    /**
@@ -81,7 +82,8 @@ public class AssetScriptDependencyTransformer extends AssetDependencyTransformer
 
    private void renameAssemblyScript(Element doc, RenameInfo info) {
       NodeList list = getChildNodes(doc,
-         "//assemblies/oneAssembly/assembly/assemblyInfo/script");
+         "//assemblies/oneAssembly/assembly/assemblyInfo/script |" +
+         "//state_calctable/assemblyInfo/script");
       renameScript(list, info);
    }
 

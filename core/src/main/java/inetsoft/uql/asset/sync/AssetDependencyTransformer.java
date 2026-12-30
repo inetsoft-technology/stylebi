@@ -22,18 +22,14 @@ import inetsoft.mv.MVManager;
 import inetsoft.report.CellBinding;
 import inetsoft.report.XSessionManager;
 import inetsoft.report.composition.execution.AssetDataCache;
-import inetsoft.sree.internal.cluster.Cluster;
-import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.sree.store.port.TransformerUtil;
-import inetsoft.uql.XPrincipal;
 import inetsoft.uql.XQueryWrapper;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.erm.XLogicalModel;
 import inetsoft.uql.erm.XPartition;
 import inetsoft.uql.erm.vpm.VirtualPrivateModel;
-import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.xmla.Domain;
 import inetsoft.util.*;
@@ -42,8 +38,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.w3c.dom.*;
 
-import javax.xml.parsers.ParserConfigurationException;
-import java.io.*;
+import java.io.File;
 import java.util.*;
 
 /**
@@ -64,8 +59,14 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       this.asset = asset;
    }
 
+   /**
+    * Rename the dependencies of an asset.
+    *
+    * @param renameBookmarks <tt>true</tt> to rename in the bookmarks of a stored viewsheet too.
+    */
    public static List<RenameDependencyInfo> renameDep(AssetEntry asset, File assetFile,
-                                                      List<RenameInfo> infos)
+                                                      List<RenameInfo> infos,
+                                                      boolean renameBookmarks)
    {
       if(infos == null || infos.size() == 0) {
          return null;
@@ -188,6 +189,11 @@ public class AssetDependencyTransformer extends DependencyTransformer {
 
          if(dependencyTransformer != null) {
             dependencyTransformer.setAssetFile(assetFile);
+
+            if(dependencyTransformer instanceof AssetDependencyTransformer assetTransformer) {
+               assetTransformer.renameBookmarks = renameBookmarks;
+            }
+
             causeDepInfos.add(dependencyTransformer.process(rinfos));
          }
       }
@@ -246,6 +252,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
             root = doc.getDocumentElement();
          }
 
+         if(asset.isViewsheet()) {
+            infos = orderTableRenames(infos);
+         }
+
          if(asset.isViewsheet() || asset.isWorksheet()) {
             causeInfos = renameSheets(root, infos, asset.isViewsheet());
          }
@@ -258,6 +268,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          }
          else {
             saveAssets(storage, identifier, doc);
+
+            if(asset.isViewsheet() && renameBookmarks) {
+               new VSBookmarkRenamer(this, asset, root).rename(infos);
+            }
          }
       }
 
@@ -267,6 +281,47 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       }
 
       return causeInfos;
+   }
+
+   /**
+    * Order the renames so that they can be applied one after another. The table renames of a
+    * worksheet go first, because its column renames name the new table. If a table takes the old
+    * name of another one, the tables go through temporary names to keep them apart.
+    */
+   static List<RenameInfo> orderTableRenames(List<RenameInfo> infos) {
+      List<RenameInfo> tables = new ArrayList<>();
+      List<RenameInfo> others = new ArrayList<>();
+      Set<String> onames = new HashSet<>();
+
+      for(RenameInfo info : infos) {
+         if(info.isWorksheet() && info.isTable()) {
+            tables.add(info);
+            onames.add(info.getOldName());
+         }
+         else {
+            others.add(info);
+         }
+      }
+
+      List<RenameInfo> ordered = new ArrayList<>();
+
+      if(tables.stream().anyMatch(info -> onames.contains(info.getNewName()))) {
+         List<RenameInfo> finals = new ArrayList<>();
+
+         for(RenameInfo info : tables) {
+            String temp = "__rename_temp_" + finals.size() + "__";
+            ordered.add(new RenameInfo(info.getOldName(), temp, info.getType(), info.getSource()));
+            finals.add(new RenameInfo(temp, info.getNewName(), info.getType(), info.getSource()));
+         }
+
+         ordered.addAll(finals);
+      }
+      else {
+         ordered.addAll(tables);
+      }
+
+      ordered.addAll(others);
+      return ordered;
    }
 
    protected RenameDependencyInfo renameAutoDrills(Element doc, List<RenameInfo> rinfos) {
@@ -421,83 +476,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          causeRenameInfos.stream().forEach(rinfo -> rinfo.setParentRenameInfo(info));
       }
 
-      if(isVS && isSameVSSource0(doc, info)) {
-         renameBookMarks(info);
-      }
-
       return causeRenameInfos;
-   }
-
-   /**
-    * Rename the binding source info for vs bookmarks.
-    * @param info rename info.
-    */
-   private void renameBookMarks(RenameInfo info) {
-      if(asset != null) {
-         AssetRepository repository = AssetUtil.getAssetRepository(false);
-
-         try {
-            List<IdentityID> users = repository.getBookmarkUsers(asset);
-
-            if(users != null) {
-               for(IdentityID user : users) {
-                  String lockKey = VSBookmark.getLockKey(asset.toIdentifier(), user.convertToKey());
-                  Cluster cluster = Cluster.getInstance();
-                  cluster.lockKey(lockKey);
-
-                  try {
-                     VSBookmark vsBookmark = repository.getVSBookmark(asset, new XPrincipal(user), true);
-                     String[] bookMarkNames = vsBookmark.getBookmarks();
-
-                     if(bookMarkNames == null || bookMarkNames.length == 0) {
-                        continue;
-                     }
-
-                     for(String bookMarkName : bookMarkNames) {
-                        renameBookMark(vsBookmark, bookMarkName, info);
-                     }
-
-                     repository.setVSBookmark(asset, vsBookmark, new XPrincipal(user));
-                  }
-                  finally {
-                     cluster.unlockKey(lockKey);
-                  }
-               }
-            }
-         }
-         catch(Exception e) {
-            LOG.debug("Failed to rename binding source info for vs bookmarks", e);
-         }
-      }
-   }
-
-   /**
-    * Rename the binding source info for a bookmark.
-    * @param vsBookmark vs bookmark.
-    * @param bookMarkName rename bookmark name.
-    * @param info rename info.
-    */
-   private void renameBookMark(VSBookmark vsBookmark, String bookMarkName, RenameInfo info)
-      throws IOException, ParserConfigurationException
-   {
-      Object bookmarkData = vsBookmark.getBookmarkData(bookMarkName);
-      Document document = null;
-
-      if(bookmarkData instanceof byte[]) {
-         byte[] bytes = (byte[]) bookmarkData;
-
-         try(InputStream in = new BufferedInputStream(new ByteArrayInputStream(bytes))) {
-            document = Tool.parseXML(in, "UTF-8", false, false);
-            renameBookMarkAssemblies(document.getDocumentElement(), info);
-         }
-      }
-
-      if(document != null) {
-         try(ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            XMLTool.write(document, out);
-            vsBookmark.setBookmarkData(bookMarkName, out.toByteArray());
-         }
-      }
    }
 
    private void renameMV(RenameInfo info) {
@@ -598,27 +577,6 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    /**
-    * Rename the binding source for assemblies of bookmark.
-    * @param bookMark book mark element.
-    * @param info rename info.
-    */
-   private void renameBookMarkAssemblies(Element bookMark, RenameInfo info) {
-      NodeList assemblies = getChildNodes(bookMark, "./assembly");
-
-      for(int i = 0; i < assemblies.getLength(); i++) {
-         Element assembly = (Element) assemblies.item(i);
-         String assmblyType = DependencyTool.getVSAssemblyType(assembly);
-
-         if("Viewsheet".equals(assmblyType)) {
-            renameBookMarkAssemblies(assembly, info);
-         }
-         else {
-            renameViewsheetAssembly(assembly, info, false, true);
-         }
-      }
-   }
-
-   /**
     * Transform vs calcfields expression.
     */
    protected void renameVSCalcRefs(Element doc, RenameInfo info) {
@@ -711,18 +669,12 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    private void renameViewsheetAssembly(Element assembly, RenameInfo info, boolean isAllAggs) {
-      renameViewsheetAssembly(assembly, info, isAllAggs, false);
-   }
-
-   private void renameViewsheetAssembly(Element assembly, RenameInfo info, boolean isAllAggs,
-                                        boolean isBookMark)
-   {
       // when info is table, Only go here when changing entity
       if(info.isTable()) {
          renameVSTable(assembly, info);
       }
       else if(info.isColumn()) {
-         renameVSColumns(assembly, info, isAllAggs, isBookMark);
+         renameVSColumns(assembly, info, isAllAggs);
       }
    }
 
@@ -777,6 +729,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    protected void renameScript(Element doc, RenameInfo info) {
+   }
+
+   // only a worksheet has named groups
+   protected void renameVSCalcTableCellAssetNamedGroup(Element doc, RenameInfo info) {
    }
 
    // query, do nothing. LM and ws, fix its table name and entity name.
@@ -1128,6 +1084,9 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       renameVSColumns(assembly, info, isAllAggs, false);
    }
 
+   /**
+    * @param isBookMark <tt>true</tt> for a bookmark state whose source is checked already.
+    */
    protected void renameVSColumns(Element assembly, RenameInfo info, boolean isAllAggs,
                                   boolean isBookMark)
    {
@@ -1264,7 +1223,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    // check for column and entity.
-   private boolean isSameVSSource(Element elem, RenameInfo info, boolean isAllAggs) {
+   boolean isSameVSSource(Element elem, RenameInfo info, boolean isAllAggs) {
       // For rename column and entity, should check source is the same or not. Others no need.
       if(!info.isColumn() && !info.isEntity()) {
          return true;
@@ -1793,6 +1752,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    protected AssetEntry asset;
+   private boolean renameBookmarks = true;
    public static final String ASSET_DEPEND_ELEMENTS = "./assemblies/oneAssembly/assembly |" +
       " ./assemblies/oneAssembly/assembly/oneAssembly/assembly";
 

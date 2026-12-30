@@ -18,6 +18,7 @@
 package inetsoft.uql.asset.sync;
 
 import inetsoft.report.Hyperlink;
+import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.util.Tool;
 import org.w3c.dom.Element;
@@ -48,9 +49,31 @@ public class AssetHyperlinkDependencyTransformer extends AssetDependencyTransfor
       NodeList list = getChildNodes(relem, ".//Hyperlink");
 
       for(int i = 0; i < list.getLength(); i++) {
-         replaceAttribute((Element) list.item(i), "Link", oname, nname, true);
-         replaceAttribute((Element) list.item(i), "BookmarkName", oname, nname, true);
+         Element link = (Element) list.item(i);
+
+         if(!rinfo.isBookmark()) {
+            replaceAttribute(link, "Link", oname, nname, true);
+         }
+         else if(isBookmarkLink(link, rinfo)) {
+            replaceAttribute(link, "BookmarkName", oname, nname, true);
+         }
       }
+   }
+
+   /**
+    * Check if a link opens the viewsheet, and a bookmark of the user, of a renamed bookmark. Other
+    * viewsheets and users may have a bookmark of the same name.
+    */
+   private static boolean isBookmarkLink(Element link, RenameInfo rinfo) {
+      if(rinfo.getBookmarkVS() == null ||
+         !rinfo.getBookmarkVS().equals(Tool.getAttribute(link, "Link")))
+      {
+         return false;
+      }
+
+      IdentityID user = IdentityID.getIdentityIDFromKey(Tool.getAttribute(link, "BookmarkUser"));
+      IdentityID owner = rinfo.getBookmarkUser();
+      return user == null || owner == null || Tool.equals(user.getName(), owner.getName());
    }
 
    protected RenameDependencyInfo renameAutoDrills(Element relem, List<RenameInfo> rinfos) {
