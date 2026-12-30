@@ -6949,6 +6949,25 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Get the row limit that was applied to the data an output assembly's value was last computed
+    * from, whatever set it: a data source, a query's or table's max rows, or the server.
+    * @param name the name of an output assembly of this viewsheet.
+    * @return the applied max rows, or 0 if the data was not cut.
+    */
+   public int getOutputAppliedMaxRows(String name) {
+      return outputMaxRows.getOrDefault(name, 0);
+   }
+
+   void setOutputAppliedMaxRows(String name, int max) {
+      if(max > 0) {
+         outputMaxRows.put(name, max);
+      }
+      else {
+         outputMaxRows.remove(name);
+      }
+   }
+
+   /**
     * Reset the data map.
     * @param name the specified assembly name.
     */
@@ -7038,6 +7057,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       else if(id == Viewsheet.REMOVE_ASSEMBLY) {
          removeItemOfVariableTable(cmd);
          dmap.removeAll(cmd);
+         outputMaxRows.remove(cmd);
          dKeyMap.removeAll(cmd);
          tmap.remove(cmd);
          vset.remove(cmd);
@@ -7062,6 +7082,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          dmap.rename(oname, nname);
          dKeyMap.rename(oname, nname);
+         Integer max = outputMaxRows.remove(oname);
+         setOutputAppliedMaxRows(nname, max == null ? 0 : max);
 
          Object obj = tmap.remove(oname);
 
@@ -10334,6 +10356,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private ViewsheetScope initScope; // script scope after onInit
    private final DataMap dmap; // data map
    private final DataMap dKeyMap; // data map
+   // the max rows applied to the data of an output assembly's value, overwritten by each query
+   private final Map<String, Integer> outputMaxRows = new ConcurrentHashMap<>();
    private final VariableTable myvars = new VariableTable();
    private final Map<String, FormTableLens> fmap; // form table map
    // the times each form table is reset, a form table built across a reset isn't cached

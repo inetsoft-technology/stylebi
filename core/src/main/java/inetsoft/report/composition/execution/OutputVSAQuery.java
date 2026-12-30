@@ -254,6 +254,18 @@ public class OutputVSAQuery extends VSAQuery {
     */
    @Override
    public Object getData() throws Exception {
+      // the value is all that is kept, so record beside it whether it was computed over cut rows
+      appliedMaxRows = 0;
+
+      try {
+         return getValue();
+      }
+      finally {
+         box.setOutputAppliedMaxRows(vname, appliedMaxRows);
+      }
+   }
+
+   private Object getValue() throws Exception {
       TableAssembly tassembly = getTableAssembly(false);
       OutputVSAssembly assembly = (OutputVSAssembly) getAssembly();
       OutputVSAssemblyInfo oinfo = (OutputVSAssemblyInfo) assembly.getInfo();
@@ -292,6 +304,7 @@ public class OutputVSAQuery extends VSAQuery {
       ColumnRef column = (ColumnRef) binding.getColumn();
       table.moreRows(Integer.MAX_VALUE);
       checkMaxRowLimit(table);
+      appliedMaxRows = Util.getAppliedMaxRows(table);
       int col = AssetUtil.findColumn(table, column);
 
       if(col < 0) {
@@ -345,6 +358,8 @@ public class OutputVSAQuery extends VSAQuery {
          AggregateFormula.NTH_SMALLEST.getName().equals(fname) ||
          AggregateFormula.NTH_MOST_FREQUENT.getName().equals(fname);
    }
+
+   private int appliedMaxRows;
 
    private static final Logger LOG = LoggerFactory.getLogger(OutputVSAQuery.class);
 }
