@@ -1,0 +1,115 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// The sort button of a column header that shows its own sort state: the dashboard table's look
+// (_themeable.scss, "Table / crosstab sort button"), two 5px chevrons, the inactive direction faded,
+// in an 18px round ring on hover and when sorted. Modern look only: each caller gates it.
+
+// The box and the chevrons. The caller sets `display`: the chevrons are block boxes, so they stack in
+// a button or an inline-block as they are, and in a flex box through the column direction.
+@mixin box {
+  box-sizing: border-box;
+  flex-direction: column;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--inet-radius-pill);
+  font-size: 0;
+  line-height: 0;
+
+  &::before,
+  &::after {
+    content: "";
+    display: block;
+    position: static;
+    box-sizing: border-box;
+    width: 5px;
+    height: 5px;
+    margin: 2px auto 0;
+    transform: rotate(45deg);
+  }
+
+  &::before {
+    border-left: 2px solid currentColor;
+    border-top: 2px solid currentColor;
+  }
+
+  &::after {
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    margin-bottom: 2px;
+  }
+}
+
+@mixin ring {
+  border-color: color-mix(in srgb, currentColor 55%, transparent);
+}
+
+@mixin sorted {
+  color: var(--inet-viz-sorted-color, var(--inet-primary-color));
+  @include ring;
+}
+
+// the chevron of the direction that is not the active one
+@mixin off {
+  opacity: .25;
+}
+
+// An icon-font element whose state is its class: sort-icon, sort-ascending-icon, sort-descending-icon.
+@mixin glyph {
+  @include box;
+  display: inline-block;
+  vertical-align: middle;
+
+  &:hover {
+    @include ring;
+  }
+
+  &.sort-ascending-icon,
+  &.sort-descending-icon {
+    @include sorted;
+  }
+
+  &.sort-ascending-icon::after,
+  &.sort-descending-icon::before {
+    @include off;
+  }
+}
+
+// A list header: .sort-header(.is-active)(.is-desc) holding an empty .sort-indicator.
+@mixin list-header {
+  .sort-header .sort-indicator {
+    @include box;
+    flex: 0 0 18px;
+  }
+
+  .sort-header:hover .sort-indicator {
+    @include ring;
+  }
+
+  .sort-header.is-active .sort-indicator {
+    @include sorted;
+  }
+
+  .sort-header.is-active:not(.is-desc) .sort-indicator::after,
+  .sort-header.is-active.is-desc .sort-indicator::before {
+    @include off;
+  }
+}

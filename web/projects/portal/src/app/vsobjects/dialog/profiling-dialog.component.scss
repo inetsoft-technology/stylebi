@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+@use "../../../scss/sort-pill" as sort;
 .modal-body {
   overflow-y: auto;
 }
@@ -242,4 +243,9 @@
   .preview-table-container th:focus-within .sort-icon {
     visibility: visible;
   }
+}
+
+// column header sort button (scss/_sort-pill.scss)
+.profile-sort-btn i {
+  @include sort.glyph;
 }

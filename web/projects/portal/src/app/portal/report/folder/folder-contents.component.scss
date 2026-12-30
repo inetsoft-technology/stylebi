@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+@use "../../../../scss/sort-pill" as sort;
 
 // Only the modern desktop look reaches this view. Widths below are the workspace's.
 :host {
@@ -399,4 +400,9 @@ tbody tr {
   table {
     min-width: 410px;
   }
+}
+
+// column header sort button (scss/_sort-pill.scss)
+:host-context(body.viz-shell) {
+  @include sort.list-header;
 }

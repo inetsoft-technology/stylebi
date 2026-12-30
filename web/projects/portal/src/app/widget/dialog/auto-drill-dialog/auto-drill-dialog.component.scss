@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+@use "../../../../scss/sort-pill" as sort;
 .modal-header {
   display: flex;
   justify-content: space-between;
@@ -93,4 +94,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+}
+
+// column header sort button (scss/_sort-pill.scss)
+:host-context(body.viz-shell) .drill-header-cell a {
+  @include sort.glyph;
 }

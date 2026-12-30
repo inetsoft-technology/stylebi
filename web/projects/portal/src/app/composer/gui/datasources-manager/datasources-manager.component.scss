@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+@use "../../../../scss/sort-pill" as sort;
 // The Data Sources manager exists only in the modern look. Every value is an epic token.
 :host {
   display: block;
@@ -958,4 +959,24 @@
   font-size: 13px;
   font-weight: 400;
   color: var(--inet-text-color);
+}
+
+// column header sort button (scss/_sort-pill.scss)
+.dsm .dsm-sort .dsm-sort-ind {
+  @include sort.box;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.dsm .dsm-sort:hover .dsm-sort-ind {
+  @include sort.ring;
+}
+
+.dsm .dsm-sort.dsm-sort--active .dsm-sort-ind {
+  @include sort.sorted;
+}
+
+.dsm .dsm-sort.dsm-sort--active .dsm-sort-ind.upward-icon::after,
+.dsm .dsm-sort.dsm-sort--active .dsm-sort-ind.downward-icon::before {
+  @include sort.off;
 }

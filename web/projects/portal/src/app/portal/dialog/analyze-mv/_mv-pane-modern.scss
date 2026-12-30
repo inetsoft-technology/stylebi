@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+@use "../../../../scss/sort-pill" as sort;
 
 // Modern look of the two Materialize panes (Bug #84403). The classes only exist in the markup that
 // is drawn when Modern visualization is on, so Classic is not affected. Tokens only.
@@ -183,5 +184,16 @@
     width: 13px;
     height: 13px;
     margin: 0;
+  }
+}
+
+// column header sort button (scss/_sort-pill.scss)
+.mv-shell .mv-table th ::ng-deep .sort-column-sort-icon {
+  @include sort.box;
+  @include sort.sorted;
+
+  &.sort-ascending-icon::after,
+  &.sort-descending-icon::before {
+    @include sort.off;
   }
 }
