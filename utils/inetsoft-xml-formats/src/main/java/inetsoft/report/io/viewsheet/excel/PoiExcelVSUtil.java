@@ -1793,26 +1793,37 @@ public class PoiExcelVSUtil {
    /**
     * Get the text that the cell names of each table are built from, by absolute name. It is the
     * absolute name, unless the cell names would then clash with those of another table. The export
-    * and the import both use it, so it depends only on the tables of the viewsheet.
+    * and the import both use it, so it depends only on the names of the tables and on which of them
+    * are forms.
     */
    public static Map<String, String> getTableBaseNames(Viewsheet vs) {
       List<TableVSAssembly> tables = new ArrayList<>();
       addTables(vs, tables);
       tables.sort(Comparator.comparingInt((TableVSAssembly t) -> getNameOrder(t.getAbsoluteName()))
                      .thenComparing(TableVSAssembly::getAbsoluteName));
+      List<UsedNames> ownNames =
+         tables.stream().map(t -> UsedNames.of(t, t.getAbsoluteName())).toList();
+      List<UsedNames> used = new ArrayList<>();
       Map<String, String> baseNames = new HashMap<>();
-      Map<TableCellNames, Boolean> used = new HashMap<>();
 
-      for(TableVSAssembly table : tables) {
-         String name = table.getAbsoluteName();
-         boolean form = ((TableVSAssemblyInfo) table.getVSAssemblyInfo()).isForm();
+      for(int i = 0; i < tables.size(); i++) {
+         String name = tables.get(i).getAbsoluteName();
          String baseName = name;
+         UsedNames own = ownNames.get(i);
+         UsedNames names = own;
+         // an older file does not tell if changed names are those of this table or of another one
+         // that they clash with, so this table must not have them
+         boolean clash = getNameOrder(name) == 2 &&
+            ownNames.stream().anyMatch(other -> other != own && other.isClash(own)) ||
+            used.stream().anyMatch(own::isClash);
 
-         for(int i = 0; isUsed(TableCellNames.of(baseName), form, used); i++) {
-            baseName = name + "_" + Integer.toHexString((name + i).hashCode());
+         for(int n = 0; clash; n++) {
+            baseName = name + "_" + Integer.toHexString((name + n).hashCode());
+            names = UsedNames.of(tables.get(i), baseName);
+            clash = used.stream().anyMatch(names::isClash);
          }
 
-         used.put(TableCellNames.of(baseName), form);
+         used.add(names);
          baseNames.put(name, baseName);
       }
 
@@ -1832,30 +1843,32 @@ public class PoiExcelVSUtil {
 
    /**
     * Get the order in which tables choose their cell names. Names that stay as they are go first,
-    * then those that only the title changes, so that they still match the files exported before
-    * cell names were made unique.
+    * then those of embedded tables. The import has always found both. Changed names are last.
     */
    private static int getNameOrder(String name) {
-      return toCellName(name).equals(name) ? 0 :
-         TableCellNames.of(name).rows().equals(name.replace('.', '_') + "_") ? 1 : 2;
+      String cellName = toCellName(name);
+      return cellName.equals(name) ? 0 : cellName.equals(name.replace('.', '_')) ? 1 : 2;
    }
 
-   private static boolean isUsed(TableCellNames names, boolean form,
-                                 Map<TableCellNames, Boolean> used)
-   {
-      // Excel ignores the case of names
-      Set<String> cells = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-      cells.add(names.title());
-      cells.add(names.header());
+   /**
+    * The cell names that a table uses.
+    */
+   private record UsedNames(TableCellNames cells, boolean form) {
+      static UsedNames of(TableVSAssembly table, String baseName) {
+         return new UsedNames(TableCellNames.of(baseName),
+                              ((TableVSAssemblyInfo) table.getVSAssemblyInfo()).isForm());
+      }
 
-      return used.entrySet().stream().anyMatch(e -> {
-         TableCellNames other = e.getKey();
-         boolean otherForm = e.getValue();
+      boolean isClash(UsedNames other) {
+         // Excel ignores the case of names
+         Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+         names.add(cells.title());
+         names.add(cells.header());
 
-         return cells.contains(other.title()) || cells.contains(other.header()) ||
-            form && !otherForm && isFormRow(names, other) ||
-            !form && otherForm && isFormRow(other, names);
-      });
+         return names.contains(other.cells.title()) || names.contains(other.cells.header()) ||
+            form && !other.form && isFormRow(cells, other.cells) ||
+            !form && other.form && isFormRow(other.cells, cells);
+      }
    }
 
    /**

@@ -190,7 +190,7 @@ class OfflineExcelImportTest {
    @ParameterizedTest
    @ValueSource(strings = {
       "A-B|A_B|A?B", "A_B|A-B", "orders|Orders|Orders_1|Orders_Header", "Orders_Header|Orders_1|Orders",
-      "Cost $|Cost #", "Q1|_Q1|_R1|R1",
+      "Cost $|Cost #", "Q1|_Q1|_R1|R1", "A-B|A#B", "Q1|-Q1", "A-B_Header|A#B",
       "X2023Regional_Quarterly_Revenue_Details|X2024Regional_Quarterly_Revenue_Details"
    })
    void eachTableGetsItsOwnRows(String names) throws Exception {
@@ -287,15 +287,50 @@ class OfflineExcelImportTest {
       assertNotInFile(result, box, "Viewsheet1.Table1", 0);
    }
 
-   // the table that keeps its name in a new export is not in the old file
-   @Test
-   void theOldNameOfATableIsFoundWhenItsNameIsNowDifferent() throws Exception {
-      Path file = edit(export(open(viewsheet(form("orders")))));
-      ViewsheetSandbox box = open(viewsheet(form("orders"), form("Orders")));
+   // both names are changed, so an old file does not tell which of the two tables it has
+   @ParameterizedTest
+   @CsvSource({ "A#B, A-B", "A-B, A#B", "Sales - Cost, Sales & Cost", "-Q1, Q1",
+                "A#B, A-B_Header", "A-B_Header, A#B" })
+   void aFileOfOneOfTwoChangedNamesIsNotImported(String name, String other) throws Exception {
+      Path file = edit(export(open(viewsheet(form(name)))));
+      ViewsheetSandbox box = open(viewsheet(form(name), form(other)));
       ImportXLSResult result = importFile(file, box);
 
-      assertEdited(result, box, "orders", 0);
-      assertNotInFile(result, box, "Orders", 1);
+      assertNotInFile(result, box, name, 0);
+      assertNotInFile(result, box, other, 1);
+   }
+
+   // A.Table_1 is not a form now, and gives up its own names because of the rows of A_Table
+   @Test
+   void aNameThatAnotherTableGivesUpIsNotUsed() throws Exception {
+      FormTable embedded = form("Table_1");
+      Viewsheet child = viewsheet(embedded);
+      child.createVSAssembly("A");
+      Viewsheet fileSheet = viewsheet();
+      fileSheet.addAssembly(child);
+      Path file = edit(export(open(fileSheet)));
+
+      Viewsheet vs = viewsheet(form("A_Table"), form("A-Table_1"));
+      Viewsheet plain = viewsheet(notForm("Table_1"));
+      plain.createVSAssembly("A");
+      vs.addAssembly(plain);
+      ViewsheetSandbox box = open(vs);
+
+      assertNotInFile(importFile(file, box), box, "A-Table_1", 1);
+   }
+
+   // the other table, or neither of them, has the name in a new export
+   @ParameterizedTest
+   @CsvSource({ "orders, Orders", "Q1, -Q1" })
+   void theOldNameOfATableIsFoundWhenItsNameIsNowDifferent(String name, String other)
+      throws Exception
+   {
+      Path file = edit(export(open(viewsheet(form(name)))));
+      ViewsheetSandbox box = open(viewsheet(form(name), form(other)));
+      ImportXLSResult result = importFile(file, box);
+
+      assertEdited(result, box, name, 0);
+      assertNotInFile(result, box, other, 1);
    }
 
    // the title of Orders_Header has the old name of the header of Orders
@@ -445,12 +480,13 @@ class OfflineExcelImportTest {
    /** The rules that Excel applies to a file, POI's own check of a name is weaker. */
    private static void assertExcelOpens(Path file) throws IOException {
       try(XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(file))) {
+         Set<String> names = names(book);
          Set<String> scoped = new HashSet<>();
          Set<String> global = new HashSet<>();
 
          for(Name name : book.getAllNames()) {
             String text = name.getNameName();
-            assertTrue(isValidName(text), "'" + text + "' in " + names(file));
+            assertTrue(isValidName(text), "'" + text + "' in " + names);
             assertTrue(scoped.add(name.getSheetIndex() + "!" + text.toLowerCase(Locale.ROOT)),
                        "duplicate " + text);
 
@@ -464,7 +500,7 @@ class OfflineExcelImportTest {
 
             for(XSSFDataValidation validation : ((XSSFSheet) sheet).getDataValidations()) {
                String formula = validation.getValidationConstraint().getFormula1();
-               assertTrue(global.remove(formula), "the list " + formula + " in " + names(file));
+               assertTrue(global.remove(formula), "the list " + formula + " in " + names);
             }
          }
 
@@ -493,10 +529,14 @@ class OfflineExcelImportTest {
 
    private static Set<String> names(Path file) throws IOException {
       try(XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(file))) {
-         Set<String> names = new TreeSet<>();
-         book.getAllNames().forEach(name -> names.add(name.getNameName()));
-         return names;
+         return names(book);
       }
+   }
+
+   private static Set<String> names(Workbook book) {
+      Set<String> names = new TreeSet<>();
+      book.getAllNames().forEach(name -> names.add(name.getNameName()));
+      return names;
    }
 
    // --- export, edit, import ---------------------------------------------------------------
