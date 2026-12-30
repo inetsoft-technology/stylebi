@@ -377,9 +377,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
             assembly instanceof SelectionListVSAssembly ||
             assembly instanceof SelectionTreeVSAssembly ||
             assembly instanceof CalendarVSAssembly &&
-            (((CalendarVSAssembly) assembly).getShowType() ==
-             CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE ||
-             isDateFieldText((CalendarVSAssembly) assembly)))
+            isCalendarText((CalendarVSAssemblyInfo) assembly.getInfo()))
          {
             cellBasedAssemblies.add((VSAssembly) assembly);
          }
@@ -1613,9 +1611,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
     */
    @Override
    protected void writeCalendar(CalendarVSAssembly assembly) {
-      if(isDateFieldText(assembly) ||
-         assembly.getShowType() == CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE)
-      {
+      if(isCalendarText((CalendarVSAssemblyInfo) assembly.getVSAssemblyInfo())) {
          writeCalendarTitle(assembly);
          return;
       }

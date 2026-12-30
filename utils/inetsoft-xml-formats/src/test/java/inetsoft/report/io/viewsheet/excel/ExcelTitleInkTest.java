@@ -127,36 +127,50 @@ class ExcelTitleInkTest {
       assertEquals(new Written(NEAR_BLACK, "FFFFFF"), title(kind, true));
    }
 
-   // written as a cell that does not take the object's fill
+   // a dropdown or a Date field is a cell that does not take the object's fill, whatever its view
    @ParameterizedTest
-   @ValueSource(ints = { 100, 10 })
-   void aDropdownCalendarIsNearBlackOnItsUnfilledCell(int alpha) throws Exception {
-      fill(add("DROPDOWN", VizMark.MODERN_DARK), OBJECT, "#1c1b1f", alpha);
-      assertEquals(new Written(NEAR_BLACK, null), title("DROPDOWN", true));
+   @CsvSource({ "true,false,1,false", "true,false,2,true", "false,true,1,false",
+                "false,true,2,false", "true,true,1,false", "true,true,2,false" })
+   void aCalendarWrittenAsACellReadsOnItsOwnFill(boolean dropdown, boolean field, int view,
+                                                 boolean year) throws Exception
+   {
+      CalendarVSAssemblyInfo info = calendar(dropdown, field, view, year);
+
+      for(int alpha : new int[] { 100, 10 }) {
+         fill(info, OBJECT, "#1c1b1f", alpha);
+
+         for(boolean match : new boolean[] { true, false }) {
+            assertEquals(new Written(NEAR_BLACK, null), calendarCell(match), "alpha " + alpha);
+         }
+      }
+
+      fill(info, TITLE, "#202020", 100);
+      assertEquals(new Written(LIGHT_INK, "202020"), calendarCell(true));
    }
 
-   @Test
-   void aDropdownCalendarsOwnDarkFillKeepsTheLightInk() throws Exception {
-      fill(add("DROPDOWN", VizMark.MODERN_DARK), TITLE, "#202020", 100);
-      assertEquals(new Written(LIGHT_INK, "202020"), title("DROPDOWN", true));
+   // a period keeps the Date field a Classic calendar, which is a picture
+   @ParameterizedTest
+   @CsvSource({ "false,1,false", "false,1,true", "false,2,false", "false,2,true", "true,1,false" })
+   void aCalendarDrawnInAPictureReadsOnTheObjectsFill(boolean field, int view, boolean year)
+      throws Exception
+   {
+      CalendarVSAssemblyInfo info = calendar(false, field, view, year);
+      info.setPeriod(field);
+      fill(info, OBJECT, "#1c1b1f", 100);
+      assertInk(titleImage(info), LIGHT_INK, NEAR_BLACK);
    }
 
    // drawn in a picture, which keeps the fill's alpha
    @ParameterizedTest
    @CsvSource({ "CALENDAR,100,true", "CHECKBOX,100,true", "RADIO,100,true",
+                "CALENDAR,50,true", "CHECKBOX,50,true", "RADIO,50,true",
                 "CALENDAR,10,false", "CHECKBOX,10,false", "RADIO,10,false" })
    void aPaintedTitleReadsOnTheFillInItsPicture(String kind, int alpha, boolean light)
       throws Exception
    {
       VSAssemblyInfo info = add(kind, VizMark.MODERN_DARK);
       fill(info, OBJECT, "#1c1b1f", alpha);
-      XSSFWorkbook book = export(true);
-
-      assertEquals(1, book.getAllPictures().size(), "premise");
-      BufferedImage image = image(book.getAllPictures().get(0));
-      int height = ((TitledVSAssemblyInfo) info).getTitleHeight();
-      BufferedImage title = image.getSubimage(0, 0, image.getWidth(), height);
-      assertInk(title, light ? LIGHT_INK : NEAR_BLACK, light ? NEAR_BLACK : LIGHT_INK);
+      assertInk(titleImage(info), light ? LIGHT_INK : NEAR_BLACK, light ? NEAR_BLACK : LIGHT_INK);
    }
 
    @ParameterizedTest
@@ -209,6 +223,44 @@ class ExcelTitleInkTest {
                        darkNote ? MUTED_LIGHT : MUTED_DARK);
    }
 
+   private CalendarVSAssemblyInfo calendar(boolean dropdown, boolean field, int view, boolean year) {
+      CalendarVSAssemblyInfo info =
+         (CalendarVSAssemblyInfo) add("CALENDAR", VizMark.MODERN_DARK);
+      info.setShowTypeValue(dropdown ? CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE :
+                               CalendarVSAssemblyInfo.CALENDAR_SHOW_TYPE);
+      info.setDateControlValue(field ? "field" : null);
+      info.setViewModeValue(view);
+      info.setYearViewValue(year);
+      return info;
+   }
+
+   // the ink and fill of the only cell with text, as a calendar has no other
+   private Written calendarCell(boolean match) throws Exception {
+      XSSFWorkbook book = export(match);
+      assertEquals(0, book.getAllPictures().size(), "premise: written as a cell");
+      Written written = null;
+
+      for(Row row : book.getSheetAt(0)) {
+         for(Cell cell : row) {
+            if(cell.getCellType() == CellType.STRING && !cell.getStringCellValue().isBlank()) {
+               assertNull(written, "premise: one cell with text");
+               written = written(cell);
+            }
+         }
+      }
+
+      return written;
+   }
+
+   // the title's part of the only picture in the sheet
+   private BufferedImage titleImage(VSAssemblyInfo info) throws Exception {
+      XSSFWorkbook book = export(true);
+      assertEquals(1, book.getAllPictures().size(), "premise: drawn in a picture");
+      BufferedImage image = image(book.getAllPictures().get(0));
+      int height = ((TitledVSAssemblyInfo) info).getTitleHeight();
+      return image.getSubimage(0, 0, image.getWidth(), height);
+   }
+
    // an assembly of the kind as the product creates it, alone on the sheet
    private VSAssemblyInfo add(String kind, VizMark mark) {
       Viewsheet vs = chart.vs();
@@ -218,7 +270,7 @@ class ExcelTitleInkTest {
          case "LIST" -> new SelectionListVSAssembly(vs, NAME);
          case "TREE" -> new SelectionTreeVSAssembly(vs, NAME);
          case "CONTAINER" -> new CurrentSelectionVSAssembly(vs, NAME);
-         case "CALENDAR", "DROPDOWN" -> new CalendarVSAssembly(vs, NAME);
+         case "CALENDAR" -> new CalendarVSAssembly(vs, NAME);
          case "CHECKBOX" -> new CheckBoxVSAssembly(vs, NAME);
          case "RADIO" -> new RadioButtonVSAssembly(vs, NAME);
          default -> RichTitleTable.valueOf(kind).add(source, NAME, null);
@@ -241,11 +293,6 @@ class ExcelTitleInkTest {
 
       if(info instanceof TableVSAssemblyInfo table) {
          table.setMaxRows(5);
-      }
-
-      if(kind.equals("DROPDOWN")) {
-         ((CalendarVSAssemblyInfo) info)
-            .setShowTypeValue(CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE);
       }
 
       vs.layout();
@@ -300,14 +347,18 @@ class ExcelTitleInkTest {
             if(cell.getCellType() == CellType.STRING &&
                cell.getStringCellValue().startsWith(TEXT))
             {
-               XSSFCellStyle style = (XSSFCellStyle) cell.getCellStyle();
-               return new Written(hex(style.getFont().getXSSFColor()),
-                                  hex(style.getFillForegroundXSSFColor()));
+               return written(cell);
             }
          }
       }
 
       return fail("no title in the sheet");
+   }
+
+   private static Written written(Cell cell) {
+      XSSFCellStyle style = (XSSFCellStyle) cell.getCellStyle();
+      return new Written(hex(style.getFont().getXSSFColor()),
+                         hex(style.getFillForegroundXSSFColor()));
    }
 
    private static String color(String xml) {

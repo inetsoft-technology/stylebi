@@ -2525,12 +2525,9 @@ public abstract class AbstractVSExporter implements VSExporter {
     */
    private static Color getTitleFill(VSAssemblyInfo info, Color card, boolean cardTint) {
       FormatInfo formats = info.getFormatInfo();
-      boolean calendar = info instanceof CalendarVSAssemblyInfo;
 
-      // a dropdown is a cell written without the object's fill, see getCalendarTitleFormat
-      if(calendar && ((CalendarVSAssemblyInfo) info).getShowType() ==
-         CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE)
-      {
+      // a cell written without the object's fill, see getCalendarTitleFormat
+      if(info instanceof CalendarVSAssemblyInfo calendar && isCalendarText(calendar)) {
          VSCompositeFormat title = formats.getFormat(VSAssemblyInfo.TITLEPATH);
          return title == null ? null : title.getBackground();
       }
@@ -2545,7 +2542,7 @@ public abstract class AbstractVSExporter implements VSExporter {
       }
 
       // drawn in a picture
-      if(calendar || info instanceof ListInputVSAssemblyInfo ||
+      if(info instanceof CalendarVSAssemblyInfo || info instanceof ListInputVSAssemblyInfo ||
          info instanceof TimeSliderVSAssemblyInfo)
       {
          return fill == null ? card : VSObjectChromeDefaults.flattenOver(fill, card);
@@ -3730,6 +3727,14 @@ public abstract class AbstractVSExporter implements VSExporter {
     */
    protected boolean isDateFieldText(CalendarVSAssembly assembly) {
       return ((CalendarVSAssemblyInfo) assembly.getVSAssemblyInfo()).rendersAsDateField();
+   }
+
+   /**
+    * Check if a spreadsheet writes the calendar as one text cell, not as a picture.
+    */
+   protected static boolean isCalendarText(CalendarVSAssemblyInfo info) {
+      return info.rendersAsDateField() ||
+         info.getShowType() == CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE;
    }
 
    /**
