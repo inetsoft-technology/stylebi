@@ -19,19 +19,11 @@ package inetsoft.sree.internal.cluster.ignite;
 
 import inetsoft.sree.internal.cluster.*;
 import inetsoft.test.*;
-import inetsoft.util.config.ClusterConfig;
-import inetsoft.util.config.InetsoftConfig;
 import org.apache.ignite.Ignite;
 import org.apache.ignite.Ignition;
 import org.apache.ignite.configuration.IgniteConfiguration;
-import org.apache.ignite.spi.communication.tcp.TcpCommunicationSpi;
-import org.apache.ignite.spi.discovery.tcp.TcpDiscoverySpi;
-import org.apache.ignite.spi.discovery.tcp.ipfinder.vm.TcpDiscoveryVmIpFinder;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -40,8 +32,6 @@ import javax.net.ssl.*;
 import java.io.ByteArrayInputStream;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.*;
 import java.security.cert.*;
 import java.security.cert.Certificate;
@@ -62,45 +52,7 @@ import static org.junit.jupiter.api.Assertions.*;
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
 @Tag("core")
-class RunnerCredentialClusterTest {
-   @TempDir
-   Path tempDir;
-
-   @BeforeEach
-   void saveClusterConfig() {
-      originalConfig = InetsoftConfig.getInstance().getCluster();
-   }
-
-   private void startServer(TestCertificateAuthority authority) throws Exception {
-      ca = authority;
-      serverConfig = new ClusterConfig();
-      ca.configure(serverConfig, "Test-Ca-Password-85244");
-      InetsoftConfig.getInstance().setCluster(serverConfig);
-      IgniteClusterTlsStartupTest.deleteKeyStores();
-
-      int[] ports = IgniteClusterTestUtils.freePorts(3);
-      discoveryPort = ports[0];
-      IgniteConfiguration config = IgniteCluster.getStartupConfig(directory("server"));
-      configure(config, "server");
-      ((TcpDiscoverySpi) config.getDiscoverySpi())
-         .setLocalPort(discoveryPort).setLocalPortRange(0);
-      ((TcpCommunicationSpi) config.getCommunicationSpi())
-         .setLocalPort(ports[1]).setLocalPortRange(0);
-      config.getClientConnectorConfiguration().setHost("127.0.0.1").setPort(ports[2])
-         .setPortRange(0);
-      server = Ignition.start(config);
-   }
-
-   @AfterEach
-   void stopServer() throws Exception {
-      if(server != null) {
-         server.close();
-      }
-
-      InetsoftConfig.getInstance().setCluster(originalConfig);
-      IgniteClusterTlsStartupTest.deleteKeyStores();
-   }
-
+class RunnerCredentialClusterTest extends RunnerCredentialClusterTestBase {
    @Test
    void onlyARunnerWithAnIssuedCertificateJoins() throws Exception {
       startServer(TestCertificateAuthority.create());
@@ -120,35 +72,6 @@ class RunnerCredentialClusterTest {
       assertTrue(isAccepted(credential.sslContextFactory()), "issued by the server");
       assertPlaintextNodeIsRefused();
       assertRunnerJoins(credential);
-   }
-
-   /**
-    * The servers accept such a CA, which clusters may already use, so a runner must join too.
-    */
-   @ParameterizedTest
-   @ValueSource(booleans = { false, true })
-   void runnerJoinsWithACertificateAuthorityThatIsNotMarkedAsOne(boolean extension)
-      throws Exception
-   {
-      startServer(TestCertificateAuthority.createUnmarked(extension));
-      assertEquals(-1, ca.getCertificate().getBasicConstraints());
-      assertRunnerJoins(ClusterTls.issueRunnerCredential(
-         serverConfig, "cloud-runner-1", Duration.ofMinutes(5)));
-   }
-
-   private void assertRunnerJoins(RunnerCredential credential) throws Exception {
-      ClusterConfig runner = new ClusterConfig();
-      runner.setClientMode(true);
-      runner.useRunnerCredential(RunnerCredential.parse(credential.toPem()));
-      InetsoftConfig.getInstance().setCluster(runner);
-      IgniteConfiguration config = IgniteCluster.getStartupConfig(directory("runner"));
-      configure(config, "runner");
-
-      try(Ignite client = Ignition.start(config)) {
-         assertEquals(2, server.cluster().nodes().size());
-         client.getOrCreateCache("test").put("key", "value");
-         assertEquals("value", server.cache("test").get("key"));
-      }
    }
 
    /**
@@ -183,21 +106,25 @@ class RunnerCredentialClusterTest {
    }
 
    /**
-    * Connects to the discovery port. All the callers trust the server, so only the server can end
-    * the connection.
+    * Connects to the discovery port. All the callers trust the server, so only the server can
+    * refuse the handshake. A server that does not answer in time is an error and no result.
     */
    private boolean isAccepted(Factory<SSLContext> factory) throws Exception {
-      try(Socket socket = factory.create().getSocketFactory()
+      try(SSLSocket socket = (SSLSocket) factory.create().getSocketFactory()
              .createSocket("127.0.0.1", discoveryPort))
       {
-         // an accepted node has to speak first, so the server stays silent
-         socket.setSoTimeout(1_000);
-         return socket.getInputStream().read() >= 0;
-      }
-      catch(SocketTimeoutException e) {
+         // with TLS 1.3 the handshake of the client ends before the server has checked its
+         // certificate, with TLS 1.2 only after that
+         socket.setEnabledProtocols(new String[] { "TLSv1.2" });
+         socket.setSoTimeout(30_000);
+         socket.startHandshake();
          return true;
       }
       catch(SSLException | SocketException e) {
+         if(e.getCause() instanceof SocketTimeoutException) {
+            throw e;
+         }
+
          return false;
       }
    }
@@ -216,25 +143,6 @@ class RunnerCredentialClusterTest {
          }
       });
       assertEquals(1, server.cluster().nodes().size());
-   }
-
-   private void configure(IgniteConfiguration config, String name) {
-      TcpDiscoveryVmIpFinder ipFinder = new TcpDiscoveryVmIpFinder();
-      ipFinder.setAddresses(List.of("127.0.0.1:" + discoveryPort));
-      TcpDiscoverySpi discovery = new TcpDiscoverySpi();
-      discovery.setLocalAddress("127.0.0.1");
-      discovery.setIpFinder(ipFinder);
-      discovery.setJoinTimeout(30_000L);
-      TcpCommunicationSpi communication = new TcpCommunicationSpi();
-      communication.setLocalAddress("127.0.0.1");
-      config.setIgniteInstanceName("bug85244-" + name + "-" + UUID.randomUUID());
-      config.setLocalHost("127.0.0.1");
-      config.setDiscoverySpi(discovery);
-      config.setCommunicationSpi(communication);
-   }
-
-   private Path directory(String name) throws Exception {
-      return Files.createDirectories(tempDir.resolve(name));
    }
 
    private static PrivateKey getKey(RunnerCredential credential) throws Exception {
@@ -256,10 +164,4 @@ class RunnerCredentialClusterTest {
          .forEach(certificate -> certificates.add((X509Certificate) certificate));
       return certificates;
    }
-
-   private TestCertificateAuthority ca;
-   private ClusterConfig originalConfig;
-   private ClusterConfig serverConfig;
-   private Ignite server;
-   private int discoveryPort;
 }

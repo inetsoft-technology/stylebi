@@ -95,7 +95,9 @@ public final class TestCertificateAuthority {
 
    public static KeyPair newKeyPair(String algorithm) throws Exception {
       installProvider();
-      KeyPairGenerator generator = KeyPairGenerator.getInstance(algorithm, "BCFIPS");
+      // the provider of the JDK is several times faster than BCFIPS
+      KeyPairGenerator generator = KeyPairGenerator.getInstance(
+         algorithm, "EC".equals(algorithm) ? "SunEC" : "SunRsaSign");
       generator.initialize("EC".equals(algorithm) ? 256 : 2048);
       return generator.generateKeyPair();
    }
