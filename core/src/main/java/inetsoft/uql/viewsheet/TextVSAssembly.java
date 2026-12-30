@@ -131,6 +131,14 @@ public class TextVSAssembly extends OutputVSAssembly {
    }
 
    /**
+    * Get a text that shows a KPI card as plain text, for a format that can't draw cards.
+    * @return this text when it is not a card.
+    */
+   public TextVSAssembly toFlatText() {
+      return this;
+   }
+
+   /**
     * check show details of the table.
     */
    public boolean isShowDetail() {

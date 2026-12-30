@@ -34,11 +34,20 @@ import java.util.Set;
  */
 public interface RichTitleAssemblyInfo {
    /**
-    * @return the host of an assembly, or null when the assembly can't show a rich title.
+    * @return the host of an assembly, or null when the assembly can't show a rich title now.
     */
    static RichTitleAssemblyInfo of(Assembly assembly) {
       return assembly instanceof VSAssembly vsAssembly &&
-         vsAssembly.getVSAssemblyInfo() instanceof RichTitleAssemblyInfo host ? host : null;
+         vsAssembly.getVSAssemblyInfo() instanceof RichTitleAssemblyInfo host &&
+         host.isRichTitleHost() ? host : null;
+   }
+
+   /**
+    * Check whether the assembly can show a rich title now. A type that can only in one of its
+    * modes says so here.
+    */
+   default boolean isRichTitleHost() {
+      return true;
    }
 
    /**

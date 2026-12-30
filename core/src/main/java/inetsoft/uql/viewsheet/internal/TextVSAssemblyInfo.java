@@ -23,6 +23,8 @@ import inetsoft.report.internal.table.TableFormat;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.kpicard.*;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.util.css.CSSConstants;
@@ -45,7 +47,7 @@ import java.util.Locale;
  * @author InetSoft Technology Corp
  */
 public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
-   implements DescriptionableAssemblyInfo
+   implements DescriptionableAssemblyInfo, RichTitleAssemblyInfo
 {
    /**
     * Constructor.
@@ -219,7 +221,11 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
             info.autoSize = (DynamicValue) autoSize.clone();
             info.scaleVertical = (DynamicValue) scaleVertical.clone();
             info.urlValue = (DynamicValue) urlValue.clone();
+            info.kpiCard = kpiCard == null ? null : kpiCard.clone();
+            info.richTitle = richTitle == null ? null : richTitle.clone();
          }
+
+         info.richTitleCache = null;
 
          if(popOptionValue != null) {
             info.popOptionValue = (DynamicValue2) popOptionValue.clone();
@@ -477,6 +483,14 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
          writer.print("<![CDATA[" + getAlpha() + "]]>");
          writer.println("</alpha>");
       }
+
+      if(kpiCard != null) {
+         kpiCard.writeXML(writer);
+
+         if(richTitle != null) {
+            richTitle.writeXML(writer);
+         }
+      }
    }
 
    /**
@@ -538,6 +552,18 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       }
 
       textValue.setDValue(getContentsStr(elem, "text", ""));
+      parseCard(elem);
+   }
+
+   // a rich title without the card's settings is dropped, settings without one get a fresh title
+   private void parseCard(Element elem) throws Exception {
+      kpiCard = Tool.getChildObjectByTagName(elem, KpiCard.TAG, KpiCard::new);
+      richTitle = kpiCard == null ? null :
+         Tool.getChildObjectByTagName(elem, "richTitle", RichTitle::new);
+
+      if(kpiCard != null && richTitle == null) {
+         richTitle = KpiCardLayouts.build(kpiCard);
+      }
    }
 
    /**
@@ -596,6 +622,16 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
 
       if(!Tool.equals(urlValue, cinfo.urlValue)) {
          urlValue = cinfo.urlValue;
+         result = true;
+      }
+
+      if(!Tool.equals(kpiCard, cinfo.kpiCard)) {
+         setKpiCard(cinfo.kpiCard);
+         result = true;
+      }
+
+      if(!Tool.equals(richTitle, cinfo.richTitle)) {
+         richTitle = cinfo.richTitle;
          result = true;
       }
 
@@ -746,6 +782,207 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       this.displayText = text;
    }
 
+   /**
+    * Check whether the text is a KPI card, whatever its mark.
+    */
+   public boolean isCard() {
+      return kpiCard != null;
+   }
+
+   /**
+    * Check whether the text has a shadow. A card shows none and keeps the stored value.
+    */
+   @Override
+   public boolean isShadow() {
+      return !isCard() && super.isShadow();
+   }
+
+   /**
+    * Get the settings of a KPI card.
+    * @return the settings, or null for a normal text.
+    */
+   public KpiCard getKpiCard() {
+      return kpiCard;
+   }
+
+   /**
+    * Set the settings of a KPI card.
+    * @param card the settings, or null for a normal text, which has no card values either.
+    */
+   public void setKpiCard(KpiCard card) {
+      kpiCard = card;
+
+      if(card == null) {
+         cardData = null;
+      }
+   }
+
+   /**
+    * Get the pieces of a KPI card.
+    * @return the rich title, or null for a normal text.
+    */
+   @Override
+   public RichTitle getRichTitle() {
+      return isCard() ? richTitle : null;
+   }
+
+   @Override
+   public void setRichTitle(RichTitle title) {
+      richTitle = title;
+   }
+
+   @Override
+   public boolean isRichTitleHost() {
+      return isCard();
+   }
+
+   @Override
+   public ResolvedTitleCache getRichTitleCache() {
+      synchronized(this) {
+         if(richTitleCache == null) {
+            richTitleCache = new ResolvedTitleCache();
+         }
+
+         return richTitleCache;
+      }
+   }
+
+   @Override
+   public VSCompositeFormat getRichTitleFormat() {
+      return getFormat();
+   }
+
+   @Override
+   public Insets getRichTitleInsets() {
+      KpiCardBox box = getCardBox();
+      return box == null ? RichTitleAssemblyInfo.super.getRichTitleInsets() : box.contentInsets();
+   }
+
+   @Override
+   public int getRichTitleLaneWidth(int objectWidth) {
+      return Math.max(0, RichTitleAssemblyInfo.super.getRichTitleLaneWidth(objectWidth));
+   }
+
+   @Override
+   public int getRichTitleMinHeight() {
+      return 0;
+   }
+
+   /**
+    * Get the height of the card, which its content never changes while it is drawn.
+    */
+   @Override
+   public int getRichTitleSetHeight() {
+      return getCardSize().height;
+   }
+
+   /**
+    * Get the opaque accent of a card.
+    * @param dark true for the accent of the dark look.
+    * @return the author's accent, else the first colour of the look's palette, or null for a
+    * normal text.
+    */
+   public Color getRichTitleAccent(boolean dark) {
+      if(!isCard()) {
+         return null;
+      }
+
+      return kpiCard.getAccent() != null ? kpiCard.getAccent() :
+         VSChartPaletteDefaults.activePalette(
+            VizContext.of(dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT))[0];
+   }
+
+   /**
+    * Get the values of the card's last run.
+    * @return the values, or null before the first run.
+    */
+   public KpiCardData getCardData() {
+      return cardData;
+   }
+
+   public void setCardData(KpiCardData data) {
+      cardData = data;
+   }
+
+   /**
+    * Get what {@code card.<name>} reads in the card's own expressions.
+    * @return the value, or null when it is missing.
+    */
+   public Object getCardValue(String name) {
+      if(cardData != null) {
+         return cardData.get(name);
+      }
+
+      if(KpiCardNames.VALUE.equals(name)) {
+         BindingInfo binding = getBindingInfo();
+         // not getValue(), which falls back to the static text
+         Object value = binding == null || binding.isEmpty() ? null : super.getValue();
+         return "".equals(value) ? null : value;
+      }
+
+      if(KpiCardNames.TARGET.equals(name) && isCard() && kpiCard.getTarget() != null &&
+         kpiCard.getMode() == KpiCard.Mode.CALCULATE)
+      {
+         return ProgressRun.number(kpiCard.getTarget().getRuntimeValue(true));
+      }
+
+      return null;
+   }
+
+   /**
+    * Get what {@code field['column']} reads in the card's own expressions.
+    * @return the cell's value, or null when it is missing.
+    */
+   public Object getCardField(String column) {
+      return cardData == null ? null : cardData.fields().get(column);
+   }
+
+   /**
+    * Get the size the card is drawn at.
+    */
+   public Dimension getCardSize() {
+      Dimension size = getLayoutSize();
+      return size != null && size.width > 0 && size.height > 0 ? size : getPixelSize();
+   }
+
+   /**
+    * Get the card's box at the size it is drawn at, in the look of its mark.
+    * @return the box, or null for a normal text.
+    */
+   public KpiCardBox getCardBox() {
+      return getCardBox(getCardSize(), getRichTitleContext().dark);
+   }
+
+   /**
+    * Get the card's box, made from the present format on every call.
+    * @param size the size to draw the card at.
+    * @param dark true for the default accent and the tint strength of the dark look.
+    * @return the box, or null for a normal text.
+    */
+   public KpiCardBox getCardBox(Dimension size, boolean dark) {
+      return !isCard() ? null : KpiCardBox.of(
+         kpiCard, size, getFormat(), getPadding(), getRichTitleAccent(dark), dark);
+   }
+
+   /**
+    * Resolve the card's pieces at the size the card is drawn at.
+    * @param dark true to resolve tones for a dark card.
+    * @param export true to leave out the info symbols, as an export draws it.
+    * @return the resolved title, or null unless the text is a modern marked card.
+    */
+   public ResolvedRichTitle resolveCardTitle(boolean dark, boolean export) {
+      return resolveRichTitle(getRichTitleLaneWidth(getCardSize().width), dark, export);
+   }
+
+   /**
+    * Get the height a card has unless its author set one. It depends on the settings, the fonts
+    * and the width, never on the data.
+    * @param width the width of the card.
+    */
+   public int getCardContentHeight(int width) {
+      return isCard() ? KpiCard.DEFAULT_HEIGHT : getPixelSize().height;
+   }
+
    // input data
    private DynamicValue textValue;
    private String displayText = null; // string values after parse parameters
@@ -754,6 +991,12 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    private DynamicValue urlValue = new DynamicValue("false", XSchema.BOOLEAN);
    private boolean keepSpace = false;
    private String descriptionName;
+   // both null for a normal text
+   private KpiCard kpiCard;
+   private RichTitle richTitle;
+   // runtime only
+   private transient KpiCardData cardData;
+   private transient ResolvedTitleCache richTitleCache;
 
    private static final Logger LOG = LoggerFactory.getLogger(TextVSAssemblyInfo.class);
 }
