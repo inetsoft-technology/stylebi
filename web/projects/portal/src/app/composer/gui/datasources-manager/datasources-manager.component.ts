@@ -36,6 +36,7 @@ import { DataModelEntry, ModelKind } from "../../services/datasource-models.serv
 import { ComposerTabModel } from "../composer-tab-model";
 import { DatasourcesManagerService, DatasourcesTarget } from "../../services/datasources-manager.service";
 import { DataSourceStrategy } from "./data-source-strategy";
+import { RootPageSection } from "./root-page-strategy";
 import {
    chipText, ColumnId, ColumnLayout, computeColumns, CountForms, isFolderInfo,
    isInlinePanel, modelCountText, ModelCountsView, parentPath, sortRows, SortDirection, SortKey,
@@ -231,12 +232,6 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       return this.strategy.searchAt ? this.strategy.searchAt(this.path) : true;
    }
 
-   /** The count after a row's name, for a strategy that has one. */
-   rowCount(row: ManagerRow): string {
-      return row.level === 1 && !row.placeholder && this.strategy.countOf ?
-         this.strategy.countOf(row.info) : "";
-   }
-
    /** The kind word of a row in the Library panel. */
    kindLabelOf(row: ManagerRow): string {
       return this.strategy.kindOf?.(row.info) ?? "";
@@ -282,8 +277,13 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             .subscribe(target => this.go(target));
       }
 
-      const pending = this.rootPage ? null : this.service.takePending();
-      this.go(pending ?? { path: "" });
+      if(this.strategy.sections) {
+         this.openSections();
+      }
+      else {
+         const pending = this.rootPage ? null : this.service.takePending();
+         this.go(pending ?? { path: "" });
+      }
 
       if(typeof ResizeObserver !== "undefined") {
          this.resizeObserver = new ResizeObserver(entries => {
@@ -299,6 +299,75 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
          });
          this.resizeObserver.observe(this.host.nativeElement);
       }
+   }
+
+   /** The tabs of a page that has them; empty: none, or not listed yet. */
+   sections: RootPageSection[] = [];
+
+   /** The shown folder is a tab's own folder. */
+   private get atSectionTop(): boolean {
+      return this.sections.length > 0 && this.path === this.activeSection;
+   }
+
+   /** The tab of the shown folder. */
+   get activeSection(): string {
+      return this.path.split("/")[0];
+   }
+
+   get sectionSearchLabel(): string {
+      return this.sections.find(s => s.path === this.activeSection)?.searchLabel ??
+         this.texts.searchLabel;
+   }
+
+   private sectionsFailed = false;
+
+   /** List the tabs, then follow requests for one of them or for a folder in it. */
+   private openSections(): void {
+      const follow = () => this.service.librarySection
+         .pipe(takeUntilDestroyed(this.destroyRef))
+         .subscribe(section => {
+            if(section && this.sections.some(s => s.path === section.split("/")[0])) {
+               this.go({ path: section });
+            }
+
+            if(section) {
+               this.service.showLibrarySection(null);
+            }
+         });
+
+      this.loading = true;
+      this.strategy.sections().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+         next: sections => {
+            this.sections = sections;
+            this.go({ path: "" });
+            follow();
+         },
+         // Refresh asks for the tabs again
+         error: () => {
+            this.sectionsFailed = true;
+            this.loading = false;
+            this.refreshing = false;
+            this.loadError = true;
+            this.cdr.markForCheck();
+         }
+      });
+   }
+
+   /** Arrow, Home and End keys move between the tabs and open the one they reach. */
+   onTabKey(event: KeyboardEvent, index: number): void {
+      const count = this.sections.length;
+      const next = event.key === "ArrowRight" ? (index + 1) % count :
+         event.key === "ArrowLeft" ? (index + count - 1) % count :
+         event.key === "Home" ? 0 : event.key === "End" ? count - 1 : -1;
+
+      if(next < 0) {
+         return;
+      }
+
+      event.preventDefault();
+      const list = (<HTMLElement> event.target).parentElement;
+      (<HTMLElement> list.children[next]).focus();
+      this.go({ path: this.sections[next].path });
    }
 
    ngOnDestroy(): void {
@@ -369,7 +438,9 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    /** Show a folder, and optionally select one of its rows. */
    go(target: DatasourcesTarget): void {
-      const path = target.path === "/" ? "" : (target.path ?? "");
+      // a page with tabs has no root view: the root is its first tab
+      const path = (target.path === "/" ? "" : (target.path ?? "")) ||
+         (this.sections[0]?.path ?? "");
 
       if(path !== this.path || this.searching) {
          this.sortKey = "name";
@@ -381,6 +452,7 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       }
 
       this.path = path;
+      clearTimeout(this.searchTimer);
       this.clearSearchState();
       this.load(target.select ?? null);
    }
@@ -404,6 +476,13 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    private focusAfterLoad = false;
 
    private load(select: string = null, pick: boolean = true): void {
+      if(this.sectionsFailed) {
+         this.sectionsFailed = false;
+         this.loadError = false;
+         this.openSections();
+         return;
+      }
+
       const seq = ++this.loadSeq;
       this.loading = this.rows.length === 0;
       this.loadError = false;
@@ -464,7 +543,9 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
             this.cdr.markForCheck();
          },
          error: () => {
-            if(seq === this.loadSeq && this.rootPage && this.path && !this.searching) {
+            if(seq === this.loadSeq && this.rootPage && this.path && !this.searching &&
+               !this.atSectionTop)
+            {
                // the shown folder was deleted or renamed elsewhere: go up to the nearest folder
                // that exists; the selection stays by row key (rows that remain)
                this.path = parentPath(this.path);
@@ -1337,7 +1418,8 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       else if(key === "Backspace") {
          event.preventDefault();
 
-         if(!this.searching && !this.isRoot) {
+         // a tab's own folder is the top: there is nothing above it
+         if(!this.searching && !this.isRoot && !this.atSectionTop) {
             this.focusAfterLoad = true;
             this.go({ path: parentPath(this.path), select: this.path });
          }
@@ -1394,7 +1476,8 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
    // ---- path bar and search ------------------------------------------------------------
 
    get crumbs(): { label: string, path: string }[] {
-      const crumbs = [{ label: this.texts.rootLabel, path: "" }];
+      // with tabs, the trail starts at the tab's own folder
+      const crumbs = this.sections.length ? [] : [{ label: this.texts.rootLabel, path: "" }];
 
       // the server's chain starts with the unnamed root folder, which "Data Sources" stands for
       this.chain.filter(info => !!info.name)

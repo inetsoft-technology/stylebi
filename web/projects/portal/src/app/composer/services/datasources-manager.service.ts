@@ -59,6 +59,17 @@ export class DatasourcesManagerService {
    private readonly newScriptSubject = new Subject<void>();
    private pending: DatasourcesTarget | null = null;
 
+   private readonly librarySectionSubject = new BehaviorSubject<string | null>(null);
+
+   /** The sidebar asks the Library page for a tab; null: the request is taken. */
+   showLibrarySection(path: string | null): void {
+      this.librarySectionSubject.next(path);
+   }
+
+   get librarySection(): Observable<string | null> {
+      return this.librarySectionSubject.asObservable();
+   }
+
    /** Open or focus the Data Sources tab, optionally at a folder / row. */
    show(target?: DatasourcesTarget): void {
       this.showSubject.next(target ?? null);

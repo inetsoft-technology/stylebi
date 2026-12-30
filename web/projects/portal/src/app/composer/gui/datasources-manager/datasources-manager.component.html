@@ -110,20 +110,20 @@
     </div>
     <div class="dsm-toolbar" role="toolbar" [attr.aria-label]="rootPage ? texts.title : '_#(Data Sources)'">
       @if(library) {
-        <button type="button" class="btn btn-default dsm-btn dsm-refresh"
-                [attr.aria-disabled]="refreshing" (click)="refresh()">
-          <i [class]="(refreshing ? 'loading-icon--spin' : 'refresh-icon') + ' dsm-btn-icon'" aria-hidden="true"></i><span>_#(Refresh)</span>
-        </button>
-        @if(toolbar?.newFolder) {
-          <button type="button" class="btn btn-default dsm-btn dsm-new-folder" (click)="newFolder()">
-            <i class="folder-add-icon dsm-btn-icon" aria-hidden="true"></i><span>_#(New Folder)</span>
-          </button>
-        }
         @if(toolbar?.newLabel; as newLabel) {
           <button type="button" class="btn btn-primary dsm-btn dsm-new-source" (click)="newDataSource()">
             <i class="add-icon dsm-btn-icon" aria-hidden="true"></i><span>{{newLabel}}</span>
           </button>
         }
+        @if(toolbar?.newFolder) {
+          <button type="button" class="btn btn-default dsm-btn dsm-new-folder" (click)="newFolder()">
+            <i class="folder-add-icon dsm-btn-icon" aria-hidden="true"></i><span>_#(New Folder)</span>
+          </button>
+        }
+        <button type="button" class="btn btn-default dsm-btn dsm-refresh"
+                [attr.aria-disabled]="refreshing" (click)="refresh()">
+          <i [class]="(refreshing ? 'loading-icon--spin' : 'refresh-icon') + ' dsm-btn-icon'" aria-hidden="true"></i><span>_#(Refresh)</span>
+        </button>
         @if(!inline) {
           <button #detailsButton type="button" class="btn btn-default dsm-btn dsm-details"
                   [attr.aria-expanded]="overlayOpen" (click)="openOverlay('button', true)">
@@ -194,7 +194,7 @@
         <p class="dsm-message" role="status">{{message}}</p>
       }
 
-      <div class="dsm-pathbar">
+      <ng-template #crumbTrail>
         <nav class="dsm-crumbs" aria-label="_#(Location)" [attr.title]="fullPathLabel">
           @for(crumb of crumbs; track crumb.path; let last = $last) {
             @if(last) {
@@ -217,12 +217,41 @@
             <span id="dsm-tip-folder-actions" role="tooltip" class="dsm-tip">_#(Folder actions)</span>
           </span>
         }
+      </ng-template>
+      <ng-template #searchBox>
         @if(searchShown) {
-        <input type="search" class="dsm-search" [attr.placeholder]="rootPage ? texts.searchLabel : '_#(Search data sources)'"
-               [attr.aria-label]="rootPage ? texts.searchLabel : '_#(Search data sources)'" [value]="searchText"
+        <input type="search" class="dsm-search" [attr.placeholder]="sections.length ? sectionSearchLabel : rootPage ? texts.searchLabel : '_#(Search data sources)'"
+               [attr.aria-label]="sections.length ? sectionSearchLabel : rootPage ? texts.searchLabel : '_#(Search data sources)'" [value]="searchText"
                (input)="onSearchInput($any($event.target).value)" (keydown)="onSearchKey($event)"/>
         }
-      </div>
+      </ng-template>
+
+      @if(sections.length) {
+        <div class="dsm-pathbar">
+          <div class="dsm-tabs" role="tablist" aria-label="_#(Library)">
+            @for(section of sections; track section.path; let i = $index) {
+              <button type="button" role="tab" class="dsm-tab"
+                      [class.dsm-tab--active]="section.path === activeSection"
+                      [attr.aria-selected]="section.path === activeSection"
+                      [attr.tabindex]="section.path === activeSection ? 0 : -1"
+                      (click)="go({path: section.path})"
+                      (keydown)="onTabKey($event, i)">{{section.label}}</button>
+            }
+          </div>
+          <ng-container *ngTemplateOutlet="searchBox"></ng-container>
+        </div>
+        @if(path !== activeSection) {
+          <div class="dsm-pathbar dsm-subpath">
+            <ng-container *ngTemplateOutlet="crumbTrail"></ng-container>
+          </div>
+        }
+      }
+      @else {
+        <div class="dsm-pathbar">
+          <ng-container *ngTemplateOutlet="crumbTrail"></ng-container>
+          <ng-container *ngTemplateOutlet="searchBox"></ng-container>
+        </div>
+      }
 
       @if(searchNote; as note) {
         <p class="dsm-note dsm-search-note">{{note}}</p>
@@ -426,9 +455,6 @@
                       <span class="dsm-name-text">{{row.info.name}}</span>
                       @if(countText(row); as count) {
                         <span class="dsm-count" aria-hidden="true">{{count}}</span>
-                      }
-                      @if(rowCount(row); as libraryCount) {
-                        <span class="dsm-count dsm-library-count">{{libraryCount}}</span>
                       }
                       @if(row.pinned) {
                         <span class="dsm-count dsm-private-note">_#(Only you)</span>

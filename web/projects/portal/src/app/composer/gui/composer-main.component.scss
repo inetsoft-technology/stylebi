@@ -162,6 +162,20 @@
   min-width: 0;
 }
 
+// a script or table style editor under its path header
+.editor-pane-container > .composer-tab-content > .library-editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.library-editor > .library-editor-body {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .composer-tab-content-body {
   height: 100%;
   // The scrollbar shows only while the pointer is over the panel (as on main). The gutter stays
