@@ -32,6 +32,8 @@ import org.slf4j.LoggerFactory;
 import java.io.Serializable;
 import java.text.Format;
 import java.util.*;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * This class merges multiple date parts into a single value.
@@ -89,38 +91,73 @@ public class DCMergeDatesCell implements DCMergeCell, Cloneable, CategoricalScal
    }
 
    /**
+    * Set whether the label keeps the full date of each period. The short label, such as 'Apr', is
+    * then not used, because another position of the comparison would get the same one.
+    */
+   void setFullDateLabel(boolean fullDateLabel) {
+      this.fullDateLabel = fullDateLabel;
+   }
+
+   /**
+    * Get the month or quarter of year that the short label of this cell names.
+    *
+    * @param exists accepts the dates which are in the data.
+    *
+    * @return the month or quarter of year shared by the dates, or null if the cell has no short
+    *         label.
+    */
+   Object getShortLabelPart(Predicate<Date> exists) {
+      int partLevel = getShortLabelLevel();
+
+      if(partLevel == dateLevel || dates == null) {
+         return null;
+      }
+
+      List<Object> parts = dates.stream()
+         .filter(d -> d != null && exists.test(d))
+         .map(d -> DateRangeRef.getData(partLevel, d))
+         .distinct()
+         .collect(Collectors.toList());
+
+      return parts.size() == 1 ? parts.get(0) : null;
+   }
+
+   /**
+    * @return the part level of the short label, or the date level if there is no short label.
+    */
+   private int getShortLabelLevel() {
+      if((dateLevel & DateRangeRef.PART_DATE_GROUP) == 0) {
+         switch(dateLevel) {
+            case DateRangeRef.QUARTER_DATE_GROUP:
+               return DateRangeRef.QUARTER_OF_YEAR_PART;
+            case DateRangeRef.MONTH_DATE_GROUP:
+               return DateRangeRef.MONTH_OF_YEAR_PART;
+         }
+      }
+
+      return dateLevel;
+   }
+
+   /**
     * @return short label date format if support.
     */
    public Format getShortLabelFormat() {
       Format fmt = formatWrapper != null ? formatWrapper.unwrap() : null;
 
-      if((fmt == null || !formatWrapper.isUserFormat()) &&
+      if(!fullDateLabel && (fmt == null || !formatWrapper.isUserFormat()) &&
          dateLevel != DateRangeRef.NONE_DATE_GROUP)
       {
-         int dateLevel = this.dateLevel;
+         int partLevel = getShortLabelLevel();
 
-         if((dateLevel & DateRangeRef.PART_DATE_GROUP) == 0) {
-            int partLevel = dateLevel;
-
-            switch(dateLevel) {
-               case DateRangeRef.QUARTER_DATE_GROUP:
-                  partLevel = DateRangeRef.QUARTER_OF_YEAR_PART;
-                  break;
-               case DateRangeRef.MONTH_DATE_GROUP:
-                  partLevel = DateRangeRef.MONTH_OF_YEAR_PART;
-                  break;
-            }
-
-            // if dates are in same month (e.g. 2021 Feb, 2022 Feb), only need to
-            // show 'Feb' since the date periods is shown on the other (facet) axis.
-            // if the parts at the level is same (e.g. Feb), don't show multiple identical labels.
-            // if this date dimension is not an inner dimension, there is no outer axis
-            // to show the parent level (e.g. year) so don't omit the (parent) year. (59766)
-            if(partLevel != this.dateLevel && isSame(partLevel) &&
-               !this.originalOnlyShowMostRecentDateAsLabel)
-            {
-               return XUtil.getDefaultDateFormat(partLevel, XSchema.DATE);
-            }
+         // if dates are in same month (e.g. 2021 Feb, 2022 Feb), only need to
+         // show 'Feb' since the date periods is shown on the other (facet) axis.
+         // if the parts at the level is same (e.g. Feb), don't show multiple identical labels.
+         // if this date dimension is not an inner dimension, there is no outer axis
+         // to show the parent level (e.g. year) so don't omit the (parent) year. (59766)
+         if(partLevel != dateLevel && isSame(partLevel) &&
+            !this.originalOnlyShowMostRecentDateAsLabel)
+         {
+            return XUtil.getDefaultDateFormat(partLevel, XSchema.DATE);
          }
       }
 
@@ -405,6 +442,12 @@ public class DCMergeDatesCell implements DCMergeCell, Cloneable, CategoricalScal
       }
 
       @Override
+      public Format getShortLabelFormat() {
+         // the mark is set on the outer cell, possibly after this cell is created.
+         return DCMergeDatesCell.this.fullDateLabel ? null : super.getShortLabelFormat();
+      }
+
+      @Override
       public Format getFormat() {
          return DCMergeDatesCell.this.getFormat();
       }
@@ -514,6 +557,7 @@ public class DCMergeDatesCell implements DCMergeCell, Cloneable, CategoricalScal
    private Object originalDate;
    private int position;
    private boolean onlyShowMostRecentDateAsLabel;
+   private boolean fullDateLabel;
    private final boolean originalOnlyShowMostRecentDateAsLabel;
    private int dateLevel;
    private Map<Integer, Boolean> useShortLabelsMap;
