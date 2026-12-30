@@ -932,6 +932,7 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
       this.vs.modernizable = !!command.info["modernizable"];
       this.vs.revertable = !!command.info["revertable"];
       this.vs.modernizeAvailable = !!command.info["modernizeAvailable"];
+      this.vs.newObjectsModern = !!command.info["newObjectsModern"];
       this.vs.modernCopyOf = command.info["modernCopyOf"] ?? null;
       this.hasScript = command.hasScript;
       this.hideNotifications = !!command.hideNotifications;

@@ -84,7 +84,7 @@ import { LayoutOptionDialogModel } from "../../../data/vs/layout-option-dialog-m
 import { Viewsheet } from "../../../data/vs/viewsheet";
 import { LineAnchorService } from "../../../services/line-anchor.service";
 import { AssemblyType } from "../assembly-type";
-import { ComposerObjectService, KeyEventAdapter } from "../composer-object.service";
+import { ComposerObjectService, KeyEventAdapter, KPI_CARD_DRAG_NAME } from "../composer-object.service";
 import { DragBorderType } from "../objects/selection/composer-selection-container-children.component";
 import { AbstractActionComponent } from "./abstract-action-component";
 import { BaseTableModel } from "../../../../vsobjects/model/base-table-model";
@@ -1706,7 +1706,8 @@ export class EditableObjectContainer extends AbstractActionComponent
                target: this.vsObject.absoluteName,
                showSelectionContainerOption: false,
                newObjectType: type,
-               vsEntry: vsEntry
+               vsEntry: vsEntry,
+               ...(dragName === KPI_CARD_DRAG_NAME ? { kpiCard: true } : {})
             };
 
             let selectionObject: boolean = dragName === "VSSelectionList"

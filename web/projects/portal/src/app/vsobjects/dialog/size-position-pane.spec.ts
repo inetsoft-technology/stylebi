@@ -203,4 +203,26 @@ describe("size position pane unit case", () => {
       expect(fixture.componentInstance.form.controls["width"].disabled).toBeFalsy();
       expect(fixture.componentInstance.form.controls["height"].disabled).toBeTruthy();
    });
+
+   it("should name the checkbox after the content for a card and keep its width editable", () => {
+      fixture.componentInstance.model = createModel({sizeFollowsDensity: true, card: true});
+      fixture.detectChanges();
+      const label = () => fixture.nativeElement
+         .querySelector("label[for=sizeFollowsDensity]").textContent.trim();
+
+      expect(label()).toBe("_#(js:composer.vs.followContent)");
+      expect(fixture.componentInstance.form.controls["width"].disabled).toBeFalsy();
+      expect(fixture.componentInstance.form.controls["height"].disabled).toBeTruthy();
+
+      fixture.componentInstance.sizeFollowChanged(false);
+      expect(fixture.componentInstance.form.controls["height"].disabled).toBeFalsy();
+   });
+
+   it("should keep the density label of any other object", () => {
+      fixture.componentInstance.model = createModel({sizeFollowsDensity: true});
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector("label[for=sizeFollowsDensity]")
+         .textContent.trim()).toBe("_#(js:composer.vs.followDefaultDensity)");
+   });
 });

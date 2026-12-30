@@ -58,6 +58,8 @@ export class Viewsheet extends Sheet {
    revertable: boolean = false;
    /** Server-computed: the org gate for modernizing is on. */
    modernizeAvailable: boolean = false;
+   /** Server-computed: this sheet's own mark is set, so its new objects are modern. */
+   newObjectsModern: boolean = false;
    /** Server-computed: path of the original when this sheet is a modern copy the user can read. */
    modernCopyOf: string = null;
    chatSessionId: string;

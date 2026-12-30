@@ -146,6 +146,72 @@ describe("ToolboxPane — ngOnInit toolbox selection", () => {
    });
 });
 
+describe("ToolboxPane — KPI card", () => {
+   const KPI = "dragkpicard";
+   const outputNames = (root: TreeNodeModel): string[] =>
+      root.children.find(g => g.label === "_#(js:Output)").children.map(n => n.dragName);
+   const vs = (newObjectsModern: boolean): any =>
+      ({ newObjectsModern, preview: false, vsObjects: [] });
+
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("should be the last Output entry where new objects are modern-marked", async () => {
+      const { fixture } = await renderComponent({ focusedViewsheet: vs(true) });
+      expect(outputNames(fixture.componentInstance.toolbox))
+         .toEqual(["dragtext", "dragimage", "draggauge", KPI]);
+   });
+
+   it("should not be on a dashboard whose new objects are not", async () => {
+      const classic = await renderComponent({ focusedViewsheet: vs(false) });
+      expect(classic.fixture.componentInstance.toolbox).toBe(toolbox);
+      expect(outputNames(toolbox)).toEqual(["dragtext", "dragimage", "draggauge"]);
+   });
+
+   it("should not follow the page's look or the modernize switch", async () => {
+      document.body.classList.add("viz-shell");
+      const { container } = await renderComponent(
+         { focusedViewsheet: { ...vs(false), modernizeAvailable: true, revertable: true } });
+
+      expect(container.querySelector("[aria-label='_#(js:Output)']")).not.toBeNull();
+      expect(container.querySelector("[aria-label='_#(js:KPI Card)']")).toBeNull();
+   });
+
+   it("should be one tile that adds a card", async () => {
+      document.body.classList.add("viz-shell");
+      const sheet = vs(true);
+      const { container } = await renderComponent({ focusedViewsheet: sheet });
+      const tiles = container.querySelectorAll("[aria-label='_#(js:KPI Card)']");
+      expect(tiles.length).toBe(1);
+
+      (tiles[0] as HTMLElement).click();
+      expect(objectService.addNewObject).toHaveBeenCalledWith(sheet, KPI, 10, 10, null);
+   });
+
+   it("should come and go with the mark while the dashboard is open", async () => {
+      const sheet = vs(false);
+      const { fixture } = await renderComponent({ focusedViewsheet: sheet });
+      const comp = fixture.componentInstance;
+      comp.toolbox.children[0].expanded = false;
+
+      sheet.newObjectsModern = true;
+      comp.ngDoCheck();
+      expect(outputNames(comp.toolbox)).toContain(KPI);
+      expect((comp as any).combinationTreeRoot.children).toContain(comp.toolbox);
+      expect(comp.toolbox.children.map(g => g.expanded)).toEqual([false, true, true, true, true]);
+
+      sheet.newObjectsModern = false;
+      comp.ngDoCheck();
+      expect(comp.toolbox).toBe(toolbox);
+      expect((comp as any).combinationTreeRoot.children).toContain(toolbox);
+   });
+
+   it("should not be in the deployed toolbox", async () => {
+      const { fixture } = await renderComponent({ deployed: true, focusedViewsheet: vs(true) });
+      expect(fixture.componentInstance.toolbox).toBe(toolboxDeployed);
+      expect(toolboxDeployed.children.map(n => n.dragName)).toEqual(["dragtext", "dragimage"]);
+   });
+});
+
 describe("ToolboxPane — ngOnChanges inactive=true", () => {
    it("should call cd.detach() when inactive becomes true", async () => {
       vi.spyOn(TreeTool, "expandAllNodes").mockImplementation(() => {});

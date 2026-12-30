@@ -388,7 +388,8 @@ export class VsWizardObjectComponent implements OnInit, OnDestroy {
    }
 
    private canEdit(): boolean {
-      return !!this.vsObject && !this.vsObject.hasDynamic;
+      return !!this.vsObject && !this.vsObject.hasDynamic &&
+         !(<VSTextModel> this.vsObject).kpiCard;
    }
 
    onMouseover(event: MouseEvent) {

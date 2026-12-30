@@ -41,64 +41,95 @@
       [style.border-left]="model.objectFormat.border.left"
       [style.border-right]="model.objectFormat.border.right"
       [style.border-radius.px]="model.objectFormat.roundCorner">
-      @let contentSize = getContentSize();
-      <div class="text-content"
-        [style.width.px]="contentSize.width"
-        [style.height.px]="contentSize.height">
-        @if (!model.url || !viewer) {
-          @if (!model?.editing) {
-            <div class="text-view-wrapper"
-              [style.height]="model.autoSize ? textHeight + 'px' : '100%'"
-              [style.display]="model.autoSize ? 'block' : 'table'"
-              [style.table-layout]="model.autoSize ? 'auto' : 'fixed'"
-              [style.background-color]="model.objectFormat.background"
-              [style.border-radius.px]="model.objectFormat.roundCorner"
-              [style.padding-top.px]="model.padding?.top"
-              [style.padding-left.px]="model.padding?.left"
-              [style.padding-bottom.px]="model.padding?.bottom"
-              [style.padding-right.px]="model.padding?.right"
-              (mouseover)="changeCursor()"
-              (dblclick)="model.editing = !(viewer || vsWizardPreview)"
-              [style.cursor]="cursor">
-              @if (!model.presenter) {
-                <div #textView
-                  class="text-view non-editable-text" #objectContentTd
-                  [class.cursor-pointer]="viewer && (model.hyperlinks && model.hyperlinks.length || model.hasOnClick || model.popComponent)"
-                  (click)="clicked($event)"
-                  [class.shadowText]="model.shadow"
-                  [class.viz-limit-notice]="limitNotice"
-                  [class.viz-limit-notice-dark]="limitNoticeDark"
-                  [innerHTML]="viewer? displayText : htmlText"
-                  [style.display]="model.autoSize ? 'block' : 'table-cell'"
-                  [style.text-align]="!model.objectFormat.hAlign ? 'left' : model.objectFormat.hAlign"
-                  [style.vertical-align]="model.autoSize ? 'top' : model.objectFormat.vAlign"
-                  [style.color]="model.objectFormat.foreground"
-                  [style.white-space]="model.objectFormat.wrapping.whiteSpace"
-                  [style.word-wrap]="model.objectFormat.wrapping.wordWrap"
-                  [style.text-decoration]="model.objectFormat.decoration"
-                  [style.word-break]="!wordWrap ? 'break-all' : null"
-                  [style.text-overflow]="viewer ? 'ellipsis' : null"
-                  [safeFont]="model.objectFormat.font">
-                </div>
-              }
-              @if (model.presenter) {
-                <img [src]="presenter"
-                     [style.width.px]="model.objectFormat.width"
-                     [style.height.px]="model.objectFormat.height"/>
-              }
-            </div>
+      @if (model.cardLook; as look) {
+        <div class="kpi-card non-editable-text"
+          [class.cursor-pointer]="viewer && (model.hyperlinks && model.hyperlinks.length || model.hasOnClick || model.popComponent)"
+          [style.background-color]="model.objectFormat.background"
+          [style.border-radius.px]="look.innerCorner"
+          (click)="clicked($event)"
+          (dblclick)="textDblClicked($event)">
+          @for (side of look.stripes; track side) {
+            <div class="kpi-card__stripe" aria-hidden="true" [attr.data-side]="side"
+              [style.top.px]="side === 'bottom' ? null : 0"
+              [style.left.px]="side === 'right' ? null : 0"
+              [style.bottom.px]="side === 'top' ? null : 0"
+              [style.right.px]="side === 'left' ? null : 0"
+              [style.width.px]="side === 'left' || side === 'right' ? look.stripeWidth : null"
+              [style.height.px]="side === 'top' || side === 'bottom' ? look.stripeWidth : null"
+              [style.background-color]="look.stripeColor"></div>
           }
-          @if (model.editing) {
-            <auto-complete-text #objectContentTextarea
-              [model]="getAutoTextModel()"
-              (commitText)="changeText($event)">
-            </auto-complete-text>
+          <div class="kpi-card__content"
+            [style.top.px]="look.padding.top"
+            [style.left.px]="look.padding.left"
+            [style.bottom.px]="look.padding.bottom"
+            [style.right.px]="look.padding.right">
+            @if (model.richTitle) {
+              <vs-rich-title [model]="model.richTitle" [spoken]="model.richTitleSpoken"
+                [interactive]="viewer && !context.binding"></vs-rich-title>
+            }
+          </div>
+        </div>
+      }
+      @else {
+        @let contentSize = getContentSize();
+        <div class="text-content"
+          [style.width.px]="contentSize.width"
+          [style.height.px]="contentSize.height">
+          @if (!model.url || !viewer) {
+            @if (!model?.editing) {
+              <div class="text-view-wrapper"
+                [style.height]="model.autoSize ? textHeight + 'px' : '100%'"
+                [style.display]="model.autoSize ? 'block' : 'table'"
+                [style.table-layout]="model.autoSize ? 'auto' : 'fixed'"
+                [style.background-color]="model.objectFormat.background"
+                [style.border-radius.px]="model.objectFormat.roundCorner"
+                [style.padding-top.px]="model.padding?.top"
+                [style.padding-left.px]="model.padding?.left"
+                [style.padding-bottom.px]="model.padding?.bottom"
+                [style.padding-right.px]="model.padding?.right"
+                (mouseover)="changeCursor()"
+                (dblclick)="textDblClicked($event)"
+                [style.cursor]="cursor">
+                @if (!model.presenter) {
+                  <div #textView
+                    class="text-view non-editable-text" #objectContentTd
+                    [class.cursor-pointer]="viewer && (model.hyperlinks && model.hyperlinks.length || model.hasOnClick || model.popComponent)"
+                    (click)="clicked($event)"
+                    [class.shadowText]="model.shadow"
+                    [class.viz-limit-notice]="limitNotice"
+                    [class.viz-limit-notice-dark]="limitNoticeDark"
+                    [innerHTML]="viewer? displayText : htmlText"
+                    [style.display]="model.autoSize ? 'block' : 'table-cell'"
+                    [style.text-align]="!model.objectFormat.hAlign ? 'left' : model.objectFormat.hAlign"
+                    [style.vertical-align]="model.autoSize ? 'top' : model.objectFormat.vAlign"
+                    [style.color]="model.objectFormat.foreground"
+                    [style.white-space]="model.objectFormat.wrapping.whiteSpace"
+                    [style.word-wrap]="model.objectFormat.wrapping.wordWrap"
+                    [style.text-decoration]="model.objectFormat.decoration"
+                    [style.word-break]="!wordWrap ? 'break-all' : null"
+                    [style.text-overflow]="viewer ? 'ellipsis' : null"
+                    [safeFont]="model.objectFormat.font">
+                  </div>
+                }
+                @if (model.presenter) {
+                  <img [src]="presenter"
+                       [style.width.px]="model.objectFormat.width"
+                       [style.height.px]="model.objectFormat.height"/>
+                }
+              </div>
+            }
+            @if (model.editing) {
+              <auto-complete-text #objectContentTextarea
+                [model]="getAutoTextModel()"
+                (commitText)="changeText($event)">
+              </auto-complete-text>
+            }
           }
-        }
-        @if (model.url && viewer) {
-          <iframe #externalFrame [attr.src]="safeUrlText"></iframe>
-        }
-      </div>
+          @if (model.url && viewer) {
+            <iframe #externalFrame [attr.src]="safeUrlText"></iframe>
+          }
+        </div>
+      }
       @if (model.assemblyAnnotationModels && viewer) {
         <div class="annotation-hidden-container">
           <vs-hidden-annotation [annotations]="model.assemblyAnnotationModels"></vs-hidden-annotation>

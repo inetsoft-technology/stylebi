@@ -86,6 +86,31 @@ describe("AssemblyContextMenuItems tests", () => {
       expect(group1.objectFormat.sendToBackEnabled).toBeFalsy();
    });
 
+   describe("a KPI card", () => {
+      const add = (dragName: string): any => {
+         const vs: any = new Viewsheet();
+         vs.socketConnection = { sendEvent: vi.fn() };
+         composerObjectService.addNewObject(vs, dragName, 80, 100, null);
+         expect(vs.socketConnection.sendEvent).toHaveBeenCalledTimes(1);
+         const [uri, event] = vs.socketConnection.sendEvent.mock.calls[0];
+         expect(uri).toBe("/events/composer/viewsheet/objects/addNew");
+         return JSON.parse(JSON.stringify(event));
+      };
+
+      it("should be added as a text in card mode", () => {
+         expect(add("dragkpicard")).toMatchObject(
+            { type: 111, xOffset: 80, yOffset: 100, kpiCard: true });
+         expect(composerObjectService.getObjectDefaultSize("dragkpicard"))
+            .toMatchObject({ width: 220, height: 100 });
+      });
+
+      it("should leave the event of a plain text as it was", () => {
+         const event = add("dragtext");
+         expect(event.type).toBe(111);
+         expect(event).not.toHaveProperty("kpiCard");
+      });
+   });
+
    describe("reveal of a clicked-in object", () => {
       const vsWithSocket = () => {
          const vs: any = new Viewsheet();

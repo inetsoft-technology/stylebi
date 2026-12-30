@@ -58,7 +58,7 @@ import { VSTrapService } from "../../../../../vsobjects/util/vs-trap.service";
 import { LayoutOptionDialogModel } from "../../../../data/vs/layout-option-dialog-model";
 import { Viewsheet } from "../../../../data/vs/viewsheet";
 import { AssemblyType } from "../../assembly-type";
-import { ComposerObjectService } from "../../composer-object.service";
+import { ComposerObjectService, KPI_CARD_DRAG_NAME } from "../../composer-object.service";
 import { SelectionBaseController } from "../../../../../vsobjects/objects/selection/selection-base-controller";
 import { VSSelectionListModel } from "../../../../../vsobjects/model/vs-selection-list-model";
 import { DragService } from "../../../../../widget/services/drag.service";
@@ -449,7 +449,8 @@ export class ComposerSelectionContainerChildren extends VSSelectionContainerChil
             target: this.vsObject.absoluteName,
             showSelectionContainerOption: false,
             newObjectType: type,
-            vsEntry: vsEntry
+            vsEntry: vsEntry,
+            ...(dragName === KPI_CARD_DRAG_NAME ? { kpiCard: true } : {})
          };
 
          if(this.vsObject.objectType === "VSSelectionContainer" && selectionObject) {

@@ -28,7 +28,7 @@
                  (ngModelChange)="sizeFollowChanged($event)"
                  [ngModelOptions]="{standalone: true}">
           <label class="form-check-label" for="sizeFollowsDensity">
-            _#(composer.vs.followDefaultDensity)
+            {{model.card ? '_#(js:composer.vs.followContent)' : '_#(js:composer.vs.followDefaultDensity)'}}
           </label>
         </div>
       }
@@ -60,7 +60,7 @@
             <label class="form-label">_#(Width)</label>
             <number-stepper formControlName="width"
                             (valueChange)="model.width = $event"
-                            [disabled]="!layoutEnabled || model.locked || model.sizeFollowsDensity === true && !model.densityHeightOnly"
+                            [disabled]="!layoutEnabled || model.locked || model.sizeFollowsDensity === true && !followsHeightOnly"
                             [invalid]="layoutEnabled && !!form.controls['width'].errors">
             </number-stepper>
           </div>

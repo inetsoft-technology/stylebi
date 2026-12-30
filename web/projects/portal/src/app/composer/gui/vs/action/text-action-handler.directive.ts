@@ -17,9 +17,11 @@
  */
 import { HttpParams } from "@angular/common/http";
 import { Directive, Input, OnDestroy } from "@angular/core";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { forkJoin as observableForkJoin, Subscription } from "rxjs";
 import { Tool } from "../../../../../../../shared/util/tool";
 import { AssemblyActionEvent } from "../../../../common/action/assembly-action-event";
+import { ComponentTool } from "../../../../common/util/component-tool";
 import { VSConditionDialogModel } from "../../../../common/data/condition/vs-condition-dialog-model";
 import { TextActions } from "../../../../vsobjects/action/text-actions";
 import { HyperlinkDialog } from "../../../../vsobjects/dialog/graph/hyperlink-dialog.component";
@@ -36,6 +38,7 @@ import { SlideOutOptions } from "../../../../widget/slide-out/slide-out-options"
 import { TextPropertyDialogModel } from "../../../data/vs/text-property-dialog-model";
 import { Viewsheet } from "../../../data/vs/viewsheet";
 import { TextPropertyDialog } from "../../../dialog/vs/text-property-dialog.component";
+import { ChangeCardModeEvent } from "../objects/event/change-card-mode-event";
 import { AbstractActionHandler } from "./abstract-action-handler";
 import { ContextProvider } from "../../../../vsobjects/context-provider.service";
 
@@ -43,6 +46,7 @@ const TEXT_PROPERTY_URI: string = "composer/vs/text-property-dialog-model/";
 const CONDITION_URI: string = "composer/vs/vs-condition-dialog-model";
 const HIGHLIGHT_URI: string = "composer/vs/highlight-dialog-model";
 const HYPERLINK_URI: string = "composer/vs/hyperlink-dialog-model";
+const CARD_MODE_URI: string = "/events/composer/viewsheet/vsText/changeCardMode";
 
 @Directive({
     selector: "[cTextActionHandler]",
@@ -64,7 +68,7 @@ export class TextActionHandlerDirective extends AbstractActionHandler implements
    }
 
    constructor(private modelService: ModelService, modalService: DialogService,
-               protected context: ContextProvider) {
+               protected context: ContextProvider, private ngbModal: NgbModal) {
       super(modalService, context);
    }
 
@@ -96,7 +100,29 @@ export class TextActionHandlerDirective extends AbstractActionHandler implements
       case "text edit-script":
          this.showPropertyDialog(true);
          break;
+      case "text turn-into-card":
+         this.sendCardMode(this.model.absoluteName, true);
+         break;
+      case "text turn-into-plain-text":
+         this.turnIntoPlainText();
+         break;
       }
+   }
+
+   private turnIntoPlainText(): void {
+      const name = this.model.absoluteName;
+
+      ComponentTool.showConfirmDialog(this.ngbModal, "_#(js:Confirm)",
+         "_#(js:composer.vs.kpiCard.toPlainConfirm)")
+         .then(button => {
+            if(button === "ok") {
+               this.sendCardMode(name, false);
+            }
+         }, () => {});
+   }
+
+   private sendCardMode(name: string, card: boolean): void {
+      this.vsInfo.socketConnection.sendEvent(CARD_MODE_URI, new ChangeCardModeEvent(name, card));
    }
 
    private showPropertyDialog(openToScript: boolean = false): void {

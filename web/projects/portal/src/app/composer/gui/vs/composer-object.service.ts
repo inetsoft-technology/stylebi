@@ -50,6 +50,8 @@ import { map } from "rxjs/operators";
 import { ComponentTool } from "../../../common/util/component-tool";
 import { DebounceService } from "../../../widget/services/debounce.service";
 
+export const KPI_CARD_DRAG_NAME = "dragkpicard";
+
 const DRAG_NAMES_MAP = new Map<string, AssemblyType>([
    ["dragchart", AssemblyType.CHART_ASSET],
    ["dragcrosstab", AssemblyType.CROSSTAB_ASSET],
@@ -61,6 +63,7 @@ const DRAG_NAMES_MAP = new Map<string, AssemblyType>([
    ["dragcalendar", AssemblyType.CALENDAR_ASSET],
    ["dragselectioncontainer", AssemblyType.CURRENTSELECTION_ASSET],
    ["dragtext", AssemblyType.TEXT_ASSET],
+   [KPI_CARD_DRAG_NAME, AssemblyType.TEXT_ASSET],
    ["dragimage", AssemblyType.IMAGE_ASSET],
    ["draggauge", AssemblyType.GAUGE_ASSET],
    ["dragslider", AssemblyType.SLIDER_ASSET],
@@ -314,6 +317,10 @@ export class ComposerObjectService {
          DRAG_NAMES_MAP.get(dragName), left, top, forceEditMode);
       vsEvent.entry = entry;
       vsEvent.scale = vs.scale;
+
+      if(dragName === KPI_CARD_DRAG_NAME) {
+         vsEvent.kpiCard = true;
+      }
 
       this.uiContextService.objectAdded(dragName);
       vs.socketConnection.sendEvent(VIEWSHEET_OBJECTS_URI + "addNew", vsEvent);

@@ -16,6 +16,26 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 /* Component Defaults */
+.kpi-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+
+// pinned to the sides, so they follow a live resize
+.kpi-card__stripe {
+  position: absolute;
+  pointer-events: none;
+}
+
+.kpi-card__content {
+  position: absolute;
+  overflow: hidden;
+}
+
 .text-content {
   overflow: hidden;
   display: block;

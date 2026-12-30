@@ -196,6 +196,23 @@ export const toolbox: TreeNodeModel = {
    icon: "folder-toolbox-icon"
 };
 
+// for a dashboard whose new objects are modern-marked
+export const toolboxWithCard: TreeNodeModel = {
+   ...toolbox,
+   children: toolbox.children.map(group => group !== output ? group : {
+      ...output,
+      children: [
+         ...output.children,
+         {
+            label: "_#(js:KPI Card)",
+            icon: "card-text-outline-icon",
+            leaf: true,
+            dragName: "dragkpicard"
+         }
+      ]
+   })
+};
+
 export const toolboxDeployed: TreeNodeModel = {
    label: "_#(js:Toolbox)",
    children: [

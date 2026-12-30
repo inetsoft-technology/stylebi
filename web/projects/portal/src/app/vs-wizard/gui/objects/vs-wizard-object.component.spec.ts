@@ -56,4 +56,14 @@ describe("VsWizardObjectComponent", () => {
   it("should create", () => {
     expect(component).toBeTruthy();
   });
+
+  it("should not offer Edit for a KPI card", () => {
+    const edit = component.miniToolbarActions[0].actions[0];
+    component.vsObject = <any> { objectType: "VSText", objectFormat: {} };
+    expect(edit.visible()).toBe(true);
+
+    component.vsObject = <any> { objectType: "VSText", objectFormat: {}, kpiCard: true };
+    expect(edit.visible()).toBe(false);
+    expect(component.miniToolbarActions[0].actions[1].visible()).toBe(true);
+  });
 });
