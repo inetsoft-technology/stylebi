@@ -71,7 +71,8 @@ public final class RichTitleLayout {
    }
 
    /**
-    * Cells end at the width, or at the lead beside it, only when a line would reach past it.
+    * Lays out whole; if a line reaches past the width and the inset, or past the lead, lays out
+    * once more with every cell ended at the width, or at the lead beside it.
     * @param inset how far past the width the lane still shows.
     */
    static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content, int width,
@@ -240,11 +241,7 @@ public final class RichTitleLayout {
       }
 
       for(Item item : items) {
-         place(item, grid, leadRows);
-
-         if(cut) {
-            end(item, width, lead, leadRows);
-         }
+         place(item, grid, width, lead, leadRows, cut);
 
          // a legend-only wrapping cell takes its two lines from its keys, not the text wrap
          if(item.keyWrap) {
@@ -266,8 +263,8 @@ public final class RichTitleLayout {
       if(widenKeys(items)) {
          grid = fitKeys(rt, items, width, lead, leadRows);
 
-         if(cut) {
-            items.forEach(item -> end(item, width, lead, leadRows));
+         for(Item item : items) {
+            place(item, grid, width, lead, leadRows, cut);
          }
       }
 
@@ -462,10 +459,16 @@ public final class RichTitleLayout {
       item.width = cx[last] + cw[last] - cx[first];
    }
 
-   // the cell ends at the lane's end, or at the lead beside it
-   private static void end(Item item, int width, int lead, boolean[] leadRows) {
-      int end = leadRows[item.row] ? width - lead : width;
-      item.width = Math.max(0, Math.min(item.width, end - item.x));
+   // cut: the cell also ends at the lane's end, or at the lead beside it
+   private static void place(Item item, Grid grid, int width, int lead, boolean[] leadRows,
+                             boolean cut)
+   {
+      place(item, grid, leadRows);
+
+      if(cut) {
+         int end = leadRows[item.row] ? width - lead : width;
+         item.width = Math.max(0, Math.min(item.width, end - item.x));
+      }
    }
 
    // true if fitting would empty a line the wrap made

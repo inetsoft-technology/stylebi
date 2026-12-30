@@ -284,6 +284,46 @@ class RichTitleAutoCutTest {
    }
 
    @Test
+   void symbolsAloneCountAsNothingLeft() {
+      // the text comes back, with the info symbol that follows it but not the badge's arrow
+      for(int width : new int[] { 130, 116, 100 }) {
+         Title t = new Title(1, AUTO);
+         TitleCell cell = t.cell(0, 0);
+         t.text(cell, "Quarterly revenue");
+         t.info(cell);
+         t.badge(cell, "On track against plan");
+         assertEquals(List.of("text", "symbol"), kinds(t.layout(width)));
+         assertEquals("Quarterly revenue", run(t.layout(width), 0, 0).getText());
+
+         t = new Title(1, AUTO);
+         cell = t.cell(0, 0);
+         t.text(cell, "Quarterly revenue");
+         t.arrow(cell);
+         t.badge(cell, "On track against plan");
+         assertEquals(List.of("text"), kinds(t.layout(width)));
+         assertEquals("Quarterly revenue", run(t.layout(width), 0, 0).getText());
+      }
+
+      Title t = new Title(1, AUTO);
+      TitleCell cell = t.cell(0, 0);
+      t.arrow(cell);
+      t.badge(cell, "On track");
+
+      for(int width = 39; width <= 51; width++) {
+         assertEquals(List.of("badge"), kinds(t.layout(width)));
+      }
+
+      assertEquals("On t" + ELLIPSIS, text(t.layout(39), 0, 0));
+
+      t = new Title(1, AUTO);
+      cell = t.cell(0, 0);
+      t.info(cell);
+      t.value(cell, "$482,117", null);
+      assertEquals(List.of("text"), kinds(t.layout(39)));
+      assertEquals(ELLIPSIS, text(t.layout(39), 0, 0));
+   }
+
+   @Test
    void theFirstOfSeveralNarrows() {
       Title t = new Title(1, AUTO);
       TitleCell cell = t.cell(0, 0);
@@ -427,6 +467,11 @@ class RichTitleAutoCutTest {
       return at(rt, r, c).getLines().get(0).getRuns().get(0);
    }
 
+   private static List<String> kinds(ResolvedRichTitle rt) {
+      return at(rt, 0, 0).getLines().get(0).getRuns().stream()
+         .map(run -> run.getKind() == null ? "text" : run.getKind()).collect(Collectors.toList());
+   }
+
    // the texts of the cell's first line
    private static String text(ResolvedRichTitle rt, int r, int c) {
       return at(rt, r, c).getLines().get(0).getRuns().stream().map(ResolvedRun::getText)
@@ -465,6 +510,11 @@ class RichTitleAutoCutTest {
       void arrow(TitleCell cell) {
          add(cell, new SymbolRun(id(), SymbolShape.UP),
              RunContent.symbol(SymbolShape.UP, F10, Color.BLACK));
+      }
+
+      void info(TitleCell cell) {
+         add(cell, new SymbolRun(id(), SymbolShape.INFO),
+             RunContent.info(F10, Color.BLACK, "Tip", "Revenue"));
       }
 
       void badge(TitleCell cell, String text) {

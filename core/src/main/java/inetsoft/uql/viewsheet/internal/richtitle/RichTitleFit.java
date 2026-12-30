@@ -28,7 +28,8 @@ import java.util.List;
 /**
  * Wraps a too-wide line in two, and fits one drawn line to its width: progress bars drop
  * first, then labels give way label by label, value runs shrink and then go compact, and
- * symbols and badges drop whole. A key never drops.
+ * symbols and badges drop whole. A key never drops. In an Auto cell cut at the lane's end, the
+ * last value, badge or bar left on a line narrows instead.
  */
 final class RichTitleFit {
    private RichTitleFit() {
@@ -310,19 +311,20 @@ final class RichTitleFit {
    /**
     * Fits a line of an Auto cell that ends at the lane's end, as fit does. A value or badge that
     * still has no room goes together with what follows it, and what comes before it gets the
-    * room. If that leaves nothing, the first value, badge or bar narrows instead of going.
+    * room. If only symbols are left, the first value or badge, else the first bar, narrows and
+    * takes their place.
     * @return true if the line no longer shows all of its text.
     */
    static boolean fitCut(Line line, int avail, TextMeasurer m) {
       List<Seg> rest = line.copy().runs;
-      Seg first = null;
+      Seg keep = null;
       boolean cut = fit(line, avail, m);
 
-      for(int i = rest.size() - 1; i >= 0 && (line.runs.isEmpty() || line.width > avail); i--) {
+      for(int i = rest.size() - 1; i >= 0 && (bare(line) || line.width > avail); i--) {
          Seg seg = rest.get(i);
 
          if(seg.valueRun || seg.kind == RunKind.BADGE) {
-            first = seg;
+            keep = seg;
 
             while(i > 0 && leads(rest.get(i - 1))) {
                i--;
@@ -336,17 +338,24 @@ final class RichTitleFit {
             fit(line, avail, m);
             cut = true;
          }
-         else if(seg.bar != null && (first == null || first.bar != null)) {
-            first = seg;
+         else if(seg.bar != null && (keep == null || keep.bar != null)) {
+            keep = seg;
          }
       }
 
-      if(line.runs.isEmpty() && first != null && narrow(first, avail, m)) {
-         line.runs.add(first);
+      if(bare(line) && keep != null && narrow(keep, avail, m)) {
+         cut |= !line.runs.isEmpty();
+         line.runs.clear();
+         line.runs.add(keep);
          line.update();
       }
 
       return cut;
+   }
+
+   // true if nothing is left, or symbols alone
+   private static boolean bare(Line line) {
+      return line.runs.stream().allMatch(seg -> seg.kind == RunKind.SYMBOL);
    }
 
    // draws a bar narrower, cuts a badge's text, or leaves an ellipsis for a value; false
