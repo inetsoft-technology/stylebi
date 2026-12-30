@@ -307,6 +307,84 @@ final class RichTitleFit {
       return cut;
    }
 
+   /**
+    * Fits a line of an Auto cell that ends at the lane's end, as fit does. A value or badge that
+    * still has no room goes together with what follows it, and what comes before it gets the
+    * room. If that leaves nothing, the first value, badge or bar narrows instead of going.
+    * @return true if the line no longer shows all of its text.
+    */
+   static boolean fitCut(Line line, int avail, TextMeasurer m) {
+      List<Seg> rest = line.copy().runs;
+      Seg first = null;
+      boolean cut = fit(line, avail, m);
+
+      for(int i = rest.size() - 1; i >= 0 && (line.runs.isEmpty() || line.width > avail); i--) {
+         Seg seg = rest.get(i);
+
+         if(seg.valueRun || seg.kind == RunKind.BADGE) {
+            first = seg;
+
+            while(i > 0 && leads(rest.get(i - 1))) {
+               i--;
+            }
+
+            // a key stays
+            rest.subList(i, rest.size()).removeIf(run -> run.key == null);
+            line.runs.clear();
+            copy(rest, line.runs);
+            line.update();
+            fit(line, avail, m);
+            cut = true;
+         }
+         else if(seg.bar != null && (first == null || first.bar != null)) {
+            first = seg;
+         }
+      }
+
+      if(line.runs.isEmpty() && first != null && narrow(first, avail, m)) {
+         line.runs.add(first);
+         line.update();
+      }
+
+      return cut;
+   }
+
+   // draws a bar narrower, cuts a badge's text, or leaves an ellipsis for a value; false
+   // without the room
+   private static boolean narrow(Seg seg, int avail, TextMeasurer m) {
+      if(seg.bar != null) {
+         // a shorter one is a dot
+         if(avail < 2 * seg.bar.height()) {
+            return false;
+         }
+
+         seg.width = avail;
+         return true;
+      }
+
+      if(seg.valueRun) {
+         // the first digits alone would read as another number
+         seg.text = RichTitleLayout.ELLIPSIS;
+
+         if(seg.font.getSize2D() > seg.floor) {
+            seg.font = seg.font.deriveFont(seg.floor);
+         }
+
+         seg.measureText(m);
+         return seg.width <= avail;
+      }
+
+      // the pill keeps its padding and symbol
+      int around = seg.width - (int) Math.ceil(m.width(seg.text, seg.font));
+
+      if(!cut(seg, avail - around, m)) {
+         return false;
+      }
+
+      seg.width += around;
+      return true;
+   }
+
    private static void fitRuns(Line line, int avail, TextMeasurer m) {
       // a shrunk or removed run never moves the baseline or the row height
       line.minHeight = line.height;

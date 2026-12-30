@@ -67,26 +67,63 @@ public final class RichTitleLayout {
                                           int width, TextMeasurer m, boolean dark, int lead,
                                           int reach)
    {
-      return layout(rt, content, width, m, dark, lead, reach, false);
+      return layout(rt, content, width, m, dark, lead, reach, 0);
    }
 
    /**
-    * @param bounded true to cut Auto columns to the width; otherwise they keep their content's,
-    *                also past the end of a narrower lane.
+    * Cells end at the width, or at the lead beside it, only when a line would reach past it.
+    * @param inset how far past the width the lane still shows.
     */
    static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content, int width,
-                                   TextMeasurer m, boolean dark, int lead, int reach,
-                                   boolean bounded)
+                                   TextMeasurer m, boolean dark, int lead, int reach, int inset)
    {
       boolean[] leadRows = new boolean[rt.getRows().size()];
-      Pass pass = pass(rt, content, width, m, lead, leadRows, bounded);
+      ResolvedRichTitle whole =
+         arrange(rt, content, width, m, dark, lead, reach, leadRows, false);
+
+      if(!overruns(whole, width + inset, width - lead, leadRows)) {
+         return whole;
+      }
+
+      return arrange(rt, content, width, m, dark, lead, reach, new boolean[leadRows.length],
+                     true);
+   }
+
+   // true if a line reaches past the end of its row
+   private static boolean overruns(ResolvedRichTitle resolved, int end, int leadEnd,
+                                   boolean[] leadRows)
+   {
+      for(ResolvedCell cell : resolved.getCells()) {
+         int rowEnd = leadRows[cell.getRow()] ? leadEnd : end;
+
+         for(ResolvedLine line : cell.getLines()) {
+            if(!line.getRuns().isEmpty() &&
+               cell.getX() + line.getX() + line.getWidth() > rowEnd)
+            {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * @param leadRows all false; set for the rows beside the lead.
+    * @param cut true to end each cell at the width, or at the lead beside it.
+    */
+   private static ResolvedRichTitle arrange(RichTitle rt, Map<String, RunContent> content,
+                                            int width, TextMeasurer m, boolean dark, int lead,
+                                            int reach, boolean[] leadRows, boolean cut)
+   {
+      Pass pass = pass(rt, content, width, m, lead, leadRows, cut);
 
       // one row at a time from the top, since a row starts lower as the rows above it grow
       for(int r = lead > 0 ? pass.nextLeadRow(leadRows, reach) : -1; r >= 0;
           r = pass.nextLeadRow(leadRows, reach))
       {
          leadRows[r] = true;
-         pass = pass(rt, content, width, m, lead, leadRows, bounded);
+         pass = pass(rt, content, width, m, lead, leadRows, cut);
       }
 
       List<ResolvedCell> cells = new ArrayList<>();
@@ -109,7 +146,7 @@ public final class RichTitleLayout {
     * Lays out the cells once, the rows flagged in leadRows beside the lead.
     */
    private static Pass pass(RichTitle rt, Map<String, RunContent> content, int width,
-                            TextMeasurer m, int lead, boolean[] leadRows, boolean bounded)
+                            TextMeasurer m, int lead, boolean[] leadRows, boolean cut)
    {
       int nc = rt.getColumns().size();
       int nr = rt.getRows().size();
@@ -195,10 +232,6 @@ public final class RichTitleLayout {
          shortened = true;
       }
 
-      if(bounded) {
-         bound(rt, auto, width);
-      }
-
       Grid grid = grid(rt, auto, width, lead);
 
       // before any cell wraps; wrapping never moves a baseline down
@@ -208,6 +241,10 @@ public final class RichTitleLayout {
 
       for(Item item : items) {
          place(item, grid, leadRows);
+
+         if(cut) {
+            end(item, width, lead, leadRows);
+         }
 
          // a legend-only wrapping cell takes its two lines from its keys, not the text wrap
          if(item.keyWrap) {
@@ -228,22 +265,15 @@ public final class RichTitleLayout {
 
       if(widenKeys(items)) {
          grid = fitKeys(rt, items, width, lead, leadRows);
+
+         if(cut) {
+            items.forEach(item -> end(item, width, lead, leadRows));
+         }
       }
 
       for(Item item : items) {
-         int avail = item.width - item.l - item.r;
-         int room = room(item, width, lead, leadRows);
-         item.room = room;
-         int sumH = 0;
-
-         for(Line line : item.lines) {
-            shortened |= RichTitleFit.fit(line, avail, m);
-            shortened |= cutKeys(line, room);
-            RichTitleFit.placeBars(line, Math.min(avail, room));
-            sumH += line.height;
-         }
-
-         item.contentH = sumH + item.t + item.b;
+         item.room = room(item, width, lead, leadRows);
+         shortened |= fitLines(item, cut && !inFill(rt, item), m);
       }
 
       int[] rowH = layoutRows(rt, items, nr);
@@ -281,6 +311,35 @@ public final class RichTitleLayout {
       }
 
       return new Pass(items, grid.colW, rowH, rowY, shortened);
+   }
+
+   /**
+    * @param cut true for an Auto cell that ends at the lane's end.
+    * @return true if the cell no longer shows all of its text.
+    */
+   private static boolean fitLines(Item item, boolean cut, TextMeasurer m) {
+      int avail = item.width - item.l - item.r;
+      int sumH = 0;
+      boolean shortened = false;
+      boolean shows = false;
+
+      for(Line line : item.lines) {
+         shortened |= cut ? RichTitleFit.fitCut(line, avail, m) :
+            RichTitleFit.fit(line, avail, m);
+         shortened |= cutKeys(line, item.room);
+         RichTitleFit.placeBars(line, Math.min(avail, item.room));
+         sumH += line.height;
+         shows |= !line.runs.isEmpty();
+      }
+
+      item.contentH = sumH + item.t + item.b;
+
+      // no strip of a box whose content is gone
+      if(cut && (avail <= 0 || !shows)) {
+         item.width = 0;
+      }
+
+      return shortened;
    }
 
    // true when the cell places itself in its rows, apart from the row's alignment
@@ -345,24 +404,6 @@ public final class RichTitleLayout {
       return auto;
    }
 
-   // takes what the columns need past the width off the Auto ones, the last first
-   private static void bound(RichTitle rt, int[] auto, int width) {
-      int over = -COLUMN_GAP - width;
-
-      for(int c = 0; c < auto.length; c++) {
-         if(auto[c] > 0 || rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL) {
-            over += auto[c] + COLUMN_GAP;
-         }
-      }
-
-      for(int c = auto.length - 1; c >= 0 && over > 0; c--) {
-         // a column without a width would leave the grid
-         int less = Math.min(over, Math.max(0, auto[c] - 1));
-         auto[c] -= less;
-         over -= less;
-      }
-   }
-
    private static Grid grid(RichTitle rt, int[] auto, int width, int lead) {
       int nc = auto.length;
       boolean[] visible = new boolean[nc];
@@ -419,6 +460,12 @@ public final class RichTitleLayout {
 
       item.x = cx[first];
       item.width = cx[last] + cw[last] - cx[first];
+   }
+
+   // the cell ends at the lane's end, or at the lead beside it
+   private static void end(Item item, int width, int lead, boolean[] leadRows) {
+      int end = leadRows[item.row] ? width - lead : width;
+      item.width = Math.max(0, Math.min(item.width, end - item.x));
    }
 
    // true if fitting would empty a line the wrap made

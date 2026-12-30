@@ -334,7 +334,7 @@ up one trailing `COLUMN_GAP`.
 - The hide-when-narrow loop counts spanning cells' needs too.
 - A cell's width runs from its first visible spanned column's left edge to its last visible spanned column's right
   edge, so an emptied column at either end adds no gap.
-- AUTO columns still never shrink (D5).
+- AUTO columns still keep their widths. Their cells end at the title's end (the current D5 in the phase 1 design).
 
 ### 6.2 Cell boxes hug their text (O6)
 

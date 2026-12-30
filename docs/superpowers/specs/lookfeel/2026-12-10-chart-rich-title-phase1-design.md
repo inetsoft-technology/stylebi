@@ -145,7 +145,12 @@ set the query sandbox, then `findGroup(driver)`.
 **D5. Fitting a row.** When a row is too wide:
 - cells marked "hide when narrow" are dropped first;
 - then the last text run in the fill column is cut off with an ellipsis;
-- auto and end columns never shrink.
+- auto and end columns keep their widths, and their cells end at the title's end, or at the way back of an enlarged
+  chart. The last column gives way first and can vanish. Text ends in an ellipsis. A value run shrinks, then goes
+  compact. A value or badge that still has no room goes together with what follows it on the line. If nothing is left on
+  the line, the first of them stays: a value as "…", never part of its digits, a badge with its text cut, a bar drawn
+  narrower. A title whose lines all show keeps its layout. (Before this, auto and end columns were never cut and ran
+  past the title's end.)
 
 Value runs are the exception: a text run marked "value run" is never cut off. Its font shrinks to fit, down to a
 minimum (N5), then its number format switches to compact (4.82M). A label cell can opt in to "wrap, up to 2 lines":
