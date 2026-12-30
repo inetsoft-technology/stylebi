@@ -995,7 +995,13 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
    @Override
    public ClusterTlsStatus getTlsStatus() {
       // the configuration that Ignite was started with, not ClusterConfig
-      IgniteConfiguration config = ignite.configuration();
+      return getTlsStatus(ignite.configuration());
+   }
+
+   /**
+    * Gets the TLS status of a node that runs with a configuration.
+    */
+   static ClusterTlsStatus getTlsStatus(IgniteConfiguration config) {
       Map<String, ?> attributes = config.getUserAttributes();
 
       // a single node can also have an SSL context factory, but it has no peers on other hosts
