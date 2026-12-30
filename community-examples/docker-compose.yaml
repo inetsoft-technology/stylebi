@@ -13,10 +13,6 @@ x-shared-config: &sharedenv
   # authenticates a node that joins the cluster. Do not expose the cluster ports. For production,
   # remove this and configure the cluster CA settings, see advanced-configuration.md.
   INETSOFTCONFIG_CLUSTER_TLSDISABLED: "true"
-  # the files of the cluster CA, which the cluster_ca service creates on the first start
-  INETSOFTCONFIG_CLUSTER_CACERTIFICATEFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.crt"
-  INETSOFTCONFIG_CLUSTER_CAKEYFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.key"
-  INETSOFTCONFIG_CLUSTER_CAKEYPASSWORDFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.password"
   # use the MapDB key-value engine
   INETSOFTCONFIG_KEYVALUE_TYPE: "mapdb"
   # the path to the directory containing the MapDB database files
