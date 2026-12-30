@@ -218,8 +218,6 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
    @Output() onSheetModified = new EventEmitter<SheetModifiedChoice>();
    /** Emitted when the user asks to move this sheet into a new composer window. */
    @Output() onMoveToNewWindow = new EventEmitter<Worksheet>();
-   /** Emitted when the user asks to close this sheet from the status bar. */
-   @Output() onCloseSheetRequest = new EventEmitter<Worksheet>();
 
    /** WS dialogs */
    @ViewChild("concatenateTablesDialog") concatenateTablesDialog: TemplateRef<any>;
