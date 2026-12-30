@@ -659,9 +659,10 @@ public class LibManager implements AutoCloseable {
     *
     * <p>The action must only touch this manager. It must never reach {@code LibManagerProvider}
     * (directly, or through a service such as {@code ScriptLibraryService.exists}) or take any
-    * other outer lock: {@code LibManagerProvider.getManager} takes its own lock and then this
-    * monitor, so taking them in the opposite order inside the action can deadlock. Keep
-    * dependency, permission, audit and cluster calls outside. Note that {@link #renameScript}
+    * other outer lock: {@code LibManagerProvider.clear} takes this monitor while holding the
+    * provider lock, and looking up another organization's manager takes that manager's monitor,
+    * so reaching the provider from inside the action can deadlock. Keep dependency, permission,
+    * audit and cluster calls outside. Note that {@link #renameScript}
     * queues a (non-waiting) rename transform task while this monitor is held.
     */
    public synchronized <T> T runAtomically(Callable<T> action) throws Exception {
