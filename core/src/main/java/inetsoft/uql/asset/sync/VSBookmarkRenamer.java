@@ -249,30 +249,44 @@ class VSBookmarkRenamer {
     * Both parts may contain dots, so it is compared with the names it is made of, not split.
     */
    private void renameStateTable(Element stateTable, Element vsAssembly, RenameInfo info) {
-      Element vsSource = getDescendant(vsAssembly, "assemblyInfo", "sourceInfo");
-
       if(isPrefixRename(info)) {
+         // a source without a prefix has no data source name to rename
+         if(NO_PREFIX.equals(info.getOldName())) {
+            return;
+         }
+
          renameValue(stateTable, info.getOldName() + "." + info.getSource(),
                      info.getNewName() + "." + info.getSource());
          // the source of a physical table is not written as in the rename
-         String source = getChildValue(vsSource, "source");
+         String source = getChildValue(getSourceInfo(vsAssembly), "source");
          renameValue(stateTable, info.getOldName() + "." + source,
                      info.getNewName() + "." + source);
          return;
       }
 
-      String prefix = (info.isLogicalModel() && !isCubeRename(info) ?
-         info.getPrefix() : getChildValue(vsSource, "prefix")) + ".";
       String value = Tool.getValue(stateTable);
 
-      if(value != null && value.startsWith(prefix)) {
-         String table = value.substring(prefix.length());
-         String ntable = getNewTableName(table, info);
-
-         if(!table.equals(ntable)) {
-            transformer.replaceCDATANode(stateTable, prefix + ntable);
+      for(String prefix : getStatePrefixes(vsAssembly, info)) {
+         if(value != null && value.startsWith(prefix + ".")) {
+            String table = value.substring(prefix.length() + 1);
+            renameValue(stateTable, value, prefix + "." + getNewTableName(table, info));
          }
       }
+   }
+
+   /**
+    * Get the prefixes that the source in a chart or crosstab state may have. The composer binds
+    * to a table or model without a prefix, also if the base is a model. The caller has checked
+    * that the base is the renamed one.
+    */
+   private static Set<String> getStatePrefixes(Element vsAssembly, RenameInfo info) {
+      String prefix = info.isLogicalModel() && !isCubeRename(info) ?
+         info.getPrefix() : getChildValue(getSourceInfo(vsAssembly), "prefix");
+      return prefix == null ? Set.of(NO_PREFIX) : new LinkedHashSet<>(List.of(NO_PREFIX, prefix));
+   }
+
+   private static Element getSourceInfo(Element vsAssembly) {
+      return getDescendant(vsAssembly, "assemblyInfo", "sourceInfo");
    }
 
    private void renameSelectionTables(Element selection, RenameInfo info) {
@@ -318,10 +332,9 @@ class VSBookmarkRenamer {
       Element calcSource = getCalcTableSource(assembly);
 
       if(stateTable != null) {
-         Element vsSource =
-            getDescendant(sources.assemblies.get(name), "assemblyInfo", "sourceInfo");
-         String prefix = info.isWorksheet() ? getChildValue(vsSource, "prefix") : info.getPrefix();
-         return (prefix + "." + getColumnSource(info)).equals(Tool.getValue(stateTable));
+         String value = Tool.getValue(stateTable);
+         return getStatePrefixes(sources.assemblies.get(name), info).stream()
+            .anyMatch(prefix -> (prefix + "." + getColumnSource(info)).equals(value));
       }
 
       if(calcSource != null) {
@@ -392,11 +405,13 @@ class VSBookmarkRenamer {
    }
 
    /**
-    * Check the data source of a model rename, a table of a worksheet has none.
+    * Check the data source of a model rename. A table of a worksheet has none, and a model is
+    * usually bound without it.
     */
    private static boolean isSourcePrefix(Element sourceInfo, RenameInfo info) {
-      return !info.isLogicalModel() || isCubeRename(info) ||
-         Tool.equals(info.getPrefix(), getChildValue(sourceInfo, "prefix"));
+      String prefix = getChildValue(sourceInfo, "prefix");
+      return prefix == null || !info.isLogicalModel() || isCubeRename(info) ||
+         prefix.equals(info.getPrefix());
    }
 
    /**
@@ -582,14 +597,15 @@ class VSBookmarkRenamer {
             return false;
          }
 
-         return info.isSource() ?
-            isModel(info.getNewName()) || isModel(info.getOldName()) : isModel(info.getSource());
-      }
+         String model = base.getProperty("source");
 
-      // a model rename may set the source property of an entry of another model, so check the path
-      private boolean isModel(String model) {
-         return model != null && model.equals(base.getProperty("source")) &&
-            base.getPath().endsWith("/" + model);
+         if(!info.isSource()) {
+            return model != null && model.equals(info.getSource());
+         }
+
+         // a model rename may set this property in an entry of another model, so check the path
+         return model != null && base.getPath().endsWith("/" + model) &&
+            (model.equals(info.getNewName()) || model.equals(info.getOldName()));
       }
 
       /**
@@ -634,5 +650,7 @@ class VSBookmarkRenamer {
    private final Element vs;
    private final Map<String, String> tableRenames = new HashMap<>();
 
+   // a missing prefix as written in a chart or crosstab state
+   private static final String NO_PREFIX = "null";
    private static final Logger LOG = LoggerFactory.getLogger(VSBookmarkRenamer.class);
 }

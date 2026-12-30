@@ -39,8 +39,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.*;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
@@ -52,6 +51,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -121,6 +121,44 @@ class VSBookmarkRenameTest {
                    restore(entry, ALICE, "b"));
    }
 
+   static Stream<OutputVSAssembly> outputs() {
+      return Stream.of(new GaugeVSAssembly(), new TextVSAssembly(), new ImageVSAssembly(),
+                       new CylinderVSAssembly(), new ThermometerVSAssembly(),
+                       new SlidingScaleVSAssembly());
+   }
+
+   @ParameterizedTest
+   @MethodSource("outputs")
+   void columnRenameInOutput(OutputVSAssembly output) throws Exception {
+      AssetEntry ws = worksheet("ws", "Sales");
+      Viewsheet vs = new Viewsheet(ws);
+      output = (OutputVSAssembly) output.getClass().getConstructor(Viewsheet.class, String.class)
+         .newInstance(vs, "Output1");
+      addOutput(vs, output, "Sales", "amount");
+      AssetEntry entry = viewsheet("vs", vs);
+      addBookmark(entry, ALICE, "b");
+
+      renameInWorksheet(ws, "Sales.amount", "money");
+
+      Viewsheet restored = restore(entry, ALICE, "b");
+      assertStates(Map.of("Output1", "[money]"), restored);
+      assertEquals("money", ((OutputVSAssembly) restored.getAssembly("Output1"))
+         .getScalarBindingInfo().getColumnValue());
+   }
+
+   // a source with a prefix is not made by the composer, but the dashboard rename supports it
+   @Test
+   void tableWithPrefixRename() throws Exception {
+      AssetEntry ws = worksheet("ws", "Sales");
+      AssetEntry entry = viewsheet("vs", allAssemblies(
+         ws, new SourceInfo(SourceInfo.ASSET, "P", "Sales"), "amount"));
+      addBookmark(entry, ALICE, "b");
+
+      renameInWorksheet(ws, "Sales", "Revenue", "Revenue.amount", "money");
+
+      assertStates(allStates("P.Revenue", "money"), restore(entry, ALICE, "b"));
+   }
+
    // the other table has a column of the same name
    @Test
    void columnRename() throws Exception {
@@ -185,17 +223,107 @@ class VSBookmarkRenameTest {
       final String column;
    }
 
+   // the composer, the wizard and scripts bind to a model without its data source
+   enum ModelBinding {
+      NO_PREFIX(SourceInfo.ASSET, null), PREFIX(SourceInfo.MODEL, "F/ds");
+
+      ModelBinding(int type, String prefix) {
+         this.type = type;
+         this.prefix = prefix;
+      }
+
+      SourceInfo create() {
+         return new SourceInfo(type, prefix, "Model");
+      }
+
+      // the expected source, given the one with the prefix
+      String getSource(String source) {
+         return prefix == null ? "null" + source.substring(source.indexOf('.')) : source;
+      }
+
+      final int type;
+      final String prefix;
+   }
+
+   static Stream<Arguments> modelRenames() {
+      return Arrays.stream(ModelBinding.values()).flatMap(
+         binding -> Arrays.stream(ModelRename.values()).map(r -> Arguments.of(binding, r)));
+   }
+
    @ParameterizedTest
-   @EnumSource
-   void modelRename(ModelRename rename) throws Exception {
-      SourceInfo source = new SourceInfo(SourceInfo.MODEL, "F/ds", "Model");
-      AssetEntry entry = viewsheet(
-         "vs", allAssemblies(model("F/ds", "Model"), source, "Cust:amount"));
+   @MethodSource("modelRenames")
+   void modelRename(ModelBinding binding, ModelRename rename) throws Exception {
+      Viewsheet vs = allAssemblies(model("F/ds", "Model"), binding.create(), "Cust:amount");
+      addGauge(vs, "Gauge1", "Model", "Cust:amount");
+      AssetEntry entry = viewsheet("vs", vs);
       addBookmark(entry, ALICE, "b");
 
       transform(entry, rename.create());
 
-      assertStates(allStates(rename.source, rename.column), restore(entry, ALICE, "b"));
+      assertStates(allStates(binding.getSource(rename.source), rename.column,
+                             "Gauge1", "[" + rename.column + "]"),
+                   restore(entry, ALICE, "b"));
+   }
+
+   // a model in a folder of the data source has the folder in its path
+   @Test
+   void modelInFolderRename() throws Exception {
+      AssetEntry base = model("F/ds", "Folder/Model");
+      base.setProperty("source", "Model");
+      AssetEntry entry = viewsheet(
+         "vs", allAssemblies(base, ModelBinding.NO_PREFIX.create(), "Cust:amount"));
+      addBookmark(entry, ALICE, "b");
+
+      transform(entry, ModelRename.ATTRIBUTE.create());
+      transform(entry, ModelRename.MODEL.create());
+
+      assertStates(allStates("null.Model2", "Cust:money"), restore(entry, ALICE, "b"));
+   }
+
+   // another data source has a model of the same name
+   @ParameterizedTest
+   @EnumSource
+   void modelOfOtherDataSourceNotRenamed(ModelRename rename) throws Exception {
+      AssetEntry entry = viewsheet("vs", allAssemblies(
+         model("G/other", "Model"), ModelBinding.NO_PREFIX.create(), "Cust:amount"));
+      addBookmark(entry, ALICE, "b");
+      byte[] data = getData(entry, ALICE, "b");
+
+      transform(entry, rename.create());
+
+      assertArrayEquals(data, getData(entry, ALICE, "b"));
+   }
+
+   // a bookmark saved before the dashboard was moved to the model of another data source
+   @Test
+   void stateOnModelOfOtherDataSourceNotRenamed() throws Exception {
+      Viewsheet vs = new Viewsheet(model("F/ds", "Model"));
+      SourceInfo other = new SourceInfo(SourceInfo.MODEL, "G/other", "Model");
+      addChart(vs, "Chart1", other, "Cust:amount");
+      addCalcTable(vs, "Calc1", other, "Cust:amount");
+      AssetEntry entry = viewsheet("vs", vs);
+      addBookmark(entry, ALICE, "b");
+      byte[] data = getData(entry, ALICE, "b");
+
+      transform(entry, ModelRename.ATTRIBUTE.create());
+      transform(entry, ModelRename.MODEL.create());
+
+      assertArrayEquals(data, getData(entry, ALICE, "b"));
+   }
+
+   // a state writes a missing prefix as "null", which is not the name of the data source
+   @Test
+   void dataSourceNamedNull() throws Exception {
+      AssetEntry entry = viewsheet("vs", allAssemblies(
+         model("null", "Model"), ModelBinding.NO_PREFIX.create(), "Cust:amount"));
+      addBookmark(entry, ALICE, "b");
+      RenameInfo info = new RenameInfo("null", "ds",
+                                       RenameInfo.LOGIC_MODEL | RenameInfo.DATA_SOURCE);
+      info.setSource("Model");
+
+      transform(entry, info);
+
+      assertStates(allStates("null.Model", "Cust:amount"), restore(entry, ALICE, "b"));
    }
 
    // a dashboard on a model that has an extended model gets a rename for each of them
@@ -278,14 +406,18 @@ class VSBookmarkRenameTest {
       assertArrayEquals(data, getData(entry, ALICE, "b"));
    }
 
-   @Test
-   void physicalTableDataSourceRename() throws Exception {
+   // the composer names the table as the entry of the base, without schema and data source
+   @ParameterizedTest
+   @CsvSource({ "7, , T1, null.T1", "2, F/ds, SA.T1, F/ds2.SA.T1" })
+   void physicalTableDataSourceRename(int type, String prefix, String table, String source)
+      throws Exception
+   {
       AssetEntry base = new AssetEntry(AssetRepository.QUERY_SCOPE, AssetEntry.Type.PHYSICAL_TABLE,
                                        "F/ds/TABLE/SA/T1", null, ORG);
       base.setProperty("prefix", "F/ds");
       base.setProperty("source", "SA.T1");
       AssetEntry entry = viewsheet("vs", allAssemblies(
-         base, new SourceInfo(SourceInfo.PHYSICAL_TABLE, "F/ds", "SA.T1"), "amount"));
+         base, new SourceInfo(type, prefix, table), "amount"));
       addBookmark(entry, ALICE, "b");
 
       RenameInfo info = new RenameInfo("F/ds", "F/ds2",
@@ -293,23 +425,27 @@ class VSBookmarkRenameTest {
       info.setSource("TABLE/SA/T1");
       transform(entry, info);
 
-      Map<String, String> expected = allStates("F/ds2.SA.T1", "amount");
-      expected.put("Box1_list", "[SA.T1] amount");
-      expected.put("CF", "SA.T1 field['amount']*2");
+      Map<String, String> expected = allStates(source, "amount");
+      expected.put("Box1_list", "[" + table + "] amount");
+      expected.put("CF", table + " field['amount']*2");
       assertStates(expected, restore(entry, ALICE, "b"));
    }
 
-   @Test
-   void cubeDataSourceRename() throws Exception {
+   // a cube is bound without a prefix, its data source is part of the name
+   @ParameterizedTest
+   @NullSource
+   @ValueSource(strings = "cubes")
+   void cubeDataSourceRename(String prefix) throws Exception {
       AssetEntry ws = worksheet("ws", "Sales");
       AssetEntry entry = viewsheet("vs", allAssemblies(
-         ws, new SourceInfo(SourceInfo.CUBE, null, CUBE), "amount"));
+         ws, new SourceInfo(prefix == null ? SourceInfo.ASSET : SourceInfo.CUBE, prefix, CUBE),
+         "amount"));
       addBookmark(entry, ALICE, "b");
 
       transform(entry, new RenameInfo(Assembly.CUBE_VS + "cubes", Assembly.CUBE_VS + "olap",
                                       RenameInfo.CUBE | RenameInfo.DATA_SOURCE, false));
 
-      assertStates(allStates("null." + Assembly.CUBE_VS + "olap/Cube1", "amount"),
+      assertStates(allStates(prefix + "." + Assembly.CUBE_VS + "olap/Cube1", "amount"),
                    restore(entry, ALICE, "b"));
    }
 
@@ -850,9 +986,14 @@ class VSBookmarkRenameTest {
       vs.addAssembly(calc);
    }
 
-   // the state of a gauge has its highlight conditions but not its table
    private static void addGauge(Viewsheet vs, String name, String table, String column) {
-      GaugeVSAssembly gauge = new GaugeVSAssembly(vs, name);
+      addOutput(vs, new GaugeVSAssembly(vs, name), table, column);
+   }
+
+   // the state of an output has its conditions but not its table
+   private static void addOutput(Viewsheet vs, OutputVSAssembly gauge, String table,
+                                 String column)
+   {
       gauge.setScalarBindingInfo(new ScalarBindingInfo());
       gauge.getScalarBindingInfo().setTableName(table);
       gauge.getScalarBindingInfo().setColumnValue(column);
@@ -1095,7 +1236,7 @@ class VSBookmarkRenameTest {
                (SelectionListVSAssemblyInfo) list.getVSAssemblyInfo();
             states.put(name, info.getTableNames() + " " + info.getMeasureValue());
          }
-         else if(assembly instanceof GaugeVSAssembly gauge) {
+         else if(assembly instanceof OutputVSAssembly gauge) {
             states.put(name, "[" + ((ConditionList) gauge.getPreConditionList())
                .getAttribute(0).getAttribute() + "]");
          }

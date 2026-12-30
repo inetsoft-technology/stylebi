@@ -1244,7 +1244,9 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          return Tool.equals(source, getString(elem, "./assemblyInfo/sourceInfo/source/text()"));
       }
       else if("GaugeVSAssembly".equals(assmblyType) || "ImageVSAssembly".equals(assmblyType)
-         || "TextVSAssembly".equals(assmblyType))
+         || "TextVSAssembly".equals(assmblyType) || "CylinderVSAssembly".equals(assmblyType) ||
+         "ThermometerVSAssembly".equals(assmblyType) ||
+         "SlidingScaleVSAssembly".equals(assmblyType))
       {
          return Tool.equals(source, getString(elem, "./assemblyInfo/bindingInfo/table/text()"));
       }
