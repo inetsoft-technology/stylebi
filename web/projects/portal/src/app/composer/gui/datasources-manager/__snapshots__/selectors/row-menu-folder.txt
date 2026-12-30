@@ -27,14 +27,7 @@ div
           nav.dsm-crumbs [aria-label="_#(Location)" title="_#(js:Data Sources)"]
             span.dsm-crumb.dsm-crumb--current [aria-current="page"]
           input.dsm-search [aria-label="_#(Search data sources)" placeholder="_#(Search data sources)" type="search"]
-        div.dsm-bulkbar [aria-label="_#(Selected)" role="toolbar"]
-          span.dsm-bulk-count
-          span.dsm-tipwrap
-            button.btn.btn-default.dsm-btn.dsm-bulk-move [aria-disabled="false" type="button"]
-          span.dsm-tipwrap
-            button.btn.btn-default.dsm-btn.dsm-bulk-delete [aria-disabled="false" type="button"]
-          a.dsm-bulk-clear.dsm-link [href="javascript:void(0)"]
-        div.dsm-grid [aria-label="_#(Data Sources)" aria-multiselectable="true" aria-rowcount="7" role="treegrid"]
+        div.dsm-grid.dsm-grid--sources [aria-label="_#(Data Sources)" aria-multiselectable="false" aria-rowcount="7" role="treegrid"]
           div.dsm-row.dsm-row--head [role="row"]
             div.dsm-cell.dsm-cell--name [aria-sort="ascending" role="columnheader"]
               button.dsm-sort.dsm-sort--active [type="button"]

@@ -21,10 +21,13 @@
  *
  * User goals:
  *   1. See every source of a folder with its connection status as a chip.
- *   2. Move around the table by keyboard (treegrid, roving tab stop) and select several rows.
+ *   2. Move around the table by keyboard (treegrid, roving tab stop), one selected row at a time.
  *   3. Test the selected sources and see each chip settle on its own.
  *   4. Understand why an action is unavailable (aria-disabled with a described reason).
  *   5. See the details of the selection in the panel, inline or as an overlay.
+ *
+ * Data Sources selects one row at a time. The multi-selection of the shared page (worksheet and
+ * dashboard pages) is still tested here, with the profile switched by allowMultiSelection().
  */
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from "@angular/common/http/testing";
@@ -36,6 +39,7 @@ import { DatasourceEditorService } from "../../services/datasource-editor.servic
 import { DataModelEntry } from "../../services/datasource-models.service";
 import { DatasourcesManagerService } from "../../services/datasources-manager.service";
 import { DatasourcesManagerComponent } from "./datasources-manager.component";
+import { DATA_SOURCE_PROFILE } from "./root-page-strategy";
 
 /** Messages are left as `_#(key)` in the unit tests. */
 const t = (key: string) => `_#(${key})`;
@@ -101,6 +105,12 @@ describe("DatasourcesManagerComponent", () => {
       }
    }
 
+   function allowMultiSelection(): void {
+      vi.spyOn(component, "profile", "get")
+         .mockReturnValue({ ...DATA_SOURCE_PROFILE, selection: true });
+      fixture.detectChanges();
+   }
+
    function rows(): HTMLElement[] {
       return Array.from(el.querySelectorAll<HTMLElement>(".dsm-body [role=row]"));
    }
@@ -140,7 +150,7 @@ describe("DatasourcesManagerComponent", () => {
       it("should list folders first, then sources, with the treegrid roles", async () => {
          await create();
 
-         expect(el.querySelector("[role=treegrid]").getAttribute("aria-multiselectable")).toBe("true");
+         expect(el.querySelector("[role=treegrid]").getAttribute("aria-multiselectable")).toBe("false");
          expect(rows().map(r => r.querySelector(".dsm-name-text").textContent.trim()))
             .toEqual(["Examples", "Legacy", "Orders", "Sales"]);
          expect(rows().every(r => r.getAttribute("aria-level") === "1")).toBe(true);
@@ -210,6 +220,7 @@ describe("DatasourcesManagerComponent", () => {
 
       it("should show all five columns at E 900 and keep the same columns when the checkbox column appears", async () => {
          await create(LIST, 900);
+         allowMultiSelection();
          const before = Array.from(el.querySelectorAll(".dsm-row--head [role=columnheader]"))
             .filter(h => !h.classList.contains("dsm-cell--check")).length;
          expect(el.querySelector(".dsm-row--head .dsm-cell--created")).not.toBeNull();
@@ -280,6 +291,7 @@ describe("DatasourcesManagerComponent", () => {
 
       it("should extend the selection with Shift+Down and select all with Ctrl+A", async () => {
          await create();
+         allowMultiSelection();
          key(rows()[0], "ArrowDown");
          key(rows()[0], "ArrowDown", { shiftKey: true });
          key(rows()[1], "ArrowDown", { shiftKey: true });
@@ -291,6 +303,7 @@ describe("DatasourcesManagerComponent", () => {
 
       it("should toggle a row with Ctrl+Space", async () => {
          await create();
+         allowMultiSelection();
          key(rows()[0], "ArrowDown");
          key(rows()[0], "ArrowDown", { shiftKey: true });
          key(rows()[1], " ", { ctrlKey: true });
@@ -399,9 +412,28 @@ describe("DatasourcesManagerComponent", () => {
       });
    });
 
+   describe("single selection", () => {
+      it("should keep one row selected through Ctrl, Shift and Ctrl+A, with no bulk bar", async () => {
+         await create();
+         const selected = () => rows().filter(r => r.getAttribute("aria-selected") === "true")
+            .map(r => r.querySelector(".dsm-name-text").textContent.trim());
+
+         click(rowOf("Sales"));
+         click(rowOf("Orders"), { ctrlKey: true });
+         expect(selected()).toEqual(["Orders"]);
+         click(rowOf("Legacy"), { shiftKey: true });
+         expect(selected()).toEqual(["Legacy"]);
+         key(rowOf("Legacy"), "a", { ctrlKey: true });
+         expect(selected()).toEqual(["Legacy"]);
+         expect(el.querySelector(".dsm-bulkbar")).toBeNull();
+         expect(el.querySelector(".dsm-checkbox")).toBeNull();
+      });
+   });
+
    describe("header checkbox", () => {
       it("should be mixed for some rows and activating from mixed selects all top-level rows", async () => {
          await create();
+         allowMultiSelection();
          click(rowOf("Sales"));
          click(rowOf("Orders"), { ctrlKey: true });
 
@@ -445,6 +477,7 @@ describe("DatasourcesManagerComponent", () => {
       // Feature #83800: the live test saves the status, so it needs the right to edit the source
       it("should disable Test connection with the permission reason for a source the user cannot edit", async () => {
          await create([source("Sales"), source("Locked", { editable: false })]);
+         allowMultiSelection();
          click(rowOf("Locked"));
          const test = button(".dsm-test");
 
@@ -463,6 +496,7 @@ describe("DatasourcesManagerComponent", () => {
 
       it("should send one parallel request per selected source with updateStatus true", async () => {
          await create();
+         allowMultiSelection();
          click(rowOf("Sales"));
          click(rowOf("Orders"), { ctrlKey: true });
          click(rowOf("Legacy"), { ctrlKey: true });
@@ -482,6 +516,7 @@ describe("DatasourcesManagerComponent", () => {
 
       it("should settle each chip on its own and stay running until all have returned", async () => {
          await create();
+         allowMultiSelection();
          click(rowOf("Sales"));
          click(rowOf("Orders"), { ctrlKey: true });
          click(button(".dsm-test"));
@@ -503,6 +538,7 @@ describe("DatasourcesManagerComponent", () => {
 
       it("should turn an unanswered request into a Failed chip after 60 seconds, leaving the others alone", async () => {
          await create();
+         allowMultiSelection();
          click(rowOf("Sales"));
          click(rowOf("Orders"), { ctrlKey: true });
          vi.useFakeTimers();
@@ -588,6 +624,7 @@ describe("DatasourcesManagerComponent", () => {
 
       it("should disable the bulk Move and Delete with a reason when an item is not deletable", async () => {
          await create([source("Sales"), source("Locked", { deletable: false })]);
+         allowMultiSelection();
          click(rowOf("Sales"));
          click(rowOf("Locked"), { ctrlKey: true });
 
@@ -711,6 +748,7 @@ describe("DatasourcesManagerComponent", () => {
 
       it("should list a multi-selection with the type split and each full chip, without buttons", async () => {
          await create();
+         allowMultiSelection();
          click(rowOf("Examples"));
          click(rowOf("Sales"), { ctrlKey: true });
          click(rowOf("Orders"), { ctrlKey: true });
@@ -764,6 +802,7 @@ describe("DatasourcesManagerComponent", () => {
 
       it("should open the overlay on a plain click but not on a Ctrl click", async () => {
          await create(LIST, 900);
+         allowMultiSelection();
          click(rowOf("Sales"), { ctrlKey: true });
          expect(el.querySelector(".dsm-panel")).toBeNull();
 
@@ -1117,6 +1156,7 @@ describe("DatasourcesManagerComponent", () => {
 
       it("should select a model row alone and keep it out of bulk actions", async () => {
          await expandOrders();
+         allowMultiSelection();
          click(rowOf("Plain"));
          click(childRows()[1], { ctrlKey: true });
 
@@ -1133,6 +1173,7 @@ describe("DatasourcesManagerComponent", () => {
 
       it("should select the top-level rows only with Ctrl+A and the header checkbox, dropping a model row", async () => {
          await expandOrders();
+         allowMultiSelection();
          click(childRows()[1]);
          expect(component.selectedRows.map(r => r.info.name)).toEqual(["Archive Model"]);
 
@@ -1338,6 +1379,7 @@ describe("DatasourcesManagerComponent", () => {
 
       it("should have no DATA MODELS section for a folder, other source types or a multiple selection", async () => {
          await create([ORDERS, folder("Examples"), source("Cube", { type: { name: "XMLA_SOURCE", label: "XMLA" } })]);
+         allowMultiSelection();
 
          click(rowOf("Examples"));
          expect(el.querySelector(".dsm-models-label")).toBeNull();

@@ -313,7 +313,8 @@
         </div>
       }
       @else {
-        <div class="dsm-grid" role="treegrid" aria-multiselectable="true"
+        <div class="dsm-grid" role="treegrid" [attr.aria-multiselectable]="selectable"
+             [class.dsm-grid--sources]="hasSources"
              [attr.aria-label]="rootPage ? texts.title : '_#(Data Sources)'" [attr.aria-rowcount]="rows.length + 1">
           <div class="dsm-row dsm-row--head" role="row">
             @if(checkboxShown) {

@@ -77,6 +77,7 @@ export const DATA_SOURCE_PROFILE: RootPageProfile = {
    kind: "dataSource",
    columns: DATA_SOURCE_COLUMNS,
    dateHeader: "_#(js:Created)",
+   selection: false,
    texts: {
       title: "_#(js:Data Sources)",
       subtitle: "_#(js:Connect, test and organize the data sources your worksheets and dashboards use.)",
