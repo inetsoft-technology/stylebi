@@ -43,6 +43,18 @@ describe("decorateDataModels (#85941)", () => {
       expect(result[0].children.map(c => isClientModel(c.data))).toEqual([true, false, true]);
    });
 
+   it("should group the data model folders with their logical models", async () => {
+      const folder = { ...node(AssetType.DATA_MODEL_FOLDER, "Sales"),
+         children: [node(AssetType.LOGIC_MODEL, "Examples/Orders/Sales Model")] };
+
+      const result = await firstValueFrom(decorateDataModels(
+         database(), [children()[0], folder], () => of([]), new Map()));
+
+      expect(result.map(c => c.label)).toEqual(["_#(js:Data Model)", "TABLE"]);
+      expect(result[0].children.map(c => c.label)).toEqual(["Sales"]);
+      expect(result[0].children[0].children[0].icon).toBe("logical-model-icon");
+   });
+
    it("should add no group to a database without models", async () => {
       const tables = [children()[0]];
 

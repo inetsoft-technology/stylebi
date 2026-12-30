@@ -71,6 +71,18 @@ function viewOrVpmNode(model: DataModelEntry, database: string): TreeNodeModel {
    };
 }
 
+/** A logical model, or a data model folder, which the server nests its models under. */
+function isLogicalMember(node: TreeNodeModel): boolean {
+   return node.data?.type === AssetType.LOGIC_MODEL ||
+      node.data?.type === AssetType.DATA_MODEL_FOLDER;
+}
+
+function withModelIcon(node: TreeNodeModel): TreeNodeModel {
+   return node.data.type === AssetType.LOGIC_MODEL ?
+      { ...node, icon: "logical-model-icon" } :
+      { ...node, children: node.children?.map(withModelIcon) };
+}
+
 /**
  * The children of a database with its models in one group, first. A database with no model
  * keeps its children. `previous` holds the last group of each database, to keep it open.
@@ -79,8 +91,7 @@ export function groupModels(database: string, children: TreeNodeModel[],
                             models: DataModelEntry[],
                             previous: Map<string, TreeNodeModel>): TreeNodeModel[]
 {
-   const logical = children.filter(c => c.data?.type === AssetType.LOGIC_MODEL)
-      .map(c => ({ ...c, icon: "logical-model-icon" }));
+   const logical = children.filter(isLogicalMember).map(withModelIcon);
    const views = models.filter(m => m.kind === "physicalView")
       .map(m => viewOrVpmNode(m, database));
    const vpms = models.filter(m => m.kind === "vpm").map(m => viewOrVpmNode(m, database));
@@ -97,7 +108,7 @@ export function groupModels(database: string, children: TreeNodeModel[],
    };
    previous.set(database, group);
 
-   return [group, ...children.filter(c => c.data?.type !== AssetType.LOGIC_MODEL)];
+   return [group, ...children.filter(c => !isLogicalMember(c))];
 }
 
 /**

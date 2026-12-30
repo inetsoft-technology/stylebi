@@ -592,7 +592,8 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
    private reopenBranches(node: TreeNodeModel, event: LoadAssetTreeNodesEvent): void {
       for(const descendant of event.getExpandedDescendants()) {
          const id = descendant.getTargetEntry()?.identifier;
-         const child = node.children?.find(c => c.data?.identifier === id);
+         const child = this.withoutClientGroups(node.children)
+            .find(c => c.data?.identifier === id);
 
          if(!child || child.leaf) {
             continue;
@@ -659,11 +660,9 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
 
       if(!loadAll && root && entry && !root.leaf) {
          if(root.expanded && root.children && root.children.length > 0) {
-            root.children.forEach((child) => {
+            this.withoutClientGroups(root.children).forEach((child) => {
                // a node the client added is not one the server can expand
-               if(!!child && child.data && child.expanded &&
-                  child.data.properties?.["clientNode"] !== "true")
-               {
+               if(!!child && child.data && child.expanded && !this.isClientNode(child)) {
                   event.getExpandedDescendants().push(this.createRefreshNodeEvent(child, loadAll));
                }
             });
@@ -713,12 +712,26 @@ export class AssetTreeComponent implements OnInit, OnDestroy, OnChanges {
             let childNode = this.findAssetTreeNodeParentFromIdentifier(child, identifier);
 
             if(childNode != null) {
-               return childNode;
+               // the server does not know a client group, its parent is the one to reload
+               return this.isClientNode(childNode) ? root : childNode;
             }
          }
       }
 
       return null;
+   }
+
+   private isClientNode(node: TreeNodeModel): boolean {
+      return node?.data?.properties?.["clientNode"] === "true";
+   }
+
+   /**
+    * The children as the server knows them: an open group the client added is replaced by
+    * its members.
+    */
+   private withoutClientGroups(children: TreeNodeModel[]): TreeNodeModel[] {
+      return (children || []).flatMap(child => !this.isClientNode(child) ? [child] :
+         child.expanded ? this.withoutClientGroups(child.children) : []);
    }
 
    /**
