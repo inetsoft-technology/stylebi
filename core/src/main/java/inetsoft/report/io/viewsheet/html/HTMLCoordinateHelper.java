@@ -132,7 +132,7 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
     * write the image.
     */
    public void writeImage(BufferedImage img, Writer writer, String id, Rectangle2D bounds,
-                          Hyperlink.Ref ref, VSCompositeFormat format, boolean writeBg,
+                          Hyperlink.Ref ref, VSCompositeFormat format, boolean roundCorner,
                           String alpha, int zindex)
       throws Exception
    {
@@ -146,20 +146,11 @@ public class HTMLCoordinateHelper extends CoordinateHelper {
       buf.append(zindex);
       buf.append(";");
 
-      if(writeBg) {
-         final Color background = format.getBackground();
-
-         if(background != null) {
-            buf.append("background:");
-            buf.append(VSCSSUtil.getBackgroundRGBA(background));
-            buf.append(";");
-         }
-
-         if(format.getRoundCorner() > 0) {
-            buf.append("border-radius:");
-            buf.append(format.getRoundCorner());
-            buf.append("px;");
-         }
+      // the picture holds its own fill
+      if(roundCorner && format.getRoundCorner() > 0) {
+         buf.append("border-radius:");
+         buf.append(format.getRoundCorner());
+         buf.append("px;");
       }
 
       if(bounds != null) {

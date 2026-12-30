@@ -21,7 +21,7 @@ import {
 } from "./rich-title-draft";
 import { isLiteralValue } from "./rich-title-checks";
 import { ensureRunNames, isInfoSymbol, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
-import { newRun, stateRules } from "./rich-title-rule-ops";
+import { hasCondition, newRun, showsStateWord, stateRules } from "./rich-title-rule-ops";
 
 function nonBlank(value: string | null | undefined): boolean {
    return !!value && value.trim() !== "";
@@ -98,13 +98,15 @@ export function boxDriverExpression(box: RichTitleBoxDraft, cell: RichTitleCellD
 export function boxColourAloneHint(cell: RichTitleCellDraft): boolean {
    const box = cell.box;
 
-   if(!box || !(box.highlights || []).some(r => !!r.foreground || !!r.background)) {
+   if(!box || !(box.highlights || []).some(
+      r => hasCondition(r) && (!!r.foreground || !!r.background)))
+   {
       return false;
    }
 
    const driver = boxDriverExpression(box, cell);
    return driver != null &&
-      !cell.runs.some(r => r.type === "badge" && r.showStateWord && r.driver === driver);
+      !cell.runs.some(r => showsStateWord(r) && r.driver === driver);
 }
 
 export function insertBoxStateBadge(draft: RichTitleDraft, cell: RichTitleCellDraft)

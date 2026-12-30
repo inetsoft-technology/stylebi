@@ -395,6 +395,12 @@ public class PDFCoordinateHelper extends CoordinateHelper {
       }
 
       setLinks(pixelbounds, hyperlink);
+
+      // the text of an earlier cell ends the round clip
+      if(roundCornerClipped && !roundCornerClip.contains(pixelbounds)) {
+         printer.setClip(roundCornerClip);
+      }
+
       drawTextBox(pixelbounds, pixelbounds, format, dispText, needBG, padding);
 
       if(dispObj instanceof Painter || dispObj instanceof Image) {

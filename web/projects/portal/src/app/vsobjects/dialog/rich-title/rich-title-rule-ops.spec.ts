@@ -45,6 +45,8 @@ function draftOf(cell: RichTitleCellDraft): any {
    return { columns: [], rows: [], cells: [cell], runIdMark: 10 };
 }
 
+const CONDITION = { operation: 4 };
+
 describe("rich title rule ops", () => {
    it("seedPairMatchesTheServerFixture", () => {
       const pair = seedPair("HIGHER_BETTER");
@@ -167,8 +169,8 @@ describe("rich title rule ops", () => {
    it("theHintAsksForASecondCue", () => {
       const text = run("text");
       text.driver = "=delta";
-      text.highlights = [{ name: "x", conditions: [], foreground: "tone:bad", background: null,
-                           font: null }];
+      text.highlights = [{ name: "x", conditions: [CONDITION], foreground: "tone:bad",
+                           background: null, font: null }];
       const cell = cellOf(text);
       expect(colourAloneHint(cell, text)).toBe("text");
 
@@ -183,19 +185,42 @@ describe("rich title rule ops", () => {
       expect(colourAloneHint(cellOf(noDriver), noDriver)).toBeNull();
 
       const badge = run("badge");
-      badge.highlights = [{ name: "x", conditions: [], foreground: null, background: "tone:bad",
-                            font: null }];
+      badge.highlights = [{ name: "x", conditions: [CONDITION], foreground: null,
+                            background: "tone:bad", font: null }];
       expect(colourAloneHint(cellOf(badge), badge)).toBe("badge");
       badge.showStateWord = true;
       expect(colourAloneHint(cellOf(badge), badge)).toBeNull();
    });
 
+   it("aRuleWithoutAConditionNeedsNoSecondCue", () => {
+      const text = run("text");
+      text.driver = "=delta";
+      text.highlights = [{ name: "x", conditions: [], foreground: "tone:bad", background: null,
+                           font: null }];
+      expect(colourAloneHint(cellOf(text), text)).toBeNull();
+      const badge = run("badge");
+      badge.highlights = text.highlights;
+      expect(colourAloneHint(cellOf(badge), badge)).toBeNull();
+   });
+
+   it("theInsertedStateBadgeRemovesTheHint", () => {
+      const text = run("text");
+      text.driver = "=delta";
+      text.highlights = seedPair("HIGHER_BETTER");
+      const cell = cellOf(text);
+      expect(colourAloneHint(cell, text)).toBe("text");
+      insertStateBadge(draftOf(cell), cell, text);
+      expect(colourAloneHint(cell, text)).toBeNull();
+   });
+
    describe("colourAloneHint with another run on the same Driver", () => {
+      const RULE = { name: "x", conditions: [CONDITION], foreground: "tone:bad", background: null,
+                     font: null };
+
       function hintWith(...others: Partial<RichTitleRunDraft>[]): "text" | "badge" | null {
          const text = run("text");
          text.driver = "=delta";
-         text.highlights = [{ name: "x", conditions: [], foreground: "tone:bad", background: null,
-                              font: null }];
+         text.highlights = [RULE];
          const runs = others.map(o => ({ ...run(), driver: "=delta", ...o } as RichTitleRunDraft));
          const shown = colourAloneHint(cellOf(text, ...runs), text);
          expect(colourAloneHint(cellOf(...runs, text), text)).toBe(shown);
@@ -218,18 +243,25 @@ describe("rich title rule ops", () => {
          expect(hintWith({ ...BADGE, shape: "AUTO", leadingDriver: "=other" })).toBe("text");
       });
 
+      it("a state word that no rule can show keeps the hint", () => {
+         expect(hintWith({ ...BADGE, showStateWord: true })).toBe("text");
+         expect(hintWith({ ...BADGE, showStateWord: true, highlights: [] })).toBe("text");
+         expect(hintWith({ ...BADGE, showStateWord: true,
+                           highlights: [{ ...RULE, conditions: [] }] })).toBe("text");
+      });
+
       it("an Auto symbol or a badge that shows the state removes the hint", () => {
          expect(hintWith(SYMBOL)).toBeNull();
-         expect(hintWith({ ...BADGE, showStateWord: true })).toBeNull();
+         expect(hintWith({ ...BADGE, showStateWord: true, highlights: [RULE] })).toBeNull();
          expect(hintWith({ ...BADGE, shape: "AUTO" })).toBeNull();
          expect(hintWith({ ...BADGE, shape: "AUTO", leadingDriver: " " })).toBeNull();
          expect(hintWith({ ...BADGE, shape: "AUTO", leadingDriver: "=delta" })).toBeNull();
          expect(hintWith(BAR, SYMBOL)).toBeNull();
-         expect(hintWith(BAR, { ...BADGE, showStateWord: true })).toBeNull();
+         expect(hintWith(BAR, { ...BADGE, showStateWord: true, highlights: [RULE] })).toBeNull();
       });
 
       it("a run with another Driver keeps the hint", () => {
-         for(const other of [BAR, SYMBOL, { ...BADGE, showStateWord: true }]) {
+         for(const other of [BAR, SYMBOL, { ...BADGE, showStateWord: true, highlights: [RULE] }]) {
             expect(hintWith({ ...other, driver: "=other" })).toBe("text");
          }
       });

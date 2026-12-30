@@ -33,7 +33,7 @@ import { VSTitle } from "./vs-title.component";
 @Component({
    selector: "test-app",
    template: "<vs-title [titleFormat]='titleFormat' [titleVisible]='titleVisible' [titleContent]='titleContent' " +
-      "[cornerRadius]='cornerRadius' [titleLift]='titleLift' [richTitle]='richTitle' [richTitleSpoken]='spoken' [richTitleHidden]='richTitleHidden' [selected]='selected' (editRichTitle)='edits = edits + 1'>" +
+      "[cornerRadius]='cornerRadius' [titleLift]='titleLift' [richTitle]='richTitle' [richTitleSpoken]='spoken' [richTitleHidden]='richTitleHidden' [selected]='selected' [titleSelected]='titleSelected' (editRichTitle)='edits = edits + 1'>" +
       "</vs-title>",
    standalone: true,
    imports: [VSTitle]
@@ -47,6 +47,7 @@ class TestApp {
    public spoken: string = null;
    public richTitleHidden: boolean = undefined;
    public selected: boolean = undefined;
+   public titleSelected: boolean = false;
    public edits: number = 0;
    public titleLift: number = 0;
 }
@@ -170,6 +171,19 @@ describe("VSTitle", () => {
          fixture.detectChanges();
          expect(titles(fixture)).toEqual([null, null, null]);
       });
+   });
+
+   // the ring is drawn over the title, so its content does not move
+   it("marks a selected title without a border", () => {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.detectChanges();
+      const title = fixture.nativeElement.querySelector(".vs-title") as HTMLElement;
+      expect(title.classList.contains("selected-cell")).toBe(false);
+
+      fixture.componentInstance.titleSelected = true;
+      fixture.detectChanges();
+      expect(title.classList.contains("selected-cell")).toBe(true);
+      expect(title.classList.contains("bd-selected-cell")).toBe(false);
    });
 
    it("passes the sentence and interactive to the rich title", () => {

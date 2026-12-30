@@ -201,9 +201,8 @@ public abstract class VSFloatable extends VSObject {
       Color bg = getBackground();
 
       if(bg != null) {
-         if(isHighDPI()) {
-            size = new Dimension(size.width * 2, size.height * 2);
-         }
+         size = new Dimension((int) (size.width * getDpiScale()),
+                              (int) (size.height * getDpiScale()));
 
          Point start = new Point(0, 0);
          VSAssemblyInfo vinfo = getAssemblyInfo();
