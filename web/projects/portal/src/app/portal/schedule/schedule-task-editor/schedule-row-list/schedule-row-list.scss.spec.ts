@@ -82,7 +82,11 @@ describe("schedule row list scss", () => {
       expect(scss).toContain("background-color: var(--inet-shell-selected-bg-color)");
       expect(scss).not.toContain("--inet-primary-soft-color");
       expect(scss).toContain("box-shadow: inset 3px 0 0 var(--inet-focus-ring-color)");
-      expect(scss.indexOf("&.is-selected {")).toBeGreaterThan(scss.indexOf("&:hover {\n      background-color: var(--inet-ui-neutral-hover-bg-color)"));
+      const gate = ":where(:not(:root.custom-theme *))"; // a themed page draws neither fill (#85978)
+      const hover = scss.indexOf(`&${gate}:hover {\n      background-color: var(--inet-ui-neutral-hover-bg-color)`,
+         scss.indexOf(".schedule-row-list__row {"));
+      expect(hover).toBeGreaterThan(-1);
+      expect(scss.indexOf(`&.is-selected${gate} {\n      background-color: var(--inet-shell-selected-bg-color)`)).toBeGreaterThan(hover);
       expect(scss).toMatch(/&\.is-selected \.schedule-row-list__summary \{\s+font-weight: 600;/);
    });
 
