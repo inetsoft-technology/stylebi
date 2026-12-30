@@ -48,6 +48,14 @@ public class ScheduleTaskCloudJob implements InterruptableJob {
       // a cloud runner task must never wait unbounded, since it consumes billed compute
       timeout = configuredTimeout > 0 ? configuredTimeout : ScheduleTask.DEFAULT_TASK_TIMEOUT;
       createCloudRunnerConfig();
+
+      // Bug #85842, the fire instance id is what the job store records for the run, so another
+      // node can tell which run a result belongs to if this node leaves the cluster. It must be
+      // set before the task name, which lets interrupt() send a cancel.
+      if(context.getFireInstanceId() != null) {
+         executionId = context.getFireInstanceId();
+      }
+
       taskName = context.getJobDetail().getKey().getName();
 
       MessageListener listener = event -> {
@@ -308,7 +316,7 @@ public class ScheduleTaskCloudJob implements InterruptableJob {
    private volatile String taskName;
    // assigned on construction, so that interrupt() never sends a cancel without it. Quartz creates
    // a new job instance for each execution.
-   private final String executionId = UUID.randomUUID().toString();
+   private String executionId = UUID.randomUUID().toString();
    private volatile boolean interrupted = false;
    private CloudJobResult result;
    private final CountDownLatch latch = new CountDownLatch(1);
