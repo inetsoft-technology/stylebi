@@ -286,7 +286,8 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    /**
     * Order the renames so that they can be applied one after another. The table renames of a
     * worksheet go first, because its column renames name the new table. If a table takes the old
-    * name of another one, the tables go through temporary names to keep them apart.
+    * name of another one, the tables go through temporary names to keep them apart. A rename
+    * caused by a model entity is left out, no table was renamed.
     */
    static List<RenameInfo> orderTableRenames(List<RenameInfo> infos) {
       List<RenameInfo> tables = new ArrayList<>();
@@ -294,6 +295,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       Set<String> onames = new HashSet<>();
 
       for(RenameInfo info : infos) {
+         if(info.isCausedByEntity()) {
+            continue;
+         }
+
          if(info.isWorksheet() && info.isTable()) {
             tables.add(info);
             onames.add(info.getOldName());

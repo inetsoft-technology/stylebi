@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.asset.sync;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.report.*;
 import inetsoft.report.internal.binding.AssetNamedGroupInfo;
 import inetsoft.sree.security.IdentityID;
@@ -33,6 +34,7 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.Tool;
+import org.apache.commons.lang3.SerializationUtils;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -196,6 +198,86 @@ class VSBookmarkRenameTest {
       assertStates(allStates(rename.source, rename.column), restore(entry, ALICE, "b"));
    }
 
+   // a dashboard on a model that has an extended model gets a rename for each of them
+   @Test
+   void extendedModelDataSourceRename() throws Exception {
+      SourceInfo source = new SourceInfo(SourceInfo.MODEL, "F/ds", "Model");
+      AssetEntry entry = viewsheet(
+         "vs", allAssemblies(model("F/ds", "Model"), source, "Cust:amount"));
+      addBookmark(entry, ALICE, "b");
+
+      RenameInfo extended = ModelRename.DATA_SOURCE.create();
+      extended.setSource("Model/Extended");
+      transform(entry, ModelRename.DATA_SOURCE.create(), extended);
+
+      assertStates(allStates("F/ds2.Model", "Cust:amount"), restore(entry, ALICE, "b"));
+   }
+
+   // the worksheet passes the rename of the entity on, but its tables keep their names
+   @Test
+   void entityNamedAsWorksheetTable() throws Exception {
+      AssetEntry wsEntry = modelWorksheet();
+      AssetEntry entry = viewsheet("vs", allAssemblies(wsEntry, table("Cust"), "amount"));
+      addBookmark(entry, ALICE, "b");
+
+      // a second worksheet has a mirror of the table
+      Worksheet ws2 = new Worksheet();
+      MirrorTableAssembly mirror = new MirrorTableAssembly(
+         ws2, "Mirror1", wsEntry, true, (TableAssembly) loadWorksheet(wsEntry).getAssembly("Cust"));
+      ws2.addAssembly(mirror);
+      AssetEntry ws2Entry = entry(AssetEntry.Type.WORKSHEET, "ws2");
+      repository.setSheet(ws2Entry, ws2, null, true);
+      depend(wsEntry, ws2Entry);
+      AssetEntry entry2 = viewsheet("vs2", allAssemblies(ws2Entry, table("Mirror1"), "amount"));
+      addBookmark(entry2, ALICE, "b");
+      byte[] data = getData(entry, ALICE, "b");
+      byte[] data2 = getData(entry2, ALICE, "b");
+      Map<String, String> states = describe(load(entry));
+      Map<String, String> states2 = describe(load(entry2));
+
+      transform(wsEntry, ModelRename.ENTITY.create());
+
+      Worksheet renamed = loadWorksheet(wsEntry);
+      TableAssembly table = (TableAssembly) renamed.getAssembly("Cust");
+      assertNotNull(table, "the table keeps its name");
+      assertEquals("Client", table.getColumnSelection(false).getAttribute(0).getEntity());
+      assertEquals(states, describe(load(entry)));
+      assertArrayEquals(data, getData(entry, ALICE, "b"));
+
+      mirror = (MirrorTableAssembly) loadWorksheet(ws2Entry).getAssembly("Mirror1");
+      assertNotNull(mirror, "the mirror keeps its name");
+      assertEquals(wsEntry, mirror.getEntry());
+      assertEquals(states2, describe(load(entry2)));
+      assertArrayEquals(data2, getData(entry2, ALICE, "b"));
+   }
+
+   // the rename that the worksheet passes on is sent to the nodes where the dashboard is open, and
+   // is queued when it is saved there. It must still be known as that of an entity
+   @Test
+   void entityNamedAsWorksheetTableSentAndQueued() throws Exception {
+      AssetEntry wsEntry = modelWorksheet();
+      AssetEntry entry = viewsheet("vs", allAssemblies(wsEntry, table("Cust"), "amount"));
+      addBookmark(entry, ALICE, "b");
+      byte[] data = getData(entry, ALICE, "b");
+      Map<String, String> states = describe(load(entry));
+      RenameDependencyInfo passedOn = AssetDependencyTransformer.renameDep(
+         wsEntry, null, List.of(ModelRename.ENTITY.create()), true).get(0);
+      assertEquals("Cust", passedOn.getRenameInfo(entry).get(0).getOldName());
+
+      RenameTransformFinishedEvent event = SerializationUtils.roundtrip(
+         new RenameTransformFinishedEvent(entry, passedOn));
+      RenameTransformQueue queue = new RenameTransformQueue();
+      queue.add(event.getDependencyInfo());
+      ObjectMapper mapper = new ObjectMapper();
+      RenameDependencyInfo queued = mapper.readValue(
+         mapper.writeValueAsString(queue), RenameTransformQueue.class).peek();
+      assertTrue(DependencyTransformer.renameDep(queued, false));
+
+      assertEquals(1, queued.getRenameInfo(entry).size());
+      assertEquals(states, describe(load(entry)));
+      assertArrayEquals(data, getData(entry, ALICE, "b"));
+   }
+
    @Test
    void physicalTableDataSourceRename() throws Exception {
       AssetEntry base = new AssetEntry(AssetRepository.QUERY_SCOPE, AssetEntry.Type.PHYSICAL_TABLE,
@@ -281,6 +363,23 @@ class VSBookmarkRenameTest {
       assertEquals("null.Other Sum(amount)", describe(load(entry)).get("Chart1"));
       assertEquals("null.Sales Sum(qty)", describe(load(entry)).get("ChartOther"));
       assertStates(expected, restore(entry, ALICE, "b"));
+   }
+
+   // a private dashboard on a private worksheet
+   @Test
+   void privateDashboard() throws Exception {
+      AssetEntry ws = new AssetEntry(AssetRepository.USER_SCOPE, AssetEntry.Type.WORKSHEET,
+                                     "private_ws_" + id, ALICE, ORG);
+      repository.setSheet(ws, loadWorksheet(worksheet("ws", "Sales")), null, true);
+      AssetEntry entry = new AssetEntry(AssetRepository.USER_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "private_vs_" + id, ALICE, ORG);
+      repository.setSheet(entry, allAssemblies(ws, table("Sales"), "amount"), null, true);
+      depend(ws, entry);
+      addBookmark(entry, ALICE, "b");
+
+      renameInWorksheet(ws, "Sales", "Revenue");
+
+      assertStates(allStates("null.Revenue", "amount"), restore(entry, ALICE, "b"));
    }
 
    @Test
@@ -838,6 +937,27 @@ class VSBookmarkRenameTest {
          ((Viewsheet) repository.getSheet(entry, null, false, AssetContent.ALL)).clone();
    }
 
+   // a worksheet with a table on a model, named as the entity of its columns
+   private AssetEntry modelWorksheet() throws Exception {
+      Worksheet ws = new Worksheet();
+      BoundTableAssembly bound = new BoundTableAssembly(ws, "Cust");
+      bound.setSourceInfo(new SourceInfo(SourceInfo.MODEL, "F/ds", "Model"));
+      ColumnSelection columns = new ColumnSelection();
+      columns.addAttribute(new ColumnRef(new AttributeRef("Cust", "region")));
+      columns.addAttribute(new ColumnRef(new AttributeRef("Cust", "amount")));
+      bound.setColumnSelection(columns, false);
+      ws.addAssembly(bound);
+      AssetEntry entry = entry(AssetEntry.Type.WORKSHEET, "ws");
+      repository.setSheet(entry, ws, null, true);
+      return entry;
+   }
+
+   private Worksheet loadWorksheet(AssetEntry entry) throws Exception {
+      repository.clearCache(entry);
+      return (Worksheet)
+         ((Worksheet) repository.getSheet(entry, null, false, AssetContent.ALL)).clone();
+   }
+
    // save a bookmark of the dashboard with Max instead of Sum
    private void addBookmark(AssetEntry entry, IdentityID user, String name) throws Exception {
       Viewsheet vs = load(entry);
@@ -893,9 +1013,7 @@ class VSBookmarkRenameTest {
    private RenameDependencyInfo renameInWorksheet(AssetEntry entry, String... names)
       throws Exception
    {
-      repository.clearCache(entry);
-      Worksheet ws = (Worksheet)
-         ((Worksheet) repository.getSheet(entry, null, false, AssetContent.ALL)).clone();
+      Worksheet ws = loadWorksheet(entry);
 
       for(Assembly assembly : ws.getAssemblies()) {
          ((AbstractWSAssembly) assembly).setOldName(assembly.getName());
@@ -1004,10 +1122,6 @@ class VSBookmarkRenameTest {
 
    private static String describe(SourceInfo source) {
       return source.getPrefix() + "." + source.getSource();
-   }
-
-   private static int count(String text, String part) {
-      return text.split(java.util.regex.Pattern.quote(part), -1).length - 1;
    }
 
    @Configuration

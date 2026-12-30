@@ -96,22 +96,25 @@ class VSBookmarkRenamer {
    {
       String lockKey = VSBookmark.getLockKey(asset.toIdentifier(), user.convertToKey());
       Cluster cluster = Cluster.getInstance();
-      cluster.lockKey(lockKey);
 
       try {
-         XPrincipal principal = new XPrincipal(user);
-         VSBookmark bookmarks = repository.getVSBookmark(asset, principal, true);
+         cluster.lockKey(lockKey);
 
-         if(bookmarks != null && renameBookmarks(bookmarks, user, renames, sources)) {
-            repository.setVSBookmark(asset, bookmarks, principal);
+         try {
+            XPrincipal principal = new XPrincipal(user);
+            VSBookmark bookmarks = repository.getVSBookmark(asset, principal, true);
+
+            if(bookmarks != null && renameBookmarks(bookmarks, user, renames, sources)) {
+               repository.setVSBookmark(asset, bookmarks, principal);
+            }
+         }
+         finally {
+            cluster.unlockKey(lockKey);
          }
       }
       catch(Exception e) {
          LOG.warn("Failed to rename in the bookmarks of {} on {}", user, asset, e);
          DependencyTransformer.assetFailed();
-      }
-      finally {
-         cluster.unlockKey(lockKey);
       }
    }
 
