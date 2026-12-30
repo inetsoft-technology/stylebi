@@ -102,8 +102,7 @@ public class ScheduleTaskCloudJob implements InterruptableJob {
                job = factory.createCloudJob(
                   UriUtils.encode(taskName, StandardCharsets.UTF_8), cycle, orgID, executionId,
                   credential);
-               job.start();
-               LOG.debug("Started cloud job: {}", job.getClass().getName());
+               startJob();
                break;
             }
          }
@@ -132,14 +131,18 @@ public class ScheduleTaskCloudJob implements InterruptableJob {
          // already carries the timeout or the runner's failure message; do not wrap it again
          throw e;
       }
-      catch(ClusterTlsException e) {
-         throw new JobExecutionException(
-            "Scheduled task '" + SUtil.getTaskNameWithoutOrg(taskName) + "' failed to complete: " +
-               e.getMessage(), e);
-      }
       catch(Throwable e) {
-         throw new JobExecutionException(
-            "Scheduled task '" + SUtil.getTaskNameWithoutOrg(taskName) + "' failed to complete", e);
+         String message =
+            "Scheduled task '" + SUtil.getTaskNameWithoutOrg(taskName) + "' failed to complete";
+
+         // these tell what to change, and only the message is shown for the task
+         if((e instanceof ClusterTlsException || e instanceof UnsupportedOperationException) &&
+            e.getMessage() != null)
+         {
+            message += ": " + e.getMessage();
+         }
+
+         throw new JobExecutionException(message, e);
       }
       finally {
          cluster.removeMessageListener(listener);
@@ -151,12 +154,39 @@ public class ScheduleTaskCloudJob implements InterruptableJob {
       }
    }
 
+   /**
+    * Starts the job unless the execution was interrupted while it was created. This only returns
+    * after start() has, so that the clean up never runs while a container is being started.
+    */
+   private void startJob() {
+      if(interrupted) {
+         LOG.debug("Scheduled task {} was cancelled before its cloud job started", taskName);
+         return;
+      }
+
+      try {
+         job.start();
+         LOG.debug("Started cloud job: {}", job.getClass().getName());
+      }
+      finally {
+         // interrupt() may have stopped the job before there was a container to stop
+         if(interrupted) {
+            try {
+               job.stop();
+            }
+            catch(Throwable e) {
+               LOG.warn("Failed to stop the cloud job of cancelled task {}", taskName, e);
+            }
+         }
+      }
+   }
+
    private void cleanupJob() {
       if(job != null) {
          try {
             job.cleanup();
          }
-         catch(Exception e) {
+         catch(Throwable e) {
             // the task has already ended, its result does not depend on this
             LOG.warn("Failed to clean up after the cloud job of task {}", taskName, e);
          }
@@ -272,13 +302,14 @@ public class ScheduleTaskCloudJob implements InterruptableJob {
       clusterConfig.setCaCertificateFile(null);
    }
 
-   private CloudJob job;
+   // interrupt() is called on another thread than execute()
+   private volatile CloudJob job;
    private final Cluster cluster;
-   private String taskName;
+   private volatile String taskName;
    // assigned on construction, so that interrupt() never sends a cancel without it. Quartz creates
    // a new job instance for each execution.
    private final String executionId = UUID.randomUUID().toString();
-   private boolean interrupted = false;
+   private volatile boolean interrupted = false;
    private CloudJobResult result;
    private final CountDownLatch latch = new CountDownLatch(1);
    private long timeout;

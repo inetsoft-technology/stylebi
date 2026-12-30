@@ -24,7 +24,8 @@ public interface CloudJob {
 
    /**
     * Deletes what was created to give the container its cluster credential. It is called once,
-    * after the execution has ended for any reason, also if {@link #start()} failed.
+    * after the execution has ended for any reason, also if {@link #start()} failed or was not
+    * called because the task was cancelled first. It is never called while {@link #start()} runs.
     */
    default void cleanup() {
    }

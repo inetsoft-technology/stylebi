@@ -43,6 +43,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -174,16 +175,49 @@ class ScheduleTaskCloudJobCredentialTest {
    @ParameterizedTest
    @EnumSource(End.class)
    void cloudJobCleansUpOnce(End value) {
+      // no certificate is needed for this
+      config.getCluster().setTlsDisabled(true);
       end = value;
       String expected = expectedMessage();
       assertEquals(expected, message(executeAndCatch()));
       assertEquals(1, cleanups);
-      assertEquals(value == End.TIMEOUT || value == End.CANCEL, stopped);
+      assertEquals(value == End.TIMEOUT || value.isCancel(), events.contains("stop"));
+      assertEquals(value.isCancel(), isCancelled());
+   }
+
+   @Test
+   void taskCancelledWhileItsJobIsCreatedDoesNotStart() {
+      onCreate = () -> job.interrupt();
+      assertDoesNotThrow(() -> execute());
+      assertEquals(List.of("cleanup"), events);
+      assertTrue(isCancelled());
+   }
+
+   /**
+    * The first stop comes before there is a container, so it cannot stop anything.
+    */
+   @Test
+   void taskCancelledDuringTheStartStopsTheJobAfterIt() {
+      end = End.CANCEL_ON_OTHER_THREAD;
+      assertDoesNotThrow(() -> execute());
+      assertEquals(List.of("start", "stop", "started", "stop", "cleanup"), events);
+      assertTrue(isCancelled());
+   }
+
+   @Test
+   void factoryWithoutTlsSupportIsNamedInTheMessage() {
+      supportsTls = false;
+      JobExecutionException ex = assertThrows(JobExecutionException.class, this::execute);
+      assertTrue(ex.getMessage().contains(
+         "'" + CredentialJobFactory.TYPE + "' does not support a cluster that uses TLS"),
+         ex.getMessage());
+      assertEquals(List.of(), events);
    }
 
    @ParameterizedTest
    @EnumSource(End.class)
    void failedCleanupDoesNotChangeTheResult(End value) {
+      config.getCluster().setTlsDisabled(true);
       end = value;
       cleanupFails = true;
       Logger logger = (Logger) LoggerFactory.getLogger(ScheduleTaskCloudJob.class);
@@ -198,6 +232,7 @@ class ScheduleTaskCloudJobCredentialTest {
          logger.detachAppender(appender);
       }
 
+      assertEquals(value.isCancel(), isCancelled());
       assertEquals(1, cleanups);
       assertEquals(1, appender.list.stream()
          .filter(event -> event.getLevel() == Level.WARN)
@@ -211,7 +246,7 @@ class ScheduleTaskCloudJobCredentialTest {
       }
 
       return switch(end) {
-         case SUCCESS, CANCEL -> null;
+         case SUCCESS, CANCEL, CANCEL_ON_OTHER_THREAD -> null;
          case FAILURE -> "the action failed";
          case TIMEOUT -> "timed out";
          case START_FAILS -> "failed to complete";
@@ -244,7 +279,7 @@ class ScheduleTaskCloudJobCredentialTest {
    }
 
    private void execute() throws JobExecutionException {
-      JobDetail detail = JobBuilder.newJob(ScheduleTaskCloudJob.class)
+      detail = JobBuilder.newJob(ScheduleTaskCloudJob.class)
          .withIdentity(TASK, "test")
          .build();
       detail.getJobDataMap().put(ScheduleTask.class.getName(), new ScheduleTask(TASK));
@@ -252,6 +287,10 @@ class ScheduleTaskCloudJobCredentialTest {
       when(context.getJobDetail()).thenReturn(detail);
       job = new ScheduleTaskCloudJob();
       job.execute(context);
+   }
+
+   private boolean isCancelled() {
+      return Boolean.TRUE.equals(detail.getJobDataMap().get("inetsoft.cancelled"));
    }
 
    private void setTimeout(String value) {
@@ -264,7 +303,13 @@ class ScheduleTaskCloudJobCredentialTest {
          new CloudJobResult(TASK, success, success ? "ok" : "the action failed", executionId)));
    }
 
-   private enum End { SUCCESS, FAILURE, TIMEOUT, CANCEL, START_FAILS }
+   private enum End {
+      SUCCESS, FAILURE, TIMEOUT, CANCEL, CANCEL_ON_OTHER_THREAD, START_FAILS;
+
+      boolean isCancel() {
+         return this == CANCEL || this == CANCEL_ON_OTHER_THREAD;
+      }
+   }
 
    /** Found with {@link java.util.ServiceLoader}. */
    public static final class CredentialJobFactory implements CloudJobFactory {
@@ -282,9 +327,15 @@ class ScheduleTaskCloudJobCredentialTest {
       public CloudJob createCloudJob(String taskName, String cycle, String orgID,
                                      String executionId, RunnerCredential credential)
       {
+         if(!current.supportsTls) {
+            return CloudJobFactory.super.createCloudJob(
+               taskName, cycle, orgID, executionId, credential);
+         }
+
          current.created++;
          current.executionId = executionId;
          current.credential = credential;
+         current.onCreate.run();
          return new CredentialJob(current);
       }
 
@@ -294,27 +345,35 @@ class ScheduleTaskCloudJobCredentialTest {
    private record CredentialJob(ScheduleTaskCloudJobCredentialTest test) implements CloudJob {
       @Override
       public void start() {
+         test.events.add("start");
+
          switch(test.end) {
          case SUCCESS -> test.sendResult(true);
          case FAILURE -> test.sendResult(false);
          case CANCEL -> test.job.interrupt();
+         case CANCEL_ON_OTHER_THREAD ->
+            CompletableFuture.runAsync(test.job::interrupt).orTimeout(30, TimeUnit.SECONDS).join();
          case START_FAILS -> throw new IllegalStateException("cannot start");
          case TIMEOUT -> {
          }
          }
+
+         test.events.add("started");
       }
 
       @Override
       public void stop() {
-         test.stopped = true;
+         test.events.add("stop");
       }
 
       @Override
       public void cleanup() {
+         test.events.add("cleanup");
          test.cleanups++;
 
          if(test.cleanupFails) {
-            throw new IllegalStateException("cannot clean up");
+            // what a job module with a missing class throws
+            throw new NoClassDefFoundError("cannot clean up");
          }
       }
    }
@@ -333,7 +392,11 @@ class ScheduleTaskCloudJobCredentialTest {
    private ScheduleTaskCloudJob job;
    private End end = End.SUCCESS;
    private boolean cleanupFails;
-   private boolean stopped;
+   private boolean supportsTls = true;
+   private Runnable onCreate = () -> {
+   };
+   private final List<String> events = new CopyOnWriteArrayList<>();
+   private JobDetail detail;
    private int created;
    private int cleanups;
    private String executionId;
