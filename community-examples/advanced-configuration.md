@@ -123,6 +123,12 @@ Exit code | Meaning
 `1` | Nothing was created. Either only some of the files exist (the message names the missing ones), or an error occurred.
 `2` | An option is wrong, or the subject has no CN.
 
+To run it without Docker Compose, use an empty directory that the user ID 1000 can write to:
+
+```
+docker run --rm -v "$PWD/cluster-ca:/ca" --entrypoint /usr/local/inetsoft/bin/create-cluster-ca.sh <image> /ca
+```
+
 The `cluster_ca` service of the example Docker Compose file runs the script and stores the files in the `inetsoft_ca` volume, which the storage, server, and scheduler containers mount at `/var/lib/inetsoft/cluster-ca`. To use TLS there, replace `INETSOFTCONFIG_CLUSTER_TLSDISABLED` in the shared configuration with these variables, and then restart all containers with `docker compose down` and `docker compose up -d`:
 
 ```yaml
@@ -148,7 +154,7 @@ The files must be readable by the user ID 1000, the user of the StyleBI images, 
 
 ##### Backup and Expiry
 
-Back up the three files together, in a safe place: who has the private key and its password can join the cluster. The CA does not encrypt stored data, so nothing is lost with it. If it is lost, create a new one and [replace the CA](#replacing-the-ca).
+Back up the three files together, in a safe place: who has the private key and its password can join the cluster. The CA does not encrypt stored data, so nothing is lost with it. With the Kubernetes operator or a cloud template, back up the secret that holds the CA. If the CA is lost, create a new one and [replace the CA](#replacing-the-ca).
 
 After the CA certificate has expired, nodes do not start and cannot connect to each other any more, and scheduled cloud tasks fail. There is no warning when a node starts shortly before that date, so note the date and replace the CA in time. This command shows it:
 
@@ -160,8 +166,10 @@ keytool -printcert -file cluster-ca.crt
 
 How to do this depends on the private key.
 
-- A CA certificate that is renewed with the **same key** can be rolled out: replace the certificate on one node after the other and restart it. Restarted nodes and nodes that still use the old certificate accept each other until the old certificate expires. The script cannot renew a certificate, it always creates a new key.
+- A CA certificate that is renewed with the **same key and the same subject** can be rolled out: replace the certificate on one node after the other and restart it. Restarted nodes and nodes that still use the old certificate accept each other until the old certificate expires. The script cannot renew a certificate, it always creates a new key.
 - A CA with a **new key** needs all nodes to be stopped, including the scheduler, before the CA files or settings are replaced. A node reads them on every start and makes its certificate again, so a node or scheduler that restarts with the new CA while others still run with the old one cannot join them. To create the new CA with the script, move the three old files to another place first.
+
+With the Kubernetes operator, store the new CA in a secret with a new name and refer to it. The operator then stops all servers and starts them again, also if the key is the same. To replace a CA that the operator created, delete its secret `<name>-cluster-ca` in a maintenance window. For AWS, Azure and Google, follow the README of the platform.
 
 ##### Turning TLS Off
 
@@ -173,20 +181,22 @@ A single node does not need TLS: set `singleNode` to `true` instead.
 
 ##### Upgrading an Existing Cluster
 
-An existing installation with more than one node, or with a default `inetsoft.yaml` (which is cluster mode), and no CA settings no longer starts. Before upgrading, configure the CA settings, set `singleNode` to `true` for a single node, or set `tlsDisabled` to `true`.
+An existing installation with more than one node, or with a default `inetsoft.yaml` (which is cluster mode), and no CA settings no longer starts. For the upgrade, configure the CA settings, set `singleNode` to `true` for a single node, or set `tlsDisabled` to `true`.
+
+`tlsDisabled` and `caKeyPasswordFile` are new in version 2.1. Version 2.0 ignores their environment variables, but does not start if they are in `inetsoft.yaml`. So change `inetsoft.yaml` only when the node is stopped for the upgrade.
 
 **Nodes with TLS and nodes without it cannot join the same cluster, so there is no rolling update when TLS is turned on or off.** StyleBI is not available during the change:
 
-1. Stop all nodes, including the scheduler. Do not delete the storage.
+1. Let running scheduled tasks finish, then stop all nodes, including the scheduler. A cloud runner that was started before the change cannot join the cluster afterwards. Do not delete the storage.
 2. Change the settings on all nodes, and upgrade them if you do both together.
 3. Start the nodes again.
 
-This includes an upgrade of a cluster that has complete CA settings and `tlsDisabled` set to `true`: earlier versions used TLS in this case, now it is off.
+This includes an upgrade of a cluster that has complete CA settings if you set `tlsDisabled` to `true`: version 2.0 ignores the variable and uses TLS, version 2.1 turns TLS off.
 
 With the Kubernetes operator, keep TLS off until everything is upgraded:
 
-1. In the StyleBI resource, remove the CA settings from `cluster` and add `INETSOFTCONFIG_CLUSTER_TLSDISABLED` with the value `true` to `serverEnvironment`.
-2. Upgrade the chart and the operator together.
+1. In each StyleBI resource, add `INETSOFTCONFIG_CLUSTER_TLSDISABLED` with the literal value `"true"` (not `valueFrom`) to `serverEnvironment`, and remove all CA settings: `caKey*` and `caCertificate*` in `cluster`, and `INETSOFTCONFIG_CLUSTER_CA*` in `serverEnvironment`. An image older than 2.1 ignores the variable and would use TLS with them.
+2. Upgrade the chart and the operator together. If you installed the chart with `serviceAccount.create=false`, first allow your service account to `create` `secrets`.
 3. Upgrade the StyleBI image in the resource, and the image of the cloud runner to the same release.
 4. Remove `INETSOFTCONFIG_CLUSTER_TLSDISABLED`, and add your own CA if you want to use one. The operator then stops all servers and starts them with TLS.
 
