@@ -21,6 +21,7 @@ import inetsoft.graph.VGraph;
 import inetsoft.graph.data.DataSet;
 import inetsoft.mv.MVAssetQuery;
 import inetsoft.report.LibManagerProvider;
+import inetsoft.report.TableLens;
 import inetsoft.report.XSessionManager;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.WorksheetService;
@@ -38,6 +39,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.SQLBoundTableAssemblyInfo;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.jdbc.*;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XEmbeddedTable;
@@ -54,6 +56,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ContextConfiguration;
@@ -127,7 +130,7 @@ class ChartReadTimeTest {
    }
 
    @AfterEach
-   void tearDown() {
+   void tearDown() throws Exception {
       if(box != null) {
          box.dispose();
       }
@@ -144,6 +147,7 @@ class ChartReadTimeTest {
       CoreTool.clearUserMessage();
       ThreadContext.setPrincipal(oldPrincipal);
       SreeEnv.remove(PoolConfig.ENABLED);
+      update("delete from rt_sales where g > 3");
       clearCaches();
    }
 
@@ -592,6 +596,230 @@ class ChartReadTimeTest {
       verify(view, times(1)).getTableLens(any());
    }
 
+   // the worksheet keeps the detail and the aggregated data of a table side by side
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void eachFormOfATableKeepsItsOwnTime(boolean aggregate) throws Exception {
+      Worksheet ws = new Worksheet();
+      SQLBoundTableAssembly table = source(ws, "T1", "readtime");
+      AggregateInfo info = new AggregateInfo();
+      info.addGroup(new GroupRef(column("g")));
+      info.addAggregate(new AggregateRef(column("id"), AggregateFormula.SUM));
+      table.setAggregateInfo(info);
+      AssetQuerySandbox sandbox = sandbox(ws);
+
+      table.setAggregate(aggregate);
+      Read first = read(sandbox, "T1");
+      sourceChanges();
+      table.setAggregate(!aggregate);
+      Read other = read(sandbox, "T1");
+      table.setAggregate(aggregate);
+      Read again = read(sandbox, "T1");
+
+      assertTrue(first.time() > 0 && other.time() > first.time(), "premise: read later");
+      assertSame(first.data(), again.data(), "premise: kept");
+      assertEquals(first.time(), again.time());
+   }
+
+   @Test
+   void otherColumnsOfATableAreReadAgainWithTheirOwnTime() throws Exception {
+      Worksheet ws = new Worksheet();
+      MirrorTableAssembly mirror =
+         new MirrorTableAssembly(ws, "M1", source(ws, "T1", "readtime"));
+      ws.addAssembly(mirror);
+      AssetQuerySandbox sandbox = sandbox(ws);
+
+      select(mirror, "g", "id");
+      Read first = read(sandbox, "M1");
+      select(mirror, "g");
+      read(sandbox, "M1");
+      sourceChanges();
+      long changed = System.currentTimeMillis();
+      select(mirror, "g", "id");
+      Read again = read(sandbox, "M1");
+
+      assertEquals(3, first.rows());
+      assertEquals(4, again.rows(), "the other columns took its place");
+      assertTrue(again.time() >= changed, changed + " " + again.time());
+   }
+
+   @Test
+   void aRenamedWorksheetTableKeepsItsTime() throws Exception {
+      Worksheet ws = new Worksheet();
+      source(ws, "T1", "readtime");
+      AssetQuerySandbox sandbox = sandbox(ws);
+      Read first = read(sandbox, "T1");
+      assertTrue(ws.renameAssembly("T1", "R1", true));
+      Read renamed = read(sandbox, "R1");
+
+      assertTrue(first.time() > 0, "premise");
+      assertSame(first.data(), renamed.data(), "premise: kept");
+      assertEquals(first.time(), renamed.time());
+   }
+
+   @Test
+   void aTableRenamedToARemovedNameKeepsItsOwnTime() throws Exception {
+      Worksheet ws = new Worksheet();
+      source(ws, "T1", "readtime");
+      source(ws, "T2", "readtime2");
+      AssetQuerySandbox sandbox = sandbox(ws);
+      Read first = read(sandbox, "T1");
+      sourceChanges();
+      assertTrue(read(sandbox, "T2").time() > first.time(), "premise: read later");
+      ws.removeAssembly("T2");
+      assertTrue(ws.renameAssembly("T1", "T2", true));
+      Read renamed = read(sandbox, "T2");
+
+      assertSame(first.data(), renamed.data(), "premise: kept");
+      assertEquals(first.time(), renamed.time());
+   }
+
+   // typed rows, filtered by a query
+   @Test
+   void aKeptTypedTableIsAsOldAsTheQueryThatFiltersIt() throws Exception {
+      Worksheet ws = new Worksheet();
+      filterBy(ws, typed(ws), source(ws, "T1", "readtime"));
+      AssetQuerySandbox sandbox = sandbox(ws);
+      Read first = read(sandbox, "Typed");
+      Thread.sleep(20);
+      Read again = read(sandbox, "Typed");
+
+      assertTrue(first.time() > 0, "premise");
+      assertSame(first.data(), again.data(), "premise: kept");
+      assertEquals(first.time(), again.time());
+   }
+
+   @Test
+   void aScriptThatReadsAKeptTypedTableIsAsOldAsIt() throws Exception {
+      Worksheet ws = new Worksheet();
+      filterBy(ws, typed(ws), source(ws, "T1", "readtime"));
+      EmbeddedTableAssembly reader = new EmbeddedTableAssembly(ws, "Reader");
+      reader.setEmbeddedData(new XEmbeddedTable(
+         new String[] { XSchema.INTEGER }, new Object[][] { { "g" }, { 1 } }));
+      ColumnSelection columns = new ColumnSelection();
+      columns.addAttribute(column("g"));
+      ExpressionRef expression = new ExpressionRef(null, "n");
+      expression.setExpression("Typed.length");
+      ColumnRef count = new ColumnRef(expression);
+      count.setSQL(false);
+      columns.addAttribute(count);
+      reader.setColumnSelection(columns, false);
+      ws.addAssembly(reader);
+      AssetQuerySandbox sandbox = sandbox(ws);
+      Read filtered = read(sandbox, "Typed");
+      Thread.sleep(20);
+
+      assertTrue(filtered.time() > 0, "premise");
+      assertEquals(filtered.time(), read(sandbox, "Reader").time(), "first");
+      assertEquals(filtered.time(), read(sandbox, "Reader").time(), "kept");
+   }
+
+   @Test
+   void aKeptTypedTableStillHasNoTime() throws Exception {
+      Worksheet ws = new Worksheet();
+      typed(ws);
+      AssetQuerySandbox sandbox = sandbox(ws);
+      Read first = read(sandbox, "Typed");
+      Read again = read(sandbox, "Typed");
+
+      assertSame(first.data(), again.data(), "premise: kept");
+      assertEquals(DataReadTime.NONE, first.time());
+      assertEquals(DataReadTime.NONE, again.time());
+   }
+
+   // the calculated field reads a typed table that a query filters
+   @Test
+   void aFilteredChartIsAsOldAsTheKeptTableItsFieldReads() throws Exception {
+      box = open(Source.TABLE);
+      Viewsheet vs = box.getViewsheet();
+      Worksheet ws = vs.getBaseWorksheet();
+      filterBy(ws, typed(ws), source(ws, "T2", "readtime2"));
+      ExpressionRef expression = new ExpressionRef(null, "cf");
+      expression.setExpression("Typed.length");
+      expression.setDataType(XSchema.INTEGER);
+      CalculateRef field = new CalculateRef(true);
+      field.setDataRef(expression);
+      field.setName("cf");
+      field.setSQL(false);
+      vs.addCalcField("T1", field);
+      VSChartAggregateRef y = new VSChartAggregateRef();
+      y.setColumnValue("cf");
+      y.setDataRef(field);
+      y.setFormulaValue("Max");
+      ((ChartVSAssembly) vs.getAssembly(CHART)).getVSChartInfo().addYField(y);
+
+      assertTrue(draw(box) > 0, "premise");
+      TableLens kept = box.getAssetQuerySandbox()
+         .getTableLens("Typed", AssetQuerySandbox.RUNTIME_MODE);
+      sourceChanges();
+      long changed = System.currentTimeMillis();
+      executions.set(0);
+      filter(box);
+      box.resetDataMap(CHART);
+      box.clearGraph(CHART);
+      long time = draw(box);
+
+      assertTrue(executions.get() > 0, "premise: the chart's own source is read again");
+      assertSame(kept, box.getAssetQuerySandbox()
+         .getTableLens("Typed", AssetQuerySandbox.RUNTIME_MODE), "premise: kept");
+      assertTrue(time > 0 && time < changed, time + " " + changed);
+   }
+
+   private AssetQuerySandbox sandbox(Worksheet ws) {
+      Viewsheet vs = new Viewsheet();
+      ReflectionTestUtils.setField(vs, "ws", ws);
+      box = new ViewsheetSandbox(
+         vs, AbstractSheet.SHEET_RUNTIME_MODE, null, false, entry("readtime"));
+      AssetQuerySandbox sandbox = new AssetQuerySandbox(ws);
+      ReflectionTestUtils.setField(box, "wbox", sandbox);
+      return sandbox;
+   }
+
+   private static Read read(AssetQuerySandbox sandbox, String name) throws Exception {
+      DataReadTime reads = DataReadTime.begin();
+
+      try {
+         TableLens data = sandbox.getTableLens(name, AssetQuerySandbox.RUNTIME_MODE);
+         data.moreRows(Integer.MAX_VALUE);
+         return new Read(reads.get(), data, data.getRowCount() - 1);
+      }
+      finally {
+         reads.endApart();
+      }
+   }
+
+   // later reads run the queries again, as after the shared caches expired
+   private void sourceChanges() throws Exception {
+      Thread.sleep(120);
+      update("insert into rt_sales values (4, 40)");
+      clearCaches();
+   }
+
+   private static void select(TableAssembly table, String... names) {
+      ColumnSelection columns = new ColumnSelection();
+
+      for(String name : names) {
+         columns.addAttribute(column(name));
+      }
+
+      table.setColumnSelection(columns, false);
+      table.setColumnSelection(columns.clone(), true);
+   }
+
+   private static void filterBy(Worksheet ws, TableAssembly table, TableAssembly query) {
+      SubQueryValue values = new SubQueryValue();
+      values.setQuery(query.getName());
+      values.setAttribute(query.getColumnSelection(false).getAttribute("g"));
+      values.update(ws);
+      AssetCondition condition = new AssetCondition();
+      condition.setOperation(XCondition.ONE_OF);
+      condition.setType(XSchema.INTEGER);
+      condition.addValue(values);
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(column("g"), condition, 0));
+      table.setPreConditionList(list);
+   }
+
    private static void assertNear(long expected, long actual, String message) {
       assertTrue(Math.abs(expected - actual) <= 30, message + ": " + expected + " " + actual);
    }
@@ -645,6 +873,9 @@ class ChartReadTimeTest {
 
    private static ChartVSAssemblyInfo info(ViewsheetSandbox box) {
       return ((ChartVSAssembly) box.getViewsheet().getAssembly(CHART)).getChartInfo();
+   }
+
+   private record Read(long time, TableLens data, int rows) {
    }
 
    private enum Source { TABLE, JOIN, CROSSTAB, TYPED, TYPED_CROSSTAB }
