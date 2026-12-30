@@ -498,8 +498,10 @@ How it works (Feature #80673):
   matches in an embed. Themed pages keep main's icon-button (`.icon-btn-ghost`, `_themeable.scss:1017-1059`),
   tab (`_bootstrap-override.scss:1812-1823`) and dialog close (:667-694) hovers, among others. They still
   get the keyboard ring, the hovered card's border and shadow in the theme's primary colour, and the white
-  circle behind data source logos. Neutral hovers from other issues are not gated, for example the modern
-  dialog tabs (#84399, `_bootstrap-override.scss:1837`).
+  circle behind data source logos. The modern dialog tabs (#84399, `_bootstrap-override.scss`) keep their
+  underline style on a themed page, but the neutral hover fill is gated there: hovering an inactive tab
+  changes only its text colour, also when the theme sets `--inet-ui-neutral-hover-bg-color` (#85060). Some
+  neutral hovers from other issues are not gated, for example the Format panel's Font popup (#84086).
 
 Status: the portal (phase 1) is converted: token block, chrome and dialogs, `widget/`, third-party
 widgets and the named symptoms (table header hover/sort, calendar day-of-week row, canvas, image
