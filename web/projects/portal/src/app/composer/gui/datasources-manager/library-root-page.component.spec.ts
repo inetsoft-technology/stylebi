@@ -292,6 +292,15 @@ describe("LibraryRootPageComponent", () => {
          expect(component.path).toBe("Scripts");
       });
 
+      it("B11 should open a folder a link asks for, listing the folders above it first", () => {
+         manager.showLibrarySection("Table Styles/Blue/Sub");
+         create();
+         serve();
+         expect(component.path).toBe("Table Styles/Blue/Sub");
+         expect(names()).toEqual(["sub-style"]);
+         expect(component.message).toBeFalsy();
+      });
+
       it("B9 should stay on the tab and keep the selection with Backspace at its top", () => {
          create();
          open("_#(js:Scripts)");

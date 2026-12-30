@@ -321,12 +321,12 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
    private sectionsFailed = false;
 
-   /** List the tabs, then follow the sidebar's requests for one of them. */
+   /** List the tabs, then follow requests for one of them or for a folder in it. */
    private openSections(): void {
       const follow = () => this.service.librarySection
          .pipe(takeUntilDestroyed(this.destroyRef))
          .subscribe(section => {
-            if(section && this.sections.some(s => s.path === section)) {
+            if(section && this.sections.some(s => s.path === section.split("/")[0])) {
                this.go({ path: section });
             }
 

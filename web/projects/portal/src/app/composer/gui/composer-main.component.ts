@@ -191,6 +191,7 @@ import { DatasourcesManagerComponent } from "./datasources-manager/datasources-m
 import { WorksheetRootPageComponent } from "./datasources-manager/worksheet-root-page.component";
 import { DashboardRootPageComponent } from "./datasources-manager/dashboard-root-page.component";
 import { LibraryRootPageComponent } from "./datasources-manager/library-root-page.component";
+import { LibraryEditorHeaderComponent } from "./library-editor/library-editor-header.component";
 import { AssetFolderService } from "../services/asset-folder.service";
 import {
    describeDatasourceEditor, DatasourceEditorDescriptor, DatasourceEditorRequest, infoTargetPath,
@@ -300,7 +301,7 @@ interface TableStyleSaveResult {
             deps: [FontService, NgbModal, HttpClient]
         }
     ],
-    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, DatasourceEditorTabComponent, DatasourcesManagerComponent, WorksheetRootPageComponent, DashboardRootPageComponent, LibraryRootPageComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe, WizComponentsPane, NewVisualizationDialog, SaveWizVisualizationDialog],
+    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, DatasourceEditorTabComponent, DatasourcesManagerComponent, WorksheetRootPageComponent, DashboardRootPageComponent, LibraryRootPageComponent, LibraryEditorHeaderComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe, WizComponentsPane, NewVisualizationDialog, SaveWizVisualizationDialog],
     schemas: [CUSTOM_ELEMENTS_SCHEMA]
 })
 export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
@@ -1644,6 +1645,20 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       const type = this.focusedTab?.type;
       return type === "datasources" ? "datasources" :
          type === "rootPage" ? this.focusedTab.asset.id : null;
+   }
+
+   /** The editors' path header belongs to the look that has the Library page. */
+   get libraryHeaderShown(): boolean {
+      return GuiTool.isVizShell() && !this.deployed;
+   }
+
+   /** A link of an editor's path: the Library page, at a tab or a folder. */
+   openLibraryLocation(location: string): void {
+      if(location) {
+         this.datasourcesManagerService.showLibrarySection(location);
+      }
+
+      this.openRootPage("library");
    }
 
    /**

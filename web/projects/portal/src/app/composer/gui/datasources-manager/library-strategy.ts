@@ -231,7 +231,10 @@ export class LibraryStrategy implements RootPageStrategy<DataSourceInfo>, OnDest
       const entry = this.folderEntry(location);
 
       if(!entry) {
-         return of(null);
+         // a folder reached by a link: list its parents to learn its entry
+         const parent = parentPath(location);
+         return !parent ? of(null) : this.list(parent).pipe(switchMap(
+            () => this.known.has(location) ? this.list(location) : of(null)));
       }
 
       return this.folders.children(entry).pipe(map(nodes => {

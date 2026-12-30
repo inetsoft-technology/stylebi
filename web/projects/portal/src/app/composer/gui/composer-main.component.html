@@ -294,15 +294,21 @@
                  (onOpenViewsheet)="openViewsheet($event)"
                  (onMessageCommand)="processPreviewMessageCommand($event, asViewsheet(_tab))">
                </viewer-app>
-               <script-edit-pane #scriptEditPaneComponent
-                       *ngIf="_tab.type === 'script'"
-                       [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"
-                       [model]="asScript(_tab)"
-                       [scriptTreePaneModel]="scriptTreePaneModel"
-                       [originalText]="originalText"
-                       [scriptFontSize]="scriptFontSize"
-                       [viewChecked]="viewChecked">
-               </script-edit-pane>
+               <div class="library-editor" *ngIf="_tab.type === 'script'"
+                    [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}">
+                 @if(libraryHeaderShown) {
+                   <library-editor-header [asset]="_tab.asset" (close)="onTabClosed(_tab)"
+                                          (navigate)="openLibraryLocation($event)">
+                   </library-editor-header>
+                 }
+                 <script-edit-pane #scriptEditPaneComponent class="library-editor-body"
+                         [model]="asScript(_tab)"
+                         [scriptTreePaneModel]="scriptTreePaneModel"
+                         [originalText]="originalText"
+                         [scriptFontSize]="scriptFontSize"
+                         [viewChecked]="viewChecked">
+                 </script-edit-pane>
+               </div>
                <datasource-editor-tab
                        *ngIf="_tab.type === 'datasourceEditor'"
                        [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"
@@ -328,12 +334,18 @@
                        [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"
                        [openTabs]="openedTabs" (tabClose)="onTabClosed($event, true)">
                </library-root-page>
-               <style-pane #stylePaneComponent
-                       *ngIf="_tab.type === 'tableStyle'"
-                       [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"
-                       [tableStyle]="asTableStyle(_tab)"
-                       (onUpdateTableStyle)="updateTableStyle()">
-               </style-pane>
+               <div class="library-editor" *ngIf="_tab.type === 'tableStyle'"
+                    [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}">
+                 @if(libraryHeaderShown) {
+                   <library-editor-header [asset]="_tab.asset" (close)="onTabClosed(_tab)"
+                                          (navigate)="openLibraryLocation($event)">
+                   </library-editor-header>
+                 }
+                 <style-pane #stylePaneComponent class="library-editor-body"
+                         [tableStyle]="asTableStyle(_tab)"
+                         (onUpdateTableStyle)="updateTableStyle()">
+                 </style-pane>
+               </div>
              </ng-template>
              <composer-empty-editor
                (onOpenSheet)="openSheet($event)" (onOpenLibraryAsset)="openLibraryAsset($event)"
