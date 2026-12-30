@@ -53,10 +53,15 @@ public class AnonymousUserFilter extends AbstractSecurityFilter {
       HttpServletRequest httpRequest = (HttpServletRequest) request;
 
       if(!isPublicResource(httpRequest) && !isPublicApi(httpRequest)) {
-         Principal reqPrincipal = SUtil.getPrincipal(httpRequest, true);
+         boolean websocket = isPageRequested("/vs-events/**", httpRequest);
+         Principal reqPrincipal = SUtil.getPrincipal(httpRequest, !websocket);
 
          if(reqPrincipal == null) {
-            if(isPageRequested("/vs-events/**", httpRequest)) {
+            if(websocket) {
+               // never create a guest session from a websocket request. The refusal must be an
+               // error status: SockJS takes an empty 200 for a finished poll and re-issues the
+               // request without delay (Bug #85709)
+               ((HttpServletResponse) response).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                return;
             }
 

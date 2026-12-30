@@ -159,6 +159,10 @@ export class StompClient {
       // timeout.
       const onclose = this.client.ws.onclose;
       this.client.ws.onclose = (event) => {
+         // queue sends from the moment the socket is lost, the next connect attempt may be
+         // several seconds away and a closed socket drops whatever it is given
+         this.clientSubject.next(null);
+
          if(!this.customElement) {
             if(event?.code === 4001) {
                // logged out by a different window
@@ -182,6 +186,30 @@ export class StompClient {
             onclose.apply(this.client.ws, event);
          }
       };
+   }
+
+   /**
+    * Checks, after a failed reconnect attempt, if the HTTP session is gone (e.g. the server was
+    * restarted). The websocket requests never create a new one, so an idle page has to be
+    * reloaded to get it. SockJS hides the HTTP status, so ask for it separately. Only a 401
+    * counts, anything else (no network, server still starting) keeps retrying.
+    */
+   private checkSessionLost(): void {
+      // never reload the page that hosts an embedded web component
+      if(this.customElement || window.inetsoftConnected || this.referenceCount == 0) {
+         return;
+      }
+
+      const request = new XMLHttpRequest();
+      request.open("GET", this.resolveURL(this.endpoint) + "/info");
+      request.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+      request.onload = () => {
+         // a reconnect may have succeeded while this request was pending
+         if(request.status === 401 && this.reconnectCnt > 0) {
+            this.reloadForGuestSession();
+         }
+      };
+      request.send();
    }
 
    private reloadForGuestSession(): void {
@@ -222,6 +250,7 @@ export class StompClient {
          (error: any) => {
             if(this.reconnectCnt > 0) {
                this.onReconnectError(error);
+               this.checkSessionLost();
             }
 
             if(this.reconnectCnt > 30) {
