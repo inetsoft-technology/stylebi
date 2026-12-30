@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+@use "../../../../scss/sort-pill" as sort;
 :host {
   display: flex;
   flex-grow: 1;
@@ -802,5 +803,18 @@
         font-weight: 600;
       }
     }
+  }
+}
+
+// column header sort button (scss/_sort-pill.scss)
+:host-context(body.viz-shell) .portal-schedule-task-list .portal-task-list-container .portal-task-list-items
+  .split-pane .schedule-task-list-content > .schedule-task-list-table .table > thead th[sortColumn]
+  .sort-column-sort-icon {
+  @include sort.box;
+  @include sort.sorted;
+
+  &.sort-ascending-icon::after,
+  &.sort-descending-icon::before {
+    @include sort.off;
   }
 }

@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+@use "../../../scss/sort-pill" as sort;
 .preview-table-container {
   color: var(--inet-table-text-color);
 
@@ -129,4 +130,9 @@
   position: absolute;
   vertical-align: middle;
   padding-left: 3px
+}
+
+// column header sort button (scss/_sort-pill.scss)
+:host-context(body.viz-shell) .preview-table-container th .preview-header-cell-button i {
+  @include sort.glyph;
 }

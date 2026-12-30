@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+@use "../../../../../scss/sort-pill" as sort;
 :host {
   display: inline-block;
   font-weight: bold;
@@ -172,4 +173,27 @@
   direction: rtl;
   text-align: left;
   text-overflow: ellipsis;
+}
+
+// column header sort button (scss/_sort-pill.scss)
+:host-context(body.viz-shell) .column-buttons {
+  .ws-header-cell-button-sort,
+  .ws-header-cell-button-sort-asc,
+  .ws-header-cell-button-sort-desc {
+    @include sort.box;
+
+    &:hover {
+      @include sort.ring;
+    }
+  }
+
+  .ws-header-cell-button-sort-asc,
+  .ws-header-cell-button-sort-desc {
+    @include sort.sorted;
+  }
+
+  .ws-header-cell-button-sort-asc::after,
+  .ws-header-cell-button-sort-desc::before {
+    @include sort.off;
+  }
 }
