@@ -155,6 +155,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    _sheet: Sheet;
    @Input() deployed: boolean = false;
    @Input() homeVisible: boolean = false;
+   @Input() homeLink: string = "..";
    @Input() customLogo: boolean = false;
    @Input() account: PortalModel;
    // same endpoint as the Portal bar's custom logo
@@ -183,6 +184,18 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    /** Who the connected agent acts as, for the link icon's tooltip. */
    @Input() composerAgentOwner: string | null = null;
    @Output() onHome: EventEmitter<void> = new EventEmitter<void>();
+
+   /** A plain click asks the host to leave; a modified click keeps the browser's new tab/window. */
+   clickHome(event: MouseEvent | Event): void {
+      const mouse = event as MouseEvent;
+
+      if(mouse.ctrlKey || mouse.metaKey || mouse.shiftKey) {
+         return;
+      }
+
+      event.preventDefault();
+      this.onHome.emit();
+   }
    @Output() onCopy: EventEmitter<Sheet> = new EventEmitter<Sheet>();
    @Output() onCut: EventEmitter<Sheet> = new EventEmitter<Sheet>();
    @Output() onPaste: EventEmitter<Sheet> = new EventEmitter<Sheet>();

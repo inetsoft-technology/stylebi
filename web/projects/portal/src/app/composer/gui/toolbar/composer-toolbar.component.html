@@ -38,11 +38,13 @@
   @if (homeOnBar) {
     <!-- Bug #84912: composer-main asks about unsaved sheets, then leaves for the landing page -->
     <span class="tb-tip" [ngbTooltip]="homeTooltip" placement="bottom" container="body">
-      <button type="button" class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 tb-icon-only composer-home-button"
-              (click)="onHome.emit()">
+      <!-- a real link, so the browser menu offers Open in new tab (index.html's body turns it off) -->
+      <a class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 tb-icon-only composer-home-button"
+         [attr.href]="homeLink" (click)="clickHome($event)" (keydown.space)="clickHome($event)"
+         (contextmenu)="$event.stopPropagation()">
         <i class="home-icon icon-size-medium"></i>
         <span class="visually-hidden">_#(Home)</span>
-      </button>
+      </a>
     </span>
     <span class="tb-divider" aria-hidden="true"></span>
   }

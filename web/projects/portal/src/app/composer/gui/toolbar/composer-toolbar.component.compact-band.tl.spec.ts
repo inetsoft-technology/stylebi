@@ -183,7 +183,7 @@ describe("compact band: leading icons and text [C8, C9, C13]", () => {
       expect(logo.querySelector("a, button, [tabindex]")).toBeNull();
       // first child of the band, then Home
       expect(band(root).firstElementChild).toBe(logo);
-      expect(logo.nextElementSibling.querySelector("button.composer-home-button")).not.toBeNull();
+      expect(logo.nextElementSibling.querySelector("a.composer-home-button")).not.toBeNull();
    });
 
    it("LOGO: without Home the mark is still first and no divider is added after it", async () => {
@@ -622,8 +622,8 @@ describe("toolbar-group: iconOnly stays off unless set [C10, D15]", () => {
 });
 
 describe("compact band: Home link [Bug #84912]", () => {
-   function home(root: HTMLElement): HTMLButtonElement {
-      return root.querySelector("button.composer-home-button");
+   function home(root: HTMLElement): HTMLAnchorElement {
+      return root.querySelector("a.composer-home-button");
    }
 
    it("C1/C2: the modern band starts with the logo, then an icon-only Home button, then a divider", async () => {
@@ -646,6 +646,32 @@ describe("compact band: Home link [Bug #84912]", () => {
       home(root).click();
 
       expect(asked).toHaveBeenCalledTimes(1);
+   });
+
+   it("Home is a link that keeps the browser menu and new-tab clicks", async () => {
+      const { root, fixture } = await render(viewsheet(), { homeVisible: true });
+      const asked = vi.fn();
+      fixture.componentInstance.onHome.subscribe(asked);
+      const link = home(root);
+      const bubbled = vi.fn();
+      root.addEventListener("contextmenu", bubbled);
+
+      expect(link.getAttribute("href")).toBe("..");
+
+      link.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      expect(bubbled).not.toHaveBeenCalled();
+
+      const ctrlClick = new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true });
+      // read the component's choice, then stop jsdom from navigating
+      let prevented: boolean;
+      const stop = (e: Event) => { prevented = e.defaultPrevented; e.preventDefault(); };
+      root.addEventListener("click", stop);
+      link.dispatchEvent(ctrlClick);
+      root.removeEventListener("click", stop);
+      root.removeEventListener("contextmenu", bubbled);
+
+      expect(prevented).toBe(false);
+      expect(asked).not.toHaveBeenCalled();
    });
 
    it("C5: Home is hidden when the Portal hides its Home button", async () => {

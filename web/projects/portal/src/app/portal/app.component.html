@@ -30,7 +30,9 @@
       <ul class="navbar-nav">
         <li class="nav-item portal-nav-item bb-highlight-filler home"
           [class.disabled]="!model.homeVisible">
-          <a class="nav-link nav-icon nav-icon-size" [attr.href]="model.homeLink" title="_#(Home)">
+          <!-- index.html's body turns the browser menu off; let this link keep it -->
+          <a class="nav-link nav-icon nav-icon-size" [attr.href]="model.homeLink" title="_#(Home)"
+            (contextmenu)="$event.stopPropagation()">
             <i class="home-icon nav-icon-size portal-toolbar-icon"></i>
             <span class="visually-hidden">_#(Home)</span>
           </a>
