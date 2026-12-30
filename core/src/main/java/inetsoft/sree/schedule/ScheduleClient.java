@@ -23,6 +23,7 @@ import inetsoft.sree.internal.*;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.uql.XPrincipal;
 import inetsoft.util.*;
+import inetsoft.util.config.ClusterConfig;
 import inetsoft.util.config.InetsoftConfig;
 import inetsoft.util.health.HealthStatus;
 import inetsoft.web.admin.schedule.ScheduleQueriesStatus;
@@ -169,12 +170,7 @@ public class ScheduleClient {
          args.add("-Dscheduler.plugin.directory=" + config.getPluginDirectory());
       }
 
-      // Bug #85232: the scheduler is a member of the server's cluster, so it must run in the
-      // same mode even when the server got singleNode from a system property, which the
-      // child process does not inherit (environment variables and inetsoft.yaml are shared)
-      if(!opts.contains("-DinetsoftConfig.cluster.singleNode=")) {
-         args.add("-DinetsoftConfig.cluster.singleNode=" + config.getCluster().isSingleNode());
-      }
+      args.addAll(getClusterArgs(opts, config.getCluster()));
 
       if("true".equals(SreeEnv.getProperty("debug.scheduler"))) {
          args.add("-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=5007");
@@ -868,6 +864,29 @@ public class ScheduleClient {
       }
 
       return nPort;
+   }
+
+   /**
+    * Gets the JVM arguments that give the scheduler process the cluster mode of the server.
+    * Bug #85232, #85244: the scheduler is a member of the server's cluster, so it must run in the
+    * same mode even when the server got singleNode or tlsDisabled from a system property, which
+    * the child process does not inherit (environment variables and inetsoft.yaml are shared).
+    *
+    * @param opts   the {@code schedule.java.opts} property, which wins over the server's settings.
+    * @param config the cluster configuration of the server.
+    */
+   static List<String> getClusterArgs(String opts, ClusterConfig config) {
+      List<String> args = new ArrayList<>();
+
+      if(!opts.contains("-DinetsoftConfig.cluster.singleNode=")) {
+         args.add("-DinetsoftConfig.cluster.singleNode=" + config.isSingleNode());
+      }
+
+      if(!opts.contains("-DinetsoftConfig.cluster.tlsDisabled=")) {
+         args.add("-DinetsoftConfig.cluster.tlsDisabled=" + config.isTlsDisabled());
+      }
+
+      return args;
    }
 
    /**

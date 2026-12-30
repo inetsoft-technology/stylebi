@@ -19,6 +19,7 @@ package inetsoft.util.config;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import inetsoft.sree.internal.cluster.RunnerCredential;
 import inetsoft.util.config.crd.CRDProperty;
 import inetsoft.util.config.json.PasswordDeserializer;
 import inetsoft.util.config.json.PasswordSerializer;
@@ -202,6 +203,18 @@ public class ClusterConfig implements Serializable {
    }
 
    /**
+    * The path to a file that contains the password for the root CA private key. It is only used if
+    * {@code caKeyPassword} is not set. Line breaks at the end of the file are ignored.
+    */
+   public String getCaKeyPasswordFile() {
+      return caKeyPasswordFile;
+   }
+
+   public void setCaKeyPasswordFile(String caKeyPasswordFile) {
+      this.caKeyPasswordFile = caKeyPasswordFile;
+   }
+
+   /**
     * The path to the CA certificate file used to generate SSL certificates for cluster nodes and
     * clients.
     */
@@ -222,6 +235,24 @@ public class ClusterConfig implements Serializable {
 
    public void setCaCertificate(String caCertificate) {
       this.caCertificate = caCertificate;
+   }
+
+   /**
+    * Gets the certificate that a server issued to this node, if it is a cloud runner. It replaces
+    * the CA settings, which a cloud runner never has. This is not a bean property on purpose: it
+    * holds a private key, which must not be saved to {@code inetsoft.yaml} or serialized.
+    *
+    * @return the credential or {@code null} if this node is not a cloud runner that uses TLS.
+    */
+   public RunnerCredential runnerCredential() {
+      return runnerCredential;
+   }
+
+   /**
+    * Sets the certificate that a server issued to this cloud runner.
+    */
+   public void useRunnerCredential(RunnerCredential runnerCredential) {
+      this.runnerCredential = runnerCredential;
    }
 
    /**
@@ -358,6 +389,7 @@ public class ClusterConfig implements Serializable {
    private String caKey = null;
    @CRDProperty(description = "The password for the CA key", secret = true)
    private String caKeyPassword = null;
+   private String caKeyPasswordFile = null;
    private String caCertificateFile = null;
    @CRDProperty(description = "The PEM-encoded CA certificate used to generate SSL keys for the nodes", secret = true)
    private String caCertificate = null;
@@ -371,4 +403,5 @@ public class ClusterConfig implements Serializable {
    private Long failureDetectionTimeout;
    private boolean minorityIslandHalt = false;
    private Long stuckExchangeHaltMinutes;
+   private transient RunnerCredential runnerCredential;
 }

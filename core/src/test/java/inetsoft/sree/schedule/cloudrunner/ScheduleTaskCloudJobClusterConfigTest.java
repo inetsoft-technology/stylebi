@@ -33,6 +33,9 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
@@ -153,6 +156,85 @@ class ScheduleTaskCloudJobClusterConfigTest {
       assertFalse(runnerConfig.getCluster().isTlsDisabled());
    }
 
+   @Test
+   void newRunnerConfigHasNoCertificateAuthority() throws Exception {
+      when(configMap.containsKey("config")).thenReturn(false);
+      setCertificateAuthority(serverConfig.getCluster());
+
+      execute();
+
+      ArgumentCaptor<InetsoftConfig> captor = ArgumentCaptor.forClass(InetsoftConfig.class);
+      verify(configMap).put(eq("config"), captor.capture());
+      assertNoCertificateAuthority(captor.getValue());
+   }
+
+   /**
+    * The files are only on the server, so they must not be read into the published config either.
+    */
+   @Test
+   void newRunnerConfigHasNoCertificateAuthorityFromFiles() throws Exception {
+      when(configMap.containsKey("config")).thenReturn(false);
+      ClusterConfig cluster = serverConfig.getCluster();
+      cluster.setCaKeyFile(write("ca.key", CA_KEY));
+      cluster.setCaKeyPasswordFile(write("ca.password", CA_PASSWORD));
+      cluster.setCaCertificateFile(write("ca.crt", CA_CERTIFICATE));
+
+      execute();
+
+      ArgumentCaptor<InetsoftConfig> captor = ArgumentCaptor.forClass(InetsoftConfig.class);
+      verify(configMap).put(eq("config"), captor.capture());
+      assertNoCertificateAuthority(captor.getValue());
+   }
+
+   /**
+    * An older server published the CA key and its password.
+    */
+   @Test
+   void certificateAuthorityIsRemovedFromAnExistingRunnerConfig() throws Exception {
+      InetsoftConfig runnerConfig = InetsoftConfig.createDefault(tempDir);
+      runnerConfig.setCluster(new ClusterConfig());
+      setCertificateAuthority(runnerConfig.getCluster());
+      setCertificateAuthority(serverConfig.getCluster());
+      when(configMap.containsKey("config")).thenReturn(true);
+      when(configMap.get("config")).thenReturn(runnerConfig);
+
+      execute();
+
+      verify(configMap).put("config", runnerConfig);
+      assertNoCertificateAuthority(runnerConfig);
+   }
+
+   private static void setCertificateAuthority(ClusterConfig cluster) {
+      cluster.setCaKey(CA_KEY);
+      cluster.setCaKeyFile("ca-secret-85244.key");
+      cluster.setCaKeyPassword(CA_PASSWORD);
+      cluster.setCaKeyPasswordFile("ca-secret-85244.password");
+      cluster.setCaCertificate(CA_CERTIFICATE);
+      cluster.setCaCertificateFile("ca-secret-85244.crt");
+   }
+
+   private String write(String name, String content) throws IOException {
+      return Files.writeString(tempDir.resolve(name), content).toString();
+   }
+
+   private static void assertNoCertificateAuthority(InetsoftConfig config) throws IOException {
+      ClusterConfig cluster = config.getCluster();
+      assertNull(cluster.getCaKey());
+      assertNull(cluster.getCaKeyFile());
+      assertNull(cluster.getCaKeyPassword());
+      assertNull(cluster.getCaKeyPasswordFile());
+      assertNull(cluster.getCaCertificate());
+      assertNull(cluster.getCaCertificateFile());
+
+      ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+
+      try(ObjectOutputStream out = new ObjectOutputStream(buffer)) {
+         out.writeObject(cluster);
+      }
+
+      assertFalse(buffer.toString(StandardCharsets.ISO_8859_1).contains("ca-secret-85244"));
+   }
+
    private void execute() {
       JobDetail detail = JobBuilder.newJob(ScheduleTaskCloudJob.class)
          .withIdentity(TASK, "test")
@@ -168,6 +250,10 @@ class ScheduleTaskCloudJobClusterConfigTest {
    }
 
    private static final String TASK = "org~;admin:T";
+   // no PEM text, nothing may read these before they are dropped
+   private static final String CA_KEY = "key ca-secret-85244";
+   private static final String CA_PASSWORD = "password ca-secret-85244";
+   private static final String CA_CERTIFICATE = "certificate ca-secret-85244";
 
    private Cluster cluster;
    private DistributedMap<String, InetsoftConfig> configMap;

@@ -25,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
+import java.util.Date;
 
 /**
  * {@code SSLCertificateHelper} is an interface for classes that handle loading, saving, and
@@ -113,7 +114,8 @@ public interface SSLCertificateHelper {
    X509Certificate loadCertificate(Reader in) throws Exception;
 
    /**
-    * Generates a new SSL certificate.
+    * Generates a new SSL certificate that is valid as long as the certificate of the issuer. It
+    * starts one hour ago, so that a peer whose clock is a little behind accepts it.
     *
     * @param issuerCertificate the issuer (CA) certificate.
     * @param issuerKey         the issuer (CA) private key.
@@ -122,8 +124,31 @@ public interface SSLCertificateHelper {
     *
     * @throws Exception if the certificate could not be created.
     */
+   default CertificateAndKey generateCertificate(X509Certificate issuerCertificate,
+                                                 PrivateKey issuerKey, String subjectDN,
+                                                 char[] password) throws Exception
+   {
+      return generateCertificate(
+         issuerCertificate, issuerKey, subjectDN,
+         new Date(System.currentTimeMillis() - 3_600_000L), issuerCertificate.getNotAfter());
+   }
+
+   /**
+    * Generates a new SSL certificate, which must not be a CA certificate.
+    *
+    * @param issuerCertificate the issuer (CA) certificate.
+    * @param issuerKey         the issuer (CA) private key.
+    * @param subjectDN         the subject of the new certificate.
+    * @param notBefore         the start of its validity.
+    * @param notAfter          the end of its validity.
+    *
+    * @return a new certificate.
+    *
+    * @throws Exception if the certificate could not be created.
+    */
    CertificateAndKey generateCertificate(X509Certificate issuerCertificate, PrivateKey issuerKey,
-                                         String subjectDN, char[] password) throws Exception;
+                                         String subjectDN, Date notBefore, Date notAfter)
+      throws Exception;
 
    /**
     * Creates a DN from an issuer certificate's subject DN, but with the CN replaced.
