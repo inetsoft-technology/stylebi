@@ -180,7 +180,7 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
          return getCache().getUsers();
       }
 
-      return checked(dao.getUsers());
+      return scopedQuery("users", null, dao::getUsers).clone();
    }
 
    /**
@@ -378,7 +378,7 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
          return getCache().getOrganizations();
       }
 
-      return checked(dao.getOrganizations());
+      return scopedQuery("organizationIDs", null, dao::getOrganizations).clone();
    }
 
    @Override
@@ -407,7 +407,17 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
                  dao.getOrganizationName(id) : cacheid;
       }
 
-      return dao.getOrganizationName(id);
+      if(isIgnoreCache()) {
+         return dao.getOrganizationName(id);
+      }
+
+      // the DAO answers an empty name for a failed query, so an empty name is not remembered
+      String[] answer = new String[1];
+      String name = PermissionRequestScope.memoIfPresent(this, "organizationName", id, () -> {
+         answer[0] = dao.getOrganizationName(id);
+         return "".equals(answer[0]) ? null : answer[0];
+      });
+      return name != null ? name : answer[0];
    }
 
    @Override
@@ -446,7 +456,7 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
          return getCache().getUsers(groupIdentity);
       }
 
-      return checked(dao.getUsers(groupIdentity));
+      return scopedQuery("groupUsers", groupIdentity, () -> dao.getUsers(groupIdentity)).clone();
    }
 
    /**
@@ -465,16 +475,27 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
          return getCache().getUsers(groupIdentity);
       }
 
-      return checked(dao.getUsers(groupIdentity, groupIndex));
+      return scopedQuery("groupUsers", groupIdentity,
+                         () -> dao.getUsers(groupIdentity, groupIndex)).clone();
    }
 
    /**
     * Indexes the given group list for {@link #getUsers(IdentityID, AuthenticationDAO.IdentityIndex)}.
     * Returns {@code null} when the cache is used, since the cached members are checked against
-    * the cached group list.
+    * the cached group list. Without the cache, the list is indexed once per
+    * {@link PermissionRequestScope}; an empty list, which a failed group list query also
+    * answers, is not remembered.
     */
    private AuthenticationDAO.IdentityIndex indexGroups(IdentityID[] groups) {
-      return cacheEnabled && !isIgnoreCache() ? null : dao.indexIdentities(Arrays.asList(groups));
+      if(cacheEnabled && !isIgnoreCache()) {
+         return null;
+      }
+
+      Supplier<AuthenticationDAO.IdentityIndex> index =
+         () -> dao.indexIdentities(Arrays.asList(groups));
+
+      return isIgnoreCache() || groups.length == 0 ?
+         index.get() : PermissionRequestScope.memo(this, "groupIndex", null, index);
    }
 
    /**
@@ -530,7 +551,7 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
          return getCache().getRoles();
       }
 
-      return checked(dao.getRoles());
+      return scopedQuery("roles", null, dao::getRoles).clone();
    }
 
    @Override
@@ -540,7 +561,7 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
             return getCache().getRoles(userID);
          }
 
-         return checked(dao.getRoles(userID));
+         return scopedQuery("userRoles", userID, () -> dao.getRoles(userID)).clone();
       }
 
       return new IdentityID[0];
@@ -576,7 +597,7 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
          return getCache().getGroups();
       }
 
-      return checked(dao.getGroups());
+      return scopedQuery("groups", null, dao::getGroups).clone();
    }
 
    /**
@@ -590,7 +611,7 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
          return getCache().getEmails(userIdentity);
       }
 
-      return checked(dao.getEmails(userIdentity));
+      return scopedQuery("emails", userIdentity, () -> dao.getEmails(userIdentity)).clone();
    }
 
    @Override
@@ -1066,6 +1087,33 @@ public class DatabaseAuthenticationProvider extends AbstractAuthenticationProvid
       finally {
          cacheLock.unlock();
       }
+   }
+
+   /**
+    * Runs a query made without the cache once per {@link PermissionRequestScope}, since a
+    * listing asks for the same answer many times for every user it lists. Outside a scope, and
+    * while the cache is ignored (the EM preview), the query runs every time. A failed query is
+    * not remembered. The result is shared within the scope, so callers must copy it before
+    * returning it.
+    */
+   private <T> T scopedQuery(String operation, Object arg, Supplier<QueryResult<T>> query) {
+      if(isIgnoreCache()) {
+         return checked(query.get());
+      }
+
+      List<QueryResult<T>> failed = new ArrayList<>(1);
+      QueryResult<T> result = PermissionRequestScope.memoIfPresent(this, operation, arg, () -> {
+         QueryResult<T> answer = query.get();
+
+         if(answer.failed()) {
+            failed.add(answer);
+            return null;
+         }
+
+         return answer;
+      });
+
+      return (result != null ? result : failed.get(0)).result();
    }
 
    /**
