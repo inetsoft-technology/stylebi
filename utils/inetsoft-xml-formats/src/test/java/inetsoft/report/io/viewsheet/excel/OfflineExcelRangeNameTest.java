@@ -75,7 +75,7 @@ class OfflineExcelRangeNameTest {
       "RC5x,__RC5x", "RC16385x,RC16385x",
       // words
       "R,__R", "c,__c", "RC,__RC", "TRUE,__TRUE", "false,__false", "RCA,RCA", "Region,Region",
-      "Sales$,Sales_", "R1$,__R1_", "_R1Sales,_R1Sales"
+      "Sales$,__Sales_", "Sales_,Sales_", "R1$,__R1_", "_R1Sales,_R1Sales"
    })
    void onlyANameExcelRefusesIsChanged(String table, String expected) {
       assertEquals(expected, PoiExcelVSUtil.getRangeBaseName(table));
@@ -83,7 +83,7 @@ class OfflineExcelRangeNameTest {
 
    @ParameterizedTest
    @CsvSource({ "T1,__T1", "Q1,__Q1", "R1C1,__R1C1", "C2024,__C2024", "R1Sales,__R1Sales",
-                "Sales$,Sales_", "Orders1,Orders1", "C20240101,C20240101" })
+                "Sales$,__Sales_", "Orders1,Orders1", "C20240101,C20240101" })
    void anExportedFormTableIsReadBack(String table, String base, @TempDir Path dir)
       throws Exception
    {

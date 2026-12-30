@@ -42,6 +42,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -179,24 +180,25 @@ class PoiImportXLSServiceTest {
                    table(importFile(file, rvs), name));
    }
 
-   @Test
-   void aChangedNameIsNotTakenForAnotherTables() throws Exception {
+   @ParameterizedTest
+   @CsvSource({ "R1Sales,_R1Sales", "Sales$,Sales_" })
+   void aChangedNameIsNotTakenForAnotherTables(String changed, String plain) throws Exception {
       Object[][] o = original();
       Object[][] other = {{"Alpha", 1}, {"Beta", 2}};
       ExcelOfflineFixture fx = new ExcelOfflineFixture().withBackupSheet();
-      fx.writeTable(PoiExcelVSUtil.getRangeBaseName("R1Sales"), 2, 1, HEADER, o, o);
-      fx.writeTable("_R1Sales", 2, 6, HEADER, other, new Object[][] {other[0], null});
+      fx.writeTable(PoiExcelVSUtil.getRangeBaseName(changed), 2, 1, HEADER, o, o);
+      fx.writeTable(plain, 2, 6, HEADER, other, new Object[][] {other[0], null});
       Path file = fx.save(dir, "pair.xlsx");
       ImportXLSResult result = importFile(file, ExcelOfflineFixture.runtime(
-         Map.of("R1Sales", ExcelOfflineFixture.lens(HEADER, o),
-                "_R1Sales", ExcelOfflineFixture.lens(HEADER, other)),
-         ExcelOfflineFixture.table("R1Sales", null),
-         ExcelOfflineFixture.table("_R1Sales", null)));
+         Map.of(changed, ExcelOfflineFixture.lens(HEADER, o),
+                plain, ExcelOfflineFixture.lens(HEADER, other)),
+         ExcelOfflineFixture.table(changed, null),
+         ExcelOfflineFixture.table(plain, null)));
 
-      assertEquals(new TableResult("R1Sales", Outcome.IMPORTED, 0, 0, 4, 0, 4),
-                   table(result, "R1Sales"));
-      assertEquals(new TableResult("_R1Sales", Outcome.IMPORTED, 0, 0, 1, 1, 1),
-                   table(result, "_R1Sales"));
+      assertEquals(new TableResult(changed, Outcome.IMPORTED, 0, 0, 4, 0, 4),
+                   table(result, changed));
+      assertEquals(new TableResult(plain, Outcome.IMPORTED, 0, 0, 1, 1, 1),
+                   table(result, plain));
    }
 
    @Test

@@ -1779,7 +1779,7 @@ public class PoiExcelVSUtil {
     */
    public static String getRangeBaseName(String tableName) {
       String name = tableName.replace('$', '_');
-      return isReservedRangeName(name) ? "__" + name : name;
+      return !name.equals(tableName) || isReservedRangeName(name) ? "__" + name : name;
    }
 
    /**
