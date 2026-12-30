@@ -136,7 +136,7 @@ public class TextPropertyDialogService {
       basicGeneralPaneModel.setName(textAssemblyInfo.getAbsoluteName());
       basicGeneralPaneModel.setVisible(textAssemblyInfo.getVisibleValue());
       basicGeneralPaneModel.setPrimary(textAssemblyInfo.isPrimary());
-      basicGeneralPaneModel.setShowShadowCheckbox(true);
+      basicGeneralPaneModel.setShowShadowCheckbox(!textAssemblyInfo.isCard());
       basicGeneralPaneModel.setShadow(textAssemblyInfo.getShadowValue());
       basicGeneralPaneModel.setObjectNames(
          this.vsObjectPropertyService.getObjectNames(vs, textAssemblyInfo.getAbsoluteName()));
@@ -144,6 +144,11 @@ public class TextPropertyDialogService {
       textPaneModel.setText(textAssemblyInfo.getTextValue());
       textPaneModel.setAutoSize(textAssemblyInfo.getAutoSizeValue());
       textPaneModel.setUrl(textAssemblyInfo.getUrlValue());
+
+      if(textAssemblyInfo.isCard()) {
+         textPaneModel.setCard(true);
+         sizePositionPaneModel.setCard(true);
+      }
 
       tipPaneModel.setTipOption(textAssemblyInfo.getTooltipVisibleValue());
       String customTip = textAssemblyInfo.getCustomTooltipStringValue();
@@ -246,11 +251,14 @@ public class TextPropertyDialogService {
 
       textAssemblyInfo.setVisibleValue(basicGeneralPaneModel.getVisible());
       textAssemblyInfo.setPrimary(basicGeneralPaneModel.isPrimary());
-      textAssemblyInfo.setShadowValue(basicGeneralPaneModel.isShadow());
 
-      textAssemblyInfo.setTextValue(textPaneModel.getText());
-      textAssemblyInfo.setAutoSizeValue(textPaneModel.isAutoSize());
-      textAssemblyInfo.setUrlValue(textPaneModel.isUrl());
+      // a card doesn't use them and keeps what the text had
+      if(!textAssemblyInfo.isCard()) {
+         textAssemblyInfo.setShadowValue(basicGeneralPaneModel.isShadow());
+         textAssemblyInfo.setTextValue(textPaneModel.getText());
+         textAssemblyInfo.setAutoSizeValue(textPaneModel.isAutoSize());
+         textAssemblyInfo.setUrlValue(textPaneModel.isUrl());
+      }
 
       textAssemblyInfo.setTooltipVisibleValue(tipPaneModel.isTipOption());
 

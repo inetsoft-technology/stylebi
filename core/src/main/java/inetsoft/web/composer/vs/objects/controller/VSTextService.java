@@ -26,12 +26,16 @@ import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.vslayout.*;
+import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.composer.vs.command.AddLayoutObjectCommand;
 import inetsoft.web.composer.vs.controller.VSLayoutService;
+import inetsoft.web.composer.vs.objects.event.ChangeCardModeEvent;
 import inetsoft.web.composer.vs.objects.event.ChangeVSObjectTextEvent;
+import inetsoft.web.viewsheet.command.MessageCommand;
 import inetsoft.web.viewsheet.model.VSObjectModelFactoryService;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
+import inetsoft.web.viewsheet.service.CoreLifecycleService;
 import org.springframework.stereotype.Service;
 
 import java.security.Principal;
@@ -44,12 +48,14 @@ public class VSTextService {
       VSObjectPropertyService vsObjectPropertyService,
       ViewsheetService viewsheetService,
       VSObjectModelFactoryService objectModelService,
-      VSLayoutService vsLayoutService)
+      VSLayoutService vsLayoutService,
+      CoreLifecycleService coreLifecycleService)
    {
       this.vsObjectPropertyService = vsObjectPropertyService;
       this.viewsheetService = viewsheetService;
       this.objectModelService = objectModelService;
       this.vsLayoutService = vsLayoutService;
+      this.coreLifecycleService = coreLifecycleService;
    }
 
    @ClusterWriteMethod
@@ -68,11 +74,54 @@ public class VSTextService {
       }
 
       TextVSAssemblyInfo assemblyInfo = (TextVSAssemblyInfo) Tool.clone(assembly.getVSAssemblyInfo());
+
+      // the text would be the flattened card, and the binding would be lost
+      if(assemblyInfo.isCard()) {
+         coreLifecycleService.refreshVSAssembly(rvs, assembly, dispatcher);
+         return null;
+      }
+
       assemblyInfo.setTextValue(event.getText());
       // should change to static text and clear binding
       assemblyInfo.setScalarBindingInfo(null);
       this.vsObjectPropertyService.editObjectProperty(
          rvs, assemblyInfo, event.getName(), event.getName(), linkUri, principal, dispatcher);
+      return null;
+   }
+
+   /**
+    * Turns a text into a KPI card or a card into plain text. A text that can't be turned is
+    * only refreshed, so the browser shows what is stored. The author is told why when the menu
+    * can't know it: the text only shows a parameter.
+    */
+   @ClusterWriteMethod
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public Void changeCardMode(@ClusterProxyKey String runtimeId, ChangeCardModeEvent event,
+                              String linkUri, Principal principal, CommandDispatcher dispatcher)
+      throws Exception
+   {
+      RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
+
+      if(!(rvs.getViewsheet().getAssembly(event.getName()) instanceof TextVSAssembly assembly)) {
+         return null;
+      }
+
+      TextVSAssemblyInfo info = (TextVSAssemblyInfo) Tool.clone(assembly.getVSAssemblyInfo());
+
+      // an embedded dashboard is edited in its own window
+      if(assembly.isEmbedded() || !KpiCardService.changeMode(info, event.isCard())) {
+         if(event.isCard() && !assembly.isEmbedded() && KpiCardService.isParameterText(info)) {
+            coreLifecycleService.sendMessage(
+               Catalog.getCatalog().getString("composer.vs.kpiCard.parameterText"),
+               MessageCommand.Type.ERROR, dispatcher);
+         }
+
+         coreLifecycleService.refreshVSAssembly(rvs, assembly, dispatcher);
+         return null;
+      }
+
+      vsObjectPropertyService.editObjectProperty(
+         rvs, info, event.getName(), event.getName(), linkUri, principal, dispatcher);
       return null;
    }
 
@@ -114,4 +163,5 @@ public class VSTextService {
    private final ViewsheetService viewsheetService;
    private final VSLayoutService vsLayoutService;
    private final VSObjectModelFactoryService objectModelService;
+   private final CoreLifecycleService coreLifecycleService;
 }

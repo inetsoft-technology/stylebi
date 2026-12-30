@@ -1564,7 +1564,11 @@ public class VSAssemblyInfoHandler {
 
       String[] rich = getLocalizationRows(assembly).keySet().toArray(new String[0]);
 
-      if(childNodes != null && rich.length > 0) {
+      // a KPI card has only the texts of its pieces
+      if(childNodes == null && rich.length > 0) {
+         childNodes = rich;
+      }
+      else if(rich.length > 0) {
          childNodes = Stream.concat(Arrays.stream(childNodes), Arrays.stream(rich))
             .toArray(String[]::new);
       }

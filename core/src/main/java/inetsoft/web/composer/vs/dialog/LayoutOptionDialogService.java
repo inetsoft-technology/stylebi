@@ -35,6 +35,7 @@ import inetsoft.web.composer.vs.VSObjectTreeNode;
 import inetsoft.web.composer.vs.VSObjectTreeService;
 import inetsoft.web.composer.vs.command.PopulateVSObjectTreeCommand;
 import inetsoft.web.composer.vs.objects.controller.GroupingService;
+import inetsoft.web.composer.vs.objects.controller.KpiCardService;
 import inetsoft.web.composer.vs.objects.controller.VSTableService;
 import inetsoft.web.portal.controller.database.QueryManagerService;
 import inetsoft.web.viewsheet.service.*;
@@ -108,6 +109,9 @@ public class LayoutOptionDialogService {
             object = vsTableService.createTable(
                rvs, engine, model.getColumns().get(0), 0, 0, principal);
             viewsheet.addAssembly(object);
+         }
+         else if(model.isKpiCard()) {
+            object = KpiCardService.createCard(rvs, model.getNewObjectType());
          }
          else {
             object = VSEventUtil.createVSAssembly(rvs, model.getNewObjectType());

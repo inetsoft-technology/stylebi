@@ -17,6 +17,8 @@
  */
 package inetsoft.web.composer.vs.dialog;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.sree.SreeEnv;
@@ -26,9 +28,9 @@ import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
-import inetsoft.web.composer.model.vs.SizePositionPaneModel;
-import inetsoft.web.composer.model.vs.TextPropertyDialogModel;
+import inetsoft.web.composer.model.vs.*;
 import inetsoft.web.composer.vs.objects.controller.VSObjectPropertyService;
 import inetsoft.web.composer.vs.objects.controller.VSTrapService;
 import inetsoft.web.portal.controller.database.QueryManagerService;
@@ -133,6 +135,70 @@ public class TextPropertyDialogServiceTest {
       TextPropertyDialogModel model = service.getTextPropertyDialogModel("Viewsheet1", "Text1", null);
 
       assertNull(model.getTextGeneralPaneModel().getSizePositionPaneModel().getSizeFollowsDensity());
+   }
+
+   @Test
+   public void the_dialog_of_a_card_says_so_and_offers_no_shadow() throws Exception {
+      when(dialogService.getAssemblyPosition(any(), any())).thenReturn(new Point(0, 0));
+      when(dialogService.getAssemblySize(any(), any())).thenReturn(new Dimension(220, 100));
+      TextPropertyDialogModel text = service.getTextPropertyDialogModel("Viewsheet1", "Text1", null);
+      textVSAssemblyInfoSpy.setKpiCard(new KpiCard());
+      TextPropertyDialogModel card = service.getTextPropertyDialogModel("Viewsheet1", "Text1", null);
+
+      ObjectMapper mapper = new ObjectMapper();
+      JsonNode textPane = mapper.valueToTree(text.getTextGeneralPaneModel());
+      JsonNode cardPane = mapper.valueToTree(card.getTextGeneralPaneModel());
+
+      for(String pane : new String[] { "textPaneModel", "sizePositionPaneModel" }) {
+         assertFalse(textPane.path(pane).has("card"), pane);
+         assertTrue(cardPane.path(pane).path("card").booleanValue(), pane);
+      }
+
+      String shadow = "/outputGeneralPaneModel/generalPropPaneModel/basicGeneralPaneModel/showShadowCheckbox";
+      assertTrue(textPane.at(shadow).booleanValue());
+      assertFalse(cardPane.at(shadow).booleanValue());
+   }
+
+   @Test
+   public void the_dialog_of_a_card_leaves_what_only_a_text_uses() throws Exception {
+      TextVSAssemblyInfo text = save();
+      assertEquals("posted", text.getTextValue());
+      assertTrue(text.getAutoSizeValue());
+      assertTrue(text.getUrlValue());
+      assertTrue(text.getShadowValue());
+
+      textVSAssemblyInfoSpy.setKpiCard(new KpiCard());
+      textVSAssemblyInfoSpy.setTextValue("stored");
+      TextVSAssemblyInfo card = save();
+      assertEquals("stored", card.getTextValue());
+      assertFalse(card.getAutoSizeValue());
+      assertFalse(card.getUrlValue());
+      assertFalse(card.getShadowValue());
+      assertTrue(card.isCard());
+   }
+
+   // the info the dialog hands over for a changed text pane
+   private TextVSAssemblyInfo save() throws Exception {
+      TextPropertyDialogModel model = new TextPropertyDialogModel();
+      TextGeneralPaneModel pane = model.getTextGeneralPaneModel();
+      pane.getOutputGeneralPaneModel().getGeneralPropPaneModel().getBasicGeneralPaneModel()
+         .setName("Text1");
+      pane.getOutputGeneralPaneModel().getGeneralPropPaneModel().getBasicGeneralPaneModel()
+         .setShadow(true);
+      pane.getTextPaneModel().setText("posted");
+      pane.getTextPaneModel().setAutoSize(true);
+      pane.getTextPaneModel().setUrl(true);
+      model.setClickableScriptPaneModel(
+         ClickableScriptPaneModel.builder().scriptEnabled(false).scriptExpression("")
+            .onClickExpression("").build());
+      clearInvocations(vsObjectPropertyService);
+
+      service.setTextPropertyDialogModel("Viewsheet1", "Text1", model, "", null, commandDispatcher);
+
+      ArgumentCaptor<VSAssemblyInfo> applied = ArgumentCaptor.forClass(VSAssemblyInfo.class);
+      verify(vsObjectPropertyService).editObjectProperty(
+         any(), applied.capture(), any(), any(), any(), any(), any(), anyBoolean(), any());
+      return (TextVSAssemblyInfo) applied.getValue();
    }
 
    @Test

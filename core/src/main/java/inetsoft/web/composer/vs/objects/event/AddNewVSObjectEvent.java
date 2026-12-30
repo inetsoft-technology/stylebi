@@ -166,6 +166,20 @@ public class AddNewVSObjectEvent implements Serializable {
       this.wizardCurrentGridCol = wizardCurrentGridCol;
    }
 
+   /**
+    * Check whether to create the text as a KPI card.
+    */
+   public boolean isKpiCard() {
+      return kpiCard;
+   }
+
+   /**
+    * Set whether to create the text as a KPI card.
+    */
+   public void setKpiCard(boolean kpiCard) {
+      this.kpiCard = kpiCard;
+   }
+
    @Override
    public String toString() {
       return "AddNewVSObjectEvent{" +
@@ -185,4 +199,5 @@ public class AddNewVSObjectEvent implements Serializable {
    private boolean forceEditMode;
    private int wizardCurrentGridRow;
    private int wizardCurrentGridCol;
+   private boolean kpiCard;
 }

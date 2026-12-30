@@ -336,6 +336,8 @@ public class CoreLifecycleService {
          // so an author in a modern org can keep one dashboard classic
          infoMap.put("revertable", VizModernizeUtil.hasMarked(vs));
          infoMap.put("modernizeAvailable", VSDensityDefaults.isModern());
+         // a new object takes the dashboard's own mark, whatever the org setting
+         infoMap.put("newObjectsModern", vs.getVSAssemblyInfo().getVizMark() != null);
          String modernCopyOf = ModernCopyProvenance.displayPath(
             vsInfo.getModernCopyOf(), rvs.getAssetRepository(), rvs.getUser());
 
