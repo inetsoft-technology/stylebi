@@ -1,0 +1,237 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.uql.viewsheet.internal.kpicard;
+
+import inetsoft.report.StyleFont;
+import inetsoft.test.*;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.*;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.*;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.awt.*;
+import java.util.List;
+import java.util.stream.Collectors;
+
+import static inetsoft.uql.viewsheet.internal.kpicard.KpiCardFixtures.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * The pieces the four layouts make, and how a change of the settings reaches a title the author
+ * has edited.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = BaseTestConfiguration.class,
+                      initializers = ConfigurationContextInitializer.class)
+@SreeHome
+@Tag("core")
+class KpiCardLayoutsTest {
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', value = {
+      "TREND_BESIDE | FILL START | 0,0:label 1,0:value,unit 2,0:direction,change,compareLabel 3,0:target,targetLabel",
+      "TREND_BELOW | FILL START | 0,0:label 1,0:value,unit 2,0:direction,change,compareLabel 3,0:target,targetLabel",
+      "CHANGE_BESIDE | AUTO START FILL END | 0,0x2:label 1,0:value,unit 1,1:direction,change,compareLabel 2,0x2:target,targetLabel",
+      "CENTRED | FILL CENTER | 0,0:label 1,0:value,unit 2,0:direction,change,compareLabel 3,0:target,targetLabel" })
+   void eachLayoutPlacesItsPieces(Layout layout, String columns, String cells) {
+      RichTitle title = KpiCardLayouts.build(compared(layout));
+      assertEquals(columns, title.getColumns().stream()
+         .map(c -> c.getWidth() + " " + c.getAlign()).collect(Collectors.joining(" ")));
+      assertEquals(cells, cells(title));
+      assertEquals(title.getCells().stream().mapToInt(TitleCell::getRow).max().orElse(0) + 1,
+                   title.getRows().size());
+   }
+
+   private static String cells(RichTitle title) {
+      return title.getCells().stream().map(
+         c -> c.getRow() + "," + c.getCol() + (c.getColSpan() > 1 ? "x" + c.getColSpan() : "") +
+            ":" + ids(c)).collect(Collectors.joining(" "));
+   }
+
+   private static String ids(TitleCell cell) {
+      return cell.getRuns().stream().map(TitleRun::getId).collect(Collectors.joining(","));
+   }
+
+   @ParameterizedTest
+   @EnumSource(Layout.class)
+   void onlyWhatHasContentIsBuilt(Layout layout) throws Exception {
+      KpiCard card = new KpiCard();
+      card.setLayout(layout);
+      assertEquals("0,0:value", cells(KpiCardLayouts.build(card)));
+      assertEquals(1, KpiCardLayouts.build(card).getColumns().size());
+
+      card.setMode(Mode.ROW);
+      card.setTargetValue("5");
+      card.setComparison(Comparison.LAST_YEAR);
+      assertEquals("0,0:value", cells(KpiCardLayouts.build(card)), "a row has mapped columns");
+      card.setPreviousColumn("p");
+      card.setTargetColumn("t");
+      assertTrue(cells(KpiCardLayouts.build(card)).contains("direction,change,compareLabel"));
+      assertTrue(cells(KpiCardLayouts.build(card)).contains("target,targetLabel"));
+
+      // no run for these yet
+      card.setIcon("star");
+      card.setTrend(Trend.LINE);
+      assertTrue(KpiCardLayouts.pieces(card).containsAll(List.of("icon", "trend")));
+      RichTitle title = KpiCardLayouts.build(card);
+      assertFalse(KpiCardLayouts.hasPiece(title, "icon") ||
+                     KpiCardLayouts.hasPiece(title, "trend"));
+      assertTrue(title.getCells().stream().noneMatch(cell -> cell.getRuns().isEmpty()));
+      KpiCardLayouts.addPiece(title, card, "trend");
+      assertEquals(KpiCardLayouts.build(card), title);
+
+      RichTitle loaded = new RichTitle();
+      loaded.parseXML(element(write(title)));
+      assertFalse(KpiCardLayouts.isEdited(loaded, card), "a saved title is still untouched");
+   }
+
+   @Test
+   void thePiecesHaveTheirSizesAndTones() {
+      KpiCard card = compared(Layout.TREND_BESIDE);
+      card.setChangeDisplay(ChangeDisplay.BOTH);
+      card.setTargetDisplay(TargetDisplay.DIFFERENCE);
+      RichTitle title = KpiCardLayouts.build(card);
+
+      for(TitleRun run : title.getRuns()) {
+         assertTrue(StyleFont.isDefaultFont(run.getFont()), run.getId());
+         assertEquals("value".equals(run.getId()) ? 24 : 12, run.getFont().getSize());
+         assertEquals(List.of("value", "change").contains(run.getId()),
+                      (run.getFont().getStyle() & Font.BOLD) != 0, run.getId());
+         assertEquals(!List.of("label", "value").contains(run.getId()), run.isHideWhenEmpty());
+      }
+
+      assertNull(title.getRun("value").getForeground(), "the object's colour");
+      assertTrue(((TextRun) title.getRun("value")).isValueRun());
+      assertEquals(RunColor.tone(Tone.NEUTRAL), title.getRun("change").getForeground());
+      assertEquals(RunColor.tone(Tone.MUTED), title.getRun("label").getForeground());
+      assertTrue(Polarity.HIGHER_BETTER.isSeeded(title.getRun("direction").getHighlightGroup()));
+   }
+
+   @Test
+   void aChangeOfAnUntouchedCardIsANewOne() {
+      KpiCard before = new KpiCard();
+      before.setLayout(Layout.CHANGE_BESIDE);
+      KpiCard after = compared(Layout.CHANGE_BESIDE);
+      RichTitle title = KpiCardLayouts.build(before);
+      KpiCardLayouts.update(title, before, after);
+      assertEquals(KpiCardLayouts.build(after), title);
+
+      after.setLayout(Layout.CENTRED);
+      KpiCardLayouts.update(title, compared(Layout.CHANGE_BESIDE), after);
+      assertEquals(KpiCardLayouts.build(compared(Layout.CHANGE_BESIDE)), title,
+                   "another layout needs a rebuild");
+   }
+
+   @Test
+   void aChangeOfAnEditedCardTouchesItsPiecesOnly() {
+      KpiCard before = compared(Layout.TREND_BESIDE);
+      RichTitle title = KpiCardLayouts.build(before);
+      TextRun mine = new TextRun("r1", "mine");
+      title.getCells().get(0).getRuns().add(mine);
+      Font font = new Font("Arial", Font.PLAIN, 17);
+      title.getRun("change").setFont(font);
+      title.getRun("change").setForeground(RunColor.fixed(Color.PINK));
+      title.getRun("direction").setHighlightGroup(null);
+      KpiCardLayouts.removePiece(title, "compareLabel");
+      assertTrue(KpiCardLayouts.isEdited(title, before));
+
+      KpiCard after = before.clone();
+      after.setLabel("Sales");
+      after.setPolarity(Polarity.HIGHER_WORSE);
+      after.setChangeDisplay(ChangeDisplay.BOTH);
+      after.setCompareLabel("vs plan");
+      after.setTargetDisplay(TargetDisplay.DIFFERENCE);
+      KpiCardLayouts.update(title, before, after);
+
+      assertEquals("Sales", value(title, "label"));
+      assertEquals("=card.change", value(title, "change"));
+      assertNull(((TextRun) title.getRun("change")).getFormat());
+      assertTrue(((TextRun) title.getRun("change")).isSigned());
+      assertEquals("=card.change", title.getRun("direction").getDriver().getDValue());
+      assertEquals(font, title.getRun("change").getFont());
+      assertEquals(RunColor.fixed(Color.PINK), title.getRun("change").getForeground());
+      assertTrue(Polarity.HIGHER_WORSE.isSeeded(title.getRun("change").getHighlightGroup()));
+      assertNull(title.getRun("direction").getHighlightGroup(), "the author's");
+      assertFalse(KpiCardLayouts.hasPiece(title, "compareLabel"), "deleted by the author");
+      assertSame(mine, title.getRun("r1"));
+      assertInstanceOf(TextRun.class, title.getRun("target"));
+      assertFalse(title.getRun("targetLabel").isBreakBefore());
+      assertEquals("0,0:label,r1 1,0:value,unit 2,0:direction,change,percent " +
+                      "3,0:target,targetLabel", cells(title));
+
+      KpiCardLayouts.addPiece(title, after, "compareLabel");
+      assertEquals("vs plan", value(title, "compareLabel"));
+      KpiCardLayouts.addPiece(title, after, "compareLabel");
+      assertTrue(cells(title).contains("direction,change,percent,compareLabel"), cells(title));
+
+      KpiCard none = after.clone();
+      none.setComparison(Comparison.NONE);
+      none.setTargetValue(null);
+      KpiCardLayouts.update(title, after, none);
+      assertEquals("0,0:label,r1 1,0:value,unit 2,0: 3,0:", cells(title));
+      KpiCardLayouts.update(title, none, after);
+      assertEquals("0,0:label,r1 1,0:value,unit 2,0:direction,change,percent,compareLabel " +
+                      "3,0:target,targetLabel", cells(title));
+   }
+
+   private static String value(RichTitle title, String id) {
+      return ((TextRun) title.getRun(id)).getValue().getDValue();
+   }
+
+   @Test
+   void aPieceWithoutAPlaceGetsALastRow() {
+      KpiCard before = new KpiCard();
+      RichTitle title = KpiCardLayouts.build(before);
+      title.getCells().get(0).getRuns().add(new TextRun("r1", "mine"));
+      KpiCard after = compared(Layout.TREND_BESIDE);
+      KpiCardLayouts.update(title, before, after);
+      assertEquals("0,0:value,unit,r1 1,0:label 2,0:direction,change,compareLabel " +
+                      "3,0:target,targetLabel", cells(title));
+      assertEquals(4, title.getRows().size());
+
+      // beside the value when the column is there
+      before = compared(Layout.CHANGE_BESIDE);
+      title = KpiCardLayouts.build(before);
+      title.getCells().removeIf(cell -> cell.getCol() == 1);
+      KpiCardLayouts.addPiece(title, before, "change");
+      assertTrue(cells(title).endsWith("1,1:change"), cells(title));
+      title.getColumns().remove(1);
+      title.getCells().removeIf(cell -> cell.getCol() == 1);
+      KpiCardLayouts.addPiece(title, before, "change");
+      assertTrue(cells(title).endsWith("3,0:change"), cells(title));
+   }
+
+   @Test
+   void advancedTextsGoBackIntoTheSettings() {
+      KpiCard card = compared(Layout.CENTRED);
+      RichTitle title = KpiCardLayouts.build(card);
+      KpiCardLayouts.readBack(card, title);
+      assertEquals(compared(Layout.CENTRED), card);
+      ((TextRun) title.getRun("label")).setValue("$(p)");
+      ((TextRun) title.getRun("unit")).setValue("");
+      ((TextRun) title.getRun("compareLabel")).setValue("vs plan");
+      KpiCardLayouts.readBack(card, title);
+      assertEquals("$(p)", card.getLabel());
+      assertNull(card.getUnit());
+      assertEquals("vs plan", card.getCompareLabel());
+   }
+}

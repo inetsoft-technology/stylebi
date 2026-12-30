@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.viewsheet.internal.kpicard;
 
+import inetsoft.uql.viewsheet.DynamicValue;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.*;
 import inetsoft.uql.viewsheet.internal.richtitle.Polarity;
@@ -84,6 +85,43 @@ final class KpiCardFixtures {
       info.setKpiCard(card);
       info.setRichTitle(KpiCardLayouts.build(card));
       return info;
+   }
+
+   /**
+    * A calculated card with a label, a unit, a comparison and a target.
+    */
+   static KpiCard compared(Layout layout) {
+      KpiCard card = new KpiCard();
+      card.setLayout(layout);
+      card.setLabel("New MRR");
+      card.setUnit("h");
+      card.setComparison(Comparison.PREVIOUS_PERIOD);
+      card.setTargetValue("50000");
+      return card;
+   }
+
+   /**
+    * Gives the card values and its pieces what their expressions read from them.
+    */
+   static void run(TextVSAssemblyInfo info, KpiCardData data) {
+      info.setCardData(data);
+
+      for(DynamicValue value : info.getRichTitle().getDynamicValues()) {
+         String text = value.getDValue();
+
+         if(text != null && text.startsWith("=card.percentChange == null")) {
+            value.setRValue(data.percentChange() == null ? null : data.change());
+         }
+         else if(text != null && text.startsWith("=card.")) {
+            value.setRValue(data.get(text.substring(6)));
+         }
+      }
+   }
+
+   static KpiCardData.Builder data() {
+      return KpiCardData.builder().value(41200).previous(38800).change(2400)
+         .percentChange(0.0619).target(50000).targetChange(-8800).targetPercent(0.824)
+         .compareLabel("vs previous month").targetLabel("82% of 50,000");
    }
 
    static String write(XMLSerializable object) {

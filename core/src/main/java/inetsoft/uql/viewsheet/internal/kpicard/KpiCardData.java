@@ -91,6 +91,25 @@ public record KpiCardData(Object value, Number previous, Number change, Number p
     */
    public static final KpiCardData EMPTY = builder().build();
 
+   /**
+    * Values that show every piece the settings can ask for, to measure or preview a card without
+    * its data.
+    */
+   public static KpiCardData sample(KpiCard card) {
+      List<Double> points = new ArrayList<>();
+
+      for(int i = 0; i < card.getTrendPoints(); i++) {
+         points.add((double) i);
+      }
+
+      return builder().value(1234).previous(1000).change(234).percentChange(0.234).target(2000)
+         .targetChange(-766).targetPercent(0.617).period(SAMPLE_TEXT)
+         .compareLabel(card.getCompareLabel() == null ? SAMPLE_TEXT : card.getCompareLabel())
+         .targetLabel(SAMPLE_TEXT).trend(points).build();
+   }
+
+   private static final String SAMPLE_TEXT = "XXXXX";
+
    public static final class Builder {
       private Builder() {
       }

@@ -19,7 +19,10 @@ package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.report.Hyperlink.Ref;
 import inetsoft.report.StyleConstants;
+import inetsoft.report.StyleFont;
 import inetsoft.report.internal.table.TableFormat;
+import inetsoft.uql.VariableTable;
+import inetsoft.uql.XFormatInfo;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
@@ -35,6 +38,7 @@ import org.w3c.dom.Element;
 import java.awt.*;
 import java.awt.geom.Point2D;
 import java.io.PrintWriter;
+import java.text.DateFormat;
 import java.text.Format;
 import java.text.NumberFormat;
 import java.util.List;
@@ -69,7 +73,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       VizContext ctx = VizContext.of(this);
 
       // a new marked text starts at its tier's control height
-      if(ctx.modern && takesDensitySize()) {
+      if(ctx.modern && takesDensitySize() && !isCard()) {
          setPixelSize(defaultSize(ctx));
       }
    }
@@ -134,6 +138,84 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
             : DEFAULT_BORDER_COLOR;
          def.setBorderColorsValue(new BorderColors(border, border, border, border));
       }
+
+      if(isCard()) {
+         seedCard(def, ctx);
+      }
+   }
+
+   // the look of the modern card, which other texts don't have; a restored classic one keeps its
+   private static void seedCard(VSFormat def, VizContext ctx) {
+      if(ctx.modern) {
+         Color border = VSObjectChromeDefaults.objectBorderColor(ctx);
+         VSObjectChromeDefaults.seedModernCard(def, ctx);
+         def.setBorderColorsValue(new BorderColors(border, border, border, border));
+         def.setRoundCornerValue(VSObjectChromeDefaults.cardCornerRadius());
+      }
+      else if(ctx.transition) {
+         clearCard(def);
+      }
+   }
+
+   // undefined, as in a text that never was a card
+   private static void clearCard(VSFormat def) {
+      def.setBackgroundValue(null, false);
+      def.setAlphaValue(100, false);
+      def.setBordersValue(null, false);
+      def.setRoundCornerValue(0, false);
+   }
+
+   /**
+    * Gives a text that was just made a card the look of the modern card and its padding. Only
+    * defaults are written: what the author set stays.
+    */
+   public void seedCardChrome() {
+      if(!isCard()) {
+         return;
+      }
+
+      if(!isUserPadding() && !isCssPaddingDefined() && NO_PADDING.equals(getPadding())) {
+         setPadding(cardPadding());
+      }
+
+      if(getFormat() != null) {
+         seedCard(getFormat().getDefaultFormat(), VizContext.of(this));
+      }
+   }
+
+   /**
+    * Takes the look and the padding of {@link #seedCardChrome} back when a card is turned into a
+    * normal text. A padding the author changed stays.
+    */
+   public void clearCardChrome() {
+      if(!isUserPadding() && !isCssPaddingDefined() && cardPadding().equals(getPadding())) {
+         setPadding((Insets) NO_PADDING.clone());
+      }
+
+      if(getFormat() != null) {
+         VizContext ctx = VizContext.of(this);
+         VSFormat def = getFormat().getDefaultFormat();
+         Color border = ctx.modern ?
+            VSOutputChromeDefaults.valueBorderColor(ctx) : DEFAULT_BORDER_COLOR;
+         clearCard(def);
+         def.setBorderColorsValue(new BorderColors(border, border, border, border));
+      }
+   }
+
+   private static Insets cardPadding() {
+      return new Insets(KpiCard.DEFAULT_PADDING, KpiCard.DEFAULT_PADDING,
+                        KpiCard.DEFAULT_PADDING, KpiCard.DEFAULT_PADDING);
+   }
+
+   /**
+    * Makes this new info a card of another's settings, before its defaults are written.
+    */
+   void initCard(TextVSAssemblyInfo card) {
+      if(card.isCard()) {
+         kpiCard = card.kpiCard.clone();
+         richTitle = card.richTitle == null ? null : card.richTitle.clone();
+         setPadding(cardPadding());
+      }
    }
 
    /**
@@ -142,7 +224,8 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
     */
    @Override
    protected void seedDensitySize(VizContext ctx) {
-      if(ctx.modern && followsDensitySize()) {
+      // a card's height comes from its content, whatever the density
+      if(ctx.modern && !isCard() && followsDensitySize()) {
          setPixelSize(defaultSize(ctx));
       }
    }
@@ -156,13 +239,27 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    // only a tier height: 20 is the legacy height, never a seeded one
    @Override
    public boolean followsDensitySize() {
+      if(isCard()) {
+         return !isUserSize();
+      }
+
       return takesDensitySize() && !isUserSize() &&
          VSDensityDefaults.isControlHeight(getPixelSize().height);
    }
 
    @Override
    protected Dimension defaultSize(VizContext ctx) {
-      return new Dimension(getPixelSize().width, VSDensityDefaults.controlHeight(ctx));
+      int width = getPixelSize().width;
+      return new Dimension(width, isCard() ? getCardContentHeight(width) :
+         VSDensityDefaults.controlHeight(ctx));
+   }
+
+   @Override
+   public void resetSize(VizContext ctx) {
+      // a card nobody resized already has its height
+      if(!isCard() || isUserSize()) {
+         super.resetSize(ctx);
+      }
    }
 
    @Override
@@ -277,19 +374,36 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    }
 
    /**
-    * Set the text value.
+    * Set the text value. On a card it is the text of the value piece, and null goes back to the
+    * piece's own value.
     * @param value the specified value.
     */
    public void setText(String value) {
+      if(isCard()) {
+         if(richTitle != null) {
+            richTitle.overrideRun(KpiCardNames.VALUE_RUN, TitleProperty.VALUE,
+                                  value == null ? RichTitle.INHERIT : value);
+         }
+
+         return;
+      }
+
       setValue(null); // clear the runtime value if it's set explicitly
       textValue.setRValue(value);
    }
 
    /**
     * Get the text.
-    * @return the text of the text assembly.
+    * @return the text of the text assembly, for a card one line per row of its pieces.
     */
    public String getText() {
+      if(isCard()) {
+         RichTitle rich = getRuntimeRichTitle();
+         List<String> lines = rich == null ? List.of() :
+            RichTitleText.flattenRows(rich, getRichTitleFormat(), getRunTranslator());
+         return lines.isEmpty() ? null : String.join("\n", lines);
+      }
+
       // if text is explicitly set (e.g. from script), use it instead of value
       // @by stephenwebster, Resolve bug1415649472487, fix backwards compatibility
       // problem.  We can assume that values set in script have already been
@@ -313,14 +427,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       }
 
       Object rval = getValue();
-
-      VSCompositeFormat vfmt = getFormat();
-      Locale locale = Catalog.getCatalog().getLocale();
-      locale = locale == null ? Locale.getDefault() : locale;
-      Format dfmt = this.getDefaultFormat();
-      Format fmt = vfmt == null ? null :
-         TableFormat.getFormat(vfmt.getFormat(), vfmt.getFormatExtent(), locale);
-      fmt = fmt == null ? dfmt : fmt;
+      Format fmt = getValueFormat();
 
       // actually 0 is not the same as null, per request from salesforce
       if(fmt instanceof NumberFormat && rval == null) {
@@ -340,6 +447,19 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       }
 
       return (text == null || text.length() == 0) ? null : text;
+   }
+
+   /**
+    * Get the format the bound value is shown with.
+    * @return the object's format, else the one that came with the data, or null for neither.
+    */
+   public Format getValueFormat() {
+      VSCompositeFormat vfmt = getFormat();
+      Locale locale = Catalog.getCatalog().getLocale();
+      locale = locale == null ? Locale.getDefault() : locale;
+      Format fmt = vfmt == null ? null :
+         TableFormat.getFormat(vfmt.getFormat(), vfmt.getFormatExtent(), locale);
+      return fmt == null ? getDefaultFormat() : fmt;
    }
 
    /**
@@ -364,6 +484,12 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       list.add(autoSize);
       list.add(scaleVertical);
       list.add(urlValue);
+
+      // here only: the other list runs with the view too
+      if(isCard()) {
+         list.addAll(kpiCard.getDataValues());
+         list.addAll(getTitleDynamicValues());
+      }
 
       return list;
    }
@@ -398,6 +524,29 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       VSUtil.renameDynamicValueDepended(oname, nname, autoSize, vs);
       VSUtil.renameDynamicValueDepended(oname, nname, scaleVertical, vs);
       VSUtil.renameDynamicValueDepended(oname, nname, urlValue, vs);
+
+      if(isCard()) {
+         kpiCard.renameDepended(oname, nname, vs);
+         renameTitleDepended(oname, nname, vs);
+      }
+   }
+
+   private void renameTitleDepended(String oname, String nname, Viewsheet vs) {
+      if(richTitle == null) {
+         return;
+      }
+
+      if(!KpiCardNames.isOwnObject(oname)) {
+         richTitle.renameDepended(oname, nname, vs);
+         return;
+      }
+
+      // an expression means the card's own object, a variable the input of that name
+      for(DynamicValue value : richTitle.getDynamicValues()) {
+         if(VSUtil.isVariableValue(value.getDValue())) {
+            VSUtil.renameDynamicValueDepended(oname, nname, value, vs);
+         }
+      }
    }
 
    /**
@@ -433,8 +582,10 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    @Override
    protected void writeContents(PrintWriter writer) {
       super.writeContents(writer);
-      Object val = getText();
-      String localizedText = Tool.localizeTextID(VSUtil.getTextID(getViewsheet(), getName()));
+      // a card's text changes with its data, so its design text is written
+      Object val = isCard() ? textValue.getDValue() : getText();
+      String localizedText = isCard() ? null :
+         Tool.localizeTextID(VSUtil.getTextID(getViewsheet(), getName()));
       val = localizedText == null ? val : localizedText;
 
       if(val != null) {
@@ -662,6 +813,14 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       popLocationValue.setRValue(null);
       alphaValue.setRValue(null);
 
+      if(isCard()) {
+         kpiCard.resetRuntimeValues();
+
+         if(richTitle != null) {
+            richTitle.resetRuntimeValues();
+         }
+      }
+
       if(getBindingInfo() == null || getBindingInfo().isEmpty()) {
          setValue(null);
       }
@@ -675,10 +834,10 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    }
 
    /**
-    * Get the auto size value of this object.
+    * Get the auto size value of this object. A card ignores the stored one.
     */
    public boolean isAutoSize() {
-      return "true".equals(autoSize.getRuntimeValue(true) + "");
+      return !isCard() && "true".equals(autoSize.getRuntimeValue(true) + "");
    }
 
    /**
@@ -741,8 +900,9 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       this.urlValue.setRValue(url);
    }
 
+   // a card ignores the stored one
    public boolean isUrl() {
-      return "true".equals(this.urlValue.getRValue() + "");
+      return !isCard() && "true".equals(this.urlValue.getRValue() + "");
    }
 
    public void setUrlValue(boolean url) {
@@ -831,6 +991,66 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       richTitle = title;
    }
 
+   /**
+    * Get the pieces with the values scripts gave them, a difference with its unit, and the
+    * default font family of a piece replaced by the object's.
+    */
+   @Override
+   public RichTitle getRuntimeRichTitle() {
+      RichTitle rich = isCard() ? RichTitleAssemblyInfo.super.getRuntimeRichTitle() : null;
+
+      if(rich == null) {
+         return null;
+      }
+
+      RichTitle copy = KpiCardDifference.show(rich, getRichTitleFormat(), getRunTranslator());
+      Font font = getFormat() == null ? null : getFormat().getFont();
+
+      if(font == null || StyleFont.isDefaultFont(font)) {
+         return copy;
+      }
+
+      copy = copy == rich ? rich.clone() : copy;
+
+      for(TitleRun run : copy.getRuns()) {
+         run.setFont(inFamily(run.getFont(), font));
+
+         if(run.getHighlightGroup() != null) {
+            for(RunHighlight rule : run.getHighlightGroup().getRules()) {
+               rule.setFont(inFamily(rule.getFont(), font));
+            }
+         }
+      }
+
+      return copy;
+   }
+
+   private static Font inFamily(Font font, Font object) {
+      if(!StyleFont.isDefaultFont(font)) {
+         return font;
+      }
+
+      StyleFont styled = (StyleFont) font;
+      return new StyleFont(object.getName(), styled.getStyle(), styled.getSize(),
+                           styled.getUnderlineStyle(), styled.getStrikelineStyle());
+   }
+
+   @Override
+   public void updateHighlight(VariableTable vars, Object querySandbox) {
+      if(isCard()) {
+         clearHighlight();
+      }
+      else {
+         super.updateHighlight(vars, querySandbox);
+      }
+   }
+
+   // a card keeps the text's highlights and applies none
+   @Override
+   public boolean isHighlighted(VariableTable vars, Object querySandbox) {
+      return !isCard() && super.isHighlighted(vars, querySandbox);
+   }
+
    @Override
    public boolean isRichTitleHost() {
       return isCard();
@@ -847,9 +1067,27 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       }
    }
 
+   /**
+    * Get the format the pieces inherit from: the object's, with the number format that came with
+    * the data when the object has none.
+    */
    @Override
    public VSCompositeFormat getRichTitleFormat() {
-      return getFormat();
+      VSCompositeFormat format = getFormat();
+      Format data = getDefaultFormat();
+
+      // a date's format says nothing about a count of dates
+      if(format == null || data == null || format.getFormat() != null ||
+         data instanceof DateFormat && getCardValue(KpiCardNames.VALUE) instanceof Number)
+      {
+         return format;
+      }
+
+      XFormatInfo info = new XFormatInfo(data);
+      VSCompositeFormat shown = format.clone();
+      shown.getUserDefinedFormat().setFormatValue(info.getFormat());
+      shown.getUserDefinedFormat().setFormatExtentValue(info.getFormatSpec());
+      return shown;
    }
 
    @Override
@@ -873,7 +1111,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
     */
    @Override
    public int getRichTitleSetHeight() {
-      return getCardSize().height;
+      return measuring ? 0 : getCardSize().height;
    }
 
    /**
@@ -976,11 +1214,41 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
 
    /**
     * Get the height a card has unless its author set one. It depends on the settings, the fonts
-    * and the width, never on the data.
+    * and the width, never on the data: a piece that has no value now counts as if it had one.
     * @param width the width of the card.
+    * @return the height, at least {@link KpiCard#DEFAULT_HEIGHT}, or this text's own height when
+    * it is not a card.
     */
    public int getCardContentHeight(int width) {
-      return isCard() ? KpiCard.DEFAULT_HEIGHT : getPixelSize().height;
+      if(!isCard()) {
+         return getPixelSize().height;
+      }
+
+      TextVSAssemblyInfo sample = clone(false);
+      ResolvedRichTitle resolved = sample.resolveSample(width);
+      return resolved == null ? KpiCard.DEFAULT_HEIGHT :
+         Math.max(KpiCard.DEFAULT_HEIGHT, resolved.getLaneHeight());
+   }
+
+   // for a clone that is thrown away
+   private ResolvedRichTitle resolveSample(int width) {
+      measuring = true;
+      cardData = KpiCardData.sample(kpiCard);
+
+      if(getVizMark() == null) {
+         setVizMark(VizMark.MODERN_LIGHT);
+      }
+
+      if(richTitle != null) {
+         richTitle.resetRuntimeValues();
+
+         for(TitleRun run : richTitle.getRuns()) {
+            run.setHideWhenEmpty(false);
+            run.fillSample();
+         }
+      }
+
+      return resolveRichTitle(getRichTitleLaneWidth(width));
    }
 
    // input data
@@ -997,6 +1265,9 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    // runtime only
    private transient KpiCardData cardData;
    private transient ResolvedTitleCache richTitleCache;
+   // a clone that measures its content
+   private transient boolean measuring;
 
+   private static final Insets NO_PADDING = new Insets(0, 0, 0, 0);
    private static final Logger LOG = LoggerFactory.getLogger(TextVSAssemblyInfo.class);
 }

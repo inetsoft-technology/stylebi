@@ -105,7 +105,8 @@ public final class VSUtil {
    public static PresenterPainter createPainter(TextVSAssembly text) {
       VSAssemblyInfo info = text.getVSAssemblyInfo();
 
-      if(info == null) {
+      // a card keeps the presenter and doesn't draw with it
+      if(info == null || info instanceof TextVSAssemblyInfo card && card.isCard()) {
          return null;
       }
 

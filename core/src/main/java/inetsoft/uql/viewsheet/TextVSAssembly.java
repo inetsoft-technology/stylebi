@@ -17,8 +17,10 @@
  */
 package inetsoft.uql.viewsheet;
 
-import inetsoft.uql.asset.AssemblyRef;
+import inetsoft.uql.asset.*;
+import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
 
 import java.util.*;
 
@@ -119,6 +121,11 @@ public class TextVSAssembly extends OutputVSAssembly {
    @Override
    public AssemblyRef[] getDependedWSAssemblies() {
       AssemblyRef[] refs = super.getDependedWSAssemblies();
+      KpiCard card = getTextInfo().getKpiCard();
+
+      if(card != null) {
+         return getCardWSAssemblies(refs, card);
+      }
 
       if(refs.length == 0) {
          List<DynamicValue> dvalues = getViewDynamicValues(true);
@@ -130,12 +137,98 @@ public class TextVSAssembly extends OutputVSAssembly {
       return refs;
    }
 
+   // a card is bound and has expressions and a second table
+   private AssemblyRef[] getCardWSAssemblies(AssemblyRef[] refs, KpiCard card) {
+      Set<AssemblyRef> set = new LinkedHashSet<>(Arrays.asList(refs));
+      Worksheet ws = getWorksheet();
+      VSUtil.getDynamicValueDependeds(getViewDynamicValues(true), set, ws, this);
+
+      if(ws != null && card.getTrendTable() != null &&
+         ws.getAssembly(card.getTrendTable()) instanceof TableAssembly table)
+      {
+         set.add(new AssemblyRef(AssemblyRef.INPUT_DATA, table.getAssemblyEntry()));
+      }
+
+      return set.toArray(new AssemblyRef[0]);
+   }
+
+   @Override
+   public void getViewDependeds(Set<AssemblyRef> set, boolean self) {
+      super.getViewDependeds(set, self);
+      getTextInfo().getRichTitleDependeds(set);
+   }
+
+   /**
+    * Get the variables of the conditions and, for a card, of its pieces' rules in place of the
+    * highlights it doesn't apply.
+    */
+   @Override
+   public UserVariable[] getAllVariables() {
+      if(!getTextInfo().isCard()) {
+         return super.getAllVariables();
+      }
+
+      List<UserVariable> list = new ArrayList<>();
+
+      if(getPreConditionList() != null) {
+         Viewsheet.mergeVariables(list, getPreConditionList().getAllVariables());
+      }
+
+      if(getTextInfo().getRichTitle() != null) {
+         Viewsheet.mergeVariables(list, getTextInfo().getRichTitle().getAllVariables());
+      }
+
+      return list.toArray(new UserVariable[0]);
+   }
+
+   @Override
+   public void renameBindingCol(String oname, String nname) {
+      super.renameBindingCol(oname, nname);
+
+      if(getTextInfo().isCard()) {
+         getTextInfo().getKpiCard().renameColumn(oname, nname);
+      }
+   }
+
+   @Override
+   public void removeBindingCol(String ref) {
+      super.removeBindingCol(ref);
+
+      if(getTextInfo().isCard()) {
+         getTextInfo().getKpiCard().renameColumn(ref, null);
+      }
+   }
+
    /**
     * Get a text that shows a KPI card as plain text, for a format that can't draw cards.
     * @return this text when it is not a card.
     */
    public TextVSAssembly toFlatText() {
-      return this;
+      if(!getTextInfo().isCard()) {
+         return this;
+      }
+
+      String text = getText();
+      TextVSAssembly flat = (TextVSAssembly) clone();
+      TextVSAssemblyInfo info = flat.getTextInfo();
+      BindingInfo binding = info.getBindingInfo();
+      Object value = binding == null || binding.isEmpty() ? null : info.getValue();
+      info.setKpiCard(null);
+      info.setRichTitle(null);
+      info.setHighlightGroup(null);
+      info.setAutoSizeValue(false);
+      info.setShadowValue(false);
+      info.setUrlValue(false);
+      info.setUrl(false);
+      VSFormat format = info.getFormat().getUserDefinedFormat();
+      format.setPresenterValue(null, false);
+      format.setPresenter(null, false);
+      // no design text, or a sentence equal to it would give way to the value
+      info.setTextValue(null);
+      info.setText(text == null ? "" : text);
+      info.setDisplayText(text);
+      info.setValue(value);
+      return flat;
    }
 
    /**

@@ -293,6 +293,11 @@ public final class VizModernizeUtil {
       try {
          VSAssembly twin = assembly.getClass().getConstructor(Viewsheet.class, String.class)
             .newInstance(host, assembly.getName());
+
+         if(assembly.getVSAssemblyInfo() instanceof TextVSAssemblyInfo text) {
+            ((TextVSAssemblyInfo) twin.getVSAssemblyInfo()).initCard(text);
+         }
+
          twin.getVSAssemblyInfo().initDefaultFormat();
          // the sheet completes an assembly's formats when it takes it in
          host.addAssembly(twin);

@@ -236,6 +236,13 @@ public class ProgressRun extends TitleRun {
    }
 
    @Override
+   public void fillSample() {
+      super.fillSample();
+      value.setRValue(1);
+      target.setRValue(1);
+   }
+
+   @Override
    protected void writeKindAttributes(PrintWriter writer) {
       if(barWidth != FILL) {
          writer.print(" barWidth=\"" + barWidth + "\"");

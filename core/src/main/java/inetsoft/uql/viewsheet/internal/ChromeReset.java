@@ -42,6 +42,11 @@ public final class ChromeReset {
          VSAssemblyInfo fresh = info.getClass().getDeclaredConstructor().newInstance();
          fresh.setViewsheet(info.getViewsheet());
          fresh.setVizMark(mark);
+
+         if(info instanceof TextVSAssemblyInfo text) {
+            ((TextVSAssemblyInfo) fresh).initCard(text);
+         }
+
          fresh.initDefaultFormat();
          applyCreationContext(info, fresh);
          return fresh;
