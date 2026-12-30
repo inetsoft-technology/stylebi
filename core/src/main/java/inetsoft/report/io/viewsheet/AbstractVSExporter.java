@@ -1741,7 +1741,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                      writeCylinder((CylinderVSAssembly) assembly);
                      break;
                   case AbstractSheet.TEXT_ASSET:
-                     writeText(box.getVariableTable(), (TextVSAssembly) assembly);
+                     writeText(box.getVariableTable(), ((TextVSAssembly) assembly).toFlatText());
                      break;
                   case AbstractSheet.TEXTINPUT_ASSET:
                      writeTextInput((TextInputVSAssembly) assembly);

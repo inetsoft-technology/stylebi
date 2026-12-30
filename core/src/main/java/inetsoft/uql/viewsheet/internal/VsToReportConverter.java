@@ -771,7 +771,7 @@ public class VsToReportConverter {
             addTextBoxElement(assembly, text, sectionName);
             break;
          case AbstractSheet.TEXT_ASSET:
-            addText((TextVSAssembly) assembly, sectionName);
+            addText(((TextVSAssembly) assembly).toFlatText(), sectionName);
            break;
          case AbstractSheet.IMAGE_ASSET:
             addImage((ImageVSAssembly) assembly, sectionName);

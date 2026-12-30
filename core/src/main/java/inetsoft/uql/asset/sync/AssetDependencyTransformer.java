@@ -35,6 +35,7 @@ import inetsoft.uql.erm.XPartition;
 import inetsoft.uql.erm.vpm.VirtualPrivateModel;
 import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleFooter;
 import inetsoft.uql.xmla.Domain;
 import inetsoft.util.*;
@@ -1132,6 +1133,9 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    protected void renameVSColumns(Element assembly, RenameInfo info, boolean isAllAggs,
                                   boolean isBookMark)
    {
+      // a card's trend may read another table than its value
+      renameCardColumns(assembly, info);
+
       if(!isSameVSSource(assembly, info, isAllAggs) && !isBookMark) {
          return;
       }
@@ -1144,6 +1148,53 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       renameVSFieldValue(assembly, info);
       renameSelectionColumnValue(assembly, info);
       renameChoiceQueryValue(assembly, info);
+   }
+
+   private void renameCardColumns(Element assembly, RenameInfo info) {
+      Element card = getChildNode(assembly, "./assemblyInfo/" + KpiCard.TAG);
+
+      if(card == null || !info.isColumn() && !info.isEntity()) {
+         return;
+      }
+
+      if(isSameVSSource(assembly, info, false)) {
+         renameCardColumns(card, "./dateField | ./previousColumn | ./targetColumn", info);
+      }
+
+      Element trend = getChildNode(card, "./trend/table");
+      String source = info.isWorksheet() ? info.getTable() : info.getSource();
+
+      if(trend != null && Tool.equals(source, Tool.getValue(trend))) {
+         renameCardColumns(card, "./trend/dateField | ./trend/measure", info);
+      }
+   }
+
+   private void renameCardColumns(Element card, String path, RenameInfo info) {
+      NodeList list = getChildNodes(card, path);
+
+      for(int i = 0; i < list.getLength(); i++) {
+         Element elem = (Element) list.item(i);
+         String column = Tool.getValue(elem);
+
+         if(info.isEntity()) {
+            String entity = info.getOldName() + ":";
+
+            if(column != null && column.startsWith(entity)) {
+               replaceCDATANode(
+                  elem, info.getNewName() + ":" + column.substring(entity.length()));
+            }
+         }
+         else if(Tool.equals(column, getCardColumn(info.getOldName(), info))) {
+            replaceCDATANode(elem, getCardColumn(info.getNewName(), info));
+         }
+      }
+   }
+
+   // a column of a logical model is stored as entity:attribute
+   private static String getCardColumn(String name, RenameInfo info) {
+      String entity = info.getTable() + ".";
+      return info.isLogicalModel() && name.startsWith(entity) ?
+         info.getTable() + ":" + name.substring(entity.length()) : name;
    }
 
    private void renameSelectionColumnValue(Element assembly, RenameInfo info) {
@@ -1591,6 +1642,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
             "./assemblyInfo/firstTable |" +
             "./oneAssembly/assembly/assemblyInfo/firstTable | " +
             "./assemblyInfo/bindingInfo/table | " +
+            "./assemblyInfo/" + KpiCard.TAG + "/trend/table | " +
             "./state_table |" +
             "./allcalc/tname |" +
             "./assemblies/oneAssembly/assembly/assemblyInfo/sourceInfo/source |" +
@@ -1598,6 +1650,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
             "./assemblies/oneAssembly/assembly/assemblyInfo/firstTable |" +
             "./assemblies/oneAssembly/assembly/oneAssembly/assembly/assemblyInfo/firstTable | " +
             "./assemblies/oneAssembly/assembly/assemblyInfo/bindingInfo/table | " +
+            "./assemblies/oneAssembly/assembly/assemblyInfo/" + KpiCard.TAG + "/trend/table | " +
             "./assemblies/oneAssembly/assembly/state_table";
    }
 

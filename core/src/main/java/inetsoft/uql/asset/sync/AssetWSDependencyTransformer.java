@@ -26,12 +26,16 @@ import inetsoft.uql.asset.internal.FunctionIterator;
 import inetsoft.uql.asset.internal.ScriptIterator;
 import inetsoft.uql.util.XNamedGroupInfo;
 import inetsoft.uql.viewsheet.internal.DateComparisonExpressions;
+import inetsoft.uql.viewsheet.internal.kpicard.*;
 import inetsoft.uql.viewsheet.internal.richtitle.RunColor;
 import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleFooter;
 import inetsoft.util.Tool;
 import inetsoft.util.XMLTool;
 import org.w3c.dom.*;
+
+import java.util.Arrays;
+import java.util.stream.Collectors;
 
 /**
  * AssetWSDependencyTransformer is a class to rename dependenies for ws/vs binding worksheet
@@ -144,7 +148,52 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
          for(int i = 0; i < titles.getLength(); i++) {
             renameRichTitle((Element) titles.item(i), info, false);
          }
+
+         NodeList cards = getChildNodes(doc, ".//assemblyInfo/" + KpiCard.TAG);
+
+         for(int i = 0; i < cards.getLength(); i++) {
+            renameCardScripts((Element) cards.item(i), info, false);
+         }
       }
+   }
+
+   // rewrites the = expressions of a card's settings and pieces, and the thresholds of its rules
+   private void renameCardScripts(Element card, RenameInfo info, boolean own) {
+      Element root = (Element) card.getParentNode();
+      renameCardScripts(root, CARD_SCRIPTS, true, info, own);
+      renameCardScripts(root, CARD_THRESHOLDS, false, info, own);
+   }
+
+   private void renameCardScripts(Element root, String path, boolean formula, RenameInfo info,
+                                  boolean own)
+   {
+      NodeList nodes = getChildNodes(root, path);
+
+      for(int i = 0; i < nodes.getLength(); i++) {
+         Element node = (Element) nodes.item(i);
+         String text = Tool.getValue(node);
+
+         if(text == null || formula && !text.startsWith("=")) {
+            continue;
+         }
+
+         String script = formula ? text.substring(1) : text;
+         String nscript = renameRunQueryFunctionScript(renameCardScript(script, info, own), info);
+
+         if(nscript != null && !nscript.equals(script)) {
+            replaceCDATANode(node, formula ? "=" + nscript : nscript);
+         }
+      }
+   }
+
+   /**
+    * Renames in an expression of a card, where card and field are the card's own objects.
+    * @param own true if the renamed column is one of the card's row.
+    */
+   private static String renameCardScript(String script, RenameInfo info, boolean own) {
+      return KpiCardNames.keepNames(script, text -> CardFieldRenamer.rename(
+         text, own ? info.getOldName() : null, info.getNewName(),
+         text0 -> Util.renameScriptRefDepended(info.getOldName(), info.getNewName(), text0)));
    }
 
    // rewrites the = expressions of a rich title or a footer, and its series keys and compared
@@ -265,6 +314,12 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
 
          for(int i = 0; i < titles.getLength(); i++) {
             renameRichTitle((Element) titles.item(i), info, series);
+         }
+
+         Element card = getChildNode(assembly, "./assemblyInfo/" + KpiCard.TAG);
+
+         if(card != null) {
+            renameCardScripts(card, info, series);
          }
       }
    }
@@ -430,7 +485,9 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
 
          if(info.isTable() || info.isColumn()) {
             if(scriptEle != null) {
-               String nscript = Util.renameScriptRefDepended(info.getOldName(),
+               String nscript = isCardScript(scriptEle) ?
+                  renameCardScript(Tool.getValue(scriptEle), info, isCardColumn(scriptEle, info)) :
+                  Util.renameScriptRefDepended(info.getOldName(),
                    info.getNewName(), Tool.getValue(scriptEle));
 
                if(nscript != null) {
@@ -441,6 +498,15 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
             }
          }
       }
+   }
+
+   private boolean isCardScript(Element script) {
+      return Tool.getChildNodeByTagName(script.getParentNode(), KpiCard.TAG) != null;
+   }
+
+   private boolean isCardColumn(Element script, RenameInfo info) {
+      return info.isColumn() && DependencyTool.isSameVSSource(
+         (Element) script.getParentNode().getParentNode(), info, false);
    }
 
    private String renameRunQueryFunctionScript(String script, RenameInfo info) {
@@ -490,4 +556,11 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
    private static final String[] RICH_TITLE_SCRIPTS = {
       "./cell/*/value", "./cell/*/driver", "./cell/*/leadingDriver", "./cell/*/tooltip",
       "./cell/*/target", "./altText" };
+   private static final String CARD_SCRIPTS =
+      "./kpiCard/label | ./kpiCard/unit | ./kpiCard/comparison/label | " +
+      "./kpiCard/comparison/date | ./kpiCard/target/value | " +
+      Arrays.stream(RICH_TITLE_SCRIPTS).map(path -> "./richTitle" + path.substring(1))
+         .collect(Collectors.joining(" | "));
+   private static final String CARD_THRESHOLDS =
+      "./richTitle//condition_data[@expression='true']/expressionValue/expression";
 }
