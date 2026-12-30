@@ -17,13 +17,9 @@
  */
 package inetsoft.util;
 
-import inetsoft.test.*;
 import org.bouncycastle.crypto.CryptoServicesRegistrar;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.test.context.ContextConfiguration;
-import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
@@ -38,12 +34,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Loads a CA that {@code create-cluster-ca.sh} of the docker module creates with the FIPS certificate
  * helper, in approved-only mode. {@code CreateClusterCaScriptTest} of the inetsoft-ssl-helpers module
- * tests the script itself and the default helper.
+ * tests the script itself and the default helper. No code of this test needs a Spring bean.
  */
-@ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = BaseTestConfiguration.class,
-                      initializers = ConfigurationContextInitializer.class)
-@SreeHome
 @Tag("core")
 class ClusterCaFipsTest {
    @TempDir
@@ -54,9 +46,19 @@ class ClusterCaFipsTest {
       String bash = findBash();
       Assumptions.assumeTrue(bash != null, "bash is not installed");
       Path ca = tempDir.resolve("ca");
-      createCa(bash, ca);
-      // installs the BCFIPS provider the way the server does
-      new FipsPasswordEncryption();
+      Path output = tempDir.resolve("output.txt");
+      Process process = startScript(bash, ca, output);
+
+      try {
+         // installs the BCFIPS provider the way the server does, which takes a while
+         new FipsPasswordEncryption();
+         assertTrue(process.waitFor(2, TimeUnit.MINUTES), "The script did not end");
+      }
+      finally {
+         process.destroyForcibly();
+      }
+
+      assertEquals(0, process.exitValue(), Files.readString(output));
 
       // An earlier test may have loaded the provider without approved-only mode. The mode of a
       // thread can be turned on, but not off again, so this uses its own thread.
@@ -111,22 +113,12 @@ class ClusterCaFipsTest {
       assertTrue(String.valueOf(error.getMessage()).contains("salt"), error.toString());
    }
 
-   private void createCa(String bash, Path dir) throws Exception {
-      Path output = tempDir.resolve("output.txt");
+   private static Process startScript(String bash, Path dir, Path output) throws Exception {
       ProcessBuilder builder = new ProcessBuilder(bash, findScript().toString(), dir.toString())
          .redirectErrorStream(true)
          .redirectOutput(output.toFile());
       builder.environment().put("JAVA_HOME", System.getProperty("java.home"));
-      Process process = builder.start();
-
-      try {
-         assertTrue(process.waitFor(2, TimeUnit.MINUTES), "The script did not end");
-      }
-      finally {
-         process.destroyForcibly();
-      }
-
-      assertEquals(0, process.exitValue(), Files.readString(output));
+      return builder.start();
    }
 
    private static Path findScript() {
