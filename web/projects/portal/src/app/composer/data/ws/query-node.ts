@@ -23,4 +23,13 @@ export interface QueryNode {
    nodes: QueryNode[];
    relation: string;
    sql: boolean;
+   /** "database" or "memory", not set if neither is known to be true */
+   location?: "database" | "memory";
+   stepType?: string;
+   kind?: string;
+   sqlText?: string;
+   parameters?: string;
+   notes?: string[];
+   operations?: string[];
+   summary?: string;
 }

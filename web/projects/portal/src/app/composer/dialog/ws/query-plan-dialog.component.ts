@@ -15,7 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, EventEmitter, Input, OnInit, Output } from "@angular/core";
+import { Component, ElementRef, EventEmitter, Input, OnInit, Output, QueryList, ViewChildren } from "@angular/core";
+import { ClipboardService } from "ngx-clipboard";
 import { TreeNodeModel } from "../../../widget/tree/tree-node-model";
 import { QueryNode } from "../../data/ws/query-node";
 import { FormsModule } from "@angular/forms";
@@ -23,6 +24,14 @@ import { TreeComponent } from "../../../widget/tree/tree.component";
 import { GuiTool } from "../../../common/util/gui-tool";
 
 import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { Tool } from "../../../../../../shared/util/tool";
+import { formatSql, SqlSegment } from "./query-plan-sql";
+
+export interface QueryPlanStep {
+   node: QueryNode;
+   level: number;
+   icon: string;
+}
 
 @Component({
     selector: "query-plan-dialog",
@@ -35,8 +44,18 @@ export class QueryPlanDialog implements OnInit {
    @Input() tableName: string;
    root: TreeNodeModel;
    focusedQueryNode: QueryNode;
+   // modern look: every step of the plan, in tree order, and the one whose details show
+   steps: QueryPlanStep[] = [];
+   selectedStep = 0;
+   sqlSegments: SqlSegment[] = [];
+   parameters: string;
+   copied = false;
+   @ViewChildren("stepItem") stepItems: QueryList<ElementRef<HTMLElement>>;
    @Output() onCommit = new EventEmitter<string>();
    @Output() onCancel = new EventEmitter<string>();
+
+   constructor(private clipboardService: ClipboardService) {
+   }
 
    // Modern look (Modern visualization on): a read-only dialog closes with "Close".
    get vizShell(): boolean {
@@ -45,6 +64,78 @@ export class QueryPlanDialog implements OnInit {
 
    ngOnInit(): void {
       this.root = this.convertToTreeNodeModel(this.focusedQueryNode);
+      this.steps = [];
+      this.addSteps(this.focusedQueryNode, 1);
+      this.selectStep(0);
+   }
+
+   get summary(): string {
+      return this.steps[0]?.node.summary;
+   }
+
+   get step(): QueryNode {
+      return this.steps[this.selectedStep]?.node;
+   }
+
+   get sqlTitle(): string {
+      return Tool.formatCatalogString("_#(js:common.plan.sqlFor)", [this.step.name]);
+   }
+
+   selectStep(index: number): void {
+      this.selectedStep = index;
+      this.copied = false;
+      this.sqlSegments = formatSql(this.step?.sqlText);
+      this.parameters = this.step?.parameters ?
+         Tool.transformDate(this.step.parameters) : null;
+   }
+
+   onStepKeydown(event: KeyboardEvent, index: number): void {
+      const last = this.steps.length - 1;
+      let next: number;
+
+      switch(event.key) {
+      case "ArrowUp":
+         next = Math.max(index - 1, 0);
+         break;
+      case "ArrowDown":
+         next = Math.min(index + 1, last);
+         break;
+      case "Home":
+         next = 0;
+         break;
+      case "End":
+         next = last;
+         break;
+      case "Enter":
+      case " ":
+         next = index;
+         break;
+      default:
+         return;
+      }
+
+      event.preventDefault();
+      this.selectStep(next);
+      this.stepItems.get(next)?.nativeElement.focus();
+   }
+
+   /**
+    * Copy the SQL of the selected step as the server sent it.
+    *
+    * @param container where the temporary text area is put, inside the dialog so that it can
+    *                  take the focus.
+    * @param button    gets the focus back.
+    */
+   copySql(container: HTMLElement, button: HTMLElement): void {
+      this.copied = this.clipboardService.copyFromContent(this.step.sqlText, container);
+      // removed at once, it must not stay in the tab order of the dialog
+      this.clipboardService.destroy(container);
+      button.focus();
+   }
+
+   private addSteps(node: QueryNode, level: number): void {
+      this.steps.push({node, level, icon: this.convertNodeIcon(node)});
+      node.nodes.forEach(child => this.addSteps(child, level + 1));
    }
 
    private getNodeLabel(node: QueryNode): string {

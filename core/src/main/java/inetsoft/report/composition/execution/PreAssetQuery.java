@@ -4878,21 +4878,29 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       sql.clearCachedString();
       StringBuilder sb = new StringBuilder();
 
-      sb.append(getVariablesString(query, vars));
+      String parameters = getVariablesString(query, vars);
+      String sqlText = sql.toString().trim();
+      // for the query plan dialog: the sentences of the description, split into the
+      // operations processed after the query and the other messages
+      List<String> notes = new ArrayList<>();
+      List<String> operations = new ArrayList<>();
+      sb.append(parameters);
       sb.append("[");
-      sb.append(sql.toString().trim());
+      sb.append(sqlText);
       sb.append("]");
 
       if(isQueryMergeable(false)) {
          sb.append("\n");
          sb.append(getPlanPrefix());
-         sb.append(catalog.getString("common.queryMergeOK"));
+         appendPlanMessage(sb, catalog.getString("common.queryMergeOK"), notes);
       }
 
       if(getTable().isDistinct()) {
          sb.append("\n");
          sb.append(getPlanPrefix());
-         sb.append(catalog.getString("common.distinctMerge"));
+         // a fully merged query applies distinct in its sql
+         appendPlanMessage(sb, catalog.getString("common.distinctMerge"),
+                           isQueryMergeable(false) ? notes : operations);
       }
 
       ColumnSelection columns = getTable().getColumnSelection();
@@ -4918,8 +4926,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          formulae.append("]");
          sb.append("\n");
          sb.append(getPlanPrefix());
-         sb.append(catalog.getString("common.formulaMerge",
-            formulae));
+         appendPlanMessage(sb, catalog.getString("common.formulaMerge", formulae), operations);
       }
 
       ConditionList preconds = getPreConditionList();
@@ -4927,7 +4934,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       if(preconds.getSize() != 0) {
          sb.append("\n");
          sb.append(getPlanPrefix());
-         sb.append(catalog.getString("common.whereMerge"));
+         appendPlanMessage(sb, catalog.getString("common.whereMerge"), operations);
       }
 
       AggregateInfo ainfo = getAggregateInfo();
@@ -4935,7 +4942,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       if(!ainfo.isEmpty()) {
          sb.append("\n");
          sb.append(getPlanPrefix());
-         sb.append(catalog.getString("common.groupByMerge"));
+         appendPlanMessage(sb, catalog.getString("common.groupByMerge"), operations);
       }
 
       ConditionListWrapper wrapper = getPostConditionList();
@@ -4949,20 +4956,20 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             // we do not process the post-aggregate condition list
             sb.append("\n");
             sb.append(getPlanPrefix());
-            sb.append(
-               catalog.getString("common.havingMergeIgnored"));
+            appendPlanMessage(
+               sb, catalog.getString("common.havingMergeIgnored"), notes);
          }
          else {
             sb.append("\n");
             sb.append(getPlanPrefix());
-            sb.append(catalog.getString("common.havingMerge"));
+            appendPlanMessage(sb, catalog.getString("common.havingMerge"), operations);
          }
       }
 
       if(this.sinfo != null && !this.sinfo.isEmpty()) {
          sb.append("\n");
          sb.append(getPlanPrefix());
-         sb.append(catalog.getString("common.orderByMerge"));
+         appendPlanMessage(sb, catalog.getString("common.orderByMerge"), operations);
       }
 
       wrapper = getRankingConditionList();
@@ -4971,10 +4978,27 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       if(rconds.getSize() != 0) {
          sb.append("\n");
          sb.append(getPlanPrefix());
-         sb.append(catalog.getString("common.rankingMerge"));
+         appendPlanMessage(sb, catalog.getString("common.rankingMerge"), operations);
       }
 
-      return getQueryNode(sb.toString());
+      // a merged sort is removed from the table, one which is left there is sorted in memory
+      // without a sentence in the description
+      if((this.sinfo == null || this.sinfo.isEmpty()) && !getTable().getSortInfo().isEmpty()) {
+         operations.add(catalog.getString("common.orderByMerge"));
+      }
+
+      QueryNode qnode = getQueryNode(sb.toString());
+      qnode.setSqlText(sqlText);
+      qnode.setParameters(parameters);
+      qnode.setNotes(notes);
+      qnode.setOperations(operations);
+
+      return qnode;
+   }
+
+   private static void appendPlanMessage(StringBuilder sb, String message, List<String> list) {
+      sb.append(message);
+      list.add(message);
    }
 
    /**

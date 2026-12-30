@@ -20,26 +20,88 @@
   [cshid]="'ViewingtheSQLQueryPlanofaTable'">
 </modal-header>
 
-@if (root) {
-  <div class="modal-body">
-    <div class="row shell-form-row--field">
-      <div class="col">
-        <div class="query-node-container bg-darken1">
-          <tree [root]="root" [showRoot]="true" [showTooltip]="true"
-          (nodesSelected)="nodeSelected($event[0])"></tree>
+@if (vizShell) {
+  @if (step) {
+    <div class="modal-body query-plan">
+      <p class="plan-summary">{{summary}}</p>
+      <div class="dlg-caption" id="query-plan-steps">_#(common.plan.steps)</div>
+      <div class="plan-steps" role="tree" aria-labelledby="query-plan-steps">
+        @for (item of steps; track $index) {
+          <div #stepItem class="plan-step" role="treeitem" [attr.tabindex]="$index === selectedStep ? 0 : -1"
+            [attr.aria-level]="item.level" [attr.aria-selected]="$index === selectedStep"
+            [attr.aria-expanded]="item.node.nodes.length ? true : null"
+            [class.selected]="$index === selectedStep" [style.padding-left.px]="(item.level - 1) * 20 + 8"
+            [attr.title]="item.node.tooltip || null"
+            (click)="selectStep($index)" (keydown)="onStepKeydown($event, $index)">
+            <span class="plan-step-icon" [class]="item.icon" aria-hidden="true"></span>
+            <span class="plan-step-text">
+              <span class="plan-step-name">{{item.node.name}}</span>
+              <span class="plan-step-kind">{{item.node.kind}}</span>
+            </span>
+            @if (item.node.location === "database") {
+              <span class="plan-tag plan-tag-database">_#(Database)</span>
+            } @else if (item.node.location === "memory") {
+              <span class="plan-tag plan-tag-memory">_#(In memory)</span>
+            }
+          </div>
+        }
+      </div>
+
+      @if (step.notes?.length) {
+        <ul class="plan-notes">
+          @for (note of step.notes; track $index) {
+            <li>{{note}}</li>
+          }
+        </ul>
+      }
+      @if (step.operations?.length) {
+        <div class="plan-operations">
+          <div class="dlg-caption">@if (step.location === "memory") {_#(common.plan.inMemory)} @else {_#(common.plan.afterQuery)}</div>
+          <ul>
+            @for (operation of step.operations; track $index) {
+              <li>{{operation}}</li>
+            }
+          </ul>
+        </div>
+      }
+      @if (parameters) {
+        <pre class="plan-parameters">{{parameters}}</pre>
+      }
+      @if (step.sqlText) {
+        <div class="plan-sql" #sqlBlock>
+          <div class="plan-sql-header">
+            <span class="dlg-caption" id="query-plan-sql">{{sqlTitle}}</span>
+            <span class="plan-copied" aria-live="polite">@if (copied) {_#(Copied)}</span>
+            <button #copyButton type="button" class="btn btn-default plan-copy"
+              (click)="copySql(sqlBlock, copyButton)">_#(Copy)</button>
+          </div>
+          <pre class="plan-sql-code" tabindex="0" role="group" aria-labelledby="query-plan-sql"><code>@for (segment of sqlSegments; track $index) {<span [class.sql-keyword]="segment.keyword">{{segment.text}}</span>}</code></pre>
+        </div>
+      }
+    </div>
+  }
+} @else {
+  @if (root) {
+    <div class="modal-body">
+      <div class="row shell-form-row--field">
+        <div class="col">
+          <div class="query-node-container bg-darken1">
+            <tree [root]="root" [showRoot]="true" [showTooltip]="true"
+            (nodesSelected)="nodeSelected($event[0])"></tree>
+          </div>
+        </div>
+      </div>
+      <div class="row shell-form-row--field">
+        <div class="col">
+          <div class="form-floating">
+            <textarea id="queryDescription" class="form-control" placeholder="_#(Description)"
+            [ngModel]="focusedQueryNode.description" rows="15" readonly></textarea>
+            <label>_#(Description)</label>
+          </div>
         </div>
       </div>
     </div>
-    <div class="row shell-form-row--field">
-      <div class="col">
-        <div class="form-floating">
-          <textarea id="queryDescription" class="form-control" placeholder="_#(Description)"
-          [ngModel]="focusedQueryNode.description" rows="15" readonly></textarea>
-          <label>_#(Description)</label>
-        </div>
-      </div>
-    </div>
-  </div>
+  }
 }
 
 <div class="modal-footer">

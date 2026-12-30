@@ -1069,9 +1069,15 @@ public class JoinQuery extends AssetQuery {
       StringBuilder buffer = new StringBuilder();
       StringBuilder sb = new StringBuilder();
       String desc = catalog.getString("common.joinMerge");
-      buffer.append(getVariablesString(null));
+      String parameters = getVariablesString(null);
+      buffer.append(parameters);
       buffer.append(desc);
       QueryNode qnode = (plan != null) ? plan : getQueryNode(buffer.toString());
+
+      if(plan == null) {
+         qnode.setParameters(parameters);
+         qnode.setNotes(List.of(desc));
+      }
 
       for(int i = 0; i < queries.length; i++) {
          QueryNode node = queries[i].getQueryPlan();

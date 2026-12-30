@@ -814,9 +814,16 @@ public class ConcatenatedQuery extends AssetQuery {
       QueryNode plan = super.getQueryPlan();
       StringBuilder buffer = new StringBuilder();
       String desc = catalog.getString("common.concatenateMerge");
-      buffer.append(getVariablesString(null));
+      String parameters = getVariablesString(null);
+      buffer.append(parameters);
       buffer.append(desc);
       QueryNode qnode = (plan != null) ? plan : getQueryNode(buffer.toString());
+
+      if(plan == null) {
+         qnode.setParameters(parameters);
+         qnode.setNotes(List.of(desc));
+      }
+
       StringBuilder sb = new StringBuilder();
 
       for(int i = 0; i < queries.length; i++) {

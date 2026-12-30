@@ -22,6 +22,7 @@ import inetsoft.cluster.*;
 import inetsoft.report.composition.*;
 import inetsoft.report.composition.execution.AssetQuery;
 import inetsoft.report.composition.execution.AssetQuerySandbox;
+import inetsoft.report.composition.execution.QueryPlanDetails;
 import inetsoft.uql.asset.TableAssembly;
 import inetsoft.uql.asset.Worksheet;
 import inetsoft.util.Tool;
@@ -60,7 +61,9 @@ public class ShowPlanService {
             table, mode, box, false, -1L, true, true);
          query.setLevel(0);
 
-         return query.getQueryPlan();
+         QueryTreeModel.QueryNode plan = query.getQueryPlan();
+         QueryPlanDetails.annotate(query, plan);
+         return plan;
 
       }
 
