@@ -110,10 +110,21 @@ export class WSHeaderCell implements OnInit, OnChanges, AfterViewInit {
    /** If true, cell will appear grayed out */
    nonGroupColumn: boolean = false;
 
+   /** The pointer is over the column buttons, which have their own titles. */
+   overButtons = false;
+
    constructor(public hostRef: ElementRef,
                private worksheetClient: ViewsheetClientService,
                private dropdownService: FixedDropdownService)
    {
+   }
+
+   get headerTooltip(): string {
+      if(this.selectingColumnSource) {
+         return this.columnSourceTooltip;
+      }
+
+      return this.overButtons ? null : this.tooltip;
    }
 
    ngOnInit(): void {

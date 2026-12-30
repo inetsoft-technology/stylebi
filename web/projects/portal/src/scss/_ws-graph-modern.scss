@@ -85,16 +85,12 @@ $ws-modern-dark: ":where(:root.shell-dark:not(.custom-theme)) body.viz-shell";
       border-radius: 0 0 3px 3px;
     }
 
+    // the primary tile's icon is an orange glyph with no fill, placed like the other tiles' icons;
+    // the light shell darkens the orange to 3:1, the dark shell has no edge token
     &.ws-assembly-graph-element--primary .ws-graph-thumbnail__title .ws-assembly-thumbnail-image {
-      box-sizing: border-box;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 20px;
-      min-width: 20px;
-      height: 20px;
       padding: 0;
-      border-radius: var(--inet-radius-sm);
+      background-color: transparent;
+      color: var(--inet-accent-edge-color, var(--inet-primary-color));
     }
 
     &.ws-assembly-graph-element--uneditable .ws-graph-thumbnail__title {
