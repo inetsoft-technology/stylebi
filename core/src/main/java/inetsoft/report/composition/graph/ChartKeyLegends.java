@@ -18,6 +18,8 @@
 package inetsoft.report.composition.graph;
 
 import inetsoft.graph.EGraph;
+import inetsoft.graph.aesthetic.CategoricalFrame;
+import inetsoft.graph.aesthetic.StackedMeasuresFrame;
 import inetsoft.graph.aesthetic.VisualFrame;
 import inetsoft.graph.guide.legend.Legend;
 import inetsoft.graph.internal.GTool;
@@ -56,6 +58,32 @@ public final class ChartKeyLegends {
       }
 
       return new ArrayList<>(refs);
+   }
+
+   /**
+    * Check if colours are merged into a drawn legend.
+    * @param type the aesthetic type of the legend.
+    * @param field the field of the legend's frame.
+    * @param targets the measures the legend is for.
+    * @return null if the graph draws no such legend.
+    */
+   public static Boolean isColorMerged(EGraph graph, String type, String field,
+                                       List<String> targets)
+   {
+      Set<String> measures = targets == null ? Set.of() : new HashSet<>(targets);
+
+      for(VisualFrame frame : graph.getVisualFrames()) {
+         if(Objects.equals(type, GTool.getFrameType(frame.getClass())) &&
+            Objects.equals(field, frame.getField()) &&
+            measures.equals(new HashSet<>(GraphUtil.getTargetFields(frame, graph))))
+         {
+            // only these merge, as in EGraph
+            return (frame instanceof CategoricalFrame || frame instanceof StackedMeasuresFrame) &&
+               ChartKeyTable.isMerged(graph, frame);
+         }
+      }
+
+      return null;
    }
 
    private static List<Source> sources(EGraph graph, VisualFrame[] frames) {

@@ -154,7 +154,7 @@ class LegendAuthorPathsTest {
       VSChartLegendsVisibilityEvent event = mock(VSChartLegendsVisibilityEvent.class);
       when(event.getAestheticType()).thenReturn("Size");
       new VSChartLegendsVisibilityService(null, null, null, null, null)
-         .hideDescriptorLegends(info, info.getChartDescriptor(), event, false);
+         .hideDescriptorLegends(info, info.getChartDescriptor(), event, false, false);
    }
 
    @Test
@@ -171,10 +171,9 @@ class LegendAuthorPathsTest {
       when(event.getAestheticType()).thenReturn("Line");
       when(event.getField()).thenReturn("Region");
       when(event.getTargetFields()).thenReturn(List.of(total.getFullName()));
-      when(event.isColorMerged()).thenReturn(true);
 
       new VSChartLegendsVisibilityService(null, null, null, null, null)
-         .hideDescriptorLegends(info, info.getChartDescriptor(), event, false);
+         .hideDescriptorLegends(info, info.getChartDescriptor(), event, false, true);
 
       assertFalse(total.getShapeField().getLegendDescriptor().isVisible());
       assertFalse(total.getColorField().getLegendDescriptor().isVisible());
