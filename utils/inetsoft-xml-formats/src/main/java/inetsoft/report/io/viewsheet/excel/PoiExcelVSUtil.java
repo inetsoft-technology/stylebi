@@ -40,6 +40,7 @@ import org.apache.poi.ss.usermodel.Hyperlink;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.CellRangeAddressList;
+import org.apache.poi.ss.util.CellReference;
 import org.apache.poi.util.Units;
 import org.apache.poi.xssf.usermodel.*;
 import org.openxmlformats.schemas.drawingml.x2006.main.STPresetLineDashVal;
@@ -57,6 +58,8 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static inetsoft.report.io.viewsheet.excel.ExcelVSUtil.*;
@@ -1733,16 +1736,8 @@ public class PoiExcelVSUtil {
          return;
       }
 
-      //@by ankitmathur, For Bug #1176, Per POI syntax rules, we need to make
-      //sure the name we are setting for the cell does not contain spaces. Since
-      //underscore is a permitted character, we can use this as a replacement.
-      if(cellName != null) {
-         cellName = cellName.replaceAll("\\s+", "\\\\__\\\\");
-         // @by clementwang, for bug #8859,
-         // the new version of poi '.' is not allowed contains in cellName.
-         cellName = cellName.replaceAll("\\.", "\\\\");
-      }
-
+      // before createName(), an invalid name would leave an empty one in the workbook
+      cellName = toCellName(cellName);
       Name name = wb.createName();
 
       // @by stephenwebster, For Bug #9476
@@ -1758,7 +1753,7 @@ public class PoiExcelVSUtil {
          name.setSheetIndex(-1);
       }
 
-      name.setNameName(Tool.toIdentifier(cellName));
+      name.setNameName(cellName);
 
       if(quoted) {
          // if the sheet name contains a space or parenthesis, it will have been quoted at the
@@ -1767,6 +1762,126 @@ public class PoiExcelVSUtil {
       }
       else {
          name.setRefersToFormula("'" + sheetName + "'" + cellRef);
+      }
+   }
+
+   /**
+    * Get the name that Excel accepts for a text, such as a name built from an assembly name.
+    */
+   public static String toCellName(String text) {
+      // the replacements are part of the format of the exported files, the import matches them
+      String name = Tool.toIdentifier(text.replaceAll("\\s+", "____"))
+         .replaceAll("[^\\p{javaLetterOrDigit}_]", "_");
+      return isReservedName(name) ? "_" + name : name;
+   }
+
+   /**
+    * Check if Excel reads a name as a constant or as a reference to a cell, row or column.
+    */
+   private static boolean isReservedName(String name) {
+      Matcher cell = CELL_REFERENCE.matcher(name);
+      Matcher rowColumn = ROW_COLUMN_START.matcher(name);
+
+      return RESERVED_NAME.matcher(name).matches() ||
+         cell.matches() && CellReference.cellReferenceIsWithinRange(
+            cell.group(1), cell.group(2), SpreadsheetVersion.EXCEL2007) ||
+         rowColumn.matches() && Integer.parseInt(rowColumn.group(2)) <=
+            ("R".equalsIgnoreCase(rowColumn.group(1)) ? SpreadsheetVersion.EXCEL2007.getMaxRows() :
+               SpreadsheetVersion.EXCEL2007.getMaxColumns());
+   }
+
+   /**
+    * Get the text that the cell names of each table are built from, by absolute name. It is the
+    * absolute name, unless the cell names would then clash with those of another table. The export
+    * and the import both use it, so it depends only on the tables of the viewsheet.
+    */
+   public static Map<String, String> getTableBaseNames(Viewsheet vs) {
+      List<TableVSAssembly> tables = new ArrayList<>();
+      addTables(vs, tables);
+      tables.sort(Comparator.comparingInt((TableVSAssembly t) -> getNameOrder(t.getAbsoluteName()))
+                     .thenComparing(TableVSAssembly::getAbsoluteName));
+      Map<String, String> baseNames = new HashMap<>();
+      Map<TableCellNames, Boolean> used = new HashMap<>();
+
+      for(TableVSAssembly table : tables) {
+         String name = table.getAbsoluteName();
+         boolean form = ((TableVSAssemblyInfo) table.getVSAssemblyInfo()).isForm();
+         String baseName = name;
+
+         for(int i = 0; isUsed(TableCellNames.of(baseName), form, used); i++) {
+            baseName = name + "_" + Integer.toHexString((name + i).hashCode());
+         }
+
+         used.put(TableCellNames.of(baseName), form);
+         baseNames.put(name, baseName);
+      }
+
+      return baseNames;
+   }
+
+   private static void addTables(Viewsheet vs, List<TableVSAssembly> tables) {
+      for(Assembly assembly : vs.getAssemblies()) {
+         if(assembly instanceof Viewsheet) {
+            addTables((Viewsheet) assembly, tables);
+         }
+         else if(assembly instanceof TableVSAssembly) {
+            tables.add((TableVSAssembly) assembly);
+         }
+      }
+   }
+
+   /**
+    * Get the order in which tables choose their cell names. Names that stay as they are go first,
+    * then those that only the title changes, so that they still match the files exported before
+    * cell names were made unique.
+    */
+   private static int getNameOrder(String name) {
+      return toCellName(name).equals(name) ? 0 :
+         TableCellNames.of(name).rows().equals(name.replace('.', '_') + "_") ? 1 : 2;
+   }
+
+   private static boolean isUsed(TableCellNames names, boolean form,
+                                 Map<TableCellNames, Boolean> used)
+   {
+      // Excel ignores the case of names
+      Set<String> cells = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+      cells.add(names.title());
+      cells.add(names.header());
+
+      return used.entrySet().stream().anyMatch(e -> {
+         TableCellNames other = e.getKey();
+         boolean otherForm = e.getValue();
+
+         return cells.contains(other.title()) || cells.contains(other.header()) ||
+            form && !otherForm && isFormRow(names, other) ||
+            !form && otherForm && isFormRow(other, names);
+      });
+   }
+
+   /**
+    * Check if the rows of a table that is not a form, "Orders_1_<row>_TR", have the names of the
+    * rows of a form table, "Orders_<row>_<state>_TR".
+    */
+   private static boolean isFormRow(TableCellNames form, TableCellNames other) {
+      return Pattern.compile(Pattern.quote(form.rows()) + "\\d+_",
+                             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
+         .matcher(other.rows()).matches();
+   }
+
+   /**
+    * The cell names of a table.
+    * @param title  the name of the title cell.
+    * @param header the name of the header row.
+    * @param rows   the start of the names of the data rows.
+    */
+   public record TableCellNames(String title, String header, String rows) {
+      /**
+       * @param baseName the text the names are built from, see {@link #getTableBaseNames}.
+       */
+      public static TableCellNames of(String baseName) {
+         String header = toCellName(baseName + "_Header");
+         return new TableCellNames(toCellName(baseName), header,
+                                   header.substring(0, header.length() - "Header".length()));
       }
    }
 
@@ -2249,16 +2364,17 @@ public class PoiExcelVSUtil {
 
          String cellRef = PoiExcelVSUtil.getCellReference(2, rowIdx + 1,
                                                           colIdx + 1, colIdx + 1);
-         String sheetName = dataSheet.getSheetName();
+         String dataName = toCellName(optionFlag + "_DATA");
+         String nameStr = dataName;
 
-         if(sheetName.indexOf(" ") != -1) {
-            sheetName = "'" + sheetName + "'";
+         // the name must be unique in the workbook, e.g. a bookmark has the same table
+         for(int i = 1; book.getName(nameStr) != null; i++) {
+            nameStr = dataName + "_" + i;
          }
 
          Name cellName = book.createName();
-         cellName.setRefersToFormula(sheetName + cellRef);
-         String nameStr = optionFlag + "_DATA";
-         cellName.setNameName(nameStr.replace(".", "_"));
+         cellName.setRefersToFormula("'" + dataSheet.getSheetName() + "'" + cellRef);
+         cellName.setNameName(nameStr);
 
          PoiExcelVSUtil.addDropdownList(firstRow, lastRow, firstCol, lastCol,
                                         nameStr, sheet, true, option.getMessage());
@@ -2778,6 +2894,13 @@ public class PoiExcelVSUtil {
 
    private static final Logger LOG =
       LoggerFactory.getLogger(PoiExcelVSUtil.class);
+
+   private static final Pattern RESERVED_NAME =
+      Pattern.compile("R|C|RC|TRUE|FALSE|R\\d+C\\d+", Pattern.CASE_INSENSITIVE);
+   private static final Pattern CELL_REFERENCE = Pattern.compile("([A-Za-z]{1,3})0*(\\d{1,7})");
+   // Excel refuses every name that starts with a row or column number, such as R1_Sales
+   private static final Pattern ROW_COLUMN_START =
+      Pattern.compile("(R|C|RC)0*([1-9]\\d{0,6})(?!\\d).*", Pattern.CASE_INSENSITIVE);
 
    private static final short EXCEL_COLUMN_WIDTH_FACTOR = 256;
    private static final int EXCEL_COLUMN_WIDTH_LIMIT = 255 * EXCEL_COLUMN_WIDTH_FACTOR;
