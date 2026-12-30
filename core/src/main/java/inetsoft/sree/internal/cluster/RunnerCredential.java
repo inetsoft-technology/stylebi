@@ -160,6 +160,9 @@ public final class RunnerCredential {
          TrustManagerFactory trustManagers = TrustManagerFactory.getInstance(TLS_ALGORITHM);
          trustManagers.init(trustStore);
 
+         // "TLS" enables the same versions as "TLSv1.3" on Java 21, TLS 1.3 and 1.2. The JDK disables
+         // the older ones (jdk.tls.disabledAlgorithms).
+         // nosemgrep: java.lang.security.audit.weak-ssl-context.weak-ssl-context
          SSLContext context = SSLContext.getInstance("TLS");
          context.init(keyManagers.getKeyManagers(), trustManagers.getTrustManagers(), null);
          return context;
