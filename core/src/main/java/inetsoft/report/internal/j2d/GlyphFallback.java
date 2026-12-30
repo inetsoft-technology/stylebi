@@ -29,6 +29,8 @@ import java.awt.font.TextLayout;
 import java.text.AttributedString;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.function.IntPredicate;
 
 /**
@@ -45,7 +47,8 @@ import java.util.function.IntPredicate;
  * give the layout code the same split, so the width it measures is the width that is drawn.</p>
  *
  * <p>At least one installed font must contain the glyphs for the platform's Dialog fallback to
- * find.</p>
+ * find. A character that neither font has comes out as the missing-glyph box; a caller rendering
+ * an image can learn which ones with {@link #collectMissing}.</p>
  */
 public final class GlyphFallback {
    private GlyphFallback() {
@@ -56,6 +59,48 @@ public final class GlyphFallback {
     * display, which is drawn in the fallback font.
     */
    public record Run(String text, Font font, boolean fallback) {
+   }
+
+   /**
+    * Runs {@code task} and adds to {@code codePoints} every code point drawn on this thread while
+    * it runs that neither the text's font nor the fallback font can display. Measuring text
+    * collects nothing.
+    */
+   public static <T> T collectMissing(Set<Integer> codePoints, Callable<T> task) throws Exception {
+      Set<Integer> outer = MISSING.get();
+      MISSING.set(codePoints);
+
+      try {
+         return task.call();
+      }
+      finally {
+         if(outer == null) {
+            MISSING.remove();
+         }
+         else {
+            MISSING.set(outer);
+         }
+      }
+   }
+
+   /**
+    * Tells the {@link #collectMissing} scope of this thread, if any, that {@code str} is being
+    * drawn in {@code font}. Code that draws text without going through this class calls this.
+    */
+   public static void report(String str, Font font) {
+      Set<Integer> codePoints = MISSING.get();
+
+      if(codePoints == null || str == null || font == null || font.canDisplayUpTo(str) == -1) {
+         return;
+      }
+
+      IntPredicate own = displays(font);
+      IntPredicate fallback = displays(fallbackFont(font));
+      str.codePoints()
+         // half of a split surrogate pair names no character
+         .filter(cp -> cp < Character.MIN_SURROGATE || cp > Character.MAX_SURROGATE)
+         .filter(cp -> !own.test(cp) && !fallback.test(cp))
+         .forEach(codePoints::add);
    }
 
    /**
@@ -70,6 +115,8 @@ public final class GlyphFallback {
          g.drawString(str, x, y);
          return;
       }
+
+      report(str, font);
 
       if(g instanceof PDFDevice) {
          drawString(g, str, x, y, displays(font));
@@ -114,6 +161,7 @@ public final class GlyphFallback {
     * for anything else.
     */
    public static Shape outline(String str, Font font, FontRenderContext frc) {
+      report(str, font);
       AttributedString text = attributed(str, font, font::canDisplay);
       return new TextLayout(text.getIterator(), frc).getOutline(null);
    }
@@ -242,6 +290,8 @@ public final class GlyphFallback {
 
       return runs;
    }
+
+   private static final ThreadLocal<Set<Integer>> MISSING = new ThreadLocal<>();
 
    /** The render context text is measured and laid out with: no transform, fractional metrics. */
    private static final FontRenderContext FRC = new FontRenderContext(null, false, true);

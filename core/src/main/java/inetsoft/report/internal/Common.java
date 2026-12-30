@@ -490,14 +490,14 @@ public class Common extends Util {
             FontMetrics smallfm = Common.getFractionalFontMetrics(smallcap);
             float w = 0;
 
-            for(int i = from; i < to; i++) {
-               char c = str.charAt(i);
+            for(int i = from; i < to; i += Character.charCount(str.codePointAt(i))) {
+               int c = str.codePointAt(i);
 
                if(Character.isLowerCase(c)) {
-                  w += smallfm.charWidth(Character.toUpperCase(c));
+                  w += charWidth(smallfm, Character.toUpperCase(c));
                }
                else {
-                  w += fm.charWidth(c);
+                  w += charWidth(fm, c);
                }
             }
 
@@ -773,8 +773,9 @@ public class Common extends Util {
                                   font.getSize() - 2);
          FontMetrics smallfm = Common.getFractionalFontMetrics(smallcap);
 
-         for(int i = 0; i < str.length(); i++) {
-            char c = str.charAt(i);
+         // by code point: half of a surrogate pair draws as a box
+         for(int i = 0; i < str.length(); i += Character.charCount(str.codePointAt(i))) {
+            int c = str.codePointAt(i);
 
             if(Character.isLowerCase(c)) {
                c = Character.toUpperCase(c);
@@ -785,12 +786,12 @@ public class Common extends Util {
                   Color clr = g.getColor();
 
                   g.setColor(Tool.brighter(clr));
-                  g2d.drawString(g, "" + c, x + 1, y + 1);
+                  g2d.drawString(g, Character.toString(c), x + 1, y + 1);
                   g.setColor(clr);
                }
 
-               g2d.drawString(g, "" + c, x, y);
-               x += smallfm.charWidth(c);
+               g2d.drawString(g, Character.toString(c), x, y);
+               x += charWidth(smallfm, c);
             }
             else {
                g.setFont(font);
@@ -799,12 +800,12 @@ public class Common extends Util {
                   Color clr = g.getColor();
 
                   g.setColor(Tool.brighter(clr));
-                  g2d.drawString(g, "" + c, x + 1, y + 1);
+                  g2d.drawString(g, Character.toString(c), x + 1, y + 1);
                   g.setColor(clr);
                }
 
-               g2d.drawString(g, "" + c, x, y);
-               x += fm.charWidth(c);
+               g2d.drawString(g, Character.toString(c), x, y);
+               x += charWidth(fm, c);
             }
          }
 
@@ -825,6 +826,12 @@ public class Common extends Util {
 
          g2d.drawString(g, str, x, y);
       }
+   }
+
+   private static int charWidth(FontMetrics fm, int codePoint) {
+      // the PDF metrics override only charWidth(char)
+      return Character.isBmpCodePoint(codePoint) ?
+         fm.charWidth((char) codePoint) : fm.stringWidth(Character.toString(codePoint));
    }
 
    private static class FnFm {

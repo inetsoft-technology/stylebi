@@ -364,6 +364,7 @@ public class MarkdownPresenter implements ExpandablePresenter {
                              float x, float baseline)
    {
       g.setColor(color);
+      GlyphFallback.report(text, font);
 
       if(g2 != null) {
          float cx = x;
