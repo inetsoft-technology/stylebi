@@ -35,7 +35,8 @@ export class StompClientChannel {
    private topics = new Map<string, StompTopic>();
 
    get transport(): string {
-      return (this.client.ws as any).transport;
+      // undefined while disconnected
+      return (this.client as any)?.ws?.transport;
    }
 
    constructor(client: Observable<Stomp.Client>) {

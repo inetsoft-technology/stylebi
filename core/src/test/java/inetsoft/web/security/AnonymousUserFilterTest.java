@@ -36,20 +36,8 @@ package inetsoft.web.security;
  *             StandardFilterChain order; defense-in-depth / future-reorder risk only (real org-gate
  *             bugs live in DefaultAuthorizationFilter, not here).
  *
- * [Suspect 2] AnonymousUserFilter.doFilter() line 59-61 -> intent: an unauthenticated request to a
- *             protected endpoint gets some explicit signal (401, redirect, forward) that it
- *             wasn't served
- *             actual: for "/vs-events/**" with no principal, doFilter() just returns -- neither
- *             chain.doFilter() nor any response status/body is produced. The caller gets a bare
- *             200 OK with an empty body, indistinguishable from success. Not confirmed exploitable
- *             (depends on what actually listens on /vs-events/**), but worth a second look by
- *             whoever owns that endpoint. See doFilter_noPrincipal_vsEventsPath_silentlyNoOps.
- *             Judgment: low practical value -- only reachable when upstream already allowed the
- *             request (e.g. guest org) and no session exists yet; normal SPA loads a page first
- *             then connects STOMP, so this path is rarely hit and has no confirmed data leak.
- *
- * Neither suspect is patched in the production filter here; both are pinned down as passing
- * characterization tests below (not disabled) and flagged for the team to triage. See also the
+ * The suspect is not patched in the production filter here; it is pinned down as a passing
+ * characterization test below (not disabled) and flagged for the team to triage. See also the
  * matching suspects in DefaultAuthorizationFilterTest, and the write-up in
  * docs/superpowers/specs/2026-07-14-penetration-filter-test-plan.md §2.2.
  */
@@ -163,22 +151,48 @@ class AnonymousUserFilterTest {
       verify(authService, never()).authenticate(any(ClientInfo.class), any());
    }
 
-   // ── SUSPECTED DEFECT: see design note #2 at the top of this file ─────────
+   // ── websocket requests are never authenticated here ────────────────────────
 
+   // Bug #85709: an empty 200 makes SockJS re-poll without delay
    @Test
-   void doFilter_noPrincipal_vsEventsPath_silentlyNoOps() throws Exception {
-      MockHttpServletRequest request = request("GET", "/vs-events/12345");
+   void doFilter_noPrincipal_vsEventsPath_returns401WithoutCreatingSession() throws Exception {
+      MockHttpServletRequest request = request("GET", "/vs-events/info");
       MockHttpServletResponse response = new MockHttpServletResponse();
 
       filter.doFilter(request, response, chain);
 
-      // Neither an error status nor a forward/redirect -- and the chain (i.e. the actual
-      // controller behind this filter) is never reached either. The caller just gets a bare 200
-      // with an empty body, indistinguishable from "success" at the HTTP level.
+      assertEquals(HttpServletResponse.SC_UNAUTHORIZED, response.getStatus());
+      assertEquals("", response.getContentAsString());
+      assertNull(response.getRedirectedUrl());
+      assertNull(response.getForwardedUrl());
+      assertNull(request.getSession(false));
       verifyNoInteractions(chain);
+      verifyNoInteractions(authService);
+   }
+
+   @Test
+   void doFilter_sessionWithoutPrincipal_vsEventsPath_returns401() throws Exception {
+      MockHttpServletRequest request = request("POST", "/vs-events/123/abc/xhr_send");
+      request.getSession(true);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      filter.doFilter(request, response, chain);
+
+      assertEquals(HttpServletResponse.SC_UNAUTHORIZED, response.getStatus());
+      verifyNoInteractions(chain);
+      verifyNoInteractions(authService);
+   }
+
+   @Test
+   void doFilter_existingPrincipal_vsEventsPath_callsChain() throws Exception {
+      MockHttpServletRequest request = request("GET", "/vs-events/info");
+      request.getSession(true).setAttribute(RepletRepository.PRINCIPAL_COOKIE, namedPrincipal());
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      filter.doFilter(request, response, chain);
+
+      verify(chain).doFilter(request, response);
       assertEquals(HttpServletResponse.SC_OK, response.getStatus());
-      assertEquals(0, response.getContentLength());
-      verify(authService, never()).authenticate(any(ClientInfo.class), any());
    }
 
    // ── successful anonymous authentication establishes a session ────────────
