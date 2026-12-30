@@ -23,8 +23,7 @@ import inetsoft.graph.guide.legend.Legend;
 import inetsoft.graph.internal.GTool;
 import inetsoft.report.composition.region.LegendArea;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 /**
  * The legends a chart's key draws from, each named as a drawn legend of it would be.
@@ -39,13 +38,30 @@ public final class ChartKeyLegends {
     * @return the frames {@link ChartKeyTable} reads, in its order.
     */
    public static List<Source> of(EGraph graph) {
-      List<Source> sources = new ArrayList<>();
+      return graph == null ? new ArrayList<>() : sources(graph, graph.getKeyFrames());
+   }
 
-      if(graph == null) {
-         return sources;
+   /**
+    * Find the legends that show the colours of a graph.
+    * @param graph the built graph.
+    * @return the key's legends, then the drawn ones the key does not name, once each.
+    */
+   public static List<Ref> colorLegends(EGraph graph) {
+      Set<Ref> refs = new LinkedHashSet<>();
+
+      if(graph != null) {
+         of(graph).forEach(source -> refs.add(source.ref()));
+         // a drawn legend equal to a hidden one is not the one the key names
+         sources(graph, graph.getVisualFrames()).forEach(source -> refs.add(source.ref()));
       }
 
-      for(VisualFrame frame : graph.getKeyFrames()) {
+      return new ArrayList<>(refs);
+   }
+
+   private static List<Source> sources(EGraph graph, VisualFrame[] frames) {
+      List<Source> sources = new ArrayList<>();
+
+      for(VisualFrame frame : frames) {
          if(ChartKeyTable.isKeyFrame(graph, frame)) {
             Legend legend = Legend.createLegend(frame, graph);
             Ref ref = new Ref(GTool.getFrameType(frame.getClass()), frame.getField(),

@@ -2104,8 +2104,10 @@ public abstract class GraphGenerator {
          legend.setTextSpec(GraphUtil.getTextSpec(format, ffmt, null));
          setLegendProperties(shpframe, shapeDesc);
          legend.setTitleFillOnce(vizContext.modern);
-         legend.setVisible(!isSparkline() &&
-                              (maxMode ? shapeDesc.isMaxModeVisible() : shapeDesc.isVisible()));
+         boolean authorShows = maxMode ? shapeDesc.isMaxModeVisible() : shapeDesc.isVisible();
+         legend.setVisible(!isSparkline() && authorShows);
+         // kept apart from the engine's own hide
+         legend.setAuthorHidden(!isSparkline() && !authorShows);
          legend.setGap(VSChartChromeDefaults.resolveLegendGap(
             legends.getGap(), legends.hasGapValue(), vizContext, legends.getLayout()));
          legend.setPadding(VSChartChromeDefaults.resolveLegendPadding(

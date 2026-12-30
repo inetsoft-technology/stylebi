@@ -34,9 +34,11 @@ import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
 import inetsoft.util.Catalog;
 import inetsoft.util.script.ScriptException;
+import inetsoft.web.composer.vs.richtitle.RichTitleDialogService;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
 import inetsoft.web.composer.vs.richtitle.RichTitleEvaluation;
+import inetsoft.web.composer.vs.richtitle.RichTitleLegendRef;
 import inetsoft.web.composer.vs.richtitle.RichTitleLegendSymbols;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.vs.VSObjectTreeNode;
@@ -775,6 +777,10 @@ public class ComposerObjectService {
          return null;
       }
       else {
+         // read first: the plot draws the old title and legends
+         List<RichTitleLegendRef> colorLegends = chart != null && event.isHideColorLegend() ?
+            RichTitleDialogService.colorLegendRefs(box, assembly.getAbsoluteName(), chart) :
+            List.of();
          info.setRichTitle(RichTitleDrafts.toRichTitle(draft));
          RichTitleLocalization.prune(info.getViewsheet(), info.getName(), info.getRichTitle());
 
@@ -787,7 +793,7 @@ public class ComposerObjectService {
          }
 
          if(chart != null && event.isHideColorLegend()) {
-            VSChartLegendsVisibilityService.hideColorLegends(chart);
+            VSChartLegendsVisibilityService.hideColorLegends(chart, colorLegends);
          }
 
          if(chart != null && info.getRichTitle().hasKey()) {

@@ -427,8 +427,15 @@ export class VSChartService extends ChartService {
                      targetFields: string[], aestheticType: string, wizard?: boolean,
                      nodeAesthetic?: boolean): void
    {
-      let colorCount = model.legends.filter(legend => legend.aestheticType == "Color").length;
-      let colorMerged = colorCount < ("Color" == aestheticType ? 2 : 1);
+      let colorLegends = model.legends.filter(legend => legend.aestheticType == "Color");
+      let colorMerged = colorLegends.length < ("Color" == aestheticType ? 2 : 1);
+
+      // another measure's color legend doesn't show the colors merged into this one
+      if(!colorMerged && model.multiStyles && "Color" != aestheticType && targetFields) {
+         colorMerged = targetFields.some(
+            target => !colorLegends.some(legend => legend.targetFields?.includes(target)));
+      }
+
       let chartEvent = new VSChartLegendsVisibilityEvent(model, true, field,
          targetFields, aestheticType, wizard, colorMerged, nodeAesthetic);
       client.sendEvent("/events/vschart/legends-visibility", chartEvent);

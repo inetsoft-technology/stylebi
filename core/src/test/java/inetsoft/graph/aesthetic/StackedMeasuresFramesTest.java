@@ -149,6 +149,37 @@ class StackedMeasuresFramesTest {
       return set;
    }
 
+   // ---- the key's legend ----
+
+   @Test
+   void anAuthorHiddenLegendKeysAsItWouldShow() {
+      for(boolean defaultShown : new boolean[] { true, false }) {
+         CategoricalLineFrame line = new CategoricalLineFrame("g");
+         CategoricalShapeFrame shape = new CategoricalShapeFrame("g");
+         CategoricalTextureFrame texture = new CategoricalTextureFrame("g");
+
+         for(VisualFrame frame : List.of(line, shape, texture)) {
+            frame.init(column("g", "A", "B"));
+            frame.getLegendSpec().setVisible(defaultShown);
+         }
+
+         for(VisualFrame stacked : List.of(new StackedMeasuresLineFrame(line),
+                                           new StackedMeasuresShapeFrame(shape),
+                                           new StackedMeasuresTextureFrame(texture)))
+         {
+            String name = stacked.getClass().getSimpleName() + ", default shown " + defaultShown;
+            assertEquals(defaultShown, stacked.isVisible(), "premise: " + name);
+
+            stacked.getLegendSpec().setVisible(false);
+            assertFalse(stacked.isKeyVisible(), "an engine hide, " + name);
+
+            stacked.getLegendSpec().setAuthorHidden(true);
+            assertFalse(stacked.isVisible(), name);
+            assertEquals(defaultShown, stacked.isKeyVisible(), name);
+         }
+      }
+   }
+
    // ---- routing by measure ----
 
    @ParameterizedTest

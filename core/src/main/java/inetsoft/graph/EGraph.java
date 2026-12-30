@@ -608,8 +608,9 @@ public class EGraph implements Cloneable, Serializable {
    }
 
    /**
-    * Get the frames getVisualFrames() returns, as if the author had not hidden a color legend
-    * (VisualFrame.isKeyVisible()). Same merging and order; no frame is changed.
+    * Get the frames getVisualFrames() returns, as if the author had not hidden a legend
+    * (VisualFrame.isKeyVisible()), so a color merged into a hidden shape, line or texture legend
+    * stays merged. Same merging and order; no frame is changed.
     */
    public VisualFrame[] getKeyFrames() {
       return getLegendFrames(true);

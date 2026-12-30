@@ -32,6 +32,8 @@ import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.util.Tool;
 import inetsoft.web.composer.vs.objects.controller.VSObjectPropertyService;
+import inetsoft.web.composer.vs.richtitle.RichTitleLegendRef;
+import inetsoft.web.composer.vs.richtitle.RichTitleLegendSymbols;
 import inetsoft.web.graph.GraphBuilder;
 import inetsoft.web.viewsheet.event.chart.VSChartLegendsVisibilityEvent;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
@@ -41,6 +43,7 @@ import inetsoft.web.vswizard.service.VSWizardTemporaryInfoService;
 import org.springframework.stereotype.Service;
 
 import java.security.Principal;
+import java.util.List;
 
 @Service
 @ClusterProxy
@@ -284,27 +287,32 @@ public class VSChartLegendsVisibilityService extends VSChartControllerService<VS
       }
    }
 
-   // hides the colour legends only; shape and size legends stay as they are
-   public static void hideColorLegends(ChartVSAssemblyInfo info) {
+   /**
+    * Hide the legends that show the chart's colours; other shape legends and the size legends
+    * stay as they are.
+    * @param refs the legends the plot shows its colours in, read before the hide; without them
+    *             only the colour legends are hidden.
+    */
+   public static void hideColorLegends(ChartVSAssemblyInfo info, List<RichTitleLegendRef> refs) {
       if(info.getVSChartInfo() == null) {
          return;
       }
 
-      hideColorLegends(info, info.getChartDescriptor());
-      hideColorLegends(info, info.getRTChartDescriptor());
+      hideColorLegends(info, info.getChartDescriptor(), refs);
+      hideColorLegends(info, info.getRTChartDescriptor(), refs);
    }
 
-   private static void hideColorLegends(ChartVSAssemblyInfo info, ChartDescriptor descriptor) {
+   private static void hideColorLegends(ChartVSAssemblyInfo info, ChartDescriptor descriptor,
+                                        List<RichTitleLegendRef> refs)
+   {
       if(descriptor == null || descriptor.getLegendsDescriptor() == null) {
          return;
       }
 
-      for(LegendDescriptor legend : GraphUtil.getLegendDescriptors(
-         info.getVSChartInfo(), descriptor.getLegendsDescriptor(), ChartArea.COLOR_LEGEND))
+      for(LegendDescriptor legend : RichTitleLegendSymbols.targets(
+         info.getVSChartInfo(), descriptor.getLegendsDescriptor(), refs))
       {
-         if(legend != null) {
-            stampVisibility(legend, false, false);
-         }
+         stampVisibility(legend, false, false);
       }
    }
 

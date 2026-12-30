@@ -110,12 +110,18 @@ public class VSLineFrameStrategy implements VSFrameStrategy {
       CategoricalLineFrame frame = new CategoricalLineFrame() {
          @Override
          public boolean isVisible() {
-            return force && getLegendSpec().isVisible() &&
-               // don't show legend if there is only one item
-               // and it's the default style
-               (lines.length > 1 || 
-                lines.length == 1 && !GLine.THIN_LINE.equals(lines[0]))
-               || super.isVisible();
+            return isForced() && getLegendSpec().isVisible() || super.isVisible();
+         }
+
+         @Override
+         public boolean isKeyVisible() {
+            return isForced() && getLegendSpec().isAuthorHidden() || super.isKeyVisible();
+         }
+
+         // one item in the default style shows no legend
+         private boolean isForced() {
+            return force && (lines.length > 1 ||
+                             lines.length == 1 && !GLine.THIN_LINE.equals(lines[0]));
          }
 
          @Override
