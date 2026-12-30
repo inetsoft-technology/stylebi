@@ -60,6 +60,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Predicate;
 
 /**
  * RuntimeViewsheet represents a runtime viewsheet, contains the viewsheet and
@@ -638,6 +639,28 @@ public class RuntimeViewsheet extends RuntimeSheet {
             box.unlockWrite();
          }
       }
+   }
+
+   /**
+    * Reload the base worksheets that were rewritten in storage, see
+    * {@link ViewsheetSandbox#reloadBaseWorksheets}.
+    *
+    * @param affected tests whether a viewsheet's base worksheet was rewritten.
+    */
+   public void reloadBaseWorksheets(Predicate<Viewsheet> affected) throws Exception {
+      ViewsheetSandbox box = this.box;
+      Viewsheet vs = this.vs;
+      Viewsheet originalVs = this.originalVs;
+
+      // don't wait for the lock of a viewsheet that doesn't use a rewritten worksheet
+      if(box != null && (anySheet(vs, affected) || anySheet(originalVs, affected))) {
+         box.reloadBaseWorksheets(getAssetRepository(), affected, originalVs);
+      }
+   }
+
+   private static boolean anySheet(Viewsheet sheet, Predicate<Viewsheet> test) {
+      return sheet != null && (test.test(sheet) || Arrays.stream(sheet.getAssemblies())
+         .anyMatch(a -> a instanceof Viewsheet child && anySheet(child, test)));
    }
 
    /**
