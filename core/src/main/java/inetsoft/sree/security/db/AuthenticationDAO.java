@@ -157,6 +157,20 @@ class AuthenticationDAO {
     *         must not be loaded either, but the result must not be cached.
     */
    private Ambiguity isAmbiguousUser(Handle handle, IdentityID user) {
+      if(provider.isCacheEnabled() || provider.isIgnoreCache()) {
+         return queryAmbiguousUser(handle, user);
+      }
+
+      // without the cache, the roles and emails lookups of a user in one scope share the check
+      Ambiguity result = PermissionRequestScope.memoIfPresent(this, "ambiguousUser", user, () -> {
+         Ambiguity answer = queryAmbiguousUser(handle, user);
+         return answer == Ambiguity.FAILED ? null : answer;
+      });
+
+      return result != null ? result : Ambiguity.FAILED;
+   }
+
+   private Ambiguity queryAmbiguousUser(Handle handle, IdentityID user) {
       if(user == null || user.name == null || StringUtils.isBlank(provider.getUserQuery())) {
          return Ambiguity.NONE;
       }
