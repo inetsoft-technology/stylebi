@@ -58,13 +58,13 @@ import static org.mockito.Mockito.when;
 class TimeSliderCaseFoldRangeTest {
    @BeforeEach
    void setUp() {
-      Viewsheet viewsheet = new Viewsheet();
+      viewsheet = new Viewsheet();
       viewsheet.getVSAssemblyInfo().setName("vs1");
       assembly = new TimeSliderVSAssembly();
       ((TimeSliderVSAssemblyInfo) assembly.getVSAssemblyInfo()).setName(SLIDER);
       viewsheet.addAssembly(assembly);
 
-      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      box = mock(ViewsheetSandbox.class);
       when(box.getID()).thenReturn("vs1");
       when(box.getViewsheet()).thenReturn(viewsheet);
       when(box.getMode()).thenReturn(RuntimeViewsheet.VIEWSHEET_RUNTIME_MODE);
@@ -132,16 +132,98 @@ class TimeSliderCaseFoldRangeTest {
       assertEquals("a::0", stateValues().get(0));
    }
 
-   // pass 1: the ticks without the MV, abc::1..abc::2 selected
-   private void selectOnTicksWithoutMv() throws Exception {
+   // the bookmark restore marks the current view list, which is already folded, before the
+   // query runs
+
+   @Test
+   void bookmarkRestoreOverFoldedTicksKeepsTheSavedRange() throws Exception {
+      selectOnTicksWithoutMv();
+      restoreBookmark(MV_TICKS);
+      assertEquals(List.of("ABC::1", "ABC::2"), stateValues());
+   }
+
+   @Test
+   void bookmarkSavedOnFoldedTicksRestoresOverUnfoldedTicks() throws Exception {
+      query.refreshSelectionValue(table(MV_TICKS));
+      select(1, 2);
+      assertEquals(List.of("ABC::1", "ABC::2"), stateValues());
+      restoreBookmark(RAW_TICKS);
+      assertEquals(List.of("abc::1", "abc::2"), stateValues());
+   }
+
+   @Test
+   void bookmarkRestoreWithPartialExactMatchKeepsTheSavedRange() throws Exception {
+      query.refreshSelectionValue(table(RAW_TICKS));
+      select(2, 3);
+      assertEquals(List.of("abc::2", "ABC::3"), stateValues());
+      restoreBookmark(MV_TICKS);
+      assertEquals(List.of("ABC::2", "ABC::3"), stateValues());
+   }
+
+   @Test
+   void bookmarkRestoreOfSingleColumnSliderKeepsTheSavedRange() throws Exception {
+      singleColumn();
       query.refreshSelectionValue(table(new Object[][] {
-         { "vs", "cid" }, { "a", 0 }, { "abc", 1 }, { "abc", 2 }, { "ABC", 3 }, { "xyz", 4 } }));
+         { "vs" }, { "a" }, { "abc" }, { "abd" }, { "xyz" } }));
+      select(1, 2);
+      restoreBookmark(new Object[][] { { "vs" }, { "a" }, { "ABC" }, { "abd" }, { "xyz" } });
+      assertEquals(List.of("ABC", "abd"), stateValues());
+      restoreBookmark(new Object[][] { { "vs" }, { "a" }, { "abc" }, { "abd" }, { "xyz" } });
+      assertEquals(List.of("abc", "abd"), stateValues());
+   }
+
+   @Test
+   void bookmarkRestoreMarksOnlyTheExactSpelling() throws Exception {
+      Object[][] ticks = {
+         { "vs", "cid" }, { "a", 0 }, { "ABC", 1 }, { "abc", 1 }, { "abc", 2 }, { "xyz", 4 } };
+      query.refreshSelectionValue(table(ticks));
+      select(2, 3);
+      VSBookmark bookmark = new VSBookmark();
+      bookmark.addBookmark("b1", viewsheet, VSBookmarkInfo.PRIVATE, false, true);
+      Viewsheet restored = bookmark.getBookmark("b1", viewsheet.clone());
+      SelectionList list =
+         ((TimeSliderVSAssembly) restored.getAssembly(SLIDER)).getSelectionList();
+      assertEquals(0, list.getSelectionValue(1).getState());
+      assertEquals(SelectionValue.STATE_SELECTED, list.getSelectionValue(2).getState());
+   }
+
+   @Test
+   void caseSensitiveBookmarkRestoreKeepsTheFirstTickFallback() throws Exception {
+      selectOnTicksWithoutMv();
+      caseSensitive("true");
+      restoreBookmark(MV_TICKS);
+      assertEquals("a::0", stateValues().get(0));
+   }
+
+   // save a bookmark, refresh the open sheet on the data, then go to the bookmark
+   private void restoreBookmark(Object[][] data) throws Exception {
+      VSBookmark bookmark = new VSBookmark();
+      bookmark.addBookmark("b1", viewsheet, VSBookmarkInfo.PRIVATE, false, true);
+      query.refreshSelectionValue(table(data));
+      viewsheet = bookmark.getBookmark("b1", viewsheet.clone());
+      assembly = (TimeSliderVSAssembly) viewsheet.getAssembly(SLIDER);
+      when(box.getViewsheet()).thenReturn(viewsheet);
+      query.refreshSelectionValue(table(data));
+   }
+
+   private void singleColumn() {
+      SingleTimeInfo tinfo = new SingleTimeInfo();
+      tinfo.setRangeTypeValue(TimeInfo.MEMBER);
+      ColumnRef vs = new ColumnRef(new AttributeRef(null, "vs"));
+      vs.setDataType(XSchema.STRING);
+      tinfo.setDataRef(vs);
+      assembly.setTimeInfo(tinfo);
+      ((TimeSliderVSAssemblyInfo) assembly.getVSAssemblyInfo()).setComposite(false);
+   }
+
+   // select the two ticks as the user does
+   private void select(int first, int second) {
       SelectionList list = assembly.getSelectionList();
       SelectionList state = new SelectionList();
 
       for(int i = 0; i < list.getSelectionValueCount(); i++) {
          SelectionValue value = list.getSelectionValue(i);
-         boolean selected = i == 1 || i == 2;
+         boolean selected = i == first || i == second;
          value.setState(selected ? SelectionValue.STATE_SELECTED : 0);
 
          if(selected) {
@@ -151,6 +233,12 @@ class TimeSliderCaseFoldRangeTest {
 
       assembly.setStateSelectionList(state);
       assembly.getTimeInfo().setLengthValue(1);
+   }
+
+   // pass 1: the ticks without the MV, abc::1..abc::2 selected
+   private void selectOnTicksWithoutMv() throws Exception {
+      query.refreshSelectionValue(table(RAW_TICKS));
+      select(1, 2);
       assertEquals(List.of("abc::1", "abc::2"), stateValues());
    }
 
@@ -169,11 +257,15 @@ class TimeSliderCaseFoldRangeTest {
       return new DefaultTableLens(data);
    }
 
+   private static final Object[][] RAW_TICKS = {
+      { "vs", "cid" }, { "a", 0 }, { "abc", 1 }, { "abc", 2 }, { "ABC", 3 }, { "xyz", 4 } };
    // the ticks of the MV, which folds abc/ABC into ABC
    private static final Object[][] MV_TICKS = {
       { "vs", "cid" }, { "a", 0 }, { "ABC", 1 }, { "ABC", 2 }, { "ABC", 3 }, { "xyz", 4 } };
    private static final String SLIDER = "RangeSlider1";
 
+   private Viewsheet viewsheet;
+   private ViewsheetSandbox box;
    private TimeSliderVSAssembly assembly;
    private TimeSliderVSAQuery query;
    private String oldSensitive;

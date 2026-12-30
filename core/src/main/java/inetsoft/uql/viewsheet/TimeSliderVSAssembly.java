@@ -1182,6 +1182,8 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
 
       // keep the state of selection list in sync
       if(vlist != null) {
+         Set<String> exact = new HashSet<>();
+
          for(int i = 0; i < vlist.getSelectionValueCount(); i++) {
             SelectionValue val = vlist.getSelectionValue(i);
             val.setState(0);
@@ -1190,15 +1192,69 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
                if(val.equalsValue(slist.getSelectionValue(j))) {
                   if(!(val instanceof SelectionValue.UpperExclusiveEndValue)) {
                      val.setState(SelectionValue.STATE_SELECTED);
+                     exact.add(val.getValue());
                   }
 
                   break;
                }
             }
          }
+
+         if(slist != null && isStringValued() && !Tool.isCaseSensitive()) {
+            markCaseFoldedValues(vlist, slist, exact);
+         }
       }
 
       return OUTPUT_DATA_CHANGED;
+   }
+
+   /**
+    * Check if the ticks are string members, whose spelling may change with the data.
+    */
+   private boolean isStringValued() {
+      TimeInfo tinfo = getTimeInfo();
+      return tinfo instanceof CompositeTimeInfo || tinfo instanceof SingleTimeInfo &&
+         ((SingleTimeInfo) tinfo).getRangeType() == TimeInfo.MEMBER;
+   }
+
+   /**
+    * Mark the ticks of the state values which no tick spells exactly, ignoring case. The
+    * ticks may be spelled in another case than the saved state, e.g. an MV keeps one spelling
+    * of abc/ABC, and the marks decide where the selected range starts (Bug #85684).
+    * @param exact the values of the ticks marked by their exact spelling.
+    */
+   private void markCaseFoldedValues(SelectionList vlist, SelectionList state,
+                                     Set<String> exact)
+   {
+      Map<String, SelectionValue> ticks = null;
+
+      for(int i = 0; i < state.getSelectionValueCount(); i++) {
+         String value = state.getSelectionValue(i).getValue();
+
+         if(value == null || exact.contains(value)) {
+            continue;
+         }
+
+         if(ticks == null) {
+            ticks = new HashMap<>();
+
+            for(int j = 0; j < vlist.getSelectionValueCount(); j++) {
+               SelectionValue tick = vlist.getSelectionValue(j);
+
+               if(tick.getValue() != null &&
+                  !(tick instanceof SelectionValue.UpperExclusiveEndValue))
+               {
+                  ticks.putIfAbsent(tick.getValue().toLowerCase(), tick);
+               }
+            }
+         }
+
+         SelectionValue tick = ticks.get(value.toLowerCase());
+
+         if(tick != null) {
+            tick.setState(SelectionValue.STATE_SELECTED);
+         }
+      }
    }
 
    /**
