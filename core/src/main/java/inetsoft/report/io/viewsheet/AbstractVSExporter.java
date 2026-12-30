@@ -1883,7 +1883,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                         ChartSeriesTable.record(pair, info);
                         rich = info.resolveRichTitle(richTitleDark(info, name), true);
                         footnote = info.getFootnote(size.width, size.height,
-                                                    richTitleDark(info, name));
+                                                    footerDark(info, name));
                      }
 
                      // the footer shows when the data of that plot was read, with any title
@@ -2460,11 +2460,12 @@ public abstract class AbstractVSExporter implements VSExporter {
          }
 
          if(vinfo instanceof TitledVSAssemblyInfo) {
-            VSCompositeFormat title = vinfo.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH);
+            Color fill = getTitleFill(assembly, card, cardTint);
 
-            // a title without its own fill sits on the card fill, so it keeps its modern ink
-            if(cardFill == null || title == null || title.getBackground() != null) {
-               applyDarkOptOutInPlace(title);
+            // a title on a dark fill, the card's or an author's, keeps its modern ink
+            if(fill == null || !PageMarkCheck.isDark(fill)) {
+               applyDarkOptOutInPlace(
+                  vinfo.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH));
                darkOptOutTitles.add(assembly.getAbsoluteName());
             }
          }
@@ -2516,6 +2517,46 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
+    * Get the fill a spreadsheet shows behind an assembly's title. Excel drops the alpha of a cell's
+    * or a text box's fill, but a picture keeps it.
+    * @param card the opaque colour of the assembly's card, or null for no fill.
+    * @param cardTint true if the card colour replaces the default card tint.
+    * @return the fill, or null if the title is on unfilled white.
+    */
+   private static Color getTitleFill(VSAssembly assembly, Color card, boolean cardTint) {
+      VSAssemblyInfo info = assembly.getVSAssemblyInfo();
+      FormatInfo formats = info.getFormatInfo();
+
+      // a cell written without the object's fill, see getCalendarTitleFormat
+      if(info instanceof CalendarVSAssemblyInfo calendar && isCalendarText(calendar)) {
+         VSCompositeFormat title = formats.getFormat(VSAssemblyInfo.TITLEPATH);
+         return title == null ? null : title.getBackground();
+      }
+
+      // a copy, as this lookup stores the object's fill in the title format
+      VSCompositeFormat title = formats.clone().getFormat(VSAssemblyInfo.TITLEPATH, false);
+      Color fill = title == null ? null : title.getBackground();
+
+      // a text box with a fully transparent fill is written without a fill
+      if(info instanceof ChartVSAssemblyInfo) {
+         return fill == null || fill.getAlpha() == 0 ? card : fill;
+      }
+
+      // drawn in a picture
+      if(info instanceof CalendarVSAssemblyInfo || info instanceof ListInputVSAssemblyInfo ||
+         info instanceof TimeSliderVSAssemblyInfo && !isInSelectionContainer(assembly))
+      {
+         return fill == null ? card : VSObjectChromeDefaults.flattenOver(fill, card);
+      }
+
+      if(fill == null) {
+         fill = cardTint || info.getFormat() == null ? card : info.getFormat().getBackground();
+      }
+
+      return fill;
+   }
+
+   /**
     * Whether an assembly's rich title tones resolve dark: the assembly's look, unless its title
     * ink went back to near-black.
     */
@@ -2524,8 +2565,8 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
-    * Check if a chart's footer is drawn in the dark look's ink. It sits on the chart's card, or on
-    * a page that may have no fill, whatever fill the title has of its own.
+    * Check if a chart's footer and footnote are drawn in the dark look's ink. They sit on the
+    * chart's card, or on a page that may have no fill, whatever fill the title has of its own.
     * @param name the absolute name of the chart.
     */
    private boolean footerDark(VSAssemblyInfo info, String name) {
@@ -3687,6 +3728,22 @@ public abstract class AbstractVSExporter implements VSExporter {
     */
    protected boolean isDateFieldText(CalendarVSAssembly assembly) {
       return ((CalendarVSAssemblyInfo) assembly.getVSAssemblyInfo()).rendersAsDateField();
+   }
+
+   /**
+    * Check if the assembly is in a selection container, where a spreadsheet writes a range slider's
+    * title as a cell above its picture.
+    */
+   protected static boolean isInSelectionContainer(VSAssembly assembly) {
+      return assembly.getContainer() instanceof CurrentSelectionVSAssembly;
+   }
+
+   /**
+    * Check if a spreadsheet writes the calendar as one text cell, not as a picture.
+    */
+   protected static boolean isCalendarText(CalendarVSAssemblyInfo info) {
+      return info.rendersAsDateField() ||
+         info.getShowType() == CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE;
    }
 
    /**
