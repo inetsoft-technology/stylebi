@@ -453,6 +453,12 @@ public class TableDataVSAScriptable extends DataVSAScriptable implements Composi
 
       TableDataVSAssemblyInfo info = (TableDataVSAssemblyInfo) getVSAssemblyInfo();
 
+      // the assembly can be removed while this object is still cached, e.g. the temporary
+      // crosstab of a freehand table query (Bug #85265)
+      if(info == null) {
+         return;
+      }
+
       addProperty("wrapping", "isWrapping", "setWrapping", boolean.class, getClass(), this);
 
       addProperty("shrink", "isShrink", "setShrink", boolean.class, info.getClass(), info);
