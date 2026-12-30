@@ -694,13 +694,17 @@ describe("custom-themed pages keep their theme's hover, focus and selected colou
       return winner([...sheetDecls("global"), ...sheetDecls("styles"), ...declsOf(theme)], t, what);
    };
 
-   it("leaves the modern dialog tabs to their own rules (#84399), themed or not", () => {
+   it("fills a hovered modern dialog tab (#84399) on an unthemed page only, and colours its text on all (#85060)", () => {
       const dialogTab = `<div class="modal-body">${TAB}</div>`;
 
       for(const [name, scope] of ALL.filter(([, s]) => s[1] === "viz-shell")) {
          const fill = read(scope, dialogTab, HOVER, "fill");
-         expect(fill.value, name).toBe(NEUTRAL);
+         const color = read(scope, dialogTab, HOVER, "color");
+         // the block's own resting fill wins on a themed page, so a theme that sets the token gets no fill either
+         expect(fill.value, name).toBe(name in CUSTOM ? "transparent" : NEUTRAL);
          expect(fill.selector, name).toContain(".viz-shell .modal-body .nav-tabs");
+         expect(color.value, name).toBe("var(--inet-text-color)");
+         expect(color.selector, name).toContain(".viz-shell .modal-body .nav-tabs");
          expect(read(scope, dialogTab, HOVER, "borderBottom").value, name)
             .toBe(read(scope, dialogTab, [], "borderBottom").value);
       }
@@ -806,7 +810,6 @@ describe("custom-themed pages keep their theme's hover, focus and selected colou
    it("is on every hover or focus rule of these elements that draws one of the shell's hover fills", () => {
       // the other rules here that read one of the fills, and why they carry no gate
       const KNOWN = [
-         /^\.viz-shell \.modal-body \.nav-tabs/, // the modern dialog tabs, #84399
          / button\.fieldEditIcon\S*:hover:not\(:disabled\)/, // the field icon drawn as a button, #8503
          / \.popup-editor__container--panel\S* \.font-option/, // the Format panel's Font popup, #84086
       ];
