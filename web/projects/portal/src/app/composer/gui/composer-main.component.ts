@@ -2640,10 +2640,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.modalService.open(this.saveTableStyleDialog, { backdrop: "static" }).result
          .then((result: SaveTableStyleDialogModel) => {
             for(let tab of this.openedTabs) {
-               let parent = AssetEntryHelper.getParent(createAssetEntry(tab.asset.id));
-
+               // only a table style's id is an asset id; a page tab (the Library) has none
                if(tab.type == "tableStyle" && result.name == tab.asset.label &&
-                  parent?.path == createAssetEntry(result.identifier).path) {
+                  AssetEntryHelper.getParent(createAssetEntry(tab.asset.id))?.path ==
+                  createAssetEntry(result.identifier).path) {
                   ComponentTool.showConfirmDialog(this.modalService,
                      "_#(js:Warning)", "_#(js:common.overwriteForbidden)",
                      CONFIRM_MESSAGE.optionsOnlyOk).then(() => false);
