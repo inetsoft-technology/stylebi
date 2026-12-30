@@ -25,6 +25,7 @@
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import { fileURLToPath } from "url";
+import { of } from "rxjs";
 import { vi } from "vitest";
 import { ROOT_PAGES, RootPageAsset, rootPageId, rootPageKindOf } from "../data/root-page-asset";
 import { ComposerMainComponent } from "./composer-main.component";
@@ -266,5 +267,30 @@ describe("the Name-only column set (T11, B4, J3)", () => {
       expect(at(360)).toEqual(["createdBy"]);
       expect(at(500)).toEqual(["createdBy", "created"]);
       expect(at(660)).toEqual(["createdBy", "created", "location"]);
+   });
+});
+
+describe("Save As of a table style (the path header reads styleName)", () => {
+   async function saveAs(folder: string): Promise<any> {
+      const library: any = { type: "tableStyle", label: "Clean", styleName: "Blue~Clean",
+         newAsset: false, id: "16^524288^__NULL__^Table Styles/Blue/Clean^host-org",
+         currentIndex: 0, undoRedoList: [{}] };
+      const page: any = {
+         openedTabs: [], focusedTab: { asset: library },
+         modalService: { open: () => ({ result: Promise.resolve({ name: "Copy", folder }) }) },
+         http: { post: () => of({ styleId: "s", lastModified: 1 }) },
+         closeLibTab: vi.fn()
+      };
+      proto.saveTableStyleAs.call(page, library);
+      await vi.waitFor(() => expect(library.label).toBe("Copy"));
+      return library;
+   }
+
+   it("should carry the chosen folder in the style's name", async () => {
+      expect((await saveAs("Grey~Sub")).styleName).toBe("Grey~Sub~Copy");
+   });
+
+   it("should drop the old folder for a style saved at the top", async () => {
+      expect((await saveAs(null)).styleName).toBe("Copy");
    });
 });

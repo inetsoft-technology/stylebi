@@ -2670,6 +2670,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                this.focusedTab.asset.label = result.name;
                this.focusedTab.asset.id = TableStyleUtil.styleIdentifier(result.folder, result.name, entry.organization);
                library.newAsset = false;
+               // the server's "folder~name" form: the header's path and the next Save read it
+               library.styleName = result.folder ? result.folder + "~" + result.name : result.name;
                library.styleId = saved.styleId;
                library.lastModified = saved.lastModified;
                library.undoRedoList[index].origianlIndex = index;
