@@ -252,6 +252,16 @@ public class CommandDispatcher implements Iterable<CommandDispatcher.Command> {
    }
 
    /**
+    * Gets the identifier of the client, within the WebSocket session, that the commands are
+    * sent to.
+    *
+    * @return the client ID or <tt>null</tt> if there is none.
+    */
+   public String getClientId() {
+      return clientId != null ? clientId : getNativeHeader(CLIENT_ID_HEADER);
+   }
+
+   /**
     * Gets the name of the WebSocket session user.
     *
     * @return the user name.
@@ -330,15 +340,10 @@ public class CommandDispatcher implements Iterable<CommandDispatcher.Command> {
    private void copyApplicationHeaders(SimpMessageHeaderAccessor headerAccessor) {
       // if we defined a clientId to send to already then use that, otherwise check the
       // headers for the clientId and use that one if available
-      if(clientId != null) {
-         headerAccessor.setNativeHeader(CLIENT_ID_HEADER, clientId);
-      }
-      else {
-         final String inetsoftClientId = getNativeHeader(CLIENT_ID_HEADER);
+      final String inetsoftClientId = getClientId();
 
-         if(inetsoftClientId != null) {
-            headerAccessor.setNativeHeader(CLIENT_ID_HEADER, inetsoftClientId);
-         }
+      if(inetsoftClientId != null) {
+         headerAccessor.setNativeHeader(CLIENT_ID_HEADER, inetsoftClientId);
       }
 
       String previewId = getNativeHeader(PREVIEW_ID_HEADER);

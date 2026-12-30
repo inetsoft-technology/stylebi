@@ -2105,20 +2105,42 @@ public class RuntimeViewsheet extends RuntimeSheet {
     * Restore the previous (-1) or next (1) checkpoint and make it the current one.
     */
    private boolean moveToCheckpoint(int offset) {
-      final CheckpointState state = getCheckpointState();
-      final int target = state.point() + offset;
-
-      if(state.points() == null || target < 0 ||
-         Math.max(state.point(), target) >= state.points().size())
-      {
+      if(!hasCheckpoint(getCheckpointState(), offset)) {
          return false;
       }
 
-      restoreCheckpoint0((Viewsheet) state.points().get(target), false);
-      // restoring can go to the open bookmark, here or in a refresh this waited for, which
-      // restarts the history; the current point is then already right
-      setCurrent(state.points(), target);
-      return true;
+      final ViewsheetSandbox box = this.box;
+
+      // a refresh can restart the history under this lock, so choose the checkpoint inside it
+      if(box != null) {
+         box.lockWrite();
+      }
+
+      try {
+         final CheckpointState state = getCheckpointState();
+
+         if(!hasCheckpoint(state, offset)) {
+            return false;
+         }
+
+         final int target = state.point() + offset;
+         restoreCheckpoint0((Viewsheet) state.points().get(target), false);
+         // restoring can go to the open bookmark, which restarts the history; the current point
+         // is then already right
+         setCurrent(state.points(), target);
+         return true;
+      }
+      finally {
+         if(box != null) {
+            box.unlockWrite();
+         }
+      }
+   }
+
+   private static boolean hasCheckpoint(CheckpointState state, int offset) {
+      final int target = state.point() + offset;
+      return state.points() != null && target >= 0 &&
+         Math.max(state.point(), target) < state.points().size();
    }
 
    private void restoreCheckpoint0(Viewsheet vs, boolean requiresReset) {

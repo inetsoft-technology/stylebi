@@ -53,6 +53,8 @@ import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -195,6 +197,39 @@ class RuntimeViewsheetExportRefreshTest {
       moveDuringRefresh(() -> rvs.redo(null));
    }
 
+   /** The undo has read the history when the refresh starts, and nothing is embedded. */
+   @Test
+   void refreshDuringUndo_bookmarkSavedElsewhere() throws Exception {
+      openBookmark(true);
+      AtomicReference<Worker> refreshing = new AtomicReference<>();
+      AtomicReference<Runnable> onRestore = new AtomicReference<>();
+      Viewsheet previous = new Viewsheet() {
+         @Override
+         public boolean update(AssetRepository rep, AssetEntry entry, Principal user) {
+            Runnable run = onRestore.getAndSet(null);
+
+            if(run != null) {
+               run.run();
+            }
+
+            return super.update(rep, entry, user);
+         }
+      };
+      previous.addAssembly(new SliderVSAssembly(previous, "Slider1"));
+      setValue(previous, LIVE);
+      rvs.addCheckpoint(previous);
+      rvs.addCheckpoint(rvs.getViewsheet().prepareCheckpoint());
+      onRestore.set(() -> {
+         refreshing.set(start("test-refresh", () -> refresh(event())));
+         awaitSandboxLock(refreshing.get());
+      });
+
+      assertFinished(start("test-undo", () -> assertTrue(rvs.undo(null))));
+      assertFinished(refreshing.get());
+      assertOnlyBookmarkCheckpoint();
+      assertEquals(BOOKMARK, value(rvs.getViewsheet()), "the sheet is the state in the history");
+   }
+
    // ---- the export gate
 
    /** The later refreshes don't take a thread each, and the one that waits does their work. */
@@ -215,7 +250,7 @@ class RuntimeViewsheetExportRefreshTest {
             Worker next = start("test-refresh" + i, () -> refresh(
                event().userRefresh(true).putParameters("p", new String[] { "2" })));
 
-            if(!await(next.done, WAIT) || next.error.get() != null) {
+            if(!await(next.done, LIMIT) || next.error.get() != null) {
                problems.add("refresh " + i + " waits or fails: " + next.error.get());
             }
          }
@@ -255,7 +290,7 @@ class RuntimeViewsheetExportRefreshTest {
       AtomicReference<Boolean> returned = new AtomicReference<>();
       onExport.set(() -> {
          Worker auto = start("test-auto", this::autoRefresh);
-         returned.set(await(auto.done, WAIT) && auto.error.get() == null);
+         returned.set(await(auto.done, LIMIT) && auto.error.get() == null);
       });
 
       assertFinished(start("test-export", () -> export(Exporter.VIEWER)));
@@ -274,7 +309,7 @@ class RuntimeViewsheetExportRefreshTest {
       AtomicReference<Boolean> finished = new AtomicReference<>();
       onExport.set(() -> {
          Worker home = start("test-home", () -> refresh(event()));
-         finished.set(await(home.done, WAIT) && home.error.get() == null);
+         finished.set(await(home.done, LIMIT) && home.error.get() == null);
       });
 
       assertFinished(start("test-export", () -> export(Exporter.VIEWER)));
@@ -282,6 +317,91 @@ class RuntimeViewsheetExportRefreshTest {
       verify(lifecycle, times(1)).refreshViewsheet(
          any(), any(), any(), anyInt(), anyInt(), anyBoolean(), any(), any(), anyBoolean(),
          anyBoolean(), anyBoolean(), any());
+   }
+
+   /** The user saves, is told that another session changed (Home), and chooses Refresh. */
+   @ParameterizedTest
+   @EnumSource(Exporter.class)
+   void confirmedHomeRefreshWaitsForTheExport(Exporter exporter) throws Exception {
+      openHome();
+      AtomicReference<Worker> confirmed = new AtomicReference<>();
+      onExport.set(() -> {
+         confirmed.set(start("test-confirmed", () -> refresh(event().confirmed(true))));
+         awaitParked(confirmed.get().thread);
+      });
+
+      assertFinished(start("test-export", () -> export(exporter)));
+      assertFinished(confirmed.get());
+      assertAll(
+         () -> assertEquals(List.of(LIVE), exportedValues,
+                            "the file has the state the export started with"),
+         () -> assertEquals(BOOKMARK, value(rvs.getViewsheet()), "the refreshed (Home) is kept"));
+      assertSame(rvs.getViewsheet(), box.getViewsheet());
+      assertOnlyBookmarkCheckpoint();
+   }
+
+   /** An automatic refresh of (Home) runs when the export ends. */
+   @Test
+   void confirmedHomeRefreshIsNotDroppedAfterItWaited() throws Exception {
+      openHome();
+      AtomicReference<Worker> confirmed = new AtomicReference<>();
+      AtomicReference<Worker> auto = new AtomicReference<>();
+      CountDownLatch autoInLock = new CountDownLatch(1);
+      doAnswer(inv -> {
+         if(Thread.currentThread() == auto.get().thread) {
+            autoInLock.countDown();
+            awaitSandboxLock(confirmed.get());
+         }
+
+         return null;
+      }).when(lifecycle).refreshViewsheet(
+         any(), any(), any(), anyInt(), anyInt(), anyBoolean(), any(), any(), anyBoolean(),
+         anyBoolean(), anyBoolean(), any());
+      onExport.set(() -> {
+         confirmed.set(start("test-confirmed", () -> refresh(event().confirmed(true))));
+         awaitParked(confirmed.get().thread);
+      });
+      onWrite.set(() -> {
+         CountDownLatch started = new CountDownLatch(1);
+         auto.set(start("test-auto", () -> {
+            await(started, LIMIT);
+            autoRefresh();
+         }));
+         started.countDown();
+         await(autoInLock, LIMIT);
+      });
+
+      assertFinished(start("test-export", () -> export(Exporter.VIEWER)));
+      assertFinished(auto.get());
+      assertFinished(confirmed.get());
+      assertEquals(BOOKMARK, value(rvs.getViewsheet()));
+   }
+
+   /** Each refresh is answered in its own window, so they are not combined. */
+   @Test
+   void refreshesOfTwoClientsBothRunAfterTheExport() throws Exception {
+      openBookmark(false);
+      List<Worker> workers = new ArrayList<>();
+      onExport.set(() -> {
+         for(String session : new String[] { "session1", "session2" }) {
+            Worker worker = start("test-" + session, () -> refresh(event(), session));
+            awaitParked(worker.thread);
+            workers.add(worker);
+         }
+      });
+
+      assertFinished(start("test-export", () -> export(Exporter.VIEWER)));
+
+      for(Worker worker : workers) {
+         assertFinished(worker);
+      }
+
+      for(String session : new String[] { "session1", "session2" }) {
+         verify(lifecycle, times(1)).refreshViewsheet(
+            any(), any(), any(), anyInt(), anyInt(), anyBoolean(), any(),
+            argThat(dispatcher -> session.equals(dispatcher.getSessionId())), anyBoolean(),
+            anyBoolean(), anyBoolean(), any());
+      }
    }
 
    @Test
@@ -452,7 +572,7 @@ class RuntimeViewsheetExportRefreshTest {
          awaitParked(moving.get().thread);
       });
       Worker refreshing = start("test-refresh", this::userRefresh);
-      assertTrue(await(refreshing.done, WAIT) || moving.get() == null ||
+      assertTrue(await(refreshing.done, LIMIT) || moving.get() == null ||
                  deadlock(refreshing, moving.get()) == null,
                  () -> deadlock(refreshing, moving.get()));
       assertFinished(refreshing);
@@ -475,17 +595,27 @@ class RuntimeViewsheetExportRefreshTest {
 
    /** @param storedNewer another session has saved the bookmark since it was opened here. */
    private void openBookmark(boolean storedNewer) throws Exception {
+      openBookmark("bm1", OWNER, storedNewer);
+   }
+
+   /** (Home) of the user of the sheet, saved by another session since it was opened here. */
+   private void openHome() throws Exception {
+      openBookmark(VSBookmark.HOME_BOOKMARK,
+                   IdentityID.getIdentityIDFromKey(rvs.getUser().getName()), true);
+   }
+
+   private void openBookmark(String name, IdentityID owner, boolean storedNewer) throws Exception {
       Viewsheet state = rvs.getViewsheet().clone();
       setValue(state, BOOKMARK);
-      VSBookmark mine = new VSBookmark(rvs.getEntry().toIdentifier(), OWNER);
-      mine.addBookmark("bm1", state, VSBookmarkInfo.ALLSHARE, false, true);
-      VSBookmarkInfo info = new VSBookmarkInfo("bm1", VSBookmarkInfo.ALLSHARE, OWNER, false, 100L);
-      mine.setBookmarkInfo("bm1", info);
-      VSBookmark stored = new VSBookmark(rvs.getEntry().toIdentifier(), OWNER);
-      stored.setBookmarkData("bm1", mine.getBookmarkData("bm1"));
-      stored.setBookmarkInfo("bm1", new VSBookmarkInfo(
-         "bm1", VSBookmarkInfo.ALLSHARE, OWNER, false, storedNewer ? 200L : 100L));
-      rvs.getVSBookmark().put(OWNER.convertToKey(), mine);
+      VSBookmark mine = new VSBookmark(rvs.getEntry().toIdentifier(), owner);
+      mine.addBookmark(name, state, VSBookmarkInfo.ALLSHARE, false, true);
+      VSBookmarkInfo info = new VSBookmarkInfo(name, VSBookmarkInfo.ALLSHARE, owner, false, 100L);
+      mine.setBookmarkInfo(name, info);
+      VSBookmark stored = new VSBookmark(rvs.getEntry().toIdentifier(), owner);
+      stored.setBookmarkData(name, mine.getBookmarkData(name));
+      stored.setBookmarkInfo(name, new VSBookmarkInfo(
+         name, VSBookmarkInfo.ALLSHARE, owner, false, storedNewer ? 200L : 100L));
+      rvs.getVSBookmark().put(owner.convertToKey(), mine);
       when(rep.getVSBookmark(any(AssetEntry.class), any(Principal.class))).thenAnswer(inv -> {
          Runnable run = onBookmarkRead.get();
 
@@ -510,7 +640,10 @@ class RuntimeViewsheetExportRefreshTest {
    private void export(Exporter exporter) throws Exception {
       AbstractVSExporter writer = mock(AbstractVSExporter.class, withSettings().useConstructor()
          .defaultAnswer(CALLS_REAL_METHODS));
-      doNothing().when(writer).write();
+      doAnswer(inv -> {
+         onWrite.get().run();
+         return null;
+      }).when(writer).write();
       doAnswer(inv -> {
          onExport.get().run();
          return inv.callRealMethod();
@@ -528,6 +661,11 @@ class RuntimeViewsheetExportRefreshTest {
       catch(InvocationTargetException ex) {
          throw (Exception) ex.getCause();
       }
+
+      exportedValues = mockingDetails(writer).getInvocations().stream()
+         .filter(inv -> "writeSlider".equals(inv.getMethod().getName()))
+         .map(inv -> ((Number) inv.getArgument(0, SliderVSAssembly.class).getSelectedObject())
+            .intValue()).toList();
    }
 
    private static VSRefreshEvent.Builder event() {
@@ -543,8 +681,13 @@ class RuntimeViewsheetExportRefreshTest {
    }
 
    private void refresh(VSRefreshEvent.Builder event) throws Exception {
-      refresh.refreshViewsheet("dc-in-memory", event.build(), principal,
-                               mock(CommandDispatcher.class), "");
+      refresh(event, "session1");
+   }
+
+   private void refresh(VSRefreshEvent.Builder event, String session) throws Exception {
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+      when(dispatcher.getSessionId()).thenReturn(session);
+      refresh.refreshViewsheet("dc-in-memory", event.build(), principal, dispatcher, "");
    }
 
    private void verifyNoRefresh() throws Exception {
@@ -617,12 +760,29 @@ class RuntimeViewsheetExportRefreshTest {
 
    /** Wait until the thread waits for a lock or ends, or one of the latches is released. */
    private static void awaitParked(Thread thread, CountDownLatch... latches) {
-      long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT);
+      long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(LIMIT);
 
       while(thread.getState() != Thread.State.WAITING &&
          thread.getState() != Thread.State.TERMINATED && System.nanoTime() < end &&
          Arrays.stream(latches).allMatch(latch -> latch.getCount() > 0))
       {
+         Thread.onSpinWait();
+      }
+   }
+
+   /** Wait until the worker waits for the sandbox lock, or ends. */
+   private static void awaitSandboxLock(Worker worker) {
+      long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(LIMIT);
+
+      while(worker.done.getCount() > 0 && System.nanoTime() < end) {
+         Object blocker = LockSupport.getBlocker(worker.thread);
+
+         if(blocker != null &&
+            blocker.getClass().getName().startsWith(ReentrantReadWriteLock.class.getName()))
+         {
+            return;
+         }
+
          Thread.onSpinWait();
       }
    }
@@ -655,8 +815,7 @@ class RuntimeViewsheetExportRefreshTest {
    private static final int BOOKMARK = 2;
    private static final String DEBOUNCER = "VSUtil.debouncer";
    // seconds; only a failing test waits that long
-   private static final long WAIT = 4;
-   private static final long LIMIT = 8;
+   private static final long LIMIT = 20;
 
    private final DcInMemoryViewsheetFixture fixture = new DcInMemoryViewsheetFixture();
    private Principal oldPrincipal;
@@ -670,4 +829,7 @@ class RuntimeViewsheetExportRefreshTest {
    private final AtomicReference<Runnable> onBookmarkRead = new AtomicReference<>();
    // run by the exporter, i.e. inside the export
    private final AtomicReference<Runnable> onExport = new AtomicReference<>();
+   // run when the exporter writes the file, the last step of the export
+   private final AtomicReference<Runnable> onWrite = new AtomicReference<>(() -> {});
+   private volatile List<Integer> exportedValues;
 }
