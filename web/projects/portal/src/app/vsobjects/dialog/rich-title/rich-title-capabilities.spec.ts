@@ -63,7 +63,8 @@ function draftOf(...runs: RichTitleRunDraft[]): RichTitleDraft {
 // one run of every kind, each with a rule where it can have one
 function everyKind(): RichTitleDraft {
    const rule = () => [{
-      name: "Better", conditions: [], foreground: "tone:good", background: null, font: null
+      name: "Better", conditions: [{ operation: 4 }], foreground: "tone:good", background: null,
+      font: null
    }] as any;
    const draft = draftOf(
       run("title", { highlights: rule(), hideWhenEmpty: true }),

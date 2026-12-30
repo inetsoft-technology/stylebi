@@ -20,11 +20,12 @@
  * Bug #84831 step 4: the Library root page tab and its sites (criteria A2, A4, A11, H1, H2, H4,
  * I3, K1-K4, T11): tab id, icon from the CSS class of the root row, label, the sites that handle
  * a page tab by type, the highlight selector set with the Library root, the message keys of the
- * step, and the Name-only column set.
+ * step, and the column set.
  */
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import { fileURLToPath } from "url";
+import { of } from "rxjs";
 import { vi } from "vitest";
 import { ROOT_PAGES, RootPageAsset, rootPageId, rootPageKindOf } from "../data/root-page-asset";
 import { ComposerMainComponent } from "./composer-main.component";
@@ -247,7 +248,7 @@ describe("the message keys of step 4 (K1-K3)", () => {
 });
 
 describe("the Name-only column set (T11, B4, J3)", () => {
-   it("should show no column after Name at any width, with or without the checkbox column", () => {
+   it("should show no column after Name outside a search, and Location while searching", () => {
       for(const t of [0, 100, 360, 500, 660, 747, 1200]) {
          for(const checkboxes of [false, true]) {
             const layout = computeColumns(t, false, checkboxes, LIBRARY_COLUMNS);
@@ -256,8 +257,8 @@ describe("the Name-only column set (T11, B4, J3)", () => {
          }
       }
 
-      // a search does not add a Location column
-      expect(computeColumns(2000, true, false, LIBRARY_COLUMNS).columns).toEqual([]);
+      // a search covers subfolders, so it shows where each result is
+      expect(computeColumns(2000, true, false, LIBRARY_COLUMNS).columns).toEqual(["location"]);
    });
 
    it("should leave the worksheet set thresholds as they are", () => {
@@ -266,5 +267,34 @@ describe("the Name-only column set (T11, B4, J3)", () => {
       expect(at(360)).toEqual(["createdBy"]);
       expect(at(500)).toEqual(["createdBy", "created"]);
       expect(at(660)).toEqual(["createdBy", "created", "location"]);
+   });
+});
+
+describe("Save As of a table style (the path header reads styleName)", () => {
+   async function saveAs(folder: string): Promise<any> {
+      const library: any = { type: "tableStyle", label: "Clean", styleName: "Blue~Clean",
+         newAsset: false, id: "16^524288^__NULL__^Table Styles/Blue/Clean^host-org",
+         currentIndex: 0, undoRedoList: [{}] };
+      // the success handler reads the pane in a timer, so wait for it before the test ends
+      const showNotifications = vi.fn();
+      const page: any = {
+         stylePaneComponent: { showNotifications },
+         openedTabs: [], focusedTab: { asset: library },
+         modalService: { open: () => ({ result: Promise.resolve({ name: "Copy", folder }) }) },
+         http: { post: () => of({ styleId: "s", lastModified: 1 }) },
+         closeLibTab: vi.fn()
+      };
+      proto.saveTableStyleAs.call(page, library);
+      await vi.waitFor(() => expect(showNotifications).toHaveBeenCalled());
+      expect(library.label).toBe("Copy");
+      return library;
+   }
+
+   it("should carry the chosen folder in the style's name", async () => {
+      expect((await saveAs("Grey~Sub")).styleName).toBe("Grey~Sub~Copy");
+   });
+
+   it("should drop the old folder for a style saved at the top", async () => {
+      expect((await saveAs(null)).styleName).toBe("Copy");
    });
 });

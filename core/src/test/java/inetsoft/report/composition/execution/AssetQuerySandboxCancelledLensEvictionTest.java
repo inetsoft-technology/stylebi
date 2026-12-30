@@ -22,6 +22,7 @@ import inetsoft.report.internal.table.CancellableTableLens;
 import inetsoft.report.lens.DefaultTableLens;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.reflect.Method;
 
@@ -60,17 +61,21 @@ class AssetQuerySandboxCancelledLensEvictionTest {
       f.set(box, new java.util.concurrent.ConcurrentHashMap<>());
 
       Method put = AssetQuerySandbox.class.getDeclaredMethod(
-         "putTableLens0", String.class, int.class, boolean.class, TableLens.class, int.class);
+         "putTableLens0", String.class, int.class, boolean.class, TableLens.class,
+         long.class, int.class);
       Method get = AssetQuerySandbox.class.getDeclaredMethod(
          "getTableLens0", String.class, int.class, boolean.class, int.class);
       put.setAccessible(true);
       get.setAccessible(true);
 
       CancelLens lens = new CancelLens();
-      put.invoke(box, "T", AssetQuerySandbox.RUNTIME_MODE, false, lens, 0);
-      assertSame(lens, get.invoke(box, "T", AssetQuerySandbox.RUNTIME_MODE, false, 0));
+      put.invoke(box, "T", AssetQuerySandbox.RUNTIME_MODE, false, lens, 1000L, 0);
+      Object cached = get.invoke(box, "T", AssetQuerySandbox.RUNTIME_MODE, false, 0);
+      assertSame(lens, ReflectionTestUtils.invokeMethod(cached, "data"));
+      assertEquals(1000L, (Long) ReflectionTestUtils.invokeMethod(cached, "readTime"));
 
       lens.cancel();
       assertNull(get.invoke(box, "T", AssetQuerySandbox.RUNTIME_MODE, false, 0));
+      assertTrue(((java.util.Map<?, ?>) f.get(box)).isEmpty(), "removed, not only skipped");
    }
 }

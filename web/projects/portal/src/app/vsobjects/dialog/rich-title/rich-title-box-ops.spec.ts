@@ -225,6 +225,26 @@ describe("boxColourAloneHint", () => {
       expect(boxColourAloneHint(cell)).toBe(false);
    });
 
+   it("trueNextToAStateBadgeThatNoRuleCanFill", () => {
+      const cell = ticketsCell();
+      followRun(cell.box, cell);
+      cell.box.highlights = [toned("tone:bad")];
+      const badge = run("r9", "", { type: "badge", showStateWord: true, driver: "=count" });
+      cell.runs.push(badge);
+      expect(boxColourAloneHint(cell)).toBe(true);
+      badge.highlights = [{ ...toned("tone:bad"), conditions: [] }];
+      expect(boxColourAloneHint(cell)).toBe(true);
+      badge.highlights = [toned("tone:bad")];
+      expect(boxColourAloneHint(cell)).toBe(false);
+   });
+
+   it("falseForAColourRuleWithoutACondition", () => {
+      const cell = ticketsCell();
+      followRun(cell.box, cell);
+      cell.box.highlights = [{ ...toned("tone:bad"), conditions: [] }];
+      expect(boxColourAloneHint(cell)).toBe(false);
+   });
+
    it("falseWithoutADriverAndNoStateBadgeIsOffered", () => {
       const cell = ticketsCell();
       cell.runs = [];

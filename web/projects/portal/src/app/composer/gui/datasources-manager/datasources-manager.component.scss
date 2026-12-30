@@ -203,6 +203,38 @@
   flex: 0 0 auto;
 }
 
+.dsm-tabs {
+  display: flex;
+  align-items: flex-end;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 24px;
+}
+
+.dsm-tab {
+  padding: 6px 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--inet-text-color);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.dsm-tab--active {
+  border-bottom-color: var(--inet-primary-color);
+  font-weight: 600;
+}
+
+.dsm-tab:focus-visible {
+  outline: 1px solid var(--inet-focus-ring-color);
+  outline-offset: 1px;
+}
+
+.dsm-subpath {
+  padding-top: 0;
+}
+
 .dsm-crumbs {
   display: flex;
   align-items: center;

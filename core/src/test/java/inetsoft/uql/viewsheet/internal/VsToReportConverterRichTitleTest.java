@@ -103,7 +103,10 @@ class VsToReportConverterRichTitleTest {
 
       TextBoxElementDef box = elements(band, TextBoxElementDef.class).get(0);
       assertEquals("", text(box));
-      assertEquals(box.getZIndex() + 1, painters.get(0).getZIndex());
+      // drawn over the box, and read before the chart
+      assertEquals(box.getZIndex(), painters.get(0).getZIndex());
+      assertTrue(band.getElementIndex(painters.get(0)) > band.getElementIndex(box),
+                 "added after the box");
    }
 
    @Test

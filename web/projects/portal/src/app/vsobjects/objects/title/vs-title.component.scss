@@ -57,6 +57,11 @@
   top: 1px;
 }
 
+// the selection ring follows a rounded title
+.vs-title.selected-cell:before {
+  border-radius: inherit;
+}
+
 .vs-title.inactive {
   opacity: 0.4;
 }

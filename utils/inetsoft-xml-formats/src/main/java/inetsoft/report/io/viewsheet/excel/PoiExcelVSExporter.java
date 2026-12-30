@@ -377,9 +377,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
             assembly instanceof SelectionListVSAssembly ||
             assembly instanceof SelectionTreeVSAssembly ||
             assembly instanceof CalendarVSAssembly &&
-            (((CalendarVSAssembly) assembly).getShowType() ==
-             CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE ||
-             isDateFieldText((CalendarVSAssembly) assembly)))
+            isCalendarText((CalendarVSAssemblyInfo) assembly.getInfo()))
          {
             cellBasedAssemblies.add((VSAssembly) assembly);
          }
@@ -1543,9 +1541,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
             return;
          }
 
-         VSAssembly containerAssembly = assm.getContainer();
-
-         if(containerAssembly instanceof CurrentSelectionVSAssembly) {
+         if(isInSelectionContainer(assm)) {
             FormatInfo finfo = info.getFormatInfo();
             VSCompositeFormat format = new VSCompositeFormat();
 
@@ -1558,7 +1554,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
 
             if(info.isTitleVisible()) {
                CurrentSelectionVSAssemblyInfo cinfo =
-                (CurrentSelectionVSAssemblyInfo) containerAssembly.getInfo();
+                (CurrentSelectionVSAssemblyInfo) assm.getContainer().getInfo();
 
                PoiExcelVSUtil.writeTitleInContainer(pos, size, 0,
                                                     Tool.localize(info.getTitle()),
@@ -1613,9 +1609,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
     */
    @Override
    protected void writeCalendar(CalendarVSAssembly assembly) {
-      if(isDateFieldText(assembly) ||
-         assembly.getShowType() == CalendarVSAssemblyInfo.DROPDOWN_SHOW_TYPE)
-      {
+      if(isCalendarText((CalendarVSAssemblyInfo) assembly.getVSAssemblyInfo())) {
          writeCalendarTitle(assembly);
          return;
       }

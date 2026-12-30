@@ -26,6 +26,7 @@ import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.Tool;
 
 import javax.swing.*;
+import javax.swing.plaf.metal.MetalLabelUI;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 
@@ -127,6 +128,8 @@ public abstract class VSCompound extends VSObject {
          com.setSize(size);
          com.setFont(g.getFont());
          JLabel label = ((JLabel) com);
+         // the default label UI is shared and not thread safe
+         label.setUI(new MetalLabelUI());
 
          if(g.getFont() instanceof StyleFont) {
             StyleFont font = (StyleFont) g.getFont();

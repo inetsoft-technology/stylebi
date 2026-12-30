@@ -100,7 +100,7 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
          (int) Math.round((double) bounds.width / AssetUtil.defw);      bounds.height = (int) Math.round((double) bounds.height / AssetUtil.defh);
       int startY = PoiExcelVSUtil.ceilY(position.y - viewsheetY);
       setCellName(position.x - viewsheetX, startY, 0, 0, titleBounds,
-         info.getAbsoluteName());
+         PoiExcelVSUtil.getRangeBaseName(info.getAbsoluteName()));
       CellRangeAddress cellRangeAddress = PoiExcelVSUtil.writeTableCell(position.x - viewsheetX,
                                                                         startY, bounds, 0, 0, format, text, null,
                                                                         sheet, book, (PoiExcelVSExporter) getExporter(), info.getFormat(),
@@ -152,6 +152,7 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
       int rowCount = getRowCount(lens);
       int colCount = lens.getColCount();
       colCount = Math.max(colCount, 1);
+      String rangeName = PoiExcelVSUtil.getRangeBaseName(info.getAbsoluteName());
       SparseMatrix isWritten = new SparseMatrix();
       VSCompositeFormat parentformat = info.getFormat();
       Rectangle rec = new Rectangle(0, 0, tableRange.width, tableRange.height);
@@ -183,7 +184,7 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
 
                if(irow == 0) {
                   setCellName(tableRange.x, tableRange.y, irow, icol, span,
-                     info.getAbsoluteName() + "_Header");
+                     rangeName + "_Header");
                }
                else {
                   FormTableLens flens = lens.getFormTableLens();
@@ -191,7 +192,7 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
                      lens.getFormTableLens().getRowState(irow) : 0;
 
                   setCellName(tableRange.x, tableRange.y, irow, icol, span,
-                     info.getAbsoluteName() + "." + irow +
+                     rangeName + "." + irow +
                      (state == 0 ? "" : "\\" + state) + "_TR");
                }
             }
@@ -233,7 +234,19 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
 
       rowCount = Math.max(rowCount, info.getPixelSize().height - 1);
       setTableOption(options, tableRange.y, tableRange.x,
-                     rowCount - 2, colCount, info.getAbsoluteName());
+                     rowCount - 2, colCount, rangeName);
+   }
+
+   /**
+    * The outline is drawn on the main sheet, so the hidden backup sheet has none.
+    */
+   @Override
+   protected void drawObjectFormat(TableDataVSAssemblyInfo info, VSTableLens lens,
+                                   boolean borderOnly)
+   {
+      if(!sheet.getSheetName().endsWith("_Backup")) {
+         super.drawObjectFormat(info, lens, borderOnly);
+      }
    }
 
    /**

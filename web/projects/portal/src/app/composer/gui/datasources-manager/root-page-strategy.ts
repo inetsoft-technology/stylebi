@@ -97,6 +97,14 @@ export const DATA_SOURCE_PROFILE: RootPageProfile = {
    }
 };
 
+/** A top-level part of a page that shows one at a time, as a tab (the Library). */
+export interface RootPageSection {
+   /** The folder path of the section. */
+   path: string;
+   label: string;
+   searchLabel: string;
+}
+
 /** What a page gives the strategy of the world around it: the open tabs and where to report. */
 export interface RootPageHost {
    openTabs(): ComposerTabModel[];
@@ -157,10 +165,10 @@ export interface RootPageStrategy<I = DataSourceInfo> {
    createdText?(info: I): string;
    /** The toolbar of the shown folder (a page whose buttons depend on the folder). */
    toolbar?(path: string): RootPageToolbar;
+   /** The tabs of the page; absent: none, the page opens at the root. */
+   sections?(): Observable<RootPageSection[]>;
    /** The search box is offered in the shown folder; absent: always. */
    searchAt?(path: string): boolean;
-   /** A count shown after a row's name, announced to screen readers (the Library sections). */
-   countOf?(info: I): string;
    /** The kind word and the number of items of a row, for the panel; null: not known. */
    kindOf?(info: I): string;
    itemsOf?(info: I): number | null;

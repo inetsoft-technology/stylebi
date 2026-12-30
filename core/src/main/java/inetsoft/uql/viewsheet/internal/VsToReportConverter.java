@@ -1529,7 +1529,7 @@ public class VsToReportConverter {
 
       if(rich != null) {
          addRichTitlePainter((RichTitleAssemblyInfo) info, rich, titlebounds,
-                             textbox.getZIndex() + 1, sectionName);
+                             textbox.getZIndex(), sectionName);
       }
 
       // minus 1 to make sure title and content have no blank space.
@@ -1684,7 +1684,7 @@ public class VsToReportConverter {
       addElement0(titleBounds, textbox, sectionName);
 
       if(rich != null) {
-         addRichTitlePainter(info, rich, titleBounds, textbox.getZIndex() + 1, sectionName);
+         addRichTitlePainter(info, rich, titleBounds, textbox.getZIndex(), sectionName);
       }
    }
 
@@ -1793,7 +1793,7 @@ public class VsToReportConverter {
       }
 
       if(rich != null) {
-         addRichTitlePainter(cinfo, rich, tbounds, def.getZIndex() + 1, sectionName);
+         addRichTitlePainter(cinfo, rich, tbounds, def.getZIndex(), sectionName);
       }
    }
 
