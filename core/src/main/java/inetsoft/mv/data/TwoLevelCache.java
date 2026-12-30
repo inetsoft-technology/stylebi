@@ -99,6 +99,14 @@ public abstract class TwoLevelCache<K, V> extends DataCache<K, V> {
          }
 
          if(file.isFile() && file.length() > 0) {
+            // the periodic cleanup may not have run since the file expired, and a cache that
+            // keeps its files across a restart may find old ones
+            if(isTimeout(file)) {
+               file.delete();
+               demoted.remove(file);
+               return null;
+            }
+
             if(ts > 0 && file.lastModified() < ts) {
                return null;
             }
@@ -108,7 +116,7 @@ public abstract class TwoLevelCache<K, V> extends DataCache<K, V> {
                entry = new CacheEntry<>(key, obj, getEntryTimeout(key, obj));
             }
 
-            demoted.remove(key);
+            demoted.remove(file);
             file.delete();
          }
 
