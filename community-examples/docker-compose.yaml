@@ -9,9 +9,10 @@ x-shared-config: &sharedenv
   # the directory used for local plugin storage
   INETSOFTCONFIG_PLUGINDIRECTORY: "/var/lib/inetsoft/plugins"
   # The server and scheduler form a cluster, which requires TLS unless it is turned off on
-  # purpose. This example has no certificate authority, so it turns TLS off: nothing
-  # authenticates a node that joins the cluster. Do not expose the cluster ports. For production,
-  # remove this and configure the cluster CA settings, see advanced-configuration.md.
+  # purpose. This example creates a certificate authority (CA), see the cluster_ca service, but
+  # keeps TLS off: nothing authenticates a node that joins the cluster. Do not expose the cluster
+  # ports. For production, turn TLS on: remove this and configure the cluster CA settings, see
+  # advanced-configuration.md.
   INETSOFTCONFIG_CLUSTER_TLSDISABLED: "true"
   # use the MapDB key-value engine
   INETSOFTCONFIG_KEYVALUE_TYPE: "mapdb"
