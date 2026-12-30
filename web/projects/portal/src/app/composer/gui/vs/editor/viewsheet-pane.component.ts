@@ -288,8 +288,6 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
    @Output() onOpenSheet = new EventEmitter<OpenSheetEvent>();
    /** Emitted when the user asks to move this sheet into a new composer window. */
    @Output() onMoveToNewWindow = new EventEmitter<Viewsheet>();
-   /** Emitted when the user asks to close this sheet from the status bar. */
-   @Output() onCloseSheetRequest = new EventEmitter<Viewsheet>();
    @Output() onGrayedOutFields: EventEmitter<DataRef[]> = new EventEmitter<DataRef[]>();
    @Output() onOpenScript = new EventEmitter<Viewsheet>();
    @Output() closeEditPane = new EventEmitter<void>();

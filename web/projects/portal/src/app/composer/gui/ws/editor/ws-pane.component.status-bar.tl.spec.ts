@@ -23,20 +23,16 @@ import { renderComponent } from "./ws-pane.component.test-helpers";
 afterEach(() => vi.restoreAllMocks());
 
 describe("WSPaneComponent — status bar", () => {
-   it("should emit the worksheet when Move to New Window and Close are clicked", async () => {
+   it("should emit the worksheet when Move to New Window is clicked", async () => {
       const { comp } = await renderComponent();
       comp.worksheet.id = "1^2^__NULL__^ws";
       comp.worksheet.newSheet = false;
       const moved = vi.fn();
-      const closed = vi.fn();
       comp.onMoveToNewWindow.subscribe(moved);
-      comp.onCloseSheetRequest.subscribe(closed);
 
       comp.onMoveToNewWindow.emit(comp.worksheet);
-      comp.onCloseSheetRequest.emit(comp.worksheet);
 
       expect(moved).toHaveBeenCalledWith(comp.worksheet);
-      expect(closed).toHaveBeenCalledWith(comp.worksheet);
    });
 
    it("should not allow moving a new worksheet", async () => {
@@ -50,12 +46,12 @@ describe("WSPaneComponent — status bar", () => {
       expect(comp.canMoveToNewWindow()).toBe(true);
    });
 
-   it("should render the two buttons in the status bar", async () => {
+   it("should render Move to New Window and no Close in the status bar", async () => {
       const { fixture } = await renderComponent();
       const el: HTMLElement = fixture.nativeElement;
 
       expect(el.querySelector("status-bar .move-to-new-window-button")).not.toBeNull();
-      expect(el.querySelector("status-bar .close-sheet-button")).not.toBeNull();
+      expect(el.querySelector("status-bar .close-sheet-button")).toBeNull();
    });
 
    it("should count the console messages of the focused table and open the details pane dialog",

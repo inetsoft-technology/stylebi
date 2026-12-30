@@ -1916,15 +1916,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
    }
 
-   /** Status bar request to close a sheet; goes through the same checks as the tab close. */
-   onSheetCloseRequested(sheet: Sheet): void {
-      const tab = this.openedTabs.find(t => t.asset === sheet);
-
-      if(tab) {
-         this.tabSelector.closeTab(tab);
-      }
-   }
-
    private openComposerWindow(params: HttpParams): boolean {
       // GET navigation: the server does not check a token here, so none goes in the URL
       const url = GuiTool.appendParams("composer", params);

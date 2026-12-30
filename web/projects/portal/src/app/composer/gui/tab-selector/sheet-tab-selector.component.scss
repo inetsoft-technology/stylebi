@@ -69,4 +69,10 @@ span.close-button:hover {
       outline: 1px solid var(--inet-focus-ring-color);
     }
   }
+
+  // only the active tab shows its X until the pointer or keyboard reaches another one; the space
+  // stays reserved so the tabs do not shift
+  .nav-item:not(.active) .nav-link:not(:hover):not(:focus-visible) .sheet-tab-close {
+    visibility: hidden;
+  }
 }
