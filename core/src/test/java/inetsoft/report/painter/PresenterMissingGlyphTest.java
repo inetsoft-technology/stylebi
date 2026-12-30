@@ -43,6 +43,14 @@ class PresenterMissingGlyphTest {
    }
 
    @Test
+   void htmlReportsNothingForAVariationSelector() throws Exception {
+      String text = "a " + Character.toString(0xE0100) + UNDRAWABLE;
+
+      assertEquals(Set.of(0x0378, 0x10FFFF),
+                   paint(new HTMLPresenter(), "<html>" + text + "</html>"));
+   }
+
+   @Test
    void markdownReportsItsUndrawableCharacters() throws Exception {
       assertEquals(Set.of(0x0378, 0x10FFFF),
                    paint(new MarkdownPresenter(), "**a** " + UNDRAWABLE));

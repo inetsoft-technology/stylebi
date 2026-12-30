@@ -239,8 +239,10 @@ public class HTMLPresenter implements ExpandablePresenter {
          view.paint(wrapper, new Rectangle(x, y, w, height));
 
          // Swing draws some of this text as glyph vectors, so report it from the document
-         Document doc = view.getDocument();
-         GlyphFallback.report(doc.getText(0, doc.getLength()), comp.getFont());
+         if(GlyphFallback.isCollecting()) {
+            Document doc = view.getDocument();
+            GlyphFallback.reportSwingText(doc.getText(0, doc.getLength()), comp.getFont());
+         }
       }
       catch(Exception ex) {
          LOG.warn("Failed to render HTML:" + html, ex);

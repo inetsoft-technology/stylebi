@@ -328,6 +328,71 @@ class GlyphFallbackTest {
       assertEquals(Set.of(UNASSIGNED, SUPPLEMENTARY), missing);
    }
 
+   // two variation selectors, which no paint path but glyph vectors boxes
+   private static final String SELECTORS =
+      Character.toString(0xFE0F) + Character.toString(0xE0100);
+   // boxed by Swing text and glyph vectors, not by a text layout; no font has it (unassigned)
+   private static final int UNASSIGNED_IGNORABLE = 0x2065;
+
+   @Test
+   void invisibleCharactersATextLayoutPaintsNothingForAreNotReported() throws Exception {
+      assumeNoFontHasTheSamples();
+      Font font = new Font("Serif", Font.PLAIN, 12);
+      String text = "a" + SELECTORS + Character.toString(0xFEFF) +
+         Character.toString(UNASSIGNED_IGNORABLE) + UNDRAWABLE;
+      BufferedImage img = new BufferedImage(60, 30, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+      Set<Integer> drawn = new TreeSet<>();
+      Set<Integer> outlined = new TreeSet<>();
+
+      try {
+         g.setFont(font);
+         GlyphFallback.collectMissing(drawn, () -> {
+            GlyphFallback.drawString(g, text, 1f, 20f);
+            return null;
+         });
+         GlyphFallback.collectMissing(outlined, () ->
+            GlyphFallback.outline(text, font, new FontRenderContext(null, false, true)));
+      }
+      finally {
+         g.dispose();
+      }
+
+      assertEquals(Set.of(UNASSIGNED, SUPPLEMENTARY), drawn);
+      assertEquals(Set.of(UNASSIGNED, SUPPLEMENTARY), outlined);
+   }
+
+   @Test
+   void swingTextKeepsTheIgnorableCharactersItBoxes() throws Exception {
+      assumeNoFontHasTheSamples();
+      Font font = new Font("Serif", Font.PLAIN, 12);
+      assumeTrue(!font.canDisplay(UNASSIGNED_IGNORABLE));
+      Set<Integer> missing = new TreeSet<>();
+
+      GlyphFallback.collectMissing(missing, () -> {
+         GlyphFallback.reportSwingText(
+            SELECTORS + Character.toString(UNASSIGNED_IGNORABLE), font);
+         return null;
+      });
+
+      assertEquals(Set.of(UNASSIGNED_IGNORABLE), missing);
+   }
+
+   @Test
+   void glyphVectorTextReportsInvisibleCharactersAsBoxes() throws Exception {
+      Font font = new Font("Serif", Font.PLAIN, 12);
+      assumeTrue(!font.canDisplay(0xE0100) &&
+                    !new Font(Font.DIALOG, Font.PLAIN, 12).canDisplay(0xE0100));
+      Set<Integer> missing = new TreeSet<>();
+
+      GlyphFallback.collectMissing(missing, () -> {
+         GlyphFallback.report(Character.toString(0xE0100), font);
+         return null;
+      });
+
+      assertEquals(Set.of(0xE0100), missing);
+   }
+
    @Test
    void drawingAndOutliningCollectButMeasuringDoesNot() throws Exception {
       assumeNoFontHasTheSamples();
