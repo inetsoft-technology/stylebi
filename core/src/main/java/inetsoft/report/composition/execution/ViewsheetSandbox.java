@@ -454,7 +454,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * Reload the base worksheet of this viewsheet and of the embedded viewsheets that match
     * {@code affected}, after the stored worksheet was rewritten by a data source rename, and drop
     * the data cached from the old definition. The assemblies, selections, variables and undo
-    * history are not changed.
+    * history are not changed, and the selections are applied to the new worksheet.
     *
     * @param rep      the asset repository.
     * @param affected tests whether a viewsheet's base worksheet was rewritten.
@@ -467,6 +467,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       lockWrite();
 
       try {
+         // closed while waiting for the lock, don't build a worksheet sandbox on it again
+         if(disposed) {
+            return;
+         }
+
          Set<Viewsheet> reloaded = Collections.newSetFromMap(new IdentityHashMap<>());
          reloadBaseWorksheets(rep, vs, affected, reloaded);
 
@@ -512,6 +517,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             markParametersApplied();
          }
 
+         reapplySelections();
+
          for(Assembly assembly : vs.getAssemblies()) {
             resetDataMap(assembly.getName());
             clearGraph(assembly.getName());
@@ -520,6 +527,32 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
       for(ViewsheetSandbox box : bmap.values()) {
          box.resetReloaded(reloaded);
+      }
+   }
+
+   /**
+    * Put the conditions of the current selections on the tables of a reloaded worksheet. They
+    * are runtime state of the worksheet tables, which a copy read from storage doesn't have,
+    * and resetRuntime() doesn't apply the selections.
+    */
+   private void reapplySelections() {
+      if(wbox == null) {
+         return;
+      }
+
+      Set<String> tables = vs.getSelectionAssemblyStream()
+         .flatMap(selection -> getDependentTableNames(selection).stream())
+         .filter(Objects::nonNull)
+         .collect(Collectors.toSet());
+
+      for(String table : tables) {
+         try {
+            applySelectionConditions(Set.of(table));
+         }
+         catch(Exception ex) {
+            LOG.warn("Failed to apply the selections to table {} of viewsheet {}",
+                     table, getSheetName(), ex);
+         }
       }
    }
 

@@ -232,6 +232,7 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       Worksheet latest = (Worksheet) rep.getSheet(wentry, null, false, AssetContent.ALL);
 
       if(latest == null) {
+         LOG.debug("Base worksheet not reloaded, it was not found: {}", wentry);
          return;
       }
 

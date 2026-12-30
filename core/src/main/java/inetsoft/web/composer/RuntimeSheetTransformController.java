@@ -395,6 +395,7 @@ public class RuntimeSheetTransformController implements MessageListener {
       }
    }
 
+   // package private so that the test can wait for the reloads
    final ExecutorService reloadExecutor = Executors.newSingleThreadExecutor(
       r -> new Thread(r, "base-worksheet-reload"));
    private final Cluster clusterInstance;

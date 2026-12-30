@@ -85,7 +85,7 @@ import static org.mockito.Mockito.*;
                RuntimeSheetTransformControllerBaseWorksheetTest.Config.class },
    initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class RuntimeSheetTransformControllerBaseWorksheetTest {
    @Configuration
    static class Config {
@@ -441,6 +441,66 @@ class RuntimeSheetTransformControllerBaseWorksheetTest {
       assertSame(base, rvs.getViewsheet().getBaseWorksheet());
    }
 
+   @Test
+   void selectionStillFiltersAfterTheReload() throws Exception {
+      AssetEntry ws = saveWorksheet("ws");
+      RuntimeViewsheet rvs = open(addSelectionList(saveViewsheet("vs", ws, null), null));
+      ViewsheetSandbox box = box(rvs);
+      selectBoston(rvs, "Sel1");
+      assertEquals(List.of("Boston"), rows(box, "Table1"));
+      assertEquals(List.of("Boston"), rows(box, "Chart1"));
+
+      transform(ws, renameSource(sourceName + "2"), RenameInfo.DATA_SOURCE);
+
+      assertEquals(List.of("Boston"), rows(box, "Table1"));
+      assertEquals(List.of("Boston"), rows(box, "Chart1"));
+   }
+
+   @Test
+   void selectionInAnEmbeddedViewsheetStillFiltersAfterTheReload() throws Exception {
+      AssetEntry ws = saveWorksheet("ws");
+      AssetEntry other = saveWorksheet("other");
+      AssetEntry child = addSelectionList(saveViewsheet("child", ws, null), null);
+      RuntimeViewsheet rvs = open(saveViewsheet("outer", other, child));
+      ViewsheetSandbox box = box(rvs);
+      selectBoston(rvs, "EVS.Sel1");
+      assertEquals(List.of("Boston"), rows(box, "EVS.Table1"));
+
+      transform(ws, renameSource(sourceName + "2"), RenameInfo.DATA_SOURCE);
+
+      assertEquals(List.of("Boston"), rows(box, "EVS.Table1"));
+   }
+
+   @Test
+   void sharedFilterStillFiltersTheEmbeddedViewsheetAfterTheReload() throws Exception {
+      AssetEntry ws = saveWorksheet("ws");
+      AssetEntry child = addSelectionList(saveViewsheet("child", ws, null), "city");
+      RuntimeViewsheet rvs = open(addSelectionList(saveViewsheet("outer", ws, child), "city"));
+      ViewsheetSandbox box = box(rvs);
+      selectBoston(rvs, "Sel1");
+      assertEquals(List.of("Boston"), rows(box, "Table1"));
+      assertEquals(List.of("Boston"), rows(box, "EVS.Table1"));
+
+      transform(ws, renameSource(sourceName + "2"), RenameInfo.DATA_SOURCE);
+
+      assertEquals(List.of("Boston"), rows(box, "Table1"));
+      assertEquals(List.of("Boston"), rows(box, "EVS.Table1"));
+   }
+
+   @Test
+   void viewsheetClosedBeforeTheReloadIsLeftAlone() throws Exception {
+      AssetEntry ws = saveWorksheet("ws");
+      RuntimeViewsheet rvs = open(saveViewsheet("vs", ws, null));
+      ViewsheetSandbox box = box(rvs);
+      Viewsheet vs = rvs.getViewsheet();
+      Worksheet base = vs.getBaseWorksheet();
+      box.dispose();
+
+      box.reloadBaseWorksheets(rvs.getAssetRepository(), sheet -> true, null);
+
+      assertSame(base, vs.getBaseWorksheet());
+   }
+
    /** Replace the data source by one with another name, as a rename or a move does. */
    private String renameSource(String name) {
       registry.setDataSource(dataSource(name), false);
@@ -598,6 +658,32 @@ class RuntimeSheetTransformControllerBaseWorksheetTest {
 
       repository().setSheet(entry, vs, user, true);
       return entry;
+   }
+
+   /** Add a selection list on the CITY column of T1, optionally with a shared filter id. */
+   private AssetEntry addSelectionList(AssetEntry entry, String filterId) throws Exception {
+      Viewsheet vs = (Viewsheet) repository().getSheet(entry, user, false, AssetContent.ALL);
+      SelectionListVSAssembly list = new SelectionListVSAssembly(vs, "Sel1");
+      list.setTableName("T1");
+      list.setDataRef(city());
+      vs.addAssembly(list);
+
+      if(filterId != null) {
+         vs.getViewsheetInfo().setFilterID("Sel1", filterId);
+      }
+
+      repository().setSheet(entry, vs, user, true);
+      return entry;
+   }
+
+   private static void selectBoston(RuntimeViewsheet rvs, String name) throws Exception {
+      SelectionValue value = new SelectionValue("Boston", "Boston");
+      value.setSelected(true);
+      SelectionList selected = new SelectionList();
+      selected.addSelectionValue(value);
+      ((SelectionListVSAssembly) rvs.getViewsheet().getAssembly(name))
+         .setStateSelectionList(selected);
+      box(rvs).processChange(name, VSAssembly.OUTPUT_DATA_CHANGED, new ChangedAssemblyList());
    }
 
    private RuntimeViewsheet open(AssetEntry entry) throws Exception {
