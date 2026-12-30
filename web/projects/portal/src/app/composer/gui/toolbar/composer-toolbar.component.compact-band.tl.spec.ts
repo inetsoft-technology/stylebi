@@ -657,6 +657,8 @@ describe("compact band: Home link [Bug #84912]", () => {
       root.addEventListener("contextmenu", bubbled);
 
       expect(link.getAttribute("href")).toBe("..");
+      // a dragged URL would reach drop targets that parse their own drag data
+      expect(link.getAttribute("draggable")).toBe("false");
 
       link.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
       expect(bubbled).not.toHaveBeenCalled();
