@@ -193,10 +193,11 @@ An existing installation with more than one node, or with a default `inetsoft.ya
 
 This includes an upgrade of a cluster that has complete CA settings if you set `tlsDisabled` to `true`: version 2.0 ignores the variable and uses TLS, version 2.1 turns TLS off.
 
-With the Kubernetes operator, keep TLS off until everything is upgraded.
+**A cluster that already uses TLS must be stopped completely for the upgrade from version 2.0 to 2.1**, also if you keep TLS on. Nodes of the two versions cannot send files to each other in a cluster with TLS, for example for a backup of the storage.
 
-If the servers of a resource already use TLS, because `cluster` or `serverEnvironment` has a complete CA, first stop the old operator: scale its deployment to zero and wait until its pod has ended. Otherwise it turns TLS off with a rolling update in step 1, and servers with and without TLS cannot run in one cluster. The new operator, which step 2 starts, then **stops all servers of the resource** and starts them again without TLS, so plan a maintenance window for this too. After step 2, check that the deployment of the operator has one replica again.
+With the Kubernetes operator, the steps depend on whether the servers already use TLS. If they do, which with version 2.0 is only possible if at least `INETSOFTCONFIG_CLUSTER_CAKEYPASSWORD` is set in `serverEnvironment`, keep the CA settings and do not follow the steps below. See the section "Upgrading to a version with cluster TLS" in `integration/stylebi-operator/src/main/helm/stylebi-operator/README.md` of the StyleBI Enterprise repository.
 
+If the servers do not use TLS yet, keep TLS off until everything is upgraded:
 
 1. In each StyleBI resource, add `INETSOFTCONFIG_CLUSTER_TLSDISABLED` with the literal value `"true"` (not `valueFrom`) to `serverEnvironment`, and remove all CA settings: `caKey*` and `caCertificate*` in `cluster`, and `INETSOFTCONFIG_CLUSTER_CA*` in `serverEnvironment`. An image older than 2.1 ignores the variable and would use TLS with them.
 2. Upgrade the chart and the operator together. If you installed the chart with `serviceAccount.create=false`, first allow your service account to `create` `secrets`.
@@ -205,7 +206,7 @@ If the servers of a resource already use TLS, because `cluster` or `serverEnviro
 
 If you change a resource back to the old image, plugins that were already upgraded keep the new version.
 
-An upgraded operator turns TLS on for every resource without this variable. An older StyleBI image must not run with TLS, because its scheduled tasks cannot join the cluster.
+An upgraded operator turns TLS on for every resource without this variable. Do not turn TLS on while the StyleBI image is older than 2.1, because its scheduled tasks cannot join the cluster.
 
 ##### Scheduled Tasks in a Cloud Runner
 
