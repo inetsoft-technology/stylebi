@@ -19,6 +19,8 @@ package inetsoft.sree.internal.cluster;
 
 import inetsoft.util.config.ClusterConfig;
 import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.BasicConstraints;
+import org.bouncycastle.asn1.x509.Extension;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.jcajce.provider.BouncyCastleFipsProvider;
@@ -37,8 +39,7 @@ import java.time.Instant;
 import java.util.Date;
 
 /**
- * A cluster CA made for a test. The keys are generated when the test runs. The certificate has no
- * CA extension (basic constraints), which the servers accept, so a runner must accept it too.
+ * A cluster CA made for a test. The keys are generated when the test runs.
  */
 public final class TestCertificateAuthority {
    private TestCertificateAuthority(String subject, KeyPair keyPair, X509Certificate certificate) {
@@ -73,8 +74,19 @@ public final class TestCertificateAuthority {
       throws Exception
    {
       return new TestCertificateAuthority(
-         subject, keyPair, sign(subject, keyPair.getPrivate(), subject,
-                                keyPair.getPublic(), notBefore, notAfter));
+         subject, keyPair, sign(subject, keyPair.getPrivate(), subject, keyPair.getPublic(),
+                                notBefore, notAfter, true));
+   }
+
+   /**
+    * Creates a CA whose certificate does not have the CA extension (basic constraints).
+    */
+   public static TestCertificateAuthority createWithoutExtension() throws Exception {
+      String subject = "O=Test,CN=Test CA";
+      KeyPair keyPair = newKeyPair("RSA");
+      return new TestCertificateAuthority(
+         subject, keyPair, sign(subject, keyPair.getPrivate(), subject, keyPair.getPublic(),
+                                Instant.now().minusSeconds(60), Instant.now().plusSeconds(86_400)));
    }
 
    public static KeyPair newKeyPair(String algorithm) throws Exception {
@@ -97,16 +109,28 @@ public final class TestCertificateAuthority {
                                       PublicKey publicKey, Instant notBefore, Instant notAfter)
       throws Exception
    {
+      return sign(issuer, issuerKey, subject, publicKey, notBefore, notAfter, false);
+   }
+
+   private static X509Certificate sign(String issuer, PrivateKey issuerKey, String subject,
+                                       PublicKey publicKey, Instant notBefore, Instant notAfter,
+                                       boolean ca) throws Exception
+   {
       installProvider();
       String algorithm = "RSA".equals(issuerKey.getAlgorithm()) ?
          "SHA256WithRSA" : "SHA256WithECDSA";
+      JcaX509v3CertificateBuilder builder = new JcaX509v3CertificateBuilder(
+         new X500Name(issuer), new BigInteger(100, new SecureRandom()).add(BigInteger.ONE),
+         Date.from(notBefore), Date.from(notAfter), new X500Name(subject), publicKey);
+
+      if(ca) {
+         builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(true));
+      }
+
       return new JcaX509CertificateConverter()
          .setProvider("BCFIPS")
-         .getCertificate(new JcaX509v3CertificateBuilder(
-            new X500Name(issuer), new BigInteger(100, new SecureRandom()).add(BigInteger.ONE),
-            Date.from(notBefore), Date.from(notAfter), new X500Name(subject), publicKey)
-            .build(new JcaContentSignerBuilder(algorithm).setProvider("BCFIPS")
-                      .build(issuerKey)));
+         .getCertificate(builder.build(
+            new JcaContentSignerBuilder(algorithm).setProvider("BCFIPS").build(issuerKey)));
    }
 
    /**

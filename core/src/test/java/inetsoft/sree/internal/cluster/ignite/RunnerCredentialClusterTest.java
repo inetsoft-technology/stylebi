@@ -65,9 +65,12 @@ class RunnerCredentialClusterTest {
    Path tempDir;
 
    @BeforeEach
-   void startServer() throws Exception {
+   void saveClusterConfig() {
       originalConfig = InetsoftConfig.getInstance().getCluster();
-      ca = TestCertificateAuthority.create();
+   }
+
+   private void startServer(TestCertificateAuthority authority) throws Exception {
+      ca = authority;
       serverConfig = new ClusterConfig();
       ca.configure(serverConfig, "Test-Ca-Password-85244");
       InetsoftConfig.getInstance().setCluster(serverConfig);
@@ -98,6 +101,7 @@ class RunnerCredentialClusterTest {
 
    @Test
    void onlyARunnerWithAnIssuedCertificateJoins() throws Exception {
+      startServer(TestCertificateAuthority.create());
       RunnerCredential credential = ClusterTls.issueRunnerCredential(
          serverConfig, "cloud-runner-1", Duration.ofMinutes(5));
 
@@ -113,7 +117,21 @@ class RunnerCredentialClusterTest {
       assertFalse(isAccepted(signedBy(credential)), "signed by a runner");
       assertTrue(isAccepted(credential.sslContextFactory()), "issued by the server");
       assertPlaintextNodeIsRefused();
+      assertRunnerJoins(credential);
+   }
 
+   /**
+    * The servers accept such a CA, which clusters may already use, so a runner must join too.
+    */
+   @Test
+   void runnerJoinsWithACertificateAuthorityWithoutExtension() throws Exception {
+      startServer(TestCertificateAuthority.createWithoutExtension());
+      assertEquals(-1, ca.getCertificate().getBasicConstraints());
+      assertRunnerJoins(ClusterTls.issueRunnerCredential(
+         serverConfig, "cloud-runner-1", Duration.ofMinutes(5)));
+   }
+
+   private void assertRunnerJoins(RunnerCredential credential) throws Exception {
       ClusterConfig runner = new ClusterConfig();
       runner.setClientMode(true);
       runner.useRunnerCredential(RunnerCredential.parse(credential.toPem()));
