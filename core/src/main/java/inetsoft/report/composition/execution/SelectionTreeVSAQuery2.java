@@ -225,6 +225,12 @@ public class SelectionTreeVSAQuery2 extends SelectionTreeVSAQuery {
       selection.sort(getSortType(
          (SelectionBaseVSAssemblyInfo) assembly.getInfo()));
 
+      // the tree holds real data now, so script selected values can be applied
+      // (same as SelectionTreeVSAQuery, bug #85839)
+      if(box.isRuntime()) {
+         sinfo.setUsingMetaData(false);
+      }
+
       if(!keepState) {
          assembly.setStateCompositeSelectionValue(cselection2);
       }
