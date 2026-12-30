@@ -275,14 +275,18 @@ describe("Save As of a table style (the path header reads styleName)", () => {
       const library: any = { type: "tableStyle", label: "Clean", styleName: "Blue~Clean",
          newAsset: false, id: "16^524288^__NULL__^Table Styles/Blue/Clean^host-org",
          currentIndex: 0, undoRedoList: [{}] };
+      // the success handler reads the pane in a timer, so wait for it before the test ends
+      const showNotifications = vi.fn();
       const page: any = {
+         stylePaneComponent: { showNotifications },
          openedTabs: [], focusedTab: { asset: library },
          modalService: { open: () => ({ result: Promise.resolve({ name: "Copy", folder }) }) },
          http: { post: () => of({ styleId: "s", lastModified: 1 }) },
          closeLibTab: vi.fn()
       };
       proto.saveTableStyleAs.call(page, library);
-      await vi.waitFor(() => expect(library.label).toBe("Copy"));
+      await vi.waitFor(() => expect(showNotifications).toHaveBeenCalled());
+      expect(library.label).toBe("Copy");
       return library;
    }
 
