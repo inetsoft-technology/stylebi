@@ -73,6 +73,22 @@ public class DCMergeDatesCell implements DCMergeCell, Cloneable, CategoricalScal
    }
 
    /**
+    * Get the position this cell stands for within the compared periods, counted from 1. The cells
+    * of different periods that are compared with each other have the same position. Different
+    * positions may hold the same date when periods overlap, so it can't be looked up by date.
+    *
+    * @return the position, or 0 if not set.
+    */
+   @JsonIgnore
+   public int getPosition() {
+      return position;
+   }
+
+   public void setPosition(int position) {
+      this.position = position;
+   }
+
+   /**
     * @return short label date format if support.
     */
    public Format getShortLabelFormat() {
@@ -379,6 +395,16 @@ public class DCMergeDatesCell implements DCMergeCell, Cloneable, CategoricalScal
       }
 
       @Override
+      public int getPosition() {
+         return DCMergeDatesCell.this.getPosition();
+      }
+
+      @Override
+      public void setPosition(int position) {
+         DCMergeDatesCell.this.setPosition(position);
+      }
+
+      @Override
       public Format getFormat() {
          return DCMergeDatesCell.this.getFormat();
       }
@@ -486,6 +512,7 @@ public class DCMergeDatesCell implements DCMergeCell, Cloneable, CategoricalScal
    // share the format for same label, same label cell is shallow clone.
    private FormatWrapper formatWrapper = new FormatWrapper();
    private Object originalDate;
+   private int position;
    private boolean onlyShowMostRecentDateAsLabel;
    private final boolean originalOnlyShowMostRecentDateAsLabel;
    private int dateLevel;
