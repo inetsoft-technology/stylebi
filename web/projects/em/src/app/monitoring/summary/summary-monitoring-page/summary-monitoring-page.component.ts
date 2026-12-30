@@ -38,7 +38,12 @@ import { PageHeaderService } from "../../../page-header/page-header.service";
 import { Searchable } from "../../../searchable";
 import { Secured } from "../../../secured";
 import { SecurityEnabledEvent } from "../../../settings/security/security-settings-page/security-enabled-event";
+import {
+   ClusterTlsStatus,
+   getClusterTlsLabel
+} from "../../cluster/cluster-monitoring-model/cluster-tls-status";
 import { ClusterNodesService } from "../../cluster/cluster-nodes.service";
+import { ClusterTlsWarningComponent } from "../../cluster/cluster-tls-warning/cluster-tls-warning.component";
 import { MonitorLevel } from "../../monitor-level.service";
 import { MonitoringDataService } from "../../monitoring-data.service";
 import { JvmModel } from "../summary-monitoring-view/jvm-model";
@@ -97,7 +102,7 @@ export interface ChartInfo {
     selector: "em-summary-monitoring-page",
     templateUrl: "./summary-monitoring-page.component.html",
     styleUrls: ["./summary-monitoring-page.component.scss"],
-    imports: [ClusterSelectorComponent, MatButton, MatGridList, MatGridTile, SummaryMonitoringChartViewComponent, SummaryMonitoringTableViewComponent, MatCard, KeyValuePipe]
+    imports: [ClusterSelectorComponent, ClusterTlsWarningComponent, MatButton, MatGridList, MatGridTile, SummaryMonitoringChartViewComponent, SummaryMonitoringTableViewComponent, MatCard, KeyValuePipe]
 })
 export class SummaryMonitoringPageComponent implements OnInit, OnDestroy, AfterContentChecked {
    @ViewChild("summaryPageContainer", { static: true }) pageContainer;
@@ -178,6 +183,7 @@ export class SummaryMonitoringPageComponent implements OnInit, OnDestroy, AfterC
    versionNumber = "";
    buildNumber = "";
    currentNode = "";
+   clusterTls: ClusterTlsStatus;
    serverModel: ServerModel;
    jvmModel: JvmModel;
    reverseProxyModel: ReverseProxyModel;
@@ -275,6 +281,7 @@ export class SummaryMonitoringPageComponent implements OnInit, OnDestroy, AfterC
             this.versionNumber = model.versionNumber;
             this.buildNumber = model.buildNumber;
             this.currentNode = model.currentNode;
+            this.clusterTls = model.clusterTls;
             this.jvmModel = model.jvmModel;
             this.reverseProxyModel = model.reverseProxyModel;
             this.memoryCacheLegends = model.legends.memCache;
@@ -418,6 +425,10 @@ export class SummaryMonitoringPageComponent implements OnInit, OnDestroy, AfterC
       }
 
       return upTime || "";
+   }
+
+   get clusterTlsLabel(): string {
+      return getClusterTlsLabel(this.clusterTls);
    }
 
    get serverTime(): string {

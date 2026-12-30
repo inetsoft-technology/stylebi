@@ -20,6 +20,7 @@ package inetsoft.web.admin.server;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.internal.cluster.Cluster;
+import inetsoft.sree.internal.cluster.ClusterTlsStatus;
 import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.sree.schedule.ScheduleClient;
 import inetsoft.sree.security.*;
@@ -633,7 +634,18 @@ public class ServerMonitoringController {
          .jvmModel(getJvmModel())
          .legends(getMonitoringChartLegends(clusterNode))
          .reverseProxyModel(getReverseProxyModel(srequest))
+         .clusterTls(getClusterTlsStatus(clusterNode))
          .build();
+   }
+
+   /**
+    * Gets whether a server uses TLS for cluster traffic, from the status it last reported.
+    *
+    * @param clusterNode the server, or {@code null} or empty for this server.
+    */
+   ClusterTlsStatus getClusterTlsStatus(String clusterNode) {
+      return Tool.isEmptyString(clusterNode) ?
+         cluster.getTlsStatus() : client.getStatus(clusterNode).getTlsStatus();
    }
 
    private String getCurrentNode(String clusterNode) {

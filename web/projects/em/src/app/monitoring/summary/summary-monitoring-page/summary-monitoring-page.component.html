@@ -20,6 +20,9 @@
     [refreshEnable]="true"
     (selectedNodeChange)="selectedNodeChange()">
   </em-cluster-selector>
+  @if (clusterTls === "disabled") {
+    <em-cluster-tls-warning></em-cluster-tls-warning>
+  }
   @if (serverModel) {
     <section class="flex-row margin-top">
       <section class="flex">
@@ -45,6 +48,11 @@
             <tr>
               <th>_#(Server Time):</th><td>{{serverTime}}</td>
             </tr>
+            @if (!!clusterTls) {
+              <tr>
+                <th>_#(Cluster TLS):</th><td class="cluster-tls">{{clusterTlsLabel}}</td>
+              </tr>
+            }
           </table>
         </div>
       </section>

@@ -16,10 +16,14 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 @if (reportClusterVisible) {
+  @let nodes = reportClusterStatus | async;
+  @if (isTlsDisabled(nodes)) {
+    <em-cluster-tls-warning></em-cluster-tls-warning>
+  }
   <mat-card appearance="outlined" class="flex-col">
     <em-cluster-monitoring-view
       [monitoringTableInfo]="reportClusterTableInfo"
-      [dataSource]="reportClusterStatus | async"
+      [dataSource]="nodes"
       [trackByProp]="'server'"
       (selectionChanged)="updateSelectedNodes($event)">
     </em-cluster-monitoring-view>

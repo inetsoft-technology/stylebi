@@ -17,6 +17,8 @@
  */
 package inetsoft.web.cluster;
 
+import inetsoft.sree.internal.cluster.ClusterTlsStatus;
+
 import java.io.Serializable;
 
 public class ServerClusterStatus implements Serializable {
@@ -59,6 +61,17 @@ public class ServerClusterStatus implements Serializable {
       this.address = address;
    }
 
+   /**
+    * Gets whether the server really runs with TLS, or {@code null} if it has not reported it.
+    */
+   public ClusterTlsStatus getTlsStatus() {
+      return tlsStatus;
+   }
+
+   public void setTlsStatus(ClusterTlsStatus tlsStatus) {
+      this.tlsStatus = tlsStatus;
+   }
+
    @Override
    public String toString() {
       return "ServerClusterStatus{" +
@@ -66,6 +79,7 @@ public class ServerClusterStatus implements Serializable {
          ", paused=" + paused +
          ", load=" + load +
          ", address='" + address + '\'' +
+         ", tlsStatus=" + tlsStatus +
          '}';
    }
 
@@ -73,6 +87,7 @@ public class ServerClusterStatus implements Serializable {
    private volatile boolean paused;
    private volatile float load;
    private volatile String address;
+   private volatile ClusterTlsStatus tlsStatus;
 
    private static final long serialVersionUID = 1L;
 

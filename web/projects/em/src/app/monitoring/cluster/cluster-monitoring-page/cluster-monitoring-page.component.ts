@@ -32,10 +32,12 @@ import { Secured } from "../../../secured";
 import { MonitorLevelService } from "../../monitor-level.service";
 import { MonitoringDataService } from "../../monitoring-data.service";
 import { ClusterEnabledModel } from "../cluster-monitoring-model/cluster-enabled-model";
+import { getClusterTlsLabel } from "../cluster-monitoring-model/cluster-tls-status";
 import { ReportClusterNodeModel } from "../cluster-monitoring-model/report-cluster-node-model";
 import { MatIcon } from "@angular/material/icon";
 import { MatButton } from "@angular/material/button";
 import { ClusterMonitoringViewComponent } from "../cluster-monitoring-view/cluster-monitoring-view.component";
+import { ClusterTlsWarningComponent } from "../cluster-tls-warning/cluster-tls-warning.component";
 import { MatCard, MatCardTitle } from "@angular/material/card";
 import { AsyncPipe } from "@angular/common";
 
@@ -62,7 +64,7 @@ import { AsyncPipe } from "@angular/common";
     selector: "em-cluster-monitoring-page",
     templateUrl: "./cluster-monitoring-page.component.html",
     styleUrls: ["./cluster-monitoring-page.component.scss"],
-    imports: [MatCard, ClusterMonitoringViewComponent, MatButton, MatCardTitle, MatIcon, AsyncPipe]
+    imports: [MatCard, ClusterMonitoringViewComponent, ClusterTlsWarningComponent, MatButton, MatCardTitle, MatIcon, AsyncPipe]
 })
 export class ClusterMonitoringPageComponent implements OnInit, OnDestroy {
 
@@ -74,7 +76,8 @@ export class ClusterMonitoringPageComponent implements OnInit, OnDestroy {
    reportClusterTableInfo: TableInfo;
    reportClusterColumnsInfo: ColumnInfo[] = [
       {header: "_#(js:Server)", field: "server"},
-      {header: "_#(js:Status)", field: "status"}
+      {header: "_#(js:Status)", field: "status"},
+      {header: "_#(js:Cluster TLS)", field: "tls", render: getClusterTlsLabel}
    ];
    selectedNodes: ReportClusterNodeModel[] = [];
 
@@ -105,6 +108,10 @@ export class ClusterMonitoringPageComponent implements OnInit, OnDestroy {
          };
       });
       this.reportClusterStatus = this.monitoringDataService.connect("/cluster/report-cluster");
+   }
+
+   isTlsDisabled(nodes: ReportClusterNodeModel[]): boolean {
+      return !!nodes && nodes.some((node) => node.tls === "disabled");
    }
 
    pauseEnabled(): boolean {

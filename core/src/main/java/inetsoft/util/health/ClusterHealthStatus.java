@@ -17,6 +17,8 @@
  */
 package inetsoft.util.health;
 
+import inetsoft.sree.internal.cluster.ClusterTlsStatus;
+
 import java.io.Serializable;
 
 /**
@@ -24,8 +26,17 @@ import java.io.Serializable;
  */
 public class ClusterHealthStatus implements Serializable {
    public ClusterHealthStatus(boolean ready, String message) {
+      this(ready, message, null);
+   }
+
+   /**
+    * @param tlsStatus the TLS status of the node, or {@code null} if it is not known. It has no
+    *                  influence on whether the cluster is ready.
+    */
+   public ClusterHealthStatus(boolean ready, String message, ClusterTlsStatus tlsStatus) {
       this.ready = ready;
       this.message = message;
+      this.tlsStatus = tlsStatus;
    }
 
    /**
@@ -46,6 +57,16 @@ public class ClusterHealthStatus implements Serializable {
       return message;
    }
 
+   /**
+    * Returns whether this node really runs with TLS. Information only.
+    *
+    * @return the TLS status, or {@code null} if it is not known.
+    */
+   public ClusterTlsStatus getTlsStatus() {
+      return tlsStatus;
+   }
+
    private final boolean ready;
    private final String message;
+   private final ClusterTlsStatus tlsStatus;
 }

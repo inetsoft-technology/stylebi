@@ -993,6 +993,21 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
    }
 
    @Override
+   public ClusterTlsStatus getTlsStatus() {
+      // the configuration that Ignite was started with, not ClusterConfig
+      IgniteConfiguration config = ignite.configuration();
+      Map<String, ?> attributes = config.getUserAttributes();
+
+      // a single node can also have an SSL context factory, but it has no peers on other hosts
+      if(attributes != null && attributes.containsKey(SingleNodeIsolation.PROOF_ATTR)) {
+         return ClusterTlsStatus.NOT_APPLICABLE;
+      }
+
+      return config.getSslContextFactory() == null ?
+         ClusterTlsStatus.DISABLED : ClusterTlsStatus.ENABLED;
+   }
+
+   @Override
    public void debug() {
       for(ClusterNode node : ignite.cluster().nodes()) {
          System.err.println(node);
