@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { isLibrarySection, libraryLocation } from "../datasources-manager/library-strategy";
 import { HttpClient } from "@angular/common/http";
 import {
    ChangeDetectorRef,
@@ -292,6 +293,18 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          entry.type === AssetType.LIBRARY_FOLDER && entry.path === "/";
    }
 
+   /** The tab of the Library page a "Table Styles" or "Scripts" row stands for; null: neither. */
+   private librarySectionOf(entry: AssetEntry): string {
+      if(!entry || entry.scope !== AssetConstants.COMPONENT_SCOPE ||
+         entry.type !== AssetType.TABLE_STYLE_FOLDER && entry.type !== AssetType.SCRIPT_FOLDER)
+      {
+         return null;
+      }
+
+      const path = libraryLocation(entry.path);
+      return isLibrarySection(path) ? path : null;
+   }
+
    /**
     * The page a root row opens: "datasources", "root-page:worksheet", "root-page:dashboard" or
     * "root-page:library"; null for every other entry.
@@ -343,7 +356,8 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
       if(!this.isDataSourceEntry(entry) && !this.isModelEntry(entry) && !isClientModel(entry) &&
          !this.isWorksheetEntry(entry) && !this.isWorksheetRoot(entry) &&
-         !this.isDashboardRoot(entry) && !this.isLibraryRoot(entry))
+         !this.isDashboardRoot(entry) && !this.isLibraryRoot(entry) &&
+         !this.librarySectionOf(entry))
       {
          return;
       }
@@ -381,6 +395,10 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          this.onOpenRootPage.emit("dashboard");
       }
       else if(this.isLibraryRoot(entry)) {
+         this.onOpenRootPage.emit("library");
+      }
+      else if(this.librarySectionOf(entry)) {
+         this.datasourcesManager.showLibrarySection(this.librarySectionOf(entry));
          this.onOpenRootPage.emit("library");
       }
       else if(this.isDataSourceRoot(entry)) {

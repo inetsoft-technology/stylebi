@@ -21,7 +21,7 @@
  * the real answer of `POST asset_tree` for the Library root, the two sections and the style
  * folders: AssetEntry serializer shape with the `styleID`, `styleName`, `folder` and `source`
  * properties the server sets. Expected values come from criteria.md of step 4 (the id in each
- * test name): chrome, root rows and counts, toolbars per folder, no selection controls, menus,
+ * test name): chrome, the tabs, toolbars per folder, no selection controls, menus,
  * panels, states, search, open, rename, delete, refusals, a folder that is gone, the change feed.
  */
 import { provideHttpClient } from "@angular/common/http";
@@ -143,8 +143,18 @@ describe("LibraryRootPageComponent", () => {
       fixture.detectChanges();
    }
 
+   const tabs = () => Array.from(el.querySelectorAll<HTMLElement>(".dsm-tab"));
+   const tab = (name: string) => tabs().find(t => t.textContent.trim() === name);
+
+   /** A tab by its name, else a row. */
    function open(name: string): void {
-      rowOf(name).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      if(tab(name)) {
+         click(tab(name));
+      }
+      else {
+         rowOf(name).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      }
+
       serve();
    }
 
@@ -207,7 +217,7 @@ describe("LibraryRootPageComponent", () => {
    });
 
    describe("the root (B1-B13)", () => {
-      it("B1 should list the Library root with the tree's call and then count each section", () => {
+      it("B1 should list the Library root with the tree's call and open Table Styles", () => {
          server = listing();
          fixture = TestBed.createComponent(LibraryRootPageComponent);
          fixture.componentInstance.width = 1189;
@@ -216,10 +226,9 @@ describe("LibraryRootPageComponent", () => {
          expect(first.request.body.targetEntry.identifier).toBe("16^10^__NULL__^/");
          expect(first.request.body.targetEntry.scope).toBe(16);
          first.flush(answer(TABLE_STYLES, SCRIPTS));
-         const calls = http.match(isTree);
-         const targets = calls.map(call => call.request.body.targetEntry.path);
-         calls.forEach(call => call.flush(answer()));
-         expect(targets.sort()).toEqual(["/Scripts", "/Table Styles"]);
+         const next = http.expectOne(isTree);
+         expect(next.request.body.targetEntry.path).toBe("/Table Styles");
+         next.flush(answer());
       });
 
       it("B1 should show the title, the subtitle, and the prompt", () => {
@@ -233,24 +242,16 @@ describe("LibraryRootPageComponent", () => {
             .toBe("_#(js:See its details here.)");
       });
 
-      it("B2, C4 should offer Refresh only at the root", () => {
+      it("B2 should offer New, New Folder, Refresh in the order of the other pages", () => {
          create();
-         expect(buttons()).toEqual(["_#(Refresh)"]);
-         expect(el.querySelector(".dsm-new-source")).toBeNull();
-         expect(el.querySelector(".dsm-new-folder")).toBeNull();
+         expect(buttons()).toEqual(["_#(js:New Table Style)", "_#(New Folder)", "_#(Refresh)"]);
          expect(el.querySelector(".dsm-test")).toBeNull();
       });
 
-      it("B2 should add the toolbar Details button below pane 1100 and keep Refresh the only action", () => {
+      it("B2 should add the toolbar Details button below pane 1100", () => {
          create(1000);
-         expect(buttons()).toEqual(["_#(Refresh)", "_#(Details)"]);
-      });
-
-      it("B3 should have no search box, note or banner at the root", () => {
-         create();
-         expect(el.querySelector(".dsm-search")).toBeNull();
-         expect(el.querySelector(".dsm-search-note")).toBeNull();
-         expect(el.querySelector(".dsm-banner")).toBeNull();
+         expect(buttons()).toEqual(
+            ["_#(js:New Table Style)", "_#(New Folder)", "_#(Refresh)", "_#(Details)"]);
       });
 
       it("B4 should have the Name column only, at every width", () => {
@@ -268,44 +269,78 @@ describe("LibraryRootPageComponent", () => {
          }
       });
 
-      it("B5, N1 should list the two section rows sorted by name, Scripts first", () => {
+      it("B5 should show the two tabs, Table Styles first and selected, with no breadcrumb", () => {
          create();
-         expect(names()).toEqual(["_#(js:Scripts)", "_#(js:Table Styles)"]);
-         expect(el.querySelector(".dsm-cell--name").getAttribute("aria-sort")).toBe("ascending");
+         expect(tabs().map(t => t.textContent.trim())).toEqual(["_#(js:Table Styles)", "_#(js:Scripts)"]);
+         expect(tabs().map(t => t.getAttribute("aria-selected"))).toEqual(["true", "false"]);
+         expect(el.querySelector(".dsm-crumb")).toBeNull();
+         expect(el.querySelector(".dsm-folder-actions")).toBeNull();
+         expect(names()).toEqual(FOLDERS);
       });
 
-      it("B6 should count the folders of Table Styles and the scripts of Scripts", () => {
+      it("B6 should move between the tabs with the arrow, Home and End keys", () => {
          create();
-         const counts = (name: string) => rowOf(name).querySelector(".dsm-count").textContent;
-         // the message text of a test build is the literal; the number is the count of the listing
-         expect(counts("_#(js:Table Styles)")).toBe("_#(js:8 folders)");
-         expect(counts("_#(js:Scripts)")).toBe("_#(js:5 scripts)");
+         key(tab("_#(js:Table Styles)"), "ArrowRight");
+         serve();
+         expect(component.path).toBe("Scripts");
+         expect(document.activeElement).toBe(tab("_#(js:Scripts)"));
+         key(tab("_#(js:Scripts)"), "Home");
+         serve();
+         expect(component.path).toBe("Table Styles");
+         key(tab("_#(js:Table Styles)"), "End");
+         serve();
+         expect(component.path).toBe("Scripts");
       });
 
-      it("B6 should use the singular for one, count only folders, and write 0 as plural", () => {
-         create(1189, { "/Table Styles": [styleFolder("Blue"), style("loose", "Table Styles")],
-            "/Scripts": [script("only")] });
-         expect(rowOf("_#(js:Table Styles)").querySelector(".dsm-count").textContent).toBe("_#(js:1 folder)");
-         expect(rowOf("_#(js:Scripts)").querySelector(".dsm-count").textContent).toBe("_#(js:1 script)");
-         fixture.destroy();
-         el.remove();
-         create(1189, { "/Table Styles": [], "/Scripts": [] });
-         expect(rowOf("_#(js:Table Styles)").querySelector(".dsm-count").textContent).toBe("_#(js:0 folders)");
-         expect(rowOf("_#(js:Scripts)").querySelector(".dsm-count").textContent).toBe("_#(js:0 scripts)");
+      it("B9 should stay on the tab and keep the selection with Backspace at its top", () => {
+         create();
+         open("_#(js:Scripts)");
+         click(rowOf("alpha"));
+         key(rowOf("alpha"), "Backspace");
+         expect(component.path).toBe("Scripts");
+         expect(rowOf("alpha").classList.contains("dsm-row--selected")).toBe(true);
+         http.expectNone(isTree);
       });
 
-      it("B8 should not hide the Library counts from screen readers", () => {
+      it("B10 should show the load error on the tab when its listing fails", () => {
          create();
-         for(const row of rows()) {
-            const count = row.querySelector(".dsm-count");
-            expect(count).not.toBeNull();
-            expect(count.hasAttribute("aria-hidden")).toBe(false);
-         }
+         click(tab("_#(js:Scripts)"));
+         http.expectOne(isTree).flush("boom", { status: 500, statusText: "Server Error" });
+         fixture.detectChanges();
+         expect(component.path).toBe("Scripts");
+         expect(el.querySelector(".dsm-state--error")).not.toBeNull();
+         expect(tab("_#(js:Scripts)").getAttribute("aria-selected")).toBe("true");
+         click(el.querySelector(".dsm-error-refresh"));
+         serve();
+         expect(names()).toContain("alpha");
+      });
+
+      it("B7 should open the tab the sidebar asks for, before or after the tabs are listed", () => {
+         manager.showLibrarySection("Scripts");
+         create();
+         expect(component.path).toBe("Scripts");
+         manager.showLibrarySection("Table Styles");
+         serve();
+         expect(component.path).toBe("Table Styles");
+      });
+
+      it("B8 should ask for the tabs again with Refresh after they failed to load", () => {
+         server = listing();
+         fixture = TestBed.createComponent(LibraryRootPageComponent);
+         el = fixture.nativeElement;
+         fixture.detectChanges();
+         http.expectOne(isTree).flush("boom", { status: 500, statusText: "Server Error" });
+         fixture.detectChanges();
+         click(el.querySelector(".dsm-error-refresh"));
+         serve();
+         expect(tabs().length).toBe(2);
+         expect(names()).toEqual(FOLDERS);
       });
 
       it("C17 should list one row for a user who reads one section only", () => {
          create(1189, { "/": [SCRIPTS] });
-         expect(names()).toEqual(["_#(js:Scripts)"]);
+         expect(tabs().map(t => t.textContent.trim())).toEqual(["_#(js:Scripts)"]);
+         expect(component.path).toBe("Scripts");
       });
 
       it("C18 should say the folder is empty for a user who reads neither section", () => {
@@ -318,43 +353,29 @@ describe("LibraryRootPageComponent", () => {
 
       it("B9, N11 should show no checkbox column and no bulk bar for one or two selected rows", () => {
          create();
-         click(rowOf("_#(js:Scripts)"));
-         expect(el.querySelector(".dsm-bulkbar")).toBeNull();
-         expect(el.querySelector(".dsm-checkbox")).toBeNull();
-         click(rowOf("_#(js:Table Styles)"), { ctrlKey: true });
-         click(rowOf("_#(js:Scripts)"), { shiftKey: true });
+         click(rowOf("Blue"));
+         click(rowOf("Grey"), { ctrlKey: true });
+         click(rowOf("Blue"), { shiftKey: true });
          expect(el.querySelector(".dsm-bulkbar")).toBeNull();
          expect(el.querySelector(".dsm-cell--check")).toBeNull();
          expect(el.querySelector(".dsm-select-all")).toBeNull();
-         // a click selects one row; the selected-row bar stays (N11)
          expect(el.querySelectorAll(".dsm-row--selected").length).toBe(1);
-         expect(rowOf("_#(js:Scripts)").classList.contains("dsm-row--selected")).toBe(true);
+         expect(rowOf("Blue").classList.contains("dsm-row--selected")).toBe(true);
       });
 
       it("B9 should not select all with Ctrl+A", () => {
          create();
-         click(rowOf("_#(js:Scripts)"));
-         key(rowOf("_#(js:Scripts)"), "a", { ctrlKey: true });
+         click(rowOf("Blue"));
+         key(rowOf("Blue"), "a", { ctrlKey: true });
          expect(el.querySelectorAll(".dsm-row--selected").length).toBe(1);
          expect(el.querySelector(".dsm-bulkbar")).toBeNull();
-      });
-
-      it("B11, B19 should have the single current crumb Library at the root and no folder actions", () => {
-         create();
-         const crumbs = el.querySelectorAll(".dsm-crumb");
-         expect(crumbs.length).toBe(1);
-         expect(crumbs[0].textContent).toBe("_#(js:Library)");
-         expect(crumbs[0].getAttribute("aria-current")).toBe("page");
-         expect(el.querySelector(".dsm-folder-actions")).toBeNull();
       });
 
       it("B12 should toggle the Name sort", () => {
          create();
          click(el.querySelector(".dsm-cell--name .dsm-sort"));
          expect(el.querySelector(".dsm-cell--name").getAttribute("aria-sort")).toBe("descending");
-         expect(names()).toEqual(["_#(js:Table Styles)", "_#(js:Scripts)"]);
-         click(el.querySelector(".dsm-cell--name .dsm-sort"));
-         expect(names()).toEqual(["_#(js:Scripts)", "_#(js:Table Styles)"]);
+         expect(names()).toEqual([...FOLDERS].reverse());
       });
 
       it("B13 should say Loading... while the listing is pending", () => {
@@ -376,13 +397,6 @@ describe("LibraryRootPageComponent", () => {
             .toBe("_#(js:Could not load the library)");
       });
 
-      it("B15 should draw the folder icon for the sections", () => {
-         create();
-         for(const name of ["_#(js:Scripts)", "_#(js:Table Styles)"]) {
-            expect(rowOf(name).querySelector(".dsm-name-icon").className).toContain("folder-icon");
-         }
-      });
-
       it("B15 should draw the tree's icons for a style folder, a table style and a script", () => {
          create();
          open("_#(js:Table Styles)");
@@ -395,35 +409,34 @@ describe("LibraryRootPageComponent", () => {
       });
 
       it("B16 should show no date and no creator on any row, even when the entry carries them", () => {
-         create(1189, { "/": [node("Table Styles", { ...entry(AssetType.TABLE_STYLE_FOLDER,
-            "/Table Styles"), createdUsername: "admin", createdDate: 1705446452789,
-            modifiedDate: 1705446452789 }), SCRIPTS] });
-         click(rowOf("_#(js:Table Styles)"));
+         const blue = styleFolder("Blue");
+         Object.assign(blue.data, { createdUsername: "admin", createdDate: 1705446452789,
+            modifiedDate: 1705446452789 });
+         create(1189, { "/Table Styles": [blue] });
+         click(rowOf("Blue"));
          expect(el.textContent).not.toContain("admin");
          expect(el.textContent).not.toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/);
       });
    });
 
    describe("the folder pages (C1-C9, C14)", () => {
-      it("C1 should open the Table Styles row and offer Refresh, New Folder, New Table Styles", () => {
+      it("C1 should offer New Table Style and New Folder on the Table Styles tab", () => {
          create();
          open("_#(js:Table Styles)");
-         expect(buttons()).toEqual(["_#(Refresh)", "_#(New Folder)", "_#(js:New Table Style)"]);
+         expect(buttons()).toEqual(["_#(js:New Table Style)", "_#(New Folder)", "_#(Refresh)"]);
          expect(names()).toEqual(FOLDERS);
          expect(el.querySelector(".dsm-search").getAttribute("placeholder"))
-            .toBe("_#(js:Search in this folder)");
-         expect(Array.from(el.querySelectorAll(".dsm-crumb")).map(c => c.textContent))
-            .toEqual(["_#(js:Library)", "_#(js:Table Styles)"]);
+            .toBe("_#(js:Search table styles)");
       });
 
       it("C2 should offer Refresh and New Folder only inside a style folder, and nested", () => {
          create();
          open("_#(js:Table Styles)");
          open("Blue");
-         expect(buttons()).toEqual(["_#(Refresh)", "_#(New Folder)"]);
+         expect(buttons()).toEqual(["_#(New Folder)", "_#(Refresh)"]);
          expect(names()).toEqual(["Sub", "blue-1", "blue-2"]);
          open("Sub");
-         expect(buttons()).toEqual(["_#(Refresh)", "_#(New Folder)"]);
+         expect(buttons()).toEqual(["_#(New Folder)", "_#(Refresh)"]);
          expect(names()).toEqual(["sub-style"]);
       });
 
@@ -447,54 +460,55 @@ describe("LibraryRootPageComponent", () => {
       it("C3 should offer Refresh and New Script Function for Scripts", () => {
          create();
          open("_#(js:Scripts)");
-         expect(buttons()).toEqual(["_#(Refresh)", "_#(js:New Script Function)"]);
+         expect(buttons()).toEqual(["_#(js:New Script Function)", "_#(Refresh)"]);
          expect(names()).toEqual(["alpha", "beta", "delta", "epsilon", "gamma"]);
       });
 
-      it("C6 should go up with the crumb and Backspace and do nothing at the root", () => {
+      it("C6 should go up with the crumb and Backspace and stop at the tab", () => {
          create();
-         open("_#(js:Table Styles)");
+         open("Blue");
+         expect(Array.from(el.querySelectorAll(".dsm-crumb")).map(c => c.textContent))
+            .toEqual(["_#(js:Table Styles)", "Blue"]);
+         expect(tab("_#(js:Table Styles)").getAttribute("aria-selected")).toBe("true");
          click(el.querySelector("a.dsm-crumb"));
          serve();
-         expect(component.path).toBe("");
-         open("_#(js:Table Styles)");
+         expect(component.path).toBe("Table Styles");
          open("Blue");
          click(rowOf("Sub"));
          key(rowOf("Sub"), "Backspace");
          serve();
          expect(component.path).toBe("Table Styles");
-         click(el.querySelector("a.dsm-crumb"));
-         serve();
-         click(rowOf("_#(js:Scripts)"));
-         key(rowOf("_#(js:Scripts)"), "Backspace");
-         expect(component.path).toBe("");
-      });
-
-      it("C6 should open a folder with Enter", () => {
-         create();
-         click(rowOf("_#(js:Table Styles)"));
-         key(rowOf("_#(js:Table Styles)"), "Enter");
+         click(rowOf("Grey"));
+         key(rowOf("Grey"), "Backspace");
          serve();
          expect(component.path).toBe("Table Styles");
       });
 
-      it("C7 should show the note and filter by name in the shown folder, with no banner or Location", () => {
+      it("C6 should open a folder with Enter", () => {
          create();
-         open("_#(js:Table Styles)");
-         expect(el.querySelector(".dsm-search-note").textContent).toBe("_#(js:Searching this folder only)");
-         component.onSearchInput("gr");
-         component["runSearch"]();
+         click(rowOf("Blue"));
+         key(rowOf("Blue"), "Enter");
          serve();
-         expect(names()).toEqual(["Grey"]);
-         expect(el.querySelector(".dsm-banner")).toBeNull();
-         expect(el.querySelector(".dsm-cell--location")).toBeNull();
+         expect(component.path).toBe("Table Styles/Blue");
       });
 
-      it("C8 should say No search results found. for a name of another folder, and restore on clear", () => {
+      it("C7 should search the whole tab from a subfolder, with the Location column", () => {
          create();
-         open("_#(js:Table Styles)");
          open("Blue");
-         component.onSearchInput("grey-only");
+         component.onSearchInput("style");
+         component["runSearch"]();
+         serve();
+         expect(names()).toEqual(["sub-style"]);
+         expect(el.querySelector(".dsm-location-link").textContent.trim())
+            .toBe("_#(js:Table Styles) / Blue / Sub");
+         expect(el.querySelector(".dsm-banner")).toBeNull();
+         expect(el.querySelector(".dsm-search-note")).toBeNull();
+      });
+
+      it("C8 should not find a name of the other tab, and restore on clear", () => {
+         create();
+         open("Blue");
+         component.onSearchInput("alpha");
          component["runSearch"]();
          serve();
          expect(el.querySelector(".dsm-state-title").textContent).toBe("_#(No search results found.)");
@@ -505,10 +519,9 @@ describe("LibraryRootPageComponent", () => {
 
       it("C9 should keep the selected row while a search still shows it", () => {
          create();
-         open("_#(js:Table Styles)");
          open("Blue");
          click(rowOf("blue-1"));
-         component.onSearchInput("blue");
+         component.onSearchInput("blue-1");
          component["runSearch"]();
          serve();
          expect(rowOf("blue-1").classList.contains("dsm-row--selected")).toBe(true);
@@ -562,12 +575,6 @@ describe("LibraryRootPageComponent", () => {
             .toEqual(["open", "rename", "delete"]);
       });
 
-      it("D3, N5 should offer Open only for the two section rows", () => {
-         create();
-         expect(menu("_#(js:Table Styles)").map(i => i.getAttribute("data-item"))).toEqual(["open"]);
-         expect(menu("_#(js:Scripts)").map(i => i.getAttribute("data-item"))).toEqual(["open"]);
-      });
-
       it("D5 should keep every item and button enabled for any row", () => {
          create();
          open("_#(js:Table Styles)");
@@ -591,13 +598,6 @@ describe("LibraryRootPageComponent", () => {
          expect(el.querySelector(".dsm-panel-buttons .btn-default")).not.toBeNull();
          expect(el.textContent).not.toContain("_#(Created)");
          expect(el.textContent).not.toContain("_#(Modified)");
-      });
-
-      it("D7 should show the number of children of a section row at once, from the root listing", () => {
-         create();
-         click(rowOf("_#(js:Scripts)"));
-         expect(el.querySelectorAll(".dsm-details dd")[2].textContent).toBe("5");
-         http.expectNone(isTree);
       });
 
       it("D7, D8 should show Name and Kind for a style and a script", () => {
@@ -624,10 +624,10 @@ describe("LibraryRootPageComponent", () => {
       it("D10 should open a folder from its panel with no tab", () => {
          create();
          const request = vi.spyOn(manager, "requestOpenLibraryAsset");
-         click(rowOf("_#(js:Table Styles)"));
+         click(rowOf("Blue"));
          click(el.querySelector(".dsm-panel-open"));
          serve();
-         expect(component.path).toBe("Table Styles");
+         expect(component.path).toBe("Table Styles/Blue");
          expect(request).not.toHaveBeenCalled();
       });
    });
@@ -867,12 +867,6 @@ describe("LibraryRootPageComponent", () => {
          expect(component.focusKey).toBe("Scripts/zeta");
       });
 
-      it("E8 should not rename a section row (F2)", () => {
-         create();
-         click(rowOf("_#(js:Scripts)"));
-         key(rowOf("_#(js:Scripts)"), "F2");
-         http.expectNone(RENAME);
-      });
    });
 
    describe("delete (E3-E6)", () => {
@@ -986,12 +980,6 @@ describe("LibraryRootPageComponent", () => {
          expect(rowOf("alpha").getAttribute("draggable")).toBe("false");
       });
 
-      it("D1 should not delete a section row (Delete key)", () => {
-         create();
-         click(rowOf("_#(js:Scripts)"));
-         key(rowOf("_#(js:Scripts)"), "Delete");
-         http.expectNone(REMOVE);
-      });
    });
 
    describe("a folder that is gone and the change feed (C15, F1-F4)", () => {
@@ -1048,12 +1036,13 @@ describe("LibraryRootPageComponent", () => {
          expect(conn.disconnect).toHaveBeenCalledTimes(1);
       });
 
-      it("F3 should reload the root and its counts with Refresh", () => {
+      it("F3 should reload the shown tab with Refresh", () => {
          create();
+         open("_#(js:Scripts)");
          server["/Scripts"] = [script("only")];
          click(el.querySelector(".dsm-refresh"));
          serve();
-         expect(rowOf("_#(js:Scripts)").querySelector(".dsm-count").textContent).toBe("_#(js:1 script)");
+         expect(names()).toEqual(["only"]);
       });
    });
 });

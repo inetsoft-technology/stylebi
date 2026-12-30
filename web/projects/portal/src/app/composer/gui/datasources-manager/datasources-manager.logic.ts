@@ -117,8 +117,11 @@ export const DASHBOARD_COLUMNS: ColumnSet = {
    display: ["createdBy", "created"]
 };
 
-/** The Library set: Name only (Name never drops). */
-export const LIBRARY_COLUMNS: ColumnSet = { keep: [], display: [] };
+/** The Library set: Name only (Name never drops), and Location while searching. */
+export const LIBRARY_COLUMNS: ColumnSet = {
+   keep: WORKSHEET_COLUMNS.keep.filter(def => def.id === "location"),
+   display: ["location"]
+};
 
 /**
  * The column-drop table. Visibility is always computed as if the checkbox column were present

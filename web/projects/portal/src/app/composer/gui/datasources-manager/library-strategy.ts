@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { inject, Injectable, OnDestroy } from "@angular/core";
-import { forkJoin, Observable, of, Subject, Subscription } from "rxjs";
+import { forkJoin, Observable, of, Subject, Subscription, throwError } from "rxjs";
 import { catchError, map, switchMap } from "rxjs/operators";
 import { AssetEntry } from "../../../../../../shared/data/asset-entry";
 import { AssetType } from "../../../../../../shared/data/asset-type";
@@ -29,9 +29,9 @@ import { AssetFolderService } from "../../services/asset-folder.service";
 import { DatasourcesManagerService } from "../../services/datasources-manager.service";
 import { AssetOperationsContext, AssetOperationsService } from "../asset-pane/asset-operations.service";
 import { filterByName } from "./dashboard-strategy";
-import { fillCount, LIBRARY_COLUMNS, parentPath } from "./datasources-manager.logic";
+import { LIBRARY_COLUMNS, parentPath } from "./datasources-manager.logic";
 import {
-   RootPageHost, RootPageListing, RootPageProfile, RootPageStrategy, RootPageToolbar
+   RootPageHost, RootPageListing, RootPageProfile, RootPageSection, RootPageStrategy, RootPageToolbar
 } from "./root-page-strategy";
 
 /** The path of the Table Styles section and of the Scripts section (the server's own names). */
@@ -49,8 +49,6 @@ export interface LibraryRowInfo extends DataSourceInfo {
    kind: LibraryRowKind;
    /** The tree's icon class for the same node. */
    iconClass: string;
-   /** The text after the name: "8 folders", "5 scripts" (the two section rows). */
-   count: string;
    /** The number of children of a folder, when known. */
    items: number | null;
    itemsRequested?: boolean;
@@ -71,7 +69,6 @@ export const LIBRARY_PROFILE: RootPageProfile = {
       newLabel: "",
       createReason: "",
       searchLabel: "_#(js:Search in this folder)",
-      searchNote: "_#(js:Searching this folder only)",
       rootLabel: "_#(js:Library)",
       viewOnlyNote: null,
       noneTitle: "_#(js:Select an item)",
@@ -84,6 +81,11 @@ export const LIBRARY_PROFILE: RootPageProfile = {
       noAccessLine: ""
    }
 };
+
+/** The translated name of a section. */
+function sectionName(location: string): string {
+   return location === TABLE_STYLE_LOCATION ? "_#(js:Table Styles)" : "_#(js:Scripts)";
+}
 
 /** The location (the page's folder path) of an entry path: no leading slash. */
 export function libraryLocation(path: string): string {
@@ -115,8 +117,7 @@ export function toLibraryRow(node: TreeNodeModel): LibraryRowInfo {
    const location = libraryLocation(entry.path);
    const folder = kind === "section" || kind === "styleFolder";
    const segment = location.substring(location.lastIndexOf("/") + 1);
-   const name = kind === "section" ?
-      (location === TABLE_STYLE_LOCATION ? "_#(js:Table Styles)" : "_#(js:Scripts)") :
+   const name = kind === "section" ? sectionName(location) :
       (node.alias || node.label || segment);
    let iconClass = "folder-icon";
 
@@ -142,7 +143,6 @@ export function toLibraryRow(node: TreeNodeModel): LibraryRowInfo {
       entry,
       kind,
       iconClass,
-      count: "",
       items: null
    };
 }
@@ -241,58 +241,20 @@ export class LibraryStrategy implements RootPageStrategy<DataSourceInfo>, OnDest
       }));
    }
 
-   /** The root: the sections the user may read, each with the number of its children. */
-   private listRoot(): Observable<LibraryRowInfo[]> {
-      return this.list("").pipe(switchMap(rows => {
-         const sections = rows.filter(row => row.kind === "section");
-
-         if(sections.length === 0) {
-            return of(rows);
-         }
-
-         return forkJoin(sections.map(section => this.folders.children(section.entry).pipe(
-            map(nodes => nodes.filter(node => !!node.data)),
-            catchError(() => of(<TreeNodeModel[]> null))))).pipe(map(answers => {
-               sections.forEach((section, i) => {
-                  const nodes = answers[i];
-
-                  if(!nodes) {
-                     return;
-                  }
-
-                  section.items = nodes.length;
-
-                  if(section.path === TABLE_STYLE_LOCATION) {
-                     const n = nodes.filter(node => node.data.type === AssetType.TABLE_STYLE_FOLDER)
-                        .length;
-                     section.count = fillCount(n === 1 ? "_#(js:{0} folder)" : "_#(js:{0} folders)", n);
-                  }
-                  else {
-                     const n = nodes.length;
-                     section.count = fillCount(n === 1 ? "_#(js:{0} script)" : "_#(js:{0} scripts)", n);
-                  }
-               });
-
-               return rows;
-            }));
-      }));
-   }
-
    /** The breadcrumb chain: the unnamed root, the section, one entry per style folder. */
    private chainOf(location: string): DataSourceInfo[] {
       const level = (name: string, path: string, editable: boolean): LibraryRowInfo => ({
          name, path, type: { name: "FOLDER", label: "" }, createdBy: "", createdDate: 0,
          createdDateLabel: "", dateFormat: "", editable, deletable: editable,
          entry: this.known.get(path), kind: editable ? "styleFolder" : "section",
-         iconClass: "folder-icon", count: "", items: null
+         iconClass: "folder-icon", items: null
       });
       const chain: DataSourceInfo[] = [level("", "", false)];
       let path = "";
 
       for(const segment of location ? location.split("/") : []) {
          path = path ? path + "/" + segment : segment;
-         chain.push(level(isLibrarySection(path) ?
-            (path === TABLE_STYLE_LOCATION ? "_#(js:Table Styles)" : "_#(js:Scripts)") : segment,
+         chain.push(level(isLibrarySection(path) ? sectionName(path) : segment,
             path, !isLibrarySection(path)));
       }
 
@@ -338,8 +300,9 @@ export class LibraryStrategy implements RootPageStrategy<DataSourceInfo>, OnDest
       const nearest = () => this.nearestExisting(location).pipe(
          switchMap(near => this.browse(near)));
 
+      // the root is only shown to a user who reads neither section
       if(!location) {
-         return this.listRoot().pipe(map(list => done("", list)));
+         return this.list("").pipe(map(list => done("", list)));
       }
 
       return this.list(location).pipe(
@@ -358,11 +321,30 @@ export class LibraryStrategy implements RootPageStrategy<DataSourceInfo>, OnDest
 
             return of(done(location, list));
          }),
-         catchError(() => nearest()));
+         // a section is always there: its failure is a load error, not a folder that is gone
+         catchError(error => isLibrarySection(location) ?
+            throwError(() => error) : nearest()));
    }
 
+   /** A name search of the whole section the shown folder is in, subfolders included. */
    search(query: string, location: string): Observable<DataSourceInfo[]> {
-      return this.list(location).pipe(map(rows => filterByName(rows ?? [], query)));
+      return this.listAll(location.split("/")[0])
+         .pipe(map(rows => filterByName(rows, query)));
+   }
+
+   /** Every row below a folder; a subfolder that cannot be listed adds nothing. */
+   private listAll(location: string): Observable<LibraryRowInfo[]> {
+      return this.list(location).pipe(switchMap(rows => {
+         const folders = (rows ?? []).filter(row => row.kind === "styleFolder");
+
+         if(folders.length === 0) {
+            return of(rows ?? []);
+         }
+
+         return forkJoin(folders.map(folder => this.listAll(folder.path).pipe(
+            catchError(() => of(<LibraryRowInfo[]> [])))))
+            .pipe(map(below => rows.concat(...below)));
+      }));
    }
 
    // ---- row facts ----------------------------------------------------------------------
@@ -384,16 +366,29 @@ export class LibraryStrategy implements RootPageStrategy<DataSourceInfo>, OnDest
       return { newFolder: true, newLabel: null };
    }
 
+   /** The tabs of the page: the sections the user may read, Table Styles first. */
+   sections(): Observable<RootPageSection[]> {
+      return this.list("").pipe(map(rows => [TABLE_STYLE_LOCATION, SCRIPT_LOCATION]
+         .filter(path => rows.some(row => row.path === path))
+         .map(path => ({
+            path,
+            label: sectionName(path),
+            searchLabel: path === TABLE_STYLE_LOCATION ?
+               "_#(js:Search table styles)" : "_#(js:Search scripts)"
+         }))));
+   }
+
+   locationLabel(path: string): string {
+      const [section, ...folders] = path.split("/");
+      return [sectionName(section), ...folders].join(" / ");
+   }
+
    searchAt(location: string): boolean {
       return !!location;
    }
 
    rowIcon(info: DataSourceInfo): string {
       return (<LibraryRowInfo> info).iconClass;
-   }
-
-   countOf(info: DataSourceInfo): string {
-      return (<LibraryRowInfo> info).count;
    }
 
    kindOf(info: DataSourceInfo): string {
