@@ -430,6 +430,21 @@ describe("Group 7 — nodeSelected: sets _selectedEntry and emits entryOpened", 
       expect((comp as any)._selectedEntry).toBe(entry);
       expect(emitSpy).toHaveBeenCalledWith(entry);
    });
+
+   it("tells whether the clicked folder is in the Favorites tree", async () => {
+      const comp = await renderComponent();
+      const folderService = {favoritesTree: false};
+      (comp as any).folderService = folderService;
+      const node = {label: "Favorites", data: makeEntry("/"), children: []};
+
+      comp.favoritesMode = true;
+      comp.nodeSelected(node);
+      expect(folderService.favoritesTree).toBe(true);
+
+      comp.favoritesMode = false;
+      comp.nodeSelected(node);
+      expect(folderService.favoritesTree).toBe(false);
+   });
 });
 
 // ---------------------------------------------------------------------------

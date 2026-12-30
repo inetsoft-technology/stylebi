@@ -56,7 +56,8 @@ describe("FolderContentsComponent (Bug #85721)", () => {
    let menu: any;
 
    function create(path: string, model: any = {dateFormat: "YYYY-MM-DD"},
-                   focusHeading = false): HTMLElement
+                   focusHeading = false,
+                   favorites = false): HTMLElement
    {
       TestBed.configureTestingModule({
          imports: [FolderContentsComponent],
@@ -68,7 +69,8 @@ describe("FolderContentsComponent (Bug #85721)", () => {
             {provide: Router, useValue: router},
             {provide: ActivatedRoute, useValue: {
                parent: {data: new BehaviorSubject({reportTabModel: model})},
-               queryParamMap: new BehaviorSubject(convertToParamMap({path}))
+               queryParamMap: new BehaviorSubject(convertToParamMap(
+                  {path, ...(favorites ? {favorites: "true"} : {})}))
             }},
             {provide: FixedDropdownService, useValue: {open: () => ({
                componentInstance: menu, dropdownInstance: {onOpen: new Subject<void>()},
@@ -154,6 +156,19 @@ describe("FolderContentsComponent (Bug #85721)", () => {
       expect(root.querySelector("[data-part='new-folder']")).not.toBeNull();
    });
 
+   it("lists only the favorites in Favorites, and says when there are none", () => {
+      listings["/"] = folderNode("/", "Favorites", ALL, []);
+      const root = create(null, undefined, false, true);
+
+      // the fifth argument asks the server for the favorites only
+      expect(treeService.getFolder.mock.calls[0][4]).toBe(true);
+      expect(text(root, "h1")).toEqual(["Favorites"]);
+      expect(text(root, ".folder-state p")).toEqual(["_#(This folder is empty)"]);
+      // a new folder would not be in the list
+      expect(root.querySelector("[data-part='new-folder']")).toBeNull();
+      expect(root.querySelector("[data-part='empty-new']")).toBeNull();
+   });
+
    it("[8a, 9b] gives a folder row the tree's folder menu", () => {
       listings["A"].children[0] = folderNode("A/Sub", "Sub");
       const root = create("A");
@@ -163,6 +178,23 @@ describe("FolderContentsComponent (Bug #85721)", () => {
 
       expect(ids).toEqual(["rename-entry", "remove-entry", "new-folder", "edit-folder",
          "add-favorites"].map(id => "repository-tree " + id));
+   });
+
+   it("in Favorites, offers a folder row what the Favorites tree offers and stays filtered", () => {
+      const favorite = folderNode("A", "Alias A");
+      (favorite.data as any).favoritesUser = true;
+      listings["/"] = folderNode("/", "Favorites", ALL, [favorite]);
+      const root = create(null, undefined, false, true);
+
+      root.querySelector<HTMLElement>("tbody .col-menu button").click();
+      const ids = menu.actions.flatMap((group: any) => group.actions.map((a: any) => a.id()));
+
+      expect(ids).not.toContain("repository-tree new-folder");
+      expect(ids).not.toContain("repository-tree rename-entry");
+      expect(ids).not.toContain("repository-tree remove-entry");
+
+      root.querySelector<HTMLElement>("tbody .col-name a").click();
+      expect(opened[0].folder).toEqual({path: "A", global: false, favorites: true});
    });
 
    it("[22b] moves focus to the next row's name when the focused row is gone", () => {

@@ -60,7 +60,7 @@ import { ActionsContextmenuComponent } from "../../widget/fixed-dropdown/actions
 import { AssemblyActionGroup } from "../../common/action/assembly-action-group";
 import { VSUtil } from "../../vsobjects/util/vs-util";
 import {
-   FolderRef, isRootFolder, RepositoryFolderService, rootFolderOf
+   FolderRef, isRootFolder, isSameFolder, RepositoryFolderService, rootFolderOf
 } from "./folder/repository-folder.service";
 
 
@@ -114,7 +114,6 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
    private initSubscriptions: Subscription;
    // how the current navigation was started, see init()
    private keepTree = false;
-   private rootShown: FolderRef = null;
    private lastRepositoryUrl: string = null;
    // dashboards opened in this tab, by identifier, to mark one open again after Back
    private openedByIdentifier = new Map<string, RepositoryEntry>();
@@ -319,7 +318,10 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
       if(this.folderViewEnabled && url?.startsWith("/folder")) {
          const params = this.router.parseUrl("/portal/tab/report" + url).queryParams;
          const global = params["global"] === "true";
-         folder = params["path"] ? {path: params["path"], global} : rootFolderOf(global);
+         const favorites = params["favorites"] === "true";
+         folder = params["path"] ?
+            {path: params["path"], global, ...(favorites ? {favorites} : {})} :
+            rootFolderOf(global, favorites);
          // no dashboard counts as open while a folder is shown
          this.openedEntrys = [];
       }
@@ -332,7 +334,7 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
       // the same folder again (a change of another parameter) is not a new one
       const shown = this.folderService.shown.value;
 
-      if(folder?.path !== shown?.path || folder?.global !== shown?.global) {
+      if(!isSameFolder(folder, shown)) {
          this.folderService.shown.next(folder);
       }
    }
@@ -340,16 +342,17 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
    private openFolder(folder: FolderRef, focusHeading: boolean, replaceUrl?: boolean): void {
       // the root's address has no path; the welcome page is at the Repository tab's own address
       const root = isRootFolder(folder);
-      const target = root ? rootFolderOf(folder.global) : folder;
+      const target = root ? rootFolderOf(folder.global, folder.favorites) : folder;
       const queryParams = this.hideNavService.appendParameter({
          ...(root ? {} : {path: folder.path}),
-         ...(folder.global ? {global: "true"} : {})
+         ...(folder.global ? {global: "true"} : {}),
+         ...(folder.favorites ? {favorites: "true"} : {})
       });
       const shown = this.folderService.shown.value;
       this.folderService.focusHeading = focusHeading;
 
       // the folder already on screen is loaded again
-      if(shown?.path === target.path && shown?.global === target.global) {
+      if(isSameFolder(shown, target)) {
          this.folderService.focusHeading = false;
          this.folderService.reload.next();
       }
@@ -416,8 +419,11 @@ export class ReportTabComponent extends CommandProcessor implements OnInit, OnDe
 
       if(entry.type === RepositoryEntryType.FOLDER) {
          if(this.folderViewEnabled) {
-            this.openFolder(
-               {path: entry.path, global: !!entry.defaultOrgAsset}, false);
+            this.openFolder({
+               path: entry.path,
+               global: !!entry.defaultOrgAsset,
+               favorites: this.folderService.favoritesTree
+            }, false);
          }
       }
       else {

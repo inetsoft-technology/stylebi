@@ -26,6 +26,8 @@ export const GLOBAL_REPOSITORY_PATH = "Host Organization Global Repository";
 export interface FolderRef {
    path: string;
    global: boolean;
+   /** Listed with the favorites only, as the Favorites tree shows it. */
+   favorites?: boolean;
 }
 
 export function isRootFolder(folder: FolderRef): boolean {
@@ -34,8 +36,12 @@ export function isRootFolder(folder: FolderRef): boolean {
 }
 
 /** The root folder of the repository, or of the global repository. */
-export function rootFolderOf(global: boolean): FolderRef {
-   return {path: global ? GLOBAL_REPOSITORY_PATH : "/", global};
+export function rootFolderOf(global: boolean, favorites?: boolean): FolderRef {
+   return {path: global ? GLOBAL_REPOSITORY_PATH : "/", global, ...(favorites ? {favorites} : {})};
+}
+
+export function isSameFolder(a: FolderRef, b: FolderRef): boolean {
+   return a?.path === b?.path && a?.global === b?.global && !!a?.favorites === !!b?.favorites;
 }
 
 /**
@@ -57,6 +63,8 @@ export class RepositoryFolderService {
    readonly reload = new Subject<void>();
    /** The next folder to load takes keyboard focus on its heading. */
    focusHeading = false;
+   /** A folder was last clicked in the Favorites tree. */
+   favoritesTree = false;
    /** The tree's root, for folder names before the listings arrive. */
    treeRoot: TreeNodeModel;
 }

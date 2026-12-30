@@ -193,6 +193,11 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
 
    nodeSelected(node: TreeNodeModel) {
       this._selectedEntry = node.data;
+
+      if(this.folderService) {
+         this.folderService.favoritesTree = this.favoritesMode;
+      }
+
       this.entryOpened.emit(this._selectedEntry);
    }
 
@@ -423,6 +428,11 @@ export class RepositoryTreeViewComponent implements OnInit, AfterViewInit, OnDes
 
    /** Puts what the workspace just listed into the tree's copy of that folder. */
    private syncFolder(folder: FolderRef, children: TreeNodeModel[]): void {
+      // a list of the favorites only is not the folder's content
+      if(folder.favorites) {
+         return;
+      }
+
       const node = GuiTool.findNode(this.rootNode, (n) => !!n.data &&
          n.data.type === RepositoryEntryType.FOLDER && n.data.path === folder.path &&
          !!n.data.defaultOrgAsset === folder.global);

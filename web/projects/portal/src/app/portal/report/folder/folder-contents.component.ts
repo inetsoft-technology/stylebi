@@ -43,7 +43,8 @@ import { TreeNodeModel } from "../../../widget/tree/tree-node-model";
 import { HideNavService } from "../../services/hide-nav.service";
 import { FolderRow, SortKey, sortRows } from "./folder-rows";
 import {
-   FolderRef, GLOBAL_REPOSITORY_PATH, isRootFolder, RepositoryFolderService, rootFolderOf
+   FolderRef, GLOBAL_REPOSITORY_PATH, isRootFolder, isSameFolder, RepositoryFolderService,
+   rootFolderOf
 } from "./repository-folder.service";
 
 const SPINNER_DELAY = 300;
@@ -147,11 +148,11 @@ export class FolderContentsComponent extends RepositoryBaseComponent
       this.subscriptions.add(this.route.queryParamMap.subscribe((params) => {
          const path = params.get("path");
          const global = params.get("global") === "true";
-         const folder = isRootFolder({path, global}) ? rootFolderOf(global) : {path, global};
+         const favorites = params.get("favorites") === "true";
+         const folder = isRootFolder({path, global}) ? rootFolderOf(global, favorites) :
+            {path, global, ...(favorites ? {favorites} : {})};
 
-         if(!this.folder || this.folder.path !== folder.path ||
-            this.folder.global !== folder.global)
-         {
+         if(!isSameFolder(this.folder, folder)) {
             this.showFolder(folder);
          }
       }));
@@ -204,7 +205,7 @@ export class FolderContentsComponent extends RepositoryBaseComponent
 
    openRow(row: FolderRow): void {
       if(row.folder) {
-         this.openFolder({path: row.entry.path, global: !!row.entry.defaultOrgAsset});
+         this.openFolder(this.childFolder(row.entry));
       }
       else {
          this.folderService.openEntry.next(row.entry);
@@ -225,6 +226,15 @@ export class FolderContentsComponent extends RepositoryBaseComponent
          event.preventDefault();
          open();
       }
+   }
+
+   /** A folder below this one, listed the same way. */
+   private childFolder(entry: RepositoryEntry): FolderRef {
+      return {
+         path: entry.path,
+         global: !!entry.defaultOrgAsset,
+         ...(this.folder.favorites ? {favorites: true} : {})
+      };
    }
 
    openFolder(folder: FolderRef): void {
@@ -360,6 +370,8 @@ export class FolderContentsComponent extends RepositoryBaseComponent
 
    private showFolder(folder: FolderRef): void {
       this.folder = folder;
+      // the menus offer what they offer in the Favorites tree; set before the rows are built
+      this.isFavoritesTree = !!folder.favorites;
       this.sortKey = null;
       this.descending = false;
       this.renaming = null;
@@ -393,7 +405,8 @@ export class FolderContentsComponent extends RepositoryBaseComponent
    }
 
    private listing(path: string): Observable<TreeNodeModel> {
-      return this.repositoryTreeService.getFolder(path, undefined, undefined, undefined, false,
+      return this.repositoryTreeService.getFolder(path, undefined, undefined, undefined,
+         !!this.folder.favorites,
          false, false, true, false, false, false, true, false, this.folder.global);
    }
 
@@ -513,10 +526,22 @@ export class FolderContentsComponent extends RepositoryBaseComponent
       const focusHeading = this.hasFocus() ||
          this.focusWasInPane && (!active || active === document.body);
       this.sequence++;
-      this.repositoryTreeService.notify({type: "warning", content: GONE_MESSAGE});
+      // in Favorites a folder also leaves the list when its last favorite is removed
+      if(!this.folder.favorites) {
+         this.repositoryTreeService.notify({type: "warning", content: GONE_MESSAGE});
+      }
+
       // replaced, so that Back does not return to the dead address and be sent on again
       this.folderService.openFolder.next(
-         {folder: {path: parentPath, global: this.folder.global}, focusHeading, replaceUrl: true});
+         {
+            folder: {
+               path: parentPath,
+               global: this.folder.global,
+               ...(this.folder.favorites ? {favorites: true} : {})
+            },
+            focusHeading,
+            replaceUrl: true
+         });
    }
 
    private goToRoot(): void {
@@ -546,7 +571,7 @@ export class FolderContentsComponent extends RepositoryBaseComponent
          createdLabel: DateTypeFormatter.getLocalTime(created, this.dateFormat),
          hasMenu: this.menuActions(node).length > 0,
          href: folder ?
-            this.folderHref({path: entry.path, global: !!entry.defaultOrgAsset}) :
+            this.folderHref(this.childFolder(entry)) :
             this.repositoryTreeService.getContentSource(entry)
       };
    }
@@ -554,7 +579,8 @@ export class FolderContentsComponent extends RepositoryBaseComponent
    private folderHref(folder: FolderRef): string {
       const queryParams = this.hideNavService.appendParameter({
          ...(isRootFolder(folder) ? {} : {path: folder.path}),
-         ...(folder.global ? {global: "true"} : {})
+         ...(folder.global ? {global: "true"} : {}),
+         ...(folder.favorites ? {favorites: "true"} : {})
       });
       return this.location.prepareExternalUrl(this.router.serializeUrl(
          this.router.createUrlTree(["/portal/tab/report/folder"], {queryParams})));
@@ -564,7 +590,8 @@ export class FolderContentsComponent extends RepositoryBaseComponent
       const rootPath = rootFolderOf(this.folder.global).path;
       const rootNode = GuiTool.findNode(this.folderService.treeRoot, n => n.data?.path === rootPath &&
          !!n.data.defaultOrgAsset === this.folder.global);
-      const root = rootNode?.label ||
+      const root = this.folder.favorites && !this.folder.global ? "_#(js:Favorites)" :
+         rootNode?.label ||
          (this.folder.global ? GLOBAL_REPOSITORY_PATH : "_#(js:Repository)");
       return [root, ...this.paths().slice(1).map(path => {
          const node = GuiTool.findNode(this.folderService.treeRoot, n => n.data?.path === path &&
@@ -576,7 +603,11 @@ export class FolderContentsComponent extends RepositoryBaseComponent
    private showCrumbs(labels: string[]): void {
       const paths = this.paths();
       this.crumbs = labels.map((label, i) => {
-         const folder = {path: paths[i], global: this.folder.global};
+         const folder = {
+            path: paths[i],
+            global: this.folder.global,
+            ...(this.folder.favorites ? {favorites: true} : {})
+         };
          return {label, folder, href: this.folderHref(folder)};
       });
       this.hiddenLevels = Math.min(this.hiddenLevels, Math.max(0, this.crumbs.length - 2));

@@ -72,6 +72,23 @@ describe("ReportTabComponent folder address (Bug #85721)", () => {
          .toEqual([{path: "A"}, {}, {path: "B"}]);
    });
 
+   it("keeps a folder of the Favorites tree to the favorites", () => {
+      const service = new RepositoryFolderService();
+      const router: any = {
+         events: new Subject<unknown>(),
+         navigate: vi.fn().mockResolvedValue(true)
+      };
+      create(createReportTabCurrentRouteStub(), router, service);
+
+      service.openFolder.next(
+         {folder: {path: "/", global: false, favorites: true}, focusHeading: false});
+      service.openFolder.next(
+         {folder: {path: "A", global: false, favorites: true}, focusHeading: false});
+
+      expect(router.navigate.mock.calls.map(([, extras]) => extras.queryParams))
+         .toEqual([{favorites: "true"}, {path: "A", favorites: "true"}]);
+   });
+
    it("[15c] tells the tree the folder although its address arrives before the model", () => {
       const currentRoute = createReportTabCurrentRouteStub();
       const service = new RepositoryFolderService();
