@@ -87,6 +87,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -1379,6 +1380,28 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          return null;
       }
 
+      VSAssembly vobj = !vs.containsAssembly(vassembly) ? null : vs.getAssembly(vassembly);
+      DynamicBindableVSAssembly dassembly = vobj instanceof DynamicBindableVSAssembly bindable ?
+         bindable : null;
+
+      return getBoundTable(assembly, vassembly, suffix, comparison,
+                           dassembly == null ? null : dassembly.getTableName(),
+                           dassembly == null ? null : dassembly.getPreConditionList());
+   }
+
+   /**
+    * Get the bound table assembly with other conditions than the viewsheet assembly's own.
+    * @param ctable the table that the conditions are on.
+    * @param conds the author's conditions, null for none.
+    */
+   TableAssembly getBoundTable(TableAssembly assembly, String vassembly, String suffix,
+                               DateComparisonInfo comparison, String ctable, ConditionList conds)
+      throws Exception
+   {
+      if(assembly == null) {
+         return null;
+      }
+
       String tname = assembly.getName();
       String nname = getBoundTableName(tname, vassembly) + suffix;
       boolean vs_flag = tname.startsWith(Assembly.TABLE_VS);
@@ -1407,12 +1430,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       // Writing them on the shared worksheet table made the first assembly that reached the
       // table decide the conditions of every later assembly bound to it (83276).
       if(vobj instanceof DynamicBindableVSAssembly) {
-         DynamicBindableVSAssembly dassembly = (DynamicBindableVSAssembly) vobj;
-         ConditionList conds = dassembly.getPreConditionList();
-
          if(conds != null && !conds.isEmpty()) {
             ColumnSelection cols = ntable.getColumnSelection(false);
-            addConditionCalcToColumn(ntable, dassembly.getTableName(), conds);
+            addConditionCalcToColumn(ntable, ctable, conds);
             conds = VSUtil.normalizeConditionList(cols, conds);
             conds.replaceVariables(getInputValues());
             ConditionListWrapper pwrapper = ntable.getPreRuntimeConditionList();
@@ -6051,7 +6071,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
       else {
          conds = getMergedConditionList(dependedSelections,
-                                        !(tassembly instanceof CubeTableAssembly));
+                                        !(tassembly instanceof CubeTableAssembly),
+                                        UnaryOperator.identity());
       }
 
       MVSession session = getAssetQuerySandbox().getMVSession();
@@ -6269,19 +6290,28 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    /**
     * @param memoryRange true to evaluate the string range of a composite range slider in
     *                    memory (non-cube tables), see {@link #markMemoryOnly}.
+    * @param selection gets the selection to use for one, null to leave it out. It is called after
+    *                  the update of the selection.
     */
-   private ConditionList getMergedConditionList(List<SelectionVSAssembly> selectionAssemblies,
-                                                boolean memoryRange)
+   ConditionList getMergedConditionList(List<SelectionVSAssembly> selectionAssemblies,
+                                        boolean memoryRange,
+                                        UnaryOperator<SelectionVSAssembly> selection)
       throws Exception
    {
       final List<ConditionList> conditionLists = new ArrayList<>();
 
       for(SelectionVSAssembly sassembly : selectionAssemblies) {
          updateAssembly(sassembly, true);
-         ConditionList conds = sassembly.getConditionList();
+         SelectionVSAssembly used = selection.apply(sassembly);
+
+         if(used == null) {
+            continue;
+         }
+
+         ConditionList conds = used.getConditionList();
 
          if(memoryRange) {
-            conds = markMemoryOnly(sassembly, conds);
+            conds = markMemoryOnly(used, conds);
          }
 
          conditionLists.add(conds);

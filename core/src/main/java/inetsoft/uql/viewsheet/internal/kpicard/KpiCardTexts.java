@@ -1,0 +1,127 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.uql.viewsheet.internal.kpicard;
+
+import inetsoft.uql.util.XUtil;
+import inetsoft.util.Catalog;
+
+import java.text.Format;
+import java.text.NumberFormat;
+import java.time.LocalDate;
+import java.time.chrono.IsoChronology;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
+import java.util.Locale;
+
+/**
+ * The texts a KPI card writes by itself, in the viewer's language.
+ */
+public final class KpiCardTexts {
+   private KpiCardTexts() {
+   }
+
+   /**
+    * Get the text that names the earlier period, e.g. "vs previous month".
+    *
+    * @param label what the periods are, null if there is no comparison.
+    * @param unit  the unit of the comparison.
+    * @param count the N of the last N units.
+    */
+   public static String compareLabel(Catalog catalog, KpiPeriods.Label label, KpiPeriods.Unit unit,
+                                     int count)
+   {
+      if(label == null) {
+         return null;
+      }
+
+      String name = unit.name().toLowerCase(Locale.ROOT);
+
+      return switch(label) {
+         case UNIT -> catalog.getString(COMPARE + "previous." + name);
+         case COUNT -> count == 1 ? catalog.getString(COMPARE + "previous." + name) :
+            catalog.getString(COMPARE + "lastN." + name, count);
+         case RANGE -> catalog.getString(COMPARE + "previous.period");
+         case YEAR_UNIT -> catalog.getString(
+            COMPARE + (unit == KpiPeriods.Unit.YEAR ? "previous.year" : "lastYear." + name));
+         case YEAR_RANGE -> catalog.getString(COMPARE + "lastYear.period");
+      };
+   }
+
+   /**
+    * Get the text beside a target shown as a difference, e.g. "vs target 50,000".
+    *
+    * @param format the format of the value, may be null.
+    */
+   public static String targetDifference(Catalog catalog, Number target, Format format) {
+      return target == null ? null :
+         catalog.getString("kpiCard.target.difference", XUtil.format(format, target, true));
+   }
+
+   /**
+    * Get the text beside a target shown as progress, e.g. "82% of target 50,000".
+    *
+    * @param percent the value as a fraction of the target.
+    * @param format  the format of the value, may be null.
+    */
+   public static String targetPercent(Catalog catalog, Number target, Number percent,
+                                      Format format)
+   {
+      return target == null || percent == null ? null :
+         catalog.getString("kpiCard.target.percent",
+                           NumberFormat.getPercentInstance(getLocale(catalog)).format(percent),
+                           XUtil.format(format, target, true));
+   }
+
+   /**
+    * Get the text of the period that the value covers, e.g. "June 2026".
+    */
+   public static String period(Catalog catalog, DateSpan span) {
+      if(span == null) {
+         return null;
+      }
+
+      Locale locale = getLocale(catalog);
+      LocalDate first = span.firstDay();
+
+      for(int i = 0; i < WHOLE_UNITS.length; i++) {
+         if(KpiPeriods.unitOf(span.start(), WHOLE_UNITS[i], null).equals(span)) {
+            return format(DateTimeFormatter.ofLocalizedPattern(PATTERNS[i]), locale, first);
+         }
+      }
+
+      DateTimeFormatter format = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM);
+      String from = format(format, locale, first);
+
+      return first.equals(span.lastDay()) ? from :
+         catalog.getString("kpiCard.period.range", from, format(format, locale, span.lastDay()));
+   }
+
+   private static String format(DateTimeFormatter format, Locale locale, LocalDate date) {
+      // the data's calendar, not the locale's, e.g. the Thai one
+      return format.withLocale(locale).withChronology(IsoChronology.INSTANCE).format(date);
+   }
+
+   private static Locale getLocale(Catalog catalog) {
+      return catalog.getLocale() == null ? Locale.getDefault() : catalog.getLocale();
+   }
+
+   private static final String COMPARE = "kpiCard.compare.";
+   private static final KpiPeriods.Unit[] WHOLE_UNITS = {
+      KpiPeriods.Unit.MONTH, KpiPeriods.Unit.QUARTER, KpiPeriods.Unit.YEAR };
+   private static final String[] PATTERNS = { "yMMMM", "yQQQ", "y" };
+}

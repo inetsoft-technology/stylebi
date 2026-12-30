@@ -58,7 +58,7 @@ public class OutputVSAQuery extends VSAQuery {
     * @param analysis <tt>true</tt> if is for analysis, <tt>false</tt> for
     * runtime.
     */
-   private TableAssembly getTableAssembly(boolean analysis) throws Exception {
+   protected TableAssembly getTableAssembly(boolean analysis) throws Exception {
       OutputVSAssembly assembly = (OutputVSAssembly) getAssembly();
       ScalarBindingInfo binding = assembly.getScalarBindingInfo();
       Worksheet ws = getWorksheet();
@@ -77,7 +77,7 @@ public class OutputVSAQuery extends VSAQuery {
       ColumnRef column = VSUtil.getVSColumnRef(column0);
       TableAssembly tassembly = getVSTableAssembly(tname);
       validateCalculateRef(ws, tname);
-      tassembly = box.getBoundTable(tassembly, vname, isDetail());
+      tassembly = bindTable(tassembly);
 
       if(column == null && VSUtil.isDynamicValue(binding.getColumnValue()) || tassembly == null) {
          return tassembly;
@@ -152,6 +152,7 @@ public class OutputVSAQuery extends VSAQuery {
             eref.setVirtual(false);
 
             tassembly.resetColumnSelection();
+            addGroups(tassembly, info);
             tassembly.setAggregateInfo(info);
             setSharedCondition(chart, tassembly);
          }
@@ -159,6 +160,7 @@ public class OutputVSAQuery extends VSAQuery {
             AggregateRef aref = new AggregateRef(column, column2, form);
             aref.setN(binding.getN());
             info.addAggregate(aref);
+            addGroups(tassembly, info);
             tassembly.setAggregateInfo(info);
          }
       }
@@ -249,6 +251,19 @@ public class OutputVSAQuery extends VSAQuery {
    }
 
    /**
+    * Get the copy of the viewsheet table that this query runs on.
+    */
+   protected TableAssembly bindTable(TableAssembly table) throws Exception {
+      return box.getBoundTable(table, vname, isDetail());
+   }
+
+   /**
+    * Add groups to the aggregate, before it is set on the table. An output has none.
+    */
+   protected void addGroups(TableAssembly table, AggregateInfo info) {
+   }
+
+   /**
     * Get the data.
     * @return the data of the query.
     */
@@ -309,9 +324,19 @@ public class OutputVSAQuery extends VSAQuery {
       }
 
       table.moreRows(XTable.EOT);
-      Object value = table.getObject(table.getRowCount() - 1, col);
-      Format format = table.getDefaultFormat(table.getRowCount() - 1, col);
-      XDrillInfo dinfo = table.getXDrillInfo(table.getRowCount() - 1, col);
+      return readValue(table, table.getRowCount() - 1, col);
+   }
+
+   /**
+    * Get the scaled value of a cell. Its format and drill become the default ones of the output.
+    */
+   protected Object readValue(TableLens table, int row, int col) {
+      OutputVSAssembly assembly = (OutputVSAssembly) getAssembly();
+      OutputVSAssemblyInfo oinfo = (OutputVSAssemblyInfo) assembly.getInfo();
+      ScalarBindingInfo binding = assembly.getScalarBindingInfo();
+      Object value = table.getObject(row, col);
+      Format format = table.getDefaultFormat(row, col);
+      XDrillInfo dinfo = table.getXDrillInfo(row, col);
       int scale = binding.getScale();
 
       if(isValidDefaultFormat(binding, format)) {

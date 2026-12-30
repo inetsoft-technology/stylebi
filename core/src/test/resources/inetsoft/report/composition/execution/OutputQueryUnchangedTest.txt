@@ -1,0 +1,588 @@
+## text sum
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 12
+value java.lang.Long 524287
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## text average
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 12
+value java.lang.Double 27594.052631578947
+format null drill 0
+reads 1
+select orders.Amount, orders.Customer, orders.Odate, orders.Region from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(double) agg=1/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## text distinct
+dependeds [orders:2]
+binding refs [Customer] [Customer]
+view values 12
+value java.lang.Integer 3
+format null drill 0
+reads 1
+select COUNT(DISTINCT orders.Customer) as Customer from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Customer(string) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## text newest
+dependeds [orders:2]
+binding refs [Odate] [Odate]
+view values 12
+value java.sql.Timestamp 2024-06-30 23:30:00.0
+format null drill 0
+reads 1
+select MAX(orders.Odate) as Odate from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## text none
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 12
+value java.lang.Integer 262144
+format null drill 0
+reads 1
+select orders.Amount, orders.Customer, orders.Odate, orders.Region from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## text two columns
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 12
+value java.lang.Integer 131072
+format null drill 0
+reads 1
+select orders.Amount, orders.Customer, orders.Odate, orders.Region from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(integer) agg=1/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## text aggregate field
+dependeds [orders:2]
+binding refs [Ratio] [Ratio]
+view values 12
+value java.lang.Double 27594.052631578947
+format null drill 0
+reads 1
+select V_Morders_Out1."Count(Amount)", V_Morders_Out1."Sum(Amount)" from ( select COUNT(orders.Amount) as "Count(Amount)", SUM((orders.Amount) + CAST(0 AS BIGINT)) as "Sum(Amount)" from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders) V_Morders_Out1 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer),Sum(Amount)(double),Count(Amount)(double)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer),Sum(Amount)(double),Count(Amount)(double) agg=2/0 max=-1 bound=null
+V_Out1_mirror: pre=null post=null author= cols=V_Morders_Out1.Sum(Amount)(double),V_Morders_Out1.Count(Amount)(double),Ratio(double,CalculateRef)V_Morders_Out1.Sum(Amount)(double),V_Morders_Out1.Count(Amount)(double),Ratio(double,CalculateRef) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## text scale
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 12
+value java.lang.Double 524.287
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## text format
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 12
+value java.lang.Integer 262144
+format inetsoft.util.ExtendedDecimalFormat drill 1
+reads 1
+select orders.Amount, orders.Customer, orders.Odate, orders.Region from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## text condition
+dependeds [orders:2]
+binding refs [Amount] [Amount, Region]
+view values 12
+value java.lang.Long 523007
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders where orders.Region IN ( ? , ? ) 
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## text calendar
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 12
+value java.lang.Long 126976
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O where orders_O.Odate >= ? and orders_O.Odate < ? ) orders 
+S_orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+V_MS_orders_Cal: pre=null post=null author= cols=S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer),Odate__MAX(timeInstant),Odate__MIN(timeInstant)Odate__MAX(timeInstant),Odate__MIN(timeInstant) agg=0/0 max=-1 bound=null
+V_MS_orders_gions: pre=null post=null author= cols=S_orders.Region(string),S_orders.Odate(timeInstant,hidden),S_orders.Customer(string,hidden),S_orders.Amount(integer,hidden)S_orders.Region(string) agg=0/0 max=-1 bound=null
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_S_orders: pre=null post=null author= cols=S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer)S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=[orders_O.Odate] [is] [greater than or equal to] [{ts '2024-06-01 00:00:00'}]
+[and]
+[orders_O.Odate] [is] [less than] [{ts '2024-07-01 00:00:00'}] post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=true
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## text calendar and region
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 12
+value java.lang.Long 53248
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O where orders_O.Odate >= ? and orders_O.Odate < ? and orders_O.Region = ? ) orders 
+S_orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=true
+V_MS_orders_Cal: pre=null post=null author= cols=S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer),Odate__MAX(timeInstant),Odate__MIN(timeInstant)Odate__MAX(timeInstant),Odate__MIN(timeInstant) agg=0/0 max=-1 bound=null
+V_MS_orders_gions: pre=null post=null author= cols=S_orders.Region(string),S_orders.Odate(timeInstant,hidden),S_orders.Customer(string,hidden),S_orders.Amount(integer,hidden)S_orders.Region(string) agg=0/0 max=-1 bound=null
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_S_orders: pre=null post=null author= cols=S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer)S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=.........[orders_O.Odate] [is] [greater than or equal to] [{ts '2024-06-01 00:00:00'}]
+.........[and]
+.........[orders_O.Odate] [is] [less than] [{ts '2024-07-01 00:00:00'}]
+[and]
+[orders_O.Region] [is] [equal to] [East] post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=true
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## text brush
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 12
+value java.lang.Long 184923
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders where orders.Region = ? 
+V_Morders_Out1: pre=[orders.Region] [is] [equal to] [East] post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_Morders_hart1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## text tip
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 12
+value java.lang.Long 130944
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders where orders.Odate >= ? 
+V_Morders_Out1: pre=[orders.Odate] [is] [greater than or equal to] [{ts '2024-05-10 00:00:00'}] post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge sum
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 26
+value java.lang.Long 524287
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge average
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 26
+value java.lang.Double 27594.052631578947
+format null drill 0
+reads 1
+select orders.Amount, orders.Customer, orders.Odate, orders.Region from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(double) agg=1/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge distinct
+dependeds [orders:2]
+binding refs [Customer] [Customer]
+view values 26
+value java.lang.Integer 3
+format null drill 0
+reads 1
+select COUNT(DISTINCT orders.Customer) as Customer from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Customer(string) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge newest
+dependeds [orders:2]
+binding refs [Odate] [Odate]
+view values 26
+value java.sql.Timestamp 2024-06-30 23:30:00.0
+format null drill 0
+reads 1
+select MAX(orders.Odate) as Odate from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge none
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 26
+value java.lang.Integer 262144
+format null drill 0
+reads 1
+select orders.Amount, orders.Customer, orders.Odate, orders.Region from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge two columns
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 26
+value java.lang.Integer 131072
+format null drill 0
+reads 1
+select orders.Amount, orders.Customer, orders.Odate, orders.Region from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(integer) agg=1/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge aggregate field
+dependeds [orders:2]
+binding refs [Ratio] [Ratio]
+view values 26
+value java.lang.Double 27594.052631578947
+format null drill 0
+reads 1
+select V_Morders_Out1."Count(Amount)", V_Morders_Out1."Sum(Amount)" from ( select COUNT(orders.Amount) as "Count(Amount)", SUM((orders.Amount) + CAST(0 AS BIGINT)) as "Sum(Amount)" from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders) V_Morders_Out1 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer),Sum(Amount)(double),Count(Amount)(double)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer),Sum(Amount)(double),Count(Amount)(double) agg=2/0 max=-1 bound=null
+V_Out1_mirror: pre=null post=null author= cols=V_Morders_Out1.Sum(Amount)(double),V_Morders_Out1.Count(Amount)(double),Ratio(double,CalculateRef)V_Morders_Out1.Sum(Amount)(double),V_Morders_Out1.Count(Amount)(double),Ratio(double,CalculateRef) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge scale
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 26
+value java.lang.Double 524.287
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge format
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 26
+value java.lang.Integer 262144
+format inetsoft.util.ExtendedDecimalFormat drill 1
+reads 1
+select orders.Amount, orders.Customer, orders.Odate, orders.Region from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge condition
+dependeds [orders:2]
+binding refs [Amount] [Amount, Region]
+view values 26
+value java.lang.Long 523007
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders where orders.Region IN ( ? , ? ) 
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge calendar
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 26
+value java.lang.Long 126976
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O where orders_O.Odate >= ? and orders_O.Odate < ? ) orders 
+S_orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+V_MS_orders_Cal: pre=null post=null author= cols=S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer),Odate__MAX(timeInstant),Odate__MIN(timeInstant)Odate__MAX(timeInstant),Odate__MIN(timeInstant) agg=0/0 max=-1 bound=null
+V_MS_orders_gions: pre=null post=null author= cols=S_orders.Region(string),S_orders.Odate(timeInstant,hidden),S_orders.Customer(string,hidden),S_orders.Amount(integer,hidden)S_orders.Region(string) agg=0/0 max=-1 bound=null
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_S_orders: pre=null post=null author= cols=S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer)S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=[orders_O.Odate] [is] [greater than or equal to] [{ts '2024-06-01 00:00:00'}]
+[and]
+[orders_O.Odate] [is] [less than] [{ts '2024-07-01 00:00:00'}] post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=true
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge calendar and region
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 26
+value java.lang.Long 53248
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O where orders_O.Odate >= ? and orders_O.Odate < ? and orders_O.Region = ? ) orders 
+S_orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=true
+V_MS_orders_Cal: pre=null post=null author= cols=S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer),Odate__MAX(timeInstant),Odate__MIN(timeInstant)Odate__MAX(timeInstant),Odate__MIN(timeInstant) agg=0/0 max=-1 bound=null
+V_MS_orders_gions: pre=null post=null author= cols=S_orders.Region(string),S_orders.Odate(timeInstant,hidden),S_orders.Customer(string,hidden),S_orders.Amount(integer,hidden)S_orders.Region(string) agg=0/0 max=-1 bound=null
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_S_orders: pre=null post=null author= cols=S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer)S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=.........[orders_O.Odate] [is] [greater than or equal to] [{ts '2024-06-01 00:00:00'}]
+.........[and]
+.........[orders_O.Odate] [is] [less than] [{ts '2024-07-01 00:00:00'}]
+[and]
+[orders_O.Region] [is] [equal to] [East] post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=true
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge brush
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 26
+value java.lang.Long 184923
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders where orders.Region = ? 
+V_Morders_Out1: pre=[orders.Region] [is] [equal to] [East] post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_Morders_hart1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## gauge tip
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 26
+value java.lang.Long 130944
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders where orders.Odate >= ? 
+V_Morders_Out1: pre=[orders.Odate] [is] [greater than or equal to] [{ts '2024-05-10 00:00:00'}] post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image sum
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 8
+value java.lang.Long 524287
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image average
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 8
+value java.lang.Double 27594.052631578947
+format null drill 0
+reads 1
+select orders.Amount, orders.Customer, orders.Odate, orders.Region from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(double) agg=1/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image distinct
+dependeds [orders:2]
+binding refs [Customer] [Customer]
+view values 8
+value java.lang.Integer 3
+format null drill 0
+reads 1
+select COUNT(DISTINCT orders.Customer) as Customer from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Customer(string) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image newest
+dependeds [orders:2]
+binding refs [Odate] [Odate]
+view values 8
+value java.sql.Timestamp 2024-06-30 23:30:00.0
+format null drill 0
+reads 1
+select MAX(orders.Odate) as Odate from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image none
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 8
+value java.lang.Integer 262144
+format null drill 0
+reads 1
+select orders.Amount, orders.Customer, orders.Odate, orders.Region from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image two columns
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 8
+value java.lang.Integer 131072
+format null drill 0
+reads 1
+select orders.Amount, orders.Customer, orders.Odate, orders.Region from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(integer) agg=1/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image aggregate field
+dependeds [orders:2]
+binding refs [Ratio] [Ratio]
+view values 8
+value java.lang.Double 27594.052631578947
+format null drill 0
+reads 1
+select V_Morders_Out1."Count(Amount)", V_Morders_Out1."Sum(Amount)" from ( select COUNT(orders.Amount) as "Count(Amount)", SUM((orders.Amount) + CAST(0 AS BIGINT)) as "Sum(Amount)" from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders) V_Morders_Out1 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer),Sum(Amount)(double),Count(Amount)(double)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer),Sum(Amount)(double),Count(Amount)(double) agg=2/0 max=-1 bound=null
+V_Out1_mirror: pre=null post=null author= cols=V_Morders_Out1.Sum(Amount)(double),V_Morders_Out1.Count(Amount)(double),Ratio(double,CalculateRef)V_Morders_Out1.Sum(Amount)(double),V_Morders_Out1.Count(Amount)(double),Ratio(double,CalculateRef) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image scale
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 8
+value java.lang.Double 524.287
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image format
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 8
+value java.lang.Integer 262144
+format inetsoft.util.ExtendedDecimalFormat drill 1
+reads 1
+select orders.Amount, orders.Customer, orders.Odate, orders.Region from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders 
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image condition
+dependeds [orders:2]
+binding refs [Amount] [Amount, Region]
+view values 8
+value java.lang.Long 523007
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders where orders.Region IN ( ? , ? ) 
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image calendar
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 8
+value java.lang.Long 126976
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O where orders_O.Odate >= ? and orders_O.Odate < ? ) orders 
+S_orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+V_MS_orders_Cal: pre=null post=null author= cols=S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer),Odate__MAX(timeInstant),Odate__MIN(timeInstant)Odate__MAX(timeInstant),Odate__MIN(timeInstant) agg=0/0 max=-1 bound=null
+V_MS_orders_gions: pre=null post=null author= cols=S_orders.Region(string),S_orders.Odate(timeInstant,hidden),S_orders.Customer(string,hidden),S_orders.Amount(integer,hidden)S_orders.Region(string) agg=0/0 max=-1 bound=null
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_S_orders: pre=null post=null author= cols=S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer)S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=[orders_O.Odate] [is] [greater than or equal to] [{ts '2024-06-01 00:00:00'}]
+[and]
+[orders_O.Odate] [is] [less than] [{ts '2024-07-01 00:00:00'}] post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=true
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image calendar and region
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 8
+value java.lang.Long 53248
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O where orders_O.Odate >= ? and orders_O.Odate < ? and orders_O.Region = ? ) orders 
+S_orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=true
+V_MS_orders_Cal: pre=null post=null author= cols=S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer),Odate__MAX(timeInstant),Odate__MIN(timeInstant)Odate__MAX(timeInstant),Odate__MIN(timeInstant) agg=0/0 max=-1 bound=null
+V_MS_orders_gions: pre=null post=null author= cols=S_orders.Region(string),S_orders.Odate(timeInstant,hidden),S_orders.Customer(string,hidden),S_orders.Amount(integer,hidden)S_orders.Region(string) agg=0/0 max=-1 bound=null
+V_Morders_Out1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_S_orders: pre=null post=null author= cols=S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer)S_orders.Odate(timeInstant),S_orders.Region(string),S_orders.Customer(string),S_orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=.........[orders_O.Odate] [is] [greater than or equal to] [{ts '2024-06-01 00:00:00'}]
+.........[and]
+.........[orders_O.Odate] [is] [less than] [{ts '2024-07-01 00:00:00'}]
+[and]
+[orders_O.Region] [is] [equal to] [East] post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=true
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image brush
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 8
+value java.lang.Long 184923
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders where orders.Region = ? 
+V_Morders_Out1: pre=[orders.Region] [is] [equal to] [East] post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_Morders_hart1: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
+## image tip
+dependeds [orders:2]
+binding refs [Amount] [Amount]
+view values 8
+value java.lang.Long 130944
+format null drill 0
+reads 1
+select SUM((orders.Amount) + CAST(0 AS BIGINT)) as Amount from ( select orders_O.Amount, orders_O.Customer, orders_O.Odate, orders_O.Region from ( select orders.amount as Amount, orders.customer as Customer, orders.odate as Odate, orders.region as Region from orders) orders_O) orders where orders.Odate >= ? 
+V_Morders_Out1: pre=[orders.Odate] [is] [greater than or equal to] [{ts '2024-05-10 00:00:00'}] post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Amount(long) agg=0/0 max=-1 bound=null
+V_orders: pre=null post=null author= cols=orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer)orders.Odate(timeInstant),orders.Region(string),orders.Customer(string),orders.Amount(integer) agg=0/0 max=-1 bound=null
+orders: pre=null post=null author= cols=orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer)orders_O.Odate(timeInstant),orders_O.Region(string),orders_O.Customer(string),orders_O.Amount(integer) agg=0/0 max=-1 bound=null
+orders_O: pre=null post=null author= cols=Odate(timeInstant),Region(string),Customer(string),Amount(integer)Odate(timeInstant),Region(string),Customer(string),Amount(integer) agg=0/0 max=-1 bound=null
+again 0
