@@ -16,15 +16,16 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
 
 /**
  * Bug #74727: the AI assistant title bar stayed white under a dark portal theme because
  * .bg-white2 is a build-time literal. jsdom does not resolve var(), so this checks the sources.
  */
 describe("AI assistant panel header theme (Bug #74727)", () => {
-   const projects = join(process.cwd(), "projects");
+   const projects = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
    const read = (...path: string[]) => readFileSync(join(projects, ...path), "utf8");
 
    it("paints the header from the portal side panel colour", () => {
