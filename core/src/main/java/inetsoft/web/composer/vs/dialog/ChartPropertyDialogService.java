@@ -35,8 +35,10 @@ import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
+import inetsoft.web.composer.vs.richtitle.RichTitleDialogService;
 import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
 import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
+import inetsoft.web.composer.vs.richtitle.RichTitleLegendRef;
 import inetsoft.web.composer.vs.richtitle.RichTitleLegendSymbols;
 import inetsoft.web.composer.vs.richtitle.RichTitleScriptScan;
 import inetsoft.util.*;
@@ -115,6 +117,15 @@ public class ChartPropertyDialogService {
    static <T extends VSAssemblyInfo & TitledVSAssemblyInfo & RichTitleAssemblyInfo>
       void applyRichTitle(T info, TitlePropPaneModel m)
    {
+      applyRichTitle(info, m, List.of());
+   }
+
+   /**
+    * @param colorLegends the legends a chart's plot shows its colours in.
+    */
+   static <T extends VSAssemblyInfo & TitledVSAssemblyInfo & RichTitleAssemblyInfo>
+      void applyRichTitle(T info, TitlePropPaneModel m, List<RichTitleLegendRef> colorLegends)
+   {
       RichTitleDraft draft = m.getRichTitle();
       boolean marked = info.getRichTitleContext().modern;
       RichTitle old = info.getRichTitle();
@@ -132,7 +143,7 @@ public class ChartPropertyDialogService {
          // only a chart has legends
          if(info instanceof ChartVSAssemblyInfo chart) {
             if(Boolean.TRUE.equals(m.getHideColorLegend())) {
-               VSChartLegendsVisibilityService.hideColorLegends(chart);
+               VSChartLegendsVisibilityService.hideColorLegends(chart, colorLegends);
             }
 
             if(info.getRichTitle().hasKey()) {
@@ -454,6 +465,7 @@ public class ChartPropertyDialogService {
       ChartVSAssemblyInfo assemblyInfo;
       VSChartInfo vsChartInfo;
       ChartDescriptor chartDescriptor;
+      List<RichTitleLegendRef> colorLegends = List.of();
 
       try {
          viewsheet = viewsheetService.getViewsheet(runtimeId, principal);
@@ -465,6 +477,15 @@ public class ChartPropertyDialogService {
             // nothing to apply this patch to; degrade to a no-op rather than NPE on the next
             // line the way the read side did before that fix.
             return null;
+         }
+
+         // read before the clone: building the plot writes to the info
+         if(value != null && Boolean.TRUE.equals(value.getChartGeneralPaneModel()
+            .getTitlePropPaneModel().getHideColorLegend()))
+         {
+            colorLegends = RichTitleDialogService.colorLegendRefs(
+               viewsheet.getViewsheetSandbox().orElse(null), chartAssembly.getAbsoluteName(),
+               (ChartVSAssemblyInfo) chartAssembly.getVSAssemblyInfo());
          }
 
          assemblyInfo = (ChartVSAssemblyInfo) Tool.clone(chartAssembly.getVSAssemblyInfo());
@@ -528,7 +549,7 @@ public class ChartPropertyDialogService {
       assemblyInfo.setVisibleValue(basicGeneralPaneModel.getVisible());
 
       assemblyInfo.setTitleVisibleValue(titlePropPaneModel.isVisible());
-      applyRichTitle(assemblyInfo, titlePropPaneModel);
+      applyRichTitle(assemblyInfo, titlePropPaneModel, colorLegends);
       applyFooter(assemblyInfo, chartGeneralPaneModel);
       Insets editedPadding = new Insets(paddingPaneModel.getTop(), paddingPaneModel.getLeft(),
                                         paddingPaneModel.getBottom(), paddingPaneModel.getRight());

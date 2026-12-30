@@ -22,7 +22,9 @@ import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.cluster.*;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
+import inetsoft.report.composition.graph.ChartKeyLegends;
 import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.composition.region.ChartArea;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.Organization;
@@ -32,6 +34,8 @@ import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.util.Tool;
 import inetsoft.web.composer.vs.objects.controller.VSObjectPropertyService;
+import inetsoft.web.composer.vs.richtitle.RichTitleLegendRef;
+import inetsoft.web.composer.vs.richtitle.RichTitleLegendSymbols;
 import inetsoft.web.graph.GraphBuilder;
 import inetsoft.web.viewsheet.event.chart.VSChartLegendsVisibilityEvent;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
@@ -41,6 +45,7 @@ import inetsoft.web.vswizard.service.VSWizardTemporaryInfoService;
 import org.springframework.stereotype.Service;
 
 import java.security.Principal;
+import java.util.List;
 
 @Service
 @ClusterProxy
@@ -115,18 +120,21 @@ public class VSChartLegendsVisibilityService extends VSChartControllerService<VS
                            VSChartStateInfo chartState, String linkUri,
                            Principal principal, CommandDispatcher dispatcher)
    {
+      // read first: the plot draws the legends as they are before the hide
+      boolean colorMerged = isColorMerged(chartState, event);
       ChartVSAssemblyInfo info = (ChartVSAssemblyInfo)
          Tool.clone(chartState.getChartAssemblyInfo());
       RuntimeViewsheet rvs = chartState.getRuntimeViewsheet();
       boolean changeNonMaxMode = rvs != null &&
          (rvs.isBinding() || rvs.hasEmbeddedAssembly());
 
-      hideDescriptorLegends(info, info.getChartDescriptor(), event, changeNonMaxMode);
+      hideDescriptorLegends(info, info.getChartDescriptor(), event, changeNonMaxMode, colorMerged);
 
       //also change the runtime values if they exist, since the values from the runtime
       //chart descriptor are usually used if it exists
       if(info.getRTChartDescriptor() != null) {
-         hideDescriptorLegends(info, info.getRTChartDescriptor(), event, changeNonMaxMode);
+         hideDescriptorLegends(info, info.getRTChartDescriptor(), event, changeNonMaxMode,
+                               colorMerged);
       }
 
       try {
@@ -139,17 +147,46 @@ public class VSChartLegendsVisibilityService extends VSChartControllerService<VS
       }
    }
 
+   /**
+    * Check if hiding the event's legend hides colours merged into it. When measures have their
+    * own legends, one colour legend says nothing of another measure's, so the plot decides.
+    * @return the event's own flag for other charts, or without a plot that draws the legend.
+    */
+   private static boolean isColorMerged(VSChartStateInfo chartState,
+                                        VSChartLegendsVisibilityEvent event)
+   {
+      VSChartInfo cinfo = chartState.getChartAssemblyInfo().getVSChartInfo();
+
+      if(cinfo == null || cinfo instanceof RelationChartInfo || !cinfo.isMultiAesthetic() ||
+         ChartArea.COLOR_LEGEND.equals(event.getAestheticType()))
+      {
+         return event.isColorMerged();
+      }
+
+      // never builds a plot
+      VGraphPair pair = chartState.getViewsheetSandbox().peekVGraphPair(event.getChartName());
+
+      if(pair == null || !pair.isCompleted() || pair.isCancelled() || pair.isFailed() ||
+         pair.getEGraph() == null)
+      {
+         return event.isColorMerged();
+      }
+
+      Boolean merged = ChartKeyLegends.isColorMerged(
+         pair.getEGraph(), event.getAestheticType(), event.getField(), event.getTargetFields());
+      return merged == null ? event.isColorMerged() : merged;
+   }
+
    void hideDescriptorLegends(ChartVSAssemblyInfo info,
                                       ChartDescriptor chartDescriptor,
                                       VSChartLegendsVisibilityEvent event,
-                                      boolean changeNonMaxMode)
+                                      boolean changeNonMaxMode, boolean colorMerged)
    {
       VSChartInfo chartInfo = info.getVSChartInfo();
       LegendsDescriptor legendsDescriptor = chartDescriptor.getLegendsDescriptor();
       LegendDescriptor legendDescriptor = GraphUtil.getLegendDescriptor(
          chartInfo, legendsDescriptor, event.getField(), event.getTargetFields(),
          event.getAestheticType(), event.isNodeAesthetic());
-      boolean colorMerged = event.isColorMerged();
       boolean maxMode = info.getMaxSize() != null;
 
       if(info.getVSChartInfo() instanceof RelationChartInfo) {
@@ -284,27 +321,32 @@ public class VSChartLegendsVisibilityService extends VSChartControllerService<VS
       }
    }
 
-   // hides the colour legends only; shape and size legends stay as they are
-   public static void hideColorLegends(ChartVSAssemblyInfo info) {
+   /**
+    * Hide the legends that show the chart's colours; other shape legends and the size legends
+    * stay as they are.
+    * @param refs the legends the plot shows its colours in, read before the hide; without them
+    *             only the colour legends are hidden.
+    */
+   public static void hideColorLegends(ChartVSAssemblyInfo info, List<RichTitleLegendRef> refs) {
       if(info.getVSChartInfo() == null) {
          return;
       }
 
-      hideColorLegends(info, info.getChartDescriptor());
-      hideColorLegends(info, info.getRTChartDescriptor());
+      hideColorLegends(info, info.getChartDescriptor(), refs);
+      hideColorLegends(info, info.getRTChartDescriptor(), refs);
    }
 
-   private static void hideColorLegends(ChartVSAssemblyInfo info, ChartDescriptor descriptor) {
+   private static void hideColorLegends(ChartVSAssemblyInfo info, ChartDescriptor descriptor,
+                                        List<RichTitleLegendRef> refs)
+   {
       if(descriptor == null || descriptor.getLegendsDescriptor() == null) {
          return;
       }
 
-      for(LegendDescriptor legend : GraphUtil.getLegendDescriptors(
-         info.getVSChartInfo(), descriptor.getLegendsDescriptor(), ChartArea.COLOR_LEGEND))
+      for(LegendDescriptor legend : RichTitleLegendSymbols.targets(
+         info.getVSChartInfo(), descriptor.getLegendsDescriptor(), refs))
       {
-         if(legend != null) {
-            stampVisibility(legend, false, false);
-         }
+         stampVisibility(legend, false, false);
       }
    }
 

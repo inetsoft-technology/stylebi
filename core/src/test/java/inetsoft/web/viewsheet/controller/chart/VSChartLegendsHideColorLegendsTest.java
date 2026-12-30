@@ -32,6 +32,8 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 @ExtendWith(SpringExtension.class)
@@ -51,7 +53,7 @@ class VSChartLegendsHideColorLegendsTest {
       boolean shapeUser = legends.getShapeLegendDescriptor().isUserVisible();
       boolean sizeUser = legends.getSizeLegendDescriptor().isUserVisible();
 
-      VSChartLegendsVisibilityService.hideColorLegends(info);
+      VSChartLegendsVisibilityService.hideColorLegends(info, List.of());
 
       assertFalse(legends.getColorLegendDescriptor().isVisible());
       assertTrue(legends.getShapeLegendDescriptor().isVisible());
@@ -84,7 +86,7 @@ class VSChartLegendsHideColorLegendsTest {
          d.setVisible(true);
       }
 
-      VSChartLegendsVisibilityService.hideColorLegends(info);
+      VSChartLegendsVisibilityService.hideColorLegends(info, List.of());
 
       for(LegendDescriptor d : colors) {
          assertFalse(d.isVisible());
@@ -102,7 +104,7 @@ class VSChartLegendsHideColorLegendsTest {
       ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
       info.setVSChartInfo(null);
 
-      assertDoesNotThrow(() -> VSChartLegendsVisibilityService.hideColorLegends(info));
+      assertDoesNotThrow(() -> VSChartLegendsVisibilityService.hideColorLegends(info, List.of()));
    }
 
    private static VSDimensionRef dimension(String name) {

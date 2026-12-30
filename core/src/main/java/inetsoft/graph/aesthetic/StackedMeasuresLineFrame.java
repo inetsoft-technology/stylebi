@@ -85,6 +85,11 @@ public class StackedMeasuresLineFrame extends LineFrame implements StackedMeasur
    }
 
    @Override
+   public boolean isKeyVisible() {
+      return StackedMeasuresFrame.super.isKeyVisible();
+   }
+
+   @Override
    public String getTitle() {
       return StackedMeasuresFrame.super.getTitle();
    }

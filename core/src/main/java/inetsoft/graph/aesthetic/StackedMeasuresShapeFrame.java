@@ -85,6 +85,11 @@ public class StackedMeasuresShapeFrame extends ShapeFrame implements StackedMeas
    }
 
    @Override
+   public boolean isKeyVisible() {
+      return StackedMeasuresFrame.super.isKeyVisible();
+   }
+
+   @Override
    public String getTitle() {
       return StackedMeasuresFrame.super.getTitle();
    }

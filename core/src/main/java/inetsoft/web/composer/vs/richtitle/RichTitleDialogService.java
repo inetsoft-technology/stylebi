@@ -58,6 +58,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -326,13 +327,16 @@ public class RichTitleDialogService {
       addFindings(model, rich, titleFormat, tr, failures, comparisonOff(chart, rich, principal));
 
       List<ChartSeriesTable.Entry> entries = chart == null ? List.of() : legendEntries(table);
-      boolean legendShown = chart != null && isColorLegendShown(chart);
+      List<RichTitleLegendRef> legendRefs = chart == null ? List.of() :
+         colorLegendRefs(graph, chart);
+      boolean legendShown = chart != null && isColorLegendShown(chart, legendRefs);
       model.setSeries(seriesModels(table, entries));
       model.setColorLegendShown(legendShown);
       boolean cut = userHeight &&
          keyCut(resolved, setHeight - insets.top - insets.bottom);
       model.setLegendOffer(legendShown && !cut &&
-                           isLegendOffer(chart, rich, table, entries, keys, keyWhole(resolved)));
+                           isLegendOffer(chart, rich, table, entries, keys, keyWhole(resolved),
+                                         legendRefs));
       model.setKeyEmpty(keyEmpty);
       model.setLegendSymbols(legendSymbols);
       // the field's placeholder, so without the author's own sentence
@@ -594,14 +598,37 @@ public class RichTitleDialogService {
             pair = box.getVGraphPair(objectId, true, info.getMaxSize());
          }
          catch(MessageException | ConfirmException ex) {
-            LOG.debug("Rich title preview has no plot of {}", objectId, ex);
+            LOG.debug("Rich title has no plot of {}", objectId, ex);
          }
          catch(Exception ex) {
-            LOG.warn("Rich title preview could not build the plot of {}", objectId, ex);
+            LOG.warn("Rich title could not build the plot of {}", objectId, ex);
          }
       }
 
       return pair;
+   }
+
+   /**
+    * Find the legends a chart's plot shows its colours in. Call before the title, a legend or a
+    * copy of the info is made, as building the plot writes to the info.
+    * @return the legends; none when the plot can't be built.
+    */
+   public static List<RichTitleLegendRef> colorLegendRefs(ViewsheetSandbox box, String objectId,
+                                                          ChartVSAssemblyInfo info)
+   {
+      return colorLegendRefs(plotGraph(box, objectId, info), info);
+   }
+
+   private static List<RichTitleLegendRef> colorLegendRefs(EGraph graph, ChartVSAssemblyInfo info) {
+      try {
+         return ChartKeyLegends.colorLegends(graph).stream().map(RichTitleLegendRef::of).toList();
+      }
+      // only the chart's own colour legends count
+      catch(RuntimeException ex) {
+         LOG.warn("Rich title could not read the colour legends of {}",
+                  info.getAbsoluteName(), ex);
+         return List.of();
+      }
    }
 
    List<ChartKeyLegends.Source> legendSources(EGraph graph) {
@@ -739,13 +766,15 @@ public class RichTitleDialogService {
    /**
     * @param keys the key's entries, read from the plot.
     * @param keyWhole false if the previewed key is dropped or gives way to a "more" text.
+    * @param legendRefs the legends the plot shows its colours in.
     * @return true if a colour legend shows and the title has a key with whole entries, or if some
     *         series is in a shown colour legend and a shown text run names each such series; a
     *         symbol or a badge names none.
     */
    static boolean isLegendOffer(ChartVSAssemblyInfo info, RichTitle rich,
                                 ChartSeriesTable table, List<ChartSeriesTable.Entry> entries,
-                                KeyEntries keys, boolean keyWhole)
+                                KeyEntries keys, boolean keyWhole,
+                                List<RichTitleLegendRef> legendRefs)
    {
       VSChartInfo cinfo = info.getVSChartInfo();
       LegendsDescriptor legends = getLegends(info);
@@ -755,7 +784,9 @@ public class RichTitleDialogService {
       }
 
       // a key with no entries names no colour
-      if(rich.hasKey() && keyWhole && !keys.entries().isEmpty() && isColorLegendShown(info)) {
+      if(rich.hasKey() && keyWhole && !keys.entries().isEmpty() &&
+         isColorLegendShown(info, legendRefs))
+      {
          return true;
       }
 
@@ -772,10 +803,8 @@ public class RichTitleDialogService {
       boolean shown = false;
 
       for(ChartSeriesTable.Entry entry : entries) {
-         LegendDescriptor legend = getColorLegend(cinfo, legends, entry.key());
-
          // a hidden colour legend's series need no name
-         if(legend == null || !legend.isVisible()) {
+         if(!isSeriesShown(cinfo, legends, entry.key(), legendRefs)) {
             continue;
          }
 
@@ -787,6 +816,34 @@ public class RichTitleDialogService {
       }
 
       return shown;
+   }
+
+   // true if the series' colour legend shows, or the legend its colours are merged into
+   private static boolean isSeriesShown(VSChartInfo cinfo, LegendsDescriptor legends,
+                                        SeriesKey key, List<RichTitleLegendRef> legendRefs)
+   {
+      LegendDescriptor color = getColorLegend(cinfo, legends, key);
+
+      if(color != null && color.isVisible()) {
+         return true;
+      }
+
+      for(RichTitleLegendRef ref : legendRefs) {
+         if(!ChartArea.COLOR_LEGEND.equals(ref.getType()) &&
+            Objects.equals(ref.getField(), key.getField()))
+         {
+            List<String> measures =
+               key.getAggregate() == null ? ref.getTargets() : List.of(key.getAggregate());
+            LegendDescriptor merged = GraphUtil.getLegendDescriptor(
+               cinfo, legends, ref.getField(), measures, ref.getType());
+
+            if(merged != null && merged.isVisible()) {
+               return true;
+            }
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -818,9 +875,11 @@ public class RichTitleDialogService {
    }
 
    /**
-    * @return true if some colour legend of the chart is shown, as the plot draws it.
+    * @return true if some legend that hiding the colour legend hides is shown.
     */
-   private static boolean isColorLegendShown(ChartVSAssemblyInfo info) {
+   private static boolean isColorLegendShown(ChartVSAssemblyInfo info,
+                                             List<RichTitleLegendRef> legendRefs)
+   {
       LegendsDescriptor legends = getLegends(info);
 
       if(info.getVSChartInfo() == null || legends == null ||
@@ -829,15 +888,8 @@ public class RichTitleDialogService {
          return false;
       }
 
-      for(LegendDescriptor legend : GraphUtil.getLegendDescriptors(
-         info.getVSChartInfo(), legends, ChartArea.COLOR_LEGEND))
-      {
-         if(legend.isVisible()) {
-            return true;
-         }
-      }
-
-      return false;
+      return RichTitleLegendSymbols.targets(info.getVSChartInfo(), legends, legendRefs).stream()
+         .anyMatch(LegendDescriptor::isVisible);
    }
 
    /**

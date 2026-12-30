@@ -110,11 +110,17 @@ public class VSTextureFrameStrategy implements VSFrameStrategy {
       CategoricalTextureFrame frame = new CategoricalTextureFrame() {
          @Override
          public boolean isVisible() {
-            return force && getLegendSpec().isVisible() &&
-               // don't show a texture legend if there is only one item
-               // and it has no special texture defined
-               (texts.length > 1 || texts.length == 1 && texts[0] != null)
-               || super.isVisible();
+            return isForced() && getLegendSpec().isVisible() || super.isVisible();
+         }
+
+         @Override
+         public boolean isKeyVisible() {
+            return isForced() && getLegendSpec().isAuthorHidden() || super.isKeyVisible();
+         }
+
+         // one item without a texture shows no legend
+         private boolean isForced() {
+            return force && (texts.length > 1 || texts.length == 1 && texts[0] != null);
          }
 
          @Override

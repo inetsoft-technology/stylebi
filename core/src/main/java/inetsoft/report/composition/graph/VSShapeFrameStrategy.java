@@ -110,13 +110,20 @@ public class VSShapeFrameStrategy implements VSFrameStrategy {
       CategoricalShapeFrame frame = new CategoricalShapeFrame() {
          @Override
          public boolean isVisible() {
-            return force && getLegendSpec().isVisible() &&
-               // don't show legend if there is only one item
-               // and it's the default shape
-               (shapes.length > 1 || shapes.length == 1 && shapes[0] != GShape.FILLED_CIRCLE)
-	       || super.isVisible();
-
+            return isForced() && getLegendSpec().isVisible() || super.isVisible();
          }
+
+         @Override
+         public boolean isKeyVisible() {
+            return isForced() && getLegendSpec().isAuthorHidden() || super.isKeyVisible();
+         }
+
+         // one item in the default shape shows no legend
+         private boolean isForced() {
+            return force && (shapes.length > 1 ||
+                             shapes.length == 1 && shapes[0] != GShape.FILLED_CIRCLE);
+         }
+
          @Override
          public GShape getShape(DataSet data, String col, int row) {
             col = getField() == null ? GraphUtil.getOriginalCol(col) : col;

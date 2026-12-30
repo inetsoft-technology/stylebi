@@ -137,7 +137,7 @@ class RichTitleKeyDraftTest {
       RichTitle key = titleWith(new KeyRun("r1"));
 
       assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(),
-                                                       keyEntries("East", "West"), false));
+                                                       keyEntries("East", "West"), false, List.of()));
    }
 
    @Test
@@ -148,7 +148,7 @@ class RichTitleKeyDraftTest {
       RichTitle key = titleWith(new KeyRun("r1"));
 
       assertTrue(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(),
-                                                      keyEntries("East", "West"), true));
+                                                      keyEntries("East", "West"), true, List.of()));
    }
 
    @Test
@@ -164,7 +164,7 @@ class RichTitleKeyDraftTest {
          SeriesKey.value("Sum(Sales)", "Region", "East"), "East", null, false);
 
       assertTrue(RichTitleDialogService.isLegendOffer(chart, title, null, List.of(entry),
-                                                      keyEntries("East", "West"), false));
+                                                      keyEntries("East", "West"), false, List.of()));
    }
 
    @Test
@@ -177,14 +177,17 @@ class RichTitleKeyDraftTest {
       RichTitle plain = titleWith(new TextRun("r1", "East"));
       KeyEntries entries = keyEntries("East", "West");
 
-      assertTrue(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(), entries, true),
+      assertTrue(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(), entries, true,
+                                                      List.of()),
                  "the key shows the colour legend's entries");
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, plain, null, List.of(), entries, true),
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, plain, null, List.of(), entries, true,
+                                                       List.of()),
                   "premise: nothing else names a series");
 
       legends.forEach(l -> l.setVisible(false));
 
-      assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(), entries, true),
+      assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(), entries, true,
+                                                      List.of()),
                   "the colour legend is hidden");
    }
 
@@ -196,13 +199,13 @@ class RichTitleKeyDraftTest {
       RichTitle key = titleWith(new KeyRun("r1"));
 
       assertTrue(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(),
-                                                      keyEntries("East"), true),
+                                                      keyEntries("East"), true, List.of()),
                  "premise: offered with an entry");
       assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(),
-                                                       keyEntries(), true),
+                                                       keyEntries(), true, List.of()),
                   "a chart with no colour field has no entries");
       assertFalse(RichTitleDialogService.isLegendOffer(chart, key, null, List.of(),
-                                                       KeyEntries.NONE, true),
+                                                       KeyEntries.NONE, true, List.of()),
                   "no entries read");
    }
 

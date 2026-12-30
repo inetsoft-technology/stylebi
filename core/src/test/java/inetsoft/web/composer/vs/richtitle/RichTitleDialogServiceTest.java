@@ -944,7 +944,7 @@ class RichTitleDialogServiceTest {
 
       legends.forEach(l -> l.setLayout(layout));
       assertTrue(preview(all).isColorLegendShown(), "premise: the layout is back");
-      VSChartLegendsVisibilityService.hideColorLegends(info());
+      VSChartLegendsVisibilityService.hideColorLegends(info(), List.of());
       RichTitlePreviewModel hidden = preview(all);
 
       assertFalse(hidden.isColorLegendShown());
@@ -1875,7 +1875,8 @@ class RichTitleDialogServiceTest {
                                           ChartSeriesTable table,
                                           List<ChartSeriesTable.Entry> entries)
    {
-      return RichTitleDialogService.isLegendOffer(chart, rich, table, entries, KeyEntries.NONE, true);
+      return RichTitleDialogService.isLegendOffer(chart, rich, table, entries, KeyEntries.NONE, true,
+                                                  List.of());
    }
 
    private RichTitlePreviewModel preview(RichTitleDraft draft) throws Exception {
