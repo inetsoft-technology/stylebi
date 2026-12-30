@@ -290,6 +290,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
       decodePointDeltas(state.getPointDeltas(), vsXmlForDeltas, xml -> loadXml(new Viewsheet(), xml));
 
       boolean isUpdate = state.isUpdate();
+      // setEntry() and resetRuntime() below replace it with what is stored now
+      VSBookmarkInfo savedBookmark = openedBookmark;
 
       setEntry(entry, isUpdate);
 
@@ -303,12 +305,31 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
       // load base worksheet and create asset query sandbox
       resetRuntime(true);
+      keepHomeBaseline(savedBookmark);
 
       // Re-apply scale if it was previously applied before the state was saved.
       // The scaledPosition/scaledSize on assemblies are not persisted to XML,
       // so we need to re-apply them from the saved scale properties.
       // This is done after resetRuntime to ensure any resets are done first.
       reapplyScaleFromState();
+   }
+
+   /**
+    * The (Home) state of a restored runtime is still the one the session had before, so keep the
+    * time it had too. Otherwise a save of (Home) by another session is not detected (#85814).
+    *
+    * @param saved the opened bookmark of the saved runtime state.
+    */
+   private void keepHomeBaseline(VSBookmarkInfo saved) {
+      VSBookmarkInfo current = getOpenedBookmark();
+
+      if(saved != null && current != null && saved.getLastModified() > 0 &&
+         VSBookmark.HOME_BOOKMARK.equals(saved.getName()) &&
+         saved.getName().equals(current.getName()) &&
+         Objects.equals(saved.getOwner(), current.getOwner()))
+      {
+         setOpenedBookmark(saved);
+      }
    }
 
    /**
@@ -948,7 +969,16 @@ public class RuntimeViewsheet extends RuntimeSheet {
             processedViewsheet.clearLayoutState();
          }
 
-         setOpenedBookmark(bookmark == null ? null : bookmark.getBookmarkInfo(name));
+         VSBookmarkInfo opened = bookmark == null ? null : bookmark.getBookmarkInfo(name);
+
+         // a (Home) that was never saved still needs a time, so that a later save by another
+         // session is detected (#85814)
+         if(opened == null && isHome) {
+            opened = new VSBookmarkInfo(name, VSBookmarkInfo.ALLSHARE, user, false,
+                                        System.currentTimeMillis());
+         }
+
+         setOpenedBookmark(opened);
 
          getEntry().setProperty("bookmarkName", name);
          getEntry().setProperty("bookmarkUser", user.convertToKey());
@@ -1494,6 +1524,16 @@ public class RuntimeViewsheet extends RuntimeSheet {
             return;
          }
 
+         VSBookmarkInfo openedBookmark = getOpenedBookmark();
+         VSBookmarkInfo stored = bookmark.getBookmarkInfo(oname);
+         // whether another session saved the opened bookmark since this one loaded it. The time
+         // is read before the edit, which changes it
+         boolean unseen = openedBookmark != null && stored != null &&
+            oname.equals(openedBookmark.getName()) &&
+            Objects.equals(openedBookmark.getOwner(), stored.getOwner()) &&
+            !stored.isModifyTimeUnknown() &&
+            stored.getLastModified() > openedBookmark.getLastModified();
+
          bookmark.editBookmark(nname, oname, type, readOnly);
 
          if(bookmark.getDefaultBookmark() != null) {
@@ -1505,10 +1545,18 @@ public class RuntimeViewsheet extends RuntimeSheet {
          }
 
          // reset opened bookmark
-         VSBookmarkInfo openedBookmark = getOpenedBookmark();
-
          if(openedBookmark != null && oname.equals(openedBookmark.getName())) {
-            setOpenedBookmark(bookmark.getBookmarkInfo(nname));
+            VSBookmarkInfo renamed = bookmark.getBookmarkInfo(nname);
+
+            // editing the properties doesn't load the other session's state, so keep the old
+            // time and let the next save warn about it (#85814)
+            if(unseen) {
+               renamed = new VSBookmarkInfo(nname, renamed.getType(), renamed.getOwner(),
+                  renamed.isReadOnly(), openedBookmark.getLastModified(),
+                  renamed.getLastAccessed(), renamed.getCreateTime());
+            }
+
+            setOpenedBookmark(renamed);
          }
 
          AssetEntry entry = AssetEntry.createAssetEntry(bookmark.getIdentifier());
@@ -1548,9 +1596,16 @@ public class RuntimeViewsheet extends RuntimeSheet {
     * return <tt>true</tt> bookmark changed, <tt>false</tt> otherwise.
     */
    public boolean bookmarkUpdated(String name, IdentityID user) throws Exception{
-      // temp by charles, look for another way to flag change
-      VSBookmark obookmark = getUserBookmark(user);
-      VSBookmarkInfo oinfo = obookmark.getBookmarkInfo(name);
+      // compare with what this session loaded or saved. bookmarksMap is reloaded whenever
+      // another session saves a bookmark, so it is only used for a bookmark that isn't open
+      // (#85814)
+      VSBookmarkInfo oinfo = openedBookmark;
+
+      if(oinfo == null || oinfo.getLastModified() <= 0 || !name.equals(oinfo.getName()) ||
+         !user.equals(oinfo.getOwner()))
+      {
+         oinfo = getUserBookmark(user).getBookmarkInfo(name);
+      }
 
       // The Home bookmark may not exist, consider it never modified.
       if(oinfo == null) {
@@ -1559,11 +1614,13 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
       long oldModifyTime = oinfo.getLastModified();
 
+      // read the storage, the cached copy may hold another session's unsaved (Home)
       VSBookmark nbookmark =
-         rep.getVSBookmark(entry, new XPrincipal(user));
+         rep.getVSBookmark(entry, new XPrincipal(user), true);
       VSBookmarkInfo ninfo = nbookmark.getBookmarkInfo(name);
 
-      if(ninfo == null) {
+      // without a stored time it was parsed as now, but nobody has saved it
+      if(ninfo == null || ninfo.isModifyTimeUnknown()) {
          return false;
       }
 

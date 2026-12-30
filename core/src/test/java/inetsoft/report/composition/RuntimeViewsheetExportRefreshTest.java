@@ -39,6 +39,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.stubbing.Answer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
@@ -616,7 +617,7 @@ class RuntimeViewsheetExportRefreshTest {
       stored.setBookmarkInfo(name, new VSBookmarkInfo(
          name, VSBookmarkInfo.ALLSHARE, owner, false, storedNewer ? 200L : 100L));
       rvs.getVSBookmark().put(owner.convertToKey(), mine);
-      when(rep.getVSBookmark(any(AssetEntry.class), any(Principal.class))).thenAnswer(inv -> {
+      Answer<VSBookmark> read = inv -> {
          Runnable run = onBookmarkRead.get();
 
          if(run != null) {
@@ -624,7 +625,10 @@ class RuntimeViewsheetExportRefreshTest {
          }
 
          return stored;
-      });
+      };
+      when(rep.getVSBookmark(any(AssetEntry.class), any(Principal.class))).thenAnswer(read);
+      when(rep.getVSBookmark(any(AssetEntry.class), any(Principal.class), anyBoolean()))
+         .thenAnswer(read);
       rvs.setOpenedBookmark(info);
    }
 
