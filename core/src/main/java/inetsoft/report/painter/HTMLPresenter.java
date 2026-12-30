@@ -238,10 +238,13 @@ public class HTMLPresenter implements ExpandablePresenter {
          Graphics2DWrapper wrapper = new Graphics2DWrapper((Graphics2D) g, true);
          view.paint(wrapper, new Rectangle(x, y, w, height));
 
-         // Swing draws some of this text as glyph vectors, so report it from the document
+         // Swing draws this text itself, so report it from the document
          if(GlyphFallback.isCollecting()) {
             Document doc = view.getDocument();
-            GlyphFallback.reportSwingText(doc.getText(0, doc.getLength()), comp.getFont());
+            // the document property Swing's paragraph views choose the text layout by
+            boolean complex = Boolean.TRUE.equals(doc.getProperty("i18n"));
+            GlyphFallback.reportSwingText(
+               doc.getText(0, doc.getLength()), comp.getFont(), complex);
          }
       }
       catch(Exception ex) {

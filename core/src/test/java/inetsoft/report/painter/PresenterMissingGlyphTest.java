@@ -30,7 +30,7 @@ import java.util.TreeSet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-/** Bug #83569: the presenters that draw text themselves report what comes out as boxes. */
+/** Bug #83569: the presenters that draw text themselves report what they have no glyph for. */
 @Tag("core")
 class PresenterMissingGlyphTest {
    private static final String UNDRAWABLE =
@@ -48,6 +48,39 @@ class PresenterMissingGlyphTest {
 
       assertEquals(Set.of(0x0378, 0x10FFFF),
                    paint(new HTMLPresenter(), "<html>" + text + "</html>"));
+   }
+
+   @Test
+   void htmlReportsNothingForIsolatesInComplexText() throws Exception {
+      String hebrew = Character.toString(0x05E9) + Character.toString(0x05DC);
+      String arabic = Character.toString(0x0633) + Character.toString(0x0644);
+      assumeDialogDisplays(hebrew + arabic);
+      String isolated = "abc" + Character.toString(0x2069) + " " + Character.toString(0x0378);
+
+      for(String text : new String[] {
+         hebrew + " " + Character.toString(0x2066) + isolated,
+         Character.toString(0xFEFF) + arabic + " " + Character.toString(0x2067) + isolated })
+      {
+         assertEquals(Set.of(0x0378),
+                      paint(new HTMLPresenter(), "<html>" + text + "</html>"), text);
+      }
+   }
+
+   @Test
+   void htmlReportsIsolatesInSimpleText() throws Exception {
+      Font dialog = new Font(Font.DIALOG, Font.PLAIN, 12);
+      assumeTrue(!dialog.canDisplay(0x2066) && !dialog.canDisplay(0x2069),
+                 "an installed font has the isolates");
+      String text = "a " + Character.toString(0x2066) + "abc" + Character.toString(0x2069) +
+         " " + Character.toString(0x0378);
+
+      assertEquals(Set.of(0x0378, 0x2066, 0x2069),
+                   paint(new HTMLPresenter(), "<html>" + text + "</html>"));
+   }
+
+   private static void assumeDialogDisplays(String text) {
+      Font dialog = new Font(Font.DIALOG, Font.PLAIN, 12);
+      assumeTrue(dialog.canDisplayUpTo(text) == -1, "no installed font has the script");
    }
 
    @Test

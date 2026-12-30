@@ -371,7 +371,7 @@ class GlyphFallbackTest {
 
       GlyphFallback.collectMissing(missing, () -> {
          GlyphFallback.reportSwingText(
-            SELECTORS + Character.toString(UNASSIGNED_IGNORABLE), font);
+            SELECTORS + Character.toString(UNASSIGNED_IGNORABLE), font, false);
          return null;
       });
 

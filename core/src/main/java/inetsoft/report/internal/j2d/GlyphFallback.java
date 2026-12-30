@@ -47,8 +47,9 @@ import java.util.function.IntPredicate;
  * give the layout code the same split, so the width it measures is the width that is drawn.</p>
  *
  * <p>At least one installed font must contain the glyphs for the platform's Dialog fallback to
- * find. A character that neither font has comes out as the missing-glyph box; a caller rendering
- * an image can learn which ones with {@link #collectMissing}.</p>
+ * find. A character that neither font has comes out as the font's missing glyph, a box or in some
+ * fonts an empty gap; a caller rendering an image can learn which ones with
+ * {@link #collectMissing}.</p>
  */
 public final class GlyphFallback {
    private GlyphFallback() {
@@ -90,8 +91,9 @@ public final class GlyphFallback {
 
    /**
     * Tells the {@link #collectMissing} scope of this thread, if any, that {@code str} is being
-    * drawn in {@code font} as glyph vectors, which put a box in place of every character neither
-    * font has. Code that draws text without going through this class calls this.
+    * drawn in {@code font} as glyph vectors, which put a missing glyph (a box or an empty gap) in
+    * place of every character neither font has. Code that draws text without going through this
+    * class calls this.
     */
    public static void report(String str, Font font) {
       report(str, font, cp -> false);
@@ -99,10 +101,12 @@ public final class GlyphFallback {
 
    /**
     * {@link #report} for text drawn by Swing's HTML views, which paint nothing for some invisible
-    * characters.
+    * characters. {@code complex} is true if Swing lays the document out as complex text; it then
+    * draws through a text layout, which paints nothing for more of them.
     */
-   public static void reportSwingText(String str, Font font) {
-      report(str, font, GlyphFallback::isBlankInSwingText);
+   public static void reportSwingText(String str, Font font, boolean complex) {
+      IntPredicate blank = GlyphFallback::isBlankInSwingText;
+      report(str, font, complex ? blank.or(GlyphFallback::isBlankInTextLayout) : blank);
    }
 
    private static void report(String str, Font font, IntPredicate blank) {
@@ -123,7 +127,8 @@ public final class GlyphFallback {
 
    /**
     * The default-ignorable code points a text layout paints nothing for when no font has them.
-    * The Hangul fillers and the other default-ignorable code points left out here get a box.
+    * The Hangul fillers and the other default-ignorable code points left out here get a missing
+    * glyph.
     */
    private static boolean isBlankInTextLayout(int cp) {
       return cp == 0x00AD || cp == 0x034F || cp == 0x061C || cp >= 0x17B4 && cp <= 0x17B5 ||
@@ -134,9 +139,10 @@ public final class GlyphFallback {
    }
 
    /**
-    * The code points Swing text paints nothing for whatever the font. It is not the text layout
-    * set: Swing boxes the soft hyphen, the word joiner, the byte order mark and others with some
-    * fonts, and paints nothing for the Hangul choseong and jungseong fillers.
+    * The code points simple (not complex) Swing text paints nothing for whatever the font. It is
+    * not the text layout set: simple Swing text paints a missing glyph for the soft hyphen, the
+    * word joiner, the byte order mark and others with some fonts, and nothing for the Hangul
+    * choseong and jungseong fillers.
     */
    private static boolean isBlankInSwingText(int cp) {
       return cp == 0x034F || cp == 0x061C || cp >= 0x115F && cp <= 0x1160 ||
