@@ -24,6 +24,8 @@
 
 set -euo pipefail
 umask 077
+# with it, cd could open another directory than mkdir created
+unset CDPATH
 
 usage() {
   cat <<'USAGE'
@@ -88,8 +90,10 @@ done
 
 [ -n "$dir" ] || usage_error "The output directory is missing"
 [[ "$days" =~ ^[1-9][0-9]{0,4}$ ]] || usage_error "The number of days must be from 1 to 99999"
-[[ "$subject" =~ (^|,)[[:space:]]*[Cc][Nn]=[[:space:]]*[^,[:space:]] ]] || \
-  usage_error "The subject must contain a CN, for example \"CN=StyleBI Cluster CA, O=StyleBI\""
+no_cn="The subject must contain a CN, for example \"CN=StyleBI Cluster CA, O=StyleBI\""
+# A quick check that also accepts a CN inside another value, like O="Foo, CN=bar". EncryptCaKey.java
+# checks the subject of the certificate.
+[[ "$subject" =~ (^|,)[[:space:]]*[Cc][Nn]=[[:space:]]*[^,[:space:]] ]] || usage_error "$no_cn"
 
 bin="$(cd "$(dirname "$0")" && pwd)"
 java=java
@@ -203,7 +207,11 @@ head -c 16 /dev/urandom | od -An -v -tx1 | tr -d ' \r\n' > "$work/password"
   > "$log" 2>&1 || fail_with_log "The CA certificate could not be exported"
 
 "$java" "$bin/EncryptCaKey.java" "$work/ca.p12" "$work/password" cluster-ca "$work/key" \
-  > "$log" 2>&1 || fail_with_log "The CA key could not be encrypted"
+  > "$log" 2>&1 || {
+    # the exit code of EncryptCaKey.java for a subject without a CN
+    [ $? -ne 10 ] || usage_error "$no_cn"
+    fail_with_log "The CA key could not be encrypted"
+  }
 
 [ -s "$work/crt" ] && [ -s "$work/key" ] || fail "The CA could not be created"
 chmod 644 "$work/crt"

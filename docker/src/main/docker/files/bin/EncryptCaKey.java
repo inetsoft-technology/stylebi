@@ -18,10 +18,15 @@
 
 import javax.crypto.*;
 import javax.crypto.spec.*;
+import javax.naming.NamingException;
+import javax.naming.directory.Attribute;
+import javax.naming.ldap.LdapName;
+import javax.naming.ldap.Rdn;
 import java.io.*;
 import java.math.BigInteger;
 import java.nio.file.*;
 import java.security.*;
+import java.security.cert.X509Certificate;
 import java.util.Base64;
 import java.util.HexFormat;
 
@@ -31,6 +36,8 @@ import java.util.HexFormat;
  * <p>
  * The key is encrypted with PBES2, AES-256-CBC and PBKDF2 with HMAC-SHA-256. FIPS mode rejects a
  * salt of less than 16 bytes, which is what older openssl versions write.
+ * <p>
+ * The exit code is 10 if the subject of the certificate has no CN, which the cluster nodes need.
  */
 public class EncryptCaKey {
    public static void main(String[] args) throws Exception {
@@ -54,7 +61,26 @@ public class EncryptCaKey {
          System.exit(1);
       }
 
+      if(!hasCommonName((X509Certificate) keyStore.getCertificate(args[2]))) {
+         System.err.println("The subject of the certificate has no CN");
+         System.exit(NO_COMMON_NAME);
+      }
+
       Files.writeString(Path.of(args[3]), encrypt(key, password));
+   }
+
+   private static boolean hasCommonName(X509Certificate certificate) throws NamingException {
+      LdapName subject = new LdapName(certificate.getSubjectX500Principal().getName());
+
+      for(Rdn rdn : subject.getRdns()) {
+         Attribute name = rdn.toAttributes().get("CN");
+
+         if(name != null && !name.get().toString().isBlank()) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    private static String encrypt(Key key, char[] password) throws Exception {
@@ -112,4 +138,5 @@ public class EncryptCaKey {
    }
 
    private static final int ITERATIONS = 100_000;
+   private static final int NO_COMMON_NAME = 10;
 }

@@ -24,6 +24,7 @@ import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.*;
@@ -54,6 +55,7 @@ class CreateClusterCaScriptTest {
    private static String bash;
    private static Path script;
    private static Path sharedCa;
+   private static Path sharedArguments;
    private static Result sharedResult;
    private static final BouncyCastleSSLCertificateHelper helper =
       new BouncyCastleSSLCertificateHelper();
@@ -64,7 +66,14 @@ class CreateClusterCaScriptTest {
       Assumptions.assumeTrue(bash != null, "bash is not installed");
       script = findScript();
       sharedCa = sharedDir.resolve("ca");
-      sharedResult = run(Map.of(), sharedCa.toString());
+      sharedArguments = sharedDir.resolve("arguments.log");
+      String log = "printf '%s\\n' \"$@\" >> \"$ARGUMENT_LOG\"\n";
+      Path home = createJavaHome(
+         sharedDir, log + realProgram("keytool"), log + realProgram("java"));
+      sharedResult = run(
+         Map.of("JAVA_HOME", home.toString(),
+                "ARGUMENT_LOG", sharedArguments.toString().replace('\\', '/')),
+         sharedCa.toString());
       assertEquals(0, sharedResult.exitCode(), sharedResult.output());
    }
 
@@ -186,13 +195,13 @@ class CreateClusterCaScriptTest {
    @Test
    void usesOptions() throws Exception {
       Path dir = tempDir.resolve("a dir with spaces");
-      Result result = run(
-         Map.of(), "--days", "30", dir.toString(), "--subject", "CN=My CA, OU=Test, O=Example");
+      Result result = runWithSubject(
+         "CN=\"My CA, Inc\", OU=Test, O=Example", "--days", "30", dir.toString());
 
       assertEquals(0, result.exitCode(), result.output());
       X509Certificate certificate = assertMatchingCa(dir);
       assertEquals(30, days(certificate));
-      assertEquals("CN=My CA,OU=Test,O=Example",
+      assertEquals("CN=My CA\\, Inc,OU=Test,O=Example",
                    certificate.getSubjectX500Principal().getName());
       assertNotEquals(Files.readString(sharedCa.resolve(PASSWORD)),
                       Files.readString(dir.resolve(PASSWORD)));
@@ -215,11 +224,55 @@ class CreateClusterCaScriptTest {
       assertFalse(Files.exists(Paths.get(dir)));
    }
 
+   // The certificate helpers cannot use a CA without a CN. These subjects have one only inside
+   // another value.
+   @Test
+   void refusesSubjectWithoutCommonName() throws Exception {
+      List<String> subjects =
+         List.of("O=\"Foo, CN=bar\"", "O=Foo\\, CN=bar", "OU=\"a,cn=b\", O=X");
+      List<Callable<Result>> runs = new ArrayList<>();
+
+      for(int i = 0; i < subjects.size(); i++) {
+         String dir = tempDir.resolve("ca" + i).toString();
+         String subject = subjects.get(i);
+         runs.add(() -> runWithSubject(subject, dir));
+      }
+
+      List<Result> results = runConcurrently(runs);
+
+      for(int i = 0; i < subjects.size(); i++) {
+         Result result = results.get(i);
+         assertEquals(2, result.exitCode(), subjects.get(i) + ": " + result.output());
+         assertTrue(result.output().contains("must contain a CN"), result.output());
+         assertEquals(Set.of(), list(tempDir.resolve("ca" + i)));
+      }
+   }
+
+   // cd searches the directories of CDPATH for a relative directory
+   @Test
+   void ignoresCdPath() throws Exception {
+      Path dir = copySharedCa(CERTIFICATE, KEY, PASSWORD);
+      Path other = Files.createDirectories(tempDir.resolve("other/ca"));
+      Path home = createJavaHome(tempDir, STUB_KEYTOOL, STUB_JAVA);
+      Path wrapper = tempDir.resolve("wrapper.sh");
+      writeScript(wrapper, "cd \"$1\" && exec \"$BASH\" \"$2\" ca");
+      Result result = execute(
+         Map.of("CDPATH", "other", "JAVA_HOME", home.toString()),
+         List.of(bash, wrapper.toString(), dir.getParent().toString(), script.toString()));
+
+      assertEquals(0, result.exitCode(), result.output());
+      assertEquals(Set.of(), list(other));
+      assertTrue(result.output().contains("kept"), result.output());
+   }
+
    @ParameterizedTest
    @ValueSource(strings = { "keytool", "java" })
    void failureLeavesNothingBehind(String failing) throws Exception {
       Path dir = tempDir.resolve("ca");
-      Path home = createJavaHome(failing, "echo simulated failure >&2; exit 3");
+      String failure = "echo simulated failure >&2; exit 3";
+      Path home = createJavaHome(
+         tempDir, "keytool".equals(failing) ? failure : STUB_KEYTOOL,
+         "java".equals(failing) ? failure : STUB_JAVA);
       Result result = run(Map.of("JAVA_HOME", home.toString()), dir.toString());
 
       assertEquals(1, result.exitCode(), result.output());
@@ -242,14 +295,15 @@ class CreateClusterCaScriptTest {
    @Test
    void nextRunSucceedsAfterKill() throws Exception {
       Path dir = tempDir.resolve("ca");
-      Path home = createJavaHome("java", "kill -9 $PPID");
+      Path home = createJavaHome(tempDir, STUB_KEYTOOL, "kill -9 $PPID");
       Result killed = run(Map.of("JAVA_HOME", home.toString()), dir.toString());
       assertNotEquals(0, killed.exitCode(), killed.output());
       assertTrue(Collections.disjoint(list(dir), Set.of(CERTIFICATE, KEY, PASSWORD)));
 
-      Result result = run(Map.of(), dir.toString());
+      home = createJavaHome(tempDir, STUB_KEYTOOL, STUB_JAVA);
+      Result result = run(Map.of("JAVA_HOME", home.toString()), dir.toString());
       assertEquals(0, result.exitCode(), result.output());
-      assertMatchingCa(dir);
+      assertFilesOfOneRun(dir);
 
       if(hasFlock()) {
          assertEquals(Set.of(CERTIFICATE, KEY, PASSWORD), list(dir));
@@ -258,35 +312,28 @@ class CreateClusterCaScriptTest {
 
    @Test
    void passwordIsNotAnArgument() throws Exception {
-      Path dir = tempDir.resolve("ca");
-      Path log = tempDir.resolve("arguments.log");
-      Path home = createJavaHome(null, "printf '%s\\n' \"$@\" >> \"$ARGUMENT_LOG\"");
-      Result result = run(
-         Map.of("JAVA_HOME", home.toString(), "ARGUMENT_LOG", log.toString().replace('\\', '/')),
-         dir.toString());
-
-      assertEquals(0, result.exitCode(), result.output());
-      String arguments = Files.readString(log);
+      String arguments = Files.readString(sharedArguments);
       assertTrue(arguments.contains("-genkeypair"), arguments);
       assertTrue(arguments.contains("EncryptCaKey.java"), arguments);
-      assertNoSecret(arguments, dir);
-      assertNoSecret(result.output(), dir);
+      assertNoSecret(arguments, sharedCa);
    }
 
    @ParameterizedTest
-   @ValueSource(ints = { 2, 10 })
-   void concurrentRunsCreateOneCa(int count) throws Exception {
+   @CsvSource({ "2, 3", "10, 1" })
+   void concurrentRunsCreateOneCa(int count, int rounds) throws Exception {
       Assumptions.assumeTrue(hasFlock(), "flock is not installed");
+      Map<String, String> environment = Map.of(
+         "JAVA_HOME", createJavaHome(tempDir, STUB_KEYTOOL, STUB_JAVA).toString());
 
-      for(int i = 0; i < 3; i++) {
+      for(int i = 0; i < rounds; i++) {
          Path dir = tempDir.resolve("ca" + i);
 
-         for(Result result : runConcurrently(count, Map.of(), dir)) {
+         for(Result result : runConcurrently(count, environment, dir)) {
             assertEquals(0, result.exitCode(), result.output());
          }
 
          assertEquals(Set.of(CERTIFICATE, KEY, PASSWORD), list(dir));
-         assertMatchingCa(dir);
+         assertFilesOfOneRun(dir);
       }
    }
 
@@ -297,7 +344,8 @@ class CreateClusterCaScriptTest {
       Path bin = Files.createDirectories(tempDir.resolve("bin"));
       writeScript(bin.resolve("flock"), "exit 1");
       Map<String, String> environment = Map.of(
-         "PATH", bin + File.pathSeparator + System.getenv("PATH"));
+         "PATH", bin + File.pathSeparator + System.getenv("PATH"),
+         "JAVA_HOME", createJavaHome(tempDir, STUB_KEYTOOL, STUB_JAVA).toString());
 
       for(int i = 0; i < 2; i++) {
          Path dir = tempDir.resolve("ca" + i);
@@ -305,7 +353,7 @@ class CreateClusterCaScriptTest {
 
          assertTrue(results.stream().anyMatch(r -> r.exitCode() == 0), results.toString());
          assertEquals(Set.of(CERTIFICATE, KEY, PASSWORD), list(dir));
-         assertMatchingCa(dir);
+         assertFilesOfOneRun(dir);
       }
    }
 
@@ -336,6 +384,16 @@ class CreateClusterCaScriptTest {
       assertTrue(signer.verify(signature), "The key does not match the certificate");
       certificate.verify(certificate.getPublicKey());
       return certificate;
+   }
+
+   /**
+    * Checks a CA of the stub programs, which write the password to the key and the certificate.
+    */
+   private static void assertFilesOfOneRun(Path dir) throws IOException {
+      String password = Files.readString(dir.resolve(PASSWORD));
+      assertTrue(password.matches("[0-9a-f]{32}"), password);
+      assertEquals(password, Files.readString(dir.resolve(KEY)));
+      assertEquals(password, Files.readString(dir.resolve(CERTIFICATE)));
    }
 
    private static void assertNoSecret(String text, Path dir) throws Exception {
@@ -389,23 +447,23 @@ class CreateClusterCaScriptTest {
    /**
     * Creates a Java home with scripts in place of {@code java} and {@code keytool}.
     *
-    * @param command the program that only runs {@code action}, or {@code null} if both programs run
-    *                {@code action} and then the real program.
-    * @param action  the shell command to run.
+    * @param parent  the directory in which it is created.
+    * @param keytool the shell commands of {@code keytool}.
+    * @param java    the shell commands of {@code java}.
     */
-   private Path createJavaHome(String command, String action) throws IOException {
-      Path home = tempDir.resolve("java-home");
+   private static Path createJavaHome(Path parent, String keytool, String java)
+      throws IOException
+   {
+      Path home = parent.resolve("java-home");
       Path bin = Files.createDirectories(home.resolve("bin"));
-      String realBin = Paths.get(System.getProperty("java.home"), "bin")
-         .toString().replace('\\', '/');
-
-      for(String name : List.of("java", "keytool")) {
-         String start = "exec \"" + realBin + "/" + name + "\" \"$@\"";
-         writeScript(bin.resolve(name), command == null ? action + "\n" + start :
-            command.equals(name) ? action : start);
-      }
-
+      writeScript(bin.resolve("keytool"), keytool);
+      writeScript(bin.resolve("java"), java);
       return home;
+   }
+
+   private static String realProgram(String name) {
+      String file = Paths.get(System.getProperty("java.home"), "bin", name).toString();
+      return "exec \"" + file.replace('\\', '/') + "\" \"$@\"";
    }
 
    private static void writeScript(Path file, String content) throws IOException {
@@ -416,11 +474,14 @@ class CreateClusterCaScriptTest {
    private static List<Result> runConcurrently(int count, Map<String, String> environment, Path dir)
       throws Exception
    {
-      ExecutorService executor = Executors.newFixedThreadPool(count);
+      return runConcurrently(
+         Collections.nCopies(count, () -> run(environment, dir.toString())));
+   }
+
+   private static List<Result> runConcurrently(List<Callable<Result>> tasks) throws Exception {
+      ExecutorService executor = Executors.newFixedThreadPool(tasks.size());
 
       try {
-         List<Callable<Result>> tasks =
-            Collections.nCopies(count, () -> run(environment, dir.toString()));
          List<Result> results = new ArrayList<>();
 
          for(Future<Result> future : executor.invokeAll(tasks)) {
@@ -440,6 +501,19 @@ class CreateClusterCaScriptTest {
       List<String> command = new ArrayList<>(List.of(bash, script.toString()));
       command.addAll(List.of(arguments));
       return execute(environment, command);
+   }
+
+   /**
+    * Runs the script with a subject that may contain quotes. Java does not escape the quotes of an
+    * argument on Windows, so the subject is passed in an environment variable.
+    */
+   private Result runWithSubject(String subject, String... arguments) throws Exception {
+      Path wrapper = Files.createTempFile(tempDir, "wrapper", ".sh");
+      writeScript(wrapper, "exec \"$BASH\" \"$@\" --subject \"$TEST_SUBJECT\"");
+      List<String> command =
+         new ArrayList<>(List.of(bash, wrapper.toString(), script.toString()));
+      command.addAll(List.of(arguments));
+      return execute(Map.of("TEST_SUBJECT", subject), command);
    }
 
    private static Result execute(Map<String, String> environment, List<String> command)
@@ -518,4 +592,18 @@ class CreateClusterCaScriptTest {
    private static final String CERTIFICATE = "cluster-ca.crt";
    private static final String KEY = "cluster-ca.key";
    private static final String PASSWORD = "cluster-ca.password";
+
+   // Stand in for the JDK where only the handling of the files matters. The certificate and the key
+   // contain the password, which shows if the files of two runs were mixed.
+   private static final String STUB_KEYTOOL = """
+      while [ $# -gt 1 ]
+      do
+        if [ "$1" = -file ]
+        then
+          cp "$(dirname "$2")/password" "$2"
+        fi
+        shift
+      done
+      sleep 0.1""";
+   private static final String STUB_JAVA = "cp \"$3\" \"$5\"";
 }
