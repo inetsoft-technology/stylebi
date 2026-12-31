@@ -315,7 +315,7 @@ public class TextPropertyDialogService {
                                           TextVSAssemblyInfo info, DataOutputPaneModel data,
                                           KpiCardPaneModel card, Principal principal)
    {
-      if(data.getTable() != null) {
+      if(data != null && data.getTable() != null) {
          queryManagerService.checkNewCubeTableReadPermission(
             data.getTable(), getBoundTable(info), principal);
       }

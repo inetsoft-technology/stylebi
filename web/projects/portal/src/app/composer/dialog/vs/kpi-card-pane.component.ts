@@ -229,10 +229,16 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
    }
 
    private readCard(): void {
+      const target = this.seenCard?.target;
       this.seenCard = this.pane.card;
       settle(this.pane, this.memory, this.card);
       this.date = dynamicValue(this.card.date);
-      this.targetText = showNumber(this.card.target, this.pane.locale);
+
+      // the same target can be half typed
+      if(this.card.target !== target) {
+         this.targetText = showNumber(this.card.target, this.pane.locale);
+      }
+
       this.refresh();
    }
 

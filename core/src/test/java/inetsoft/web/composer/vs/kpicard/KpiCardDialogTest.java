@@ -17,10 +17,13 @@
  */
 package inetsoft.web.composer.vs.kpicard;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.VSModelContext;
+import inetsoft.report.composition.execution.AssetDataCache;
 import inetsoft.report.script.viewsheet.TitleRunScriptFixture;
+import inetsoft.sree.SreeEnv;
 import inetsoft.test.*;
 import inetsoft.uql.asset.ConfirmException;
 import inetsoft.uql.asset.TableAssembly;
@@ -39,13 +42,17 @@ import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.*;
 import inetsoft.util.script.ScriptException;
 import inetsoft.util.swap.SwapFileReadException;
+import inetsoft.web.WebConfig;
+import inetsoft.web.binding.handler.VSColumnHandler;
 import inetsoft.web.composer.model.vs.*;
+import inetsoft.web.composer.vs.dialog.DataOutputService;
 import inetsoft.web.composer.vs.dialog.TextDialogServices;
 import inetsoft.web.composer.vs.richtitle.*;
 import inetsoft.web.viewsheet.command.MessageCommand;
 import inetsoft.web.viewsheet.command.ViewsheetCommand;
 import inetsoft.web.viewsheet.model.VSTextModel;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
+import inetsoft.web.viewsheet.service.VSOutputService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -209,6 +216,9 @@ class KpiCardDialogTest {
                    () -> services.text.checkTrap(id(), model, NAME, null));
       assertThrows(SecurityException.class,
                    () -> previews.preview(id(), NAME, request(model.getCardPaneModel()), null));
+      assertThrows(SecurityException.class, () -> previews.preview(
+         id(), NAME, KpiCardPreviewRequest.builder().from(request(model)).data(null).build(),
+         null));
       assertEquals(before, xml());
    }
 
@@ -252,8 +262,12 @@ class KpiCardDialogTest {
          card.setLabel("2026");
          card.setStripes(List.of(Side.LEFT));
          card.setTinted(true);
+         // the numbers of another aggregate, not those of the open card
+         card.setUnit("='of ' + value");
+         card.setTargetValue("=card.previous * 1.1");
          TextPropertyDialogModel model = open();
          model.setCardPaneModel(change(model.getCardPaneModel(), card));
+         model.getDataOutputPaneModel().setAggregate("Max");
          model.getTextGeneralPaneModel().getPaddingPaneModel().setLeft(20);
          model.getTextGeneralPaneModel().getSizePositionPaneModel().setWidth(300);
          KpiCardPreviewModel preview = previews.preview(id(), NAME, request(model), null);
@@ -482,6 +496,184 @@ class KpiCardDialogTest {
          mapper.writeValueAsString(Map.of("pane", pane)), KpiCardTitleRequest.class);
       assertEquals(json(pane), json(controller.getTitle(title)));
       assertNull(controller.getTitle(new KpiCardTitleRequest(null, null)));
+   }
+
+   /**
+    * The browser's specs read the same two files: they answer the form with {@code server.json}
+    * and compare what it sends with {@code browser.json}. {@code -Dkpi.card.record=<folder>}
+    * writes the former, and the spec writes the latter when it is gone.
+    */
+   @Test
+   void theServerReadsWhatTheBrowserSends() throws Exception {
+      KpiCard card = fullCard();
+      add(card, VizMark.MODERN_LIGHT);
+      restyle(info().getRichTitle());
+      info().setPixelSize(new Dimension(420, 240));
+      // the first OK settles the column's type
+      ok(open());
+      JsonNode sent = contract("browser.json");
+      ObjectNode answers = web.createObjectNode();
+      String table = sheet.chart().getTableName();
+      answers.set("model", web.valueToTree(
+         services.text.getTextPropertyDialogModel(id(), NAME, null)));
+      DataOutputService columns = new DataOutputService(
+         engine, new VSOutputService(new VSColumnHandler(engine), engine), services.permissions);
+      answers.set("columns", web.valueToTree(columns.getOutputTableColumns(id(), table, null)));
+      KpiCardPreviewRequest form = read(sent, "preview", KpiCardPreviewRequest.class);
+      KpiCardPreviewModel preview = previews.preview(id(), NAME, form, null);
+      assertNull(preview.getError());
+      answers.set("preview", web.valueToTree(preview));
+      answers.set("failed", preview(form, edited -> edited.label("=noSuchThing.value")));
+      answers.set("moreRows", preview(form, edited -> edited.mode(Mode.ROW)));
+      AssetDataCache.getCache().clearCache();
+      SreeEnv.setProperty("query.runtime.maxrow", "2");
+
+      try {
+         answers.set("limited", web.valueToTree(previews.preview(id(), NAME, form, null)));
+      }
+      finally {
+         SreeEnv.remove("query.runtime.maxrow");
+         AssetDataCache.getCache().clearCache();
+      }
+
+      KpiCardDialogController controller =
+         new KpiCardDialogController(mock(KpiCardDialogServiceProxy.class));
+      answers.set("title", web.valueToTree(
+         controller.getTitle(read(sent, "title", KpiCardTitleRequest.class))));
+      answers.set("advancedPreview", web.valueToTree(previews.previewAdvanced(
+         id(), NAME, read(sent, "advancedPreview", KpiCardPreviewRequest.class), null)));
+      answers.set("advanced", web.valueToTree(
+         controller.getTitle(read(sent, "advanced", KpiCardTitleRequest.class))));
+
+      info().setVizMark(null);
+      answers.set("unmarked", web.valueToTree(previews.preview(id(), NAME, form, null)));
+      info().setVizMark(VizMark.MODERN_LIGHT);
+
+      String record = System.getProperty("kpi.card.record");
+
+      if(record != null) {
+         // the properties of a class have no order of their own
+         web.writerWithDefaultPrettyPrinter().with(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+            .writeValue(new java.io.File(record, "server.json"),
+                        web.treeToValue(answers, Object.class));
+         return;
+      }
+
+      JsonNode expected = contract("server.json");
+      assertEquals(shape(expected), shape(answers));
+
+      // these hold no measured text
+      for(String part : List.of("title", "advanced")) {
+         assertEquals(withoutLocale(expected.path(part)), withoutLocale(answers.path(part)));
+      }
+
+      assertEquals(withoutLocale(expected.path("model").path("cardPaneModel")),
+                   withoutLocale(answers.path("model").path("cardPaneModel")));
+
+      TextPropertyDialogModel saved = read(sent, "saved", TextPropertyDialogModel.class);
+      saved.setRevision(null);
+      ok(saved);
+      assertEquals("Net MRR", info().getKpiCard().getLabel(), "typed in Advanced");
+      assertEquals(Trend.LINE, info().getKpiCard().getTrend(), "chosen in the form");
+      assertNotNull(info().getRichTitle().getRun("r1"), "the author's own run");
+      assertNotNull(info().getRichTitle().getRun("unit"), "deleted there and put back");
+      assertNull(info().getRichTitle().getRun("targetLabel"), "deleted there");
+      assertEquals(saved.getCardPaneModel().card(), KpiCardModel.of(info().getKpiCard()));
+   }
+
+   private JsonNode preview(KpiCardPreviewRequest form, Consumer<KpiCardModel.Builder> change)
+      throws Exception
+   {
+      KpiCardModel.Builder card = KpiCardModel.builder().from(form.pane().card());
+      change.accept(card);
+      return web.valueToTree(previews.preview(id(), NAME, KpiCardPreviewRequest.builder()
+         .from(form).pane(KpiCardPaneModel.builder().from(form.pane()).card(card.build()).build())
+         .build(), null));
+   }
+
+   // everything that was sent is there again when the model is written
+   private static <T> T read(JsonNode sent, String part, Class<T> type) throws Exception {
+      T model = web.treeToValue(sent.path(part), type);
+      Set<String> lost = new TreeSet<>();
+      compare(sent.path(part), web.valueToTree(model), "", lost);
+      assertEquals(Set.of(), lost, part);
+      return model;
+   }
+
+   private static void compare(JsonNode sent, JsonNode read, String path, Set<String> lost) {
+      if(sent.isObject()) {
+         sent.properties().forEach(field -> compare(
+            field.getValue(), read.path(field.getKey()), path + "/" + field.getKey(), lost));
+      }
+      else if(sent.isArray() && sent.size() == read.size()) {
+         for(int i = 0; i < sent.size(); i++) {
+            compare(sent.get(i), read.get(i), path + "/" + i, lost);
+         }
+      }
+      // a model leaves out what says nothing
+      else if(!sent.asText().equals(read.asText()) &&
+         !(read.isMissingNode() && (sent.isNull() || "false".equals(sent.asText()))))
+      {
+         lost.add(path + ": " + sent + " -> " + read);
+      }
+   }
+
+   private static Set<String> shape(JsonNode model) {
+      Set<String> shape = new TreeSet<>();
+      shape(model, "", shape);
+      return shape;
+   }
+
+   private static void shape(JsonNode model, String path, Set<String> shape) {
+      if(!model.isContainerNode()) {
+         shape.add(path + ": " + model.getNodeType());
+      }
+
+      model.properties().forEach(
+         field -> shape(field.getValue(), path + "/" + field.getKey(), shape));
+
+      if(model.isArray()) {
+         model.forEach(item -> shape(item, path + "[]", shape));
+      }
+   }
+
+   private static JsonNode withoutLocale(JsonNode pane) {
+      return ((ObjectNode) pane.deepCopy()).without("locale");
+   }
+
+   private static JsonNode contract(String file) throws Exception {
+      try(java.io.InputStream in = KpiCardDialogTest.class.getResourceAsStream(file)) {
+         return web.readTree(in);
+      }
+   }
+
+   // no setting at its default, as far as a card can have them together
+   private KpiCard fullCard() {
+      KpiCard card = card(Mode.CALCULATE);
+      card.setLayout(Layout.TREND_BELOW);
+      card.setTargetColumn("Prev");
+      card.setCount(5);
+      card.setThisPeriod(ThisPeriod.DATE);
+      card.setDateValue("2024-06-20");
+      card.setLikeWithLike(false);
+      card.setChangeDisplay(ChangeDisplay.BOTH);
+      card.setPolarity(Polarity.HIGHER_WORSE);
+      card.setCompareLabel("vs before");
+      card.setTargetPolarity(Polarity.HIGHER_BETTER);
+      card.setTrendUnit(Period.DAY);
+      card.setTrendPoints(20);
+      card.setTrendEndDot(false);
+      card.setTrendTable(sheet.chart().getTableName());
+      card.setTrendDateField("Date");
+      card.setTrendMeasure("Prev");
+      card.setTrendAggregate("Max");
+      card.setAccent(new Color(0x336699));
+      card.setStripes(List.of(Side.TOP, Side.LEFT));
+      card.setStripeWidth(6);
+      card.setTinted(true);
+      card.setIcon("coin");
+      card.setIconCircle(true);
+      return card;
    }
 
    // what says nothing about the draft is no message of a piece
@@ -720,4 +912,5 @@ class KpiCardDialogTest {
 
    private static final String NAME = "Card1";
    private static final ObjectMapper mapper = new ObjectMapper();
+   private static final ObjectMapper web = new WebConfig().objectMapper();
 }

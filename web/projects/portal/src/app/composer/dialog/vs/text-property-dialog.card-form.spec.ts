@@ -228,6 +228,32 @@ describe("TextPropertyDialog with the form of a card", () => {
          }
       });
 
+      it("should leave a target alone that is being typed", async () => {
+         await open({ mode: "ROW", target: "50000" }, ROW);
+         const field = (): HTMLInputElement => root().querySelector("input[aria-labelledby$=target-label]");
+         const type = (text: string) => {
+            field().value = text;
+            field().dispatchEvent(new Event("input", { bubbles: true }));
+         };
+         const request = await takeOver();
+         type("5000");
+         await settle();
+         request.flush({ ...newPane({ mode: "ROW", target: "50000", label: "New" }), edited: true });
+         await settle();
+         expect([field().value, pane.card.target, pane.card.label]).toEqual(["5000", "5000", "New"]);
+         type("50001");
+         await settle();
+         expect([pane.card.target, usable()]).toEqual(["50001", [true, true]]);
+         field().dispatchEvent(new Event("change", { bubbles: true }));
+         await settle();
+         expect(field().value).toBe("50,001");
+
+         // one that is another now is shown
+         pane.card = { ...pane.card, target: "7000" };
+         await settle();
+         expect(field().value).toBe("7,000");
+      });
+
       it("should not open Advanced a second time, and say what is awaited", async () => {
          await open();
          expect(status()).toBe("");

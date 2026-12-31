@@ -47,6 +47,8 @@ import inetsoft.web.portal.controller.database.QueryManagerService;
 import inetsoft.web.viewsheet.model.VSTextModel;
 import inetsoft.web.viewsheet.service.VSDialogService;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
@@ -428,6 +430,38 @@ class KpiCardPreviewTest extends KpiCardFixture {
       assertFalse(kinds(model).contains("trend"));
    }
 
+   /** The rest of the card is drawn, so that it can still be worked on. */
+   @Test
+   void aBindingThatCannotBeUsedCostsTheNumbersOnly() throws Exception {
+      sheet();
+      TextVSAssembly card = card("Card", "orders", new KpiCard());
+      open();
+      KpiCard edited = months();
+      edited.setLabel("Orders");
+      // needs the numbers, and isn't what is wrong
+      edited.setTargetValue("=card.previous.toFixed(0)");
+      Map<List<String>, String> messages = new LinkedHashMap<>();
+      messages.put(List.of("gone", "Amount", "Sum"), "gone");
+      messages.put(List.of("orders", "=nosuch.x", "Sum"), "Value: ");
+      messages.put(List.of("orders", "Amount", "=nosuch.x"), "Aggregate: ");
+
+      for(Map.Entry<List<String>, String> entry : messages.entrySet()) {
+         List<String> data = entry.getKey();
+         KpiCardPreviewRequest request =
+            request(edited, data.get(0), data.get(1), data.get(2));
+         KpiCardPreviewModel model = preview(card, request);
+         assertShows("Orders", model);
+         assertShows("\u2014", model);
+         assertTrue(entry.getValue().endsWith(" ") ?
+                       model.getError().startsWith(entry.getValue()) :
+                       model.getError().contains(entry.getValue()), model.getError());
+         RichTitlePreviewModel advanced = service().previewAdvanced(
+            "rid", "Card", KpiCardPreviewRequest.builder().from(request)
+               .draft(RichTitleDrafts.fromRichTitle(KpiCardLayouts.build(edited))).build(), null);
+         assertTrue(texts(advanced.getTitle()).contains("Orders"));
+      }
+   }
+
    /** The field whose expression failed is named, and one that isn't used isn't run. */
    @Test
    void aFailedFieldIsNamed() throws Exception {
@@ -491,6 +525,48 @@ class KpiCardPreviewTest extends KpiCardFixture {
       assertNull(model.getError());
       assertTrue(written(model).stream().anyMatch(text -> text.endsWith("of target 10")),
                  written(model).toString());
+   }
+
+   /** The card's own numbers are those of the form's binding, not of the open card. */
+   @ParameterizedTest
+   @ValueSource(strings = { "Max", "Count" })
+   void anExpressionReadsTheNumbersOfTheForm(String aggregate) throws Exception {
+      sheet();
+      TextVSAssembly card = card("Card", "orders", months());
+      open();
+
+      for(String label : List.of("value", "this.value", "card.value", "card.previous")) {
+         for(String target : List.of("5", "=card.previous * 1.1", "=value * 2")) {
+            card.setScalarBindingInfo(binding("orders", "Amount", "Sum"));
+            turn(card, months());
+            box.resetDataMap("Card");
+            box.executeOutput(card.getAssemblyEntry());
+            box.executeView("Card", true);
+            KpiCard edited = months();
+            edited.setLabel("='n ' + " + label);
+            edited.setTargetValue(target);
+            AssetDataCache.getCache().clearCache();
+            int from = SQL.size();
+            KpiCardPreviewModel model =
+               preview(card, request(edited, "orders", "Amount", aggregate));
+            int read = SQL.size() - from;
+            assertNull(model.getError());
+
+            // as after OK, which reads the card more than once
+            card.setScalarBindingInfo(binding("orders", "Amount", aggregate));
+            turn(card, edited.clone());
+            reset();
+            assertSavedAlike(card, edited, model);
+
+            // the second read of a target like that comes from the cache
+            edited.setTargetValue("5");
+            AssetDataCache.getCache().clearCache();
+            from = SQL.size();
+            preview(card, request(edited, "orders", "Amount", aggregate));
+            assertTrue(read > 0, "premise: it reads");
+            assertEquals(SQL.size() - from, read, target);
+         }
+      }
    }
 
    /** A piece that fails now doesn't keep the text it has on the open card. */

@@ -89,7 +89,7 @@ public class KpiCardDialogService {
          KpiCardData data = info.getCardData();
          KpiCardPreviewModel model =
             new KpiCardPreviewModel(info.getCardSize(), new VSTextModel(draft.card(), rvs));
-         model.setError(data.error() != null ?
+         model.setError(draft.unbound() != null ? draft.unbound() : data.error() != null ?
                            dataFailure(draft, principal) : firstFailure(draft, principal));
          model.setMoreRows(data.moreRows());
          model.setLimited(data.limited());
@@ -163,9 +163,10 @@ public class KpiCardDialogService {
          dialogService.setAssemblySizeFollowingDensity(info, size, vs);
       }
 
+      TextPropertyDialogService.checkReadPermission(
+         queryManagerService, info, request.data(), request.pane(), principal);
+
       if(request.data() != null) {
-         TextPropertyDialogService.checkReadPermission(
-            queryManagerService, info, request.data(), request.pane(), principal);
          info.setScalarBindingInfo(TextPropertyDialogService.toBinding(request.data()));
       }
 
@@ -177,7 +178,7 @@ public class KpiCardDialogService {
       }
 
       ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
-      info.setCardData(box == null ? KpiCardData.EMPTY : box.readCard(card));
+      String unbound = box == null ? null : read(box, card, principal);
       Map<DynamicValue, String> failures = new IdentityHashMap<>();
 
       if(box != null) {
@@ -186,7 +187,68 @@ public class KpiCardDialogService {
       }
 
       KpiCardService.afterEdit(card, before);
-      return new Draft(box, card, info, failures);
+      return new Draft(box, card, info, failures, unbound);
+   }
+
+   // a binding that can't be used leaves the numbers out; returns its message
+   private static String read(ViewsheetSandbox box, TextVSAssembly card, Principal principal)
+      throws Exception
+   {
+      TextVSAssemblyInfo info = (TextVSAssemblyInfo) card.getVSAssemblyInfo();
+
+      try {
+         info.setCardData(box.readCard(card));
+
+         // these can use the numbers of the card, which were still those of the open one
+         if(info.getKpiCard().getDataValues().stream()
+            .anyMatch(value -> VSUtil.isScriptValue(value.getDValue())))
+         {
+            info.setCardData(box.readCard(card));
+         }
+
+         return null;
+      }
+      catch(Exception ex) {
+         rethrowTransient(ex);
+         LOG.debug("Failed to read the data of the edited card {}", card.getAbsoluteName(), ex);
+         String message = bindingFailure(box, card, principal);
+
+         if(message == null) {
+            message = RichTitleEvaluation.scriptMessage(ex);
+         }
+
+         message = message == null ? ex.toString() : message;
+         info.setCardData(KpiCardData.builder().error(message).build());
+         return message;
+      }
+   }
+
+   // the message of the value or the aggregate with its name, or null if both can be evaluated
+   private static String bindingFailure(ViewsheetSandbox box, TextVSAssembly card,
+                                        Principal principal) throws Exception
+   {
+      if(card.getScalarBindingInfo() == null) {
+         return null;
+      }
+
+      List<DynamicValue> values = card.getScalarBindingInfo().getDynamicValues();
+      Map<String, DynamicValue> fields = new LinkedHashMap<>();
+      fields.put(PIECE + KpiCardNames.VALUE_RUN, values.get(0));
+      fields.put("Aggregate", values.get(values.size() - 1));
+
+      for(Map.Entry<String, DynamicValue> field : fields.entrySet()) {
+         try {
+            box.executeDynamicValues(card, List.of(field.getValue()));
+         }
+         catch(Exception ex) {
+            rethrowTransient(ex);
+            String message = RichTitleEvaluation.scriptMessage(ex);
+            return message == null ? null :
+               Catalog.getCatalog(principal).getString(field.getKey()) + ": " + message;
+         }
+      }
+
+      return null;
    }
 
    // a value that fails costs only its own piece; its message is shown
@@ -285,7 +347,7 @@ public class KpiCardDialogService {
    }
 
    private record Draft(ViewsheetSandbox box, TextVSAssembly card, TextVSAssemblyInfo info,
-                        Map<DynamicValue, String> failures)
+                        Map<DynamicValue, String> failures, String unbound)
    {
    }
 
