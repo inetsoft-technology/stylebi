@@ -213,12 +213,18 @@ public class EmbeddedQuery extends AssetQuery {
    public QueryNode getQueryPlan() throws Exception {
       boolean snapshot = table instanceof SnapshotEmbeddedTableAssembly;
       StringBuilder sb = new StringBuilder();
-      sb.append(snapshot ? catalog.getString("Snapshot Embedded Data") :
-                   catalog.getString("Embedded Data"));
-      sb.append(getVariablesString(null));
+      String label = snapshot ? catalog.getString("Snapshot Embedded Data") :
+         catalog.getString("Embedded Data");
+      String parameters = getVariablesString(null);
+      sb.append(label);
+      sb.append(parameters);
       sb.append(".");
 
-      return getQueryNode(sb.toString());
+      QueryNode qnode = getQueryNode(sb.toString());
+      qnode.setParameters(parameters);
+      qnode.setNotes(List.of(label + "."));
+
+      return qnode;
    }
 
    /**

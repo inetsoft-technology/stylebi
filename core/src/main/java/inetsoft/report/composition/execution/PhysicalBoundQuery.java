@@ -28,6 +28,7 @@ import inetsoft.uql.jdbc.*;
 import inetsoft.uql.util.XUtil;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -315,11 +316,17 @@ public class PhysicalBoundQuery extends BoundQuery {
       jquery.setVPMEnabled(false);
 
       StringBuilder buffer = new StringBuilder();
-      buffer.append(getVariablesString(jquery, vars));
+      String parameters = getVariablesString(jquery, vars);
+      buffer.append(parameters);
       String desc = jquery.toString().trim();
       buffer.append(desc);
 
-      return getQueryNode(buffer.toString());
+      QueryNode qnode = getQueryNode(buffer.toString());
+      qnode.setParameters(parameters);
+      qnode.setSqlText(desc);
+      qnode.setNotes(List.of());
+
+      return qnode;
    }
 
    /**

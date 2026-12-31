@@ -249,6 +249,80 @@ public class QueryTreeModel implements TreeModel, AssetObject {
          return tooltip;
       }
 
+      // The fields below describe the step for the Query Plan dialog only. They are left out
+      // of writeContent, equals and the xml, which feed MV definitions and cache keys (85960).
+
+      /**
+       * @return "database" or "memory", or null if the step is neither or it is not known.
+       */
+      public String getLocation() {
+         return location;
+      }
+
+      public void setLocation(String location) {
+         this.location = location;
+      }
+
+      public String getStepType() {
+         return stepType;
+      }
+
+      public void setStepType(String stepType) {
+         this.stepType = stepType;
+      }
+
+      public String getKind() {
+         return kind;
+      }
+
+      public void setKind(String kind) {
+         this.kind = kind;
+      }
+
+      public String getSqlText() {
+         return sqlText;
+      }
+
+      public void setSqlText(String sqlText) {
+         this.sqlText = sqlText;
+      }
+
+      public String getParameters() {
+         return parameters;
+      }
+
+      public void setParameters(String parameters) {
+         this.parameters = parameters == null || parameters.isBlank() ?
+            null : parameters.strip();
+      }
+
+      public List<String> getNotes() {
+         return notes;
+      }
+
+      public void setNotes(List<String> notes) {
+         this.notes = notes;
+      }
+
+      /**
+       * @return the operations processed outside of the step's own query.
+       */
+      public List<String> getOperations() {
+         return operations;
+      }
+
+      public void setOperations(List<String> operations) {
+         this.operations = operations;
+      }
+
+      public String getSummary() {
+         return summary;
+      }
+
+      public void setSummary(String summary) {
+         this.summary = summary;
+      }
+
       public String toString() {
          if(relation == null) {
             return name;
@@ -369,6 +443,14 @@ public class QueryTreeModel implements TreeModel, AssetObject {
       private String name;
       private String iconPath;
       private boolean sql;
+      private String location;
+      private String stepType;
+      private String kind;
+      private String sqlText;
+      private String parameters;
+      private List<String> notes;
+      private List<String> operations;
+      private String summary;
 
 
       public static final class Serializer extends StdSerializer<QueryNode> {
@@ -394,6 +476,14 @@ public class QueryTreeModel implements TreeModel, AssetObject {
             generator.writeStringField("description", node.getDescription());
             generator.writeStringField("tooltip", node.getTooltip());
             generator.writeBooleanField("sql", node.isSQLType());
+            generator.writeStringField("location", node.getLocation());
+            generator.writeStringField("stepType", node.getStepType());
+            generator.writeStringField("kind", node.getKind());
+            generator.writeStringField("sqlText", node.getSqlText());
+            generator.writeStringField("parameters", node.getParameters());
+            generator.writeObjectField("notes", node.getNotes());
+            generator.writeObjectField("operations", node.getOperations());
+            generator.writeStringField("summary", node.getSummary());
             generator.writeObjectField("nodes", node.getNodes());
 
             generator.writeEndObject(); // node
