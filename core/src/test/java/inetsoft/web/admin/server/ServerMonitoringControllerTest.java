@@ -67,6 +67,8 @@ import inetsoft.web.security.Secured;
 import inetsoft.web.security.auth.MissingResourceException;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.annotation.AnnotatedElementUtils;
@@ -137,6 +139,16 @@ class ServerMonitoringControllerTest {
       assertEquals(ClusterTlsStatus.NOT_APPLICABLE, controller.getClusterTlsStatus(null));
       assertEquals(ClusterTlsStatus.NOT_APPLICABLE, controller.getClusterTlsStatus(""));
       assertEquals(ClusterTlsStatus.DISABLED, controller.getClusterTlsStatus("node2"));
+   }
+
+   // Bug #85244: a scheduler can be selected too, but only servers report a TLS status
+   @ParameterizedTest
+   @EnumSource(value = ClusterTlsStatus.class, names = { "ENABLED", "DISABLED" })
+   void clusterTlsStatus_isTheOneOfThisServerForANodeThatReportsNone(ClusterTlsStatus tls) {
+      when(cluster.getTlsStatus()).thenReturn(tls);
+      when(serverClusterClient.getStatus("scheduler")).thenReturn(new ServerClusterStatus());
+
+      assertEquals(tls, controller.getClusterTlsStatus("scheduler"));
    }
 
    // [G1] STOMP permission denied → SecurityException; addSubscriber never called

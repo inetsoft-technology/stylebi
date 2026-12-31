@@ -639,13 +639,18 @@ public class ServerMonitoringController {
    }
 
    /**
-    * Gets whether a server uses TLS for cluster traffic, from the status it last reported.
+    * Gets whether a node uses TLS for cluster traffic, from the status it last reported.
     *
-    * @param clusterNode the server, or {@code null} or empty for this server.
+    * @param clusterNode the node, or {@code null} or empty for this server.
     */
    ClusterTlsStatus getClusterTlsStatus(String clusterNode) {
-      return Tool.isEmptyString(clusterNode) ?
-         cluster.getTlsStatus() : client.getStatus(clusterNode).getTlsStatus();
+      ClusterTlsStatus status = Tool.isEmptyString(clusterNode) ?
+         null : client.getStatus(clusterNode).getTlsStatus();
+
+      // only servers report a status, but a scheduler can be selected too. A node with TLS and a
+      // node without it cannot be in the same cluster, so the status of this server is also the
+      // status of a node that has reported none
+      return status == null ? cluster.getTlsStatus() : status;
    }
 
    private String getCurrentNode(String clusterNode) {
