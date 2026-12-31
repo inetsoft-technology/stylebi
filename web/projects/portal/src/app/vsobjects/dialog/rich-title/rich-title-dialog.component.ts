@@ -31,7 +31,7 @@ import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-p
 import { VSRichTitle } from "../../objects/title/vs-rich-title.component";
 import {
    RichTitleBoxPreview, RichTitleCellDraft, RichTitleColumnDraft, RichTitleComparison,
-   RichTitleDraft,
+   RichTitleDraft, RichTitleIcon,
    RichTitleLegendSymbolEdits, RichTitlePreviewModel,
    RichTitlePreviewOverrides, RichTitlePreviewRequest, RichTitleRunDraft, RichTitleRunPreview,
    RichTitleRunType, RichTitleTextValue, RichTitleTone
@@ -55,6 +55,7 @@ import { GuiTool } from "../../../common/util/gui-tool";
 
 const PREVIEW_URI = "../api/composer/vs/rich-title/preview/";
 const TONES_URI = "../api/composer/vs/rich-title/tones";
+const ICONS_URI = "../api/composer/vs/rich-title/icons";
 const TEXT_VALUES_URI = "../api/composer/vs/rich-title/text-values/";
 const COMPARISON_URI = "../api/composer/vs/rich-title/comparison/";
 const PREVIEW_DELAY = 400;
@@ -117,6 +118,8 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
    tones: RichTitleTone[] = [];
    textValues: RichTitleTextValue[] = [];
+   // empty where icons aren't offered, and until loaded
+   icons: RichTitleIcon[] = [];
    // null until loaded, and after a failure
    comparison: RichTitleComparison | null = null;
    comparisonLoaded: boolean = false;
@@ -160,6 +163,13 @@ export class RichTitleDialog implements OnInit, OnDestroy {
          headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
       }).pipe(catchError(() => of([] as RichTitleTextValue[])))
          .subscribe(values => this.textValues = values || []));
+
+      if(this.caps.icons) {
+         this.subscription.add(this.http.get<RichTitleIcon[]>(ICONS_URI, {
+            headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
+         }).pipe(catchError(() => of([] as RichTitleIcon[])))
+            .subscribe(icons => this.icons = icons || []));
+      }
 
       if(this.caps.comparison) {
          this.subscription.add(this.http.get<RichTitleComparison>(this.objectUri(COMPARISON_URI), {
@@ -459,6 +469,14 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
    addProgress(): void {
       this.addAndSelect("progress");
+   }
+
+   addIcon(): void {
+      this.addAndSelect("icon");
+   }
+
+   addTrend(): void {
+      this.addAndSelect("trend");
    }
 
    addComparison(choice: RichTitleComparisonChoice): void {

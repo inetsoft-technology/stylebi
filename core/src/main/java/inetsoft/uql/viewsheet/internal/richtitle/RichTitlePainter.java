@@ -81,6 +81,9 @@ public class RichTitlePainter implements Painter {
                   else if("progress".equals(run.getKind())) {
                      drawProgress(g2, run, rx, ry);
                   }
+                  else if(run.getShapes() != null) {
+                     fillShapes(g2, run, rx, ry);
+                  }
                   else {
                      drawRun(g2, run, rx, ry + run.getAscent());
                   }
@@ -115,6 +118,15 @@ public class RichTitlePainter implements Painter {
       AffineTransform at = AffineTransform.getTranslateInstance(x, top);
       at.scale(run.getWidth() / 10.0, run.getWidth() / 10.0);
       fillAntialiased(g2, at.createTransformedShape(outline), run.getAwtColor());
+   }
+
+   // an icon's or a trend's paths, in the run's box
+   private void fillShapes(Graphics2D g2, ResolvedRun run, float x, float top) {
+      AffineTransform at = AffineTransform.getTranslateInstance(x, top);
+
+      for(ResolvedShape shape : run.getShapes()) {
+         fillAntialiased(g2, at.createTransformedShape(shape.shape()), shape.color());
+      }
    }
 
    private void fillAntialiased(Graphics2D g2, Shape shape, Color color) {

@@ -90,7 +90,7 @@
       }
     </div>
   }
-  @if (!isKey && !isProgress && !run.source) {
+  @if (!isKey && !isProgress && !isShapes && !run.source) {
     <div class="shell-form-row--field">
       <div class="form-floating">
         <select class="form-control" id="rich-title-type"
@@ -172,6 +172,103 @@
             (blur)="commitSize($any($event.target))">
         </div>
       }
+    </div>
+  }
+  @else if (isIcon) {
+    <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-icon">
+      <div class="rich-title-group-heading" id="rich-title-group-icon">_#(js:richTitle.run.icon)</div>
+      <div class="shell-form-row--field">
+        <div class="form-floating">
+          <select class="form-control" id="rich-title-icon"
+            (change)="setIcon($any($event.target).value)">
+            @for (name of iconNames; track name) {
+              <option [value]="name" [selected]="run.icon === name">{{iconLabel(name)}}</option>
+            }
+          </select>
+          <label for="rich-title-icon">_#(js:richTitle.run.icon)</label>
+        </div>
+      </div>
+      <div class="shell-form-row--field">
+        <label class="form-label" for="rich-title-icon-size">_#(js:Size)</label>
+        <number-stepper [id]="'rich-title-icon-size'" [min]="shapeSizes.iconSize.min"
+          [max]="shapeSizes.iconSize.max" [unit]="'px'"
+          [ngModel]="run.iconSize" (ngModelChange)="setShapeSize('iconSize', $event)"
+          [ngModelOptions]="{standalone: true}"
+          (input)="typedShapeSize('iconSize', $any($event.target).value)"></number-stepper>
+        @if (shapeRangeNote === 'iconSize') {
+          <ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{$implicit: '_#(js:From 8 to 64 px.)'}"></ng-container>
+        }
+      </div>
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="rich-title-icon-circle"
+          [checked]="!!run.iconCircle" (change)="setIconCircle($any($event.target).checked)">
+        <label class="form-check-label" for="rich-title-icon-circle">_#(js:richTitle.inCircle)</label>
+      </div>
+    </div>
+  }
+  @else if (isTrend) {
+    <div class="rich-title-group" role="group" aria-labelledby="rich-title-group-trend">
+      <div class="rich-title-group-heading" id="rich-title-group-trend">_#(js:richTitle.run.trend)</div>
+      <div class="shell-form-row--field">
+        <div class="form-floating">
+          <select class="form-control" id="rich-title-trend-type"
+            (change)="setTrendType($any($event.target).value)">
+            @for (type of trendTypes; track type.value) {
+              <option [value]="type.value" [selected]="run.trendType === type.value">{{type.label}}</option>
+            }
+          </select>
+          <label for="rich-title-trend-type">_#(js:Type)</label>
+        </div>
+      </div>
+      @if (run.trendType !== 'BARS') {
+        <div class="rich-title-kids">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="rich-title-end-dot"
+              [checked]="!!run.endDot" (change)="setEndDot($any($event.target).checked)">
+            <label class="form-check-label" for="rich-title-end-dot">_#(js:richTitle.endDot)</label>
+          </div>
+        </div>
+      }
+      <div class="shell-form-row--field">
+        <div class="form-floating">
+          <select class="form-control" id="rich-title-trend-width-mode"
+            (change)="setTrendWidthMode($any($event.target).value)">
+            <option value="fill" [selected]="!trendFixed">_#(js:richTitle.width.fill)</option>
+            <option value="fixed" [selected]="trendFixed">_#(js:Fixed)</option>
+          </select>
+          <label for="rich-title-trend-width-mode">_#(js:Width)</label>
+        </div>
+      </div>
+      @if (trendFixed) {
+        <div class="rich-title-kids">
+          <div class="shell-form-row--field">
+            <number-stepper [id]="'rich-title-trend-width'" [min]="shapeSizes.trendWidth.min"
+              [max]="shapeSizes.trendWidth.max" [unit]="'px'" ariaLabel="_#(js:Width in pixels)"
+              [ngModel]="run.trendWidth" (ngModelChange)="setShapeSize('trendWidth', $event)"
+              [ngModelOptions]="{standalone: true}"
+              (input)="typedShapeSize('trendWidth', $any($event.target).value)"></number-stepper>
+            @if (shapeRangeNote === 'trendWidth') {
+              <ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{$implicit: '_#(js:From 24 to 1000 px.)'}"></ng-container>
+            }
+          </div>
+        </div>
+      }
+      @else if (!barGrows) {
+        <div class="rich-title-kids">
+          <div class="rich-title-why small" id="rich-title-trend-auto-note">_#(js:In an Auto column the trend stays at 40 px unless another cell makes the column wider.)</div>
+        </div>
+      }
+      <div class="shell-form-row--field">
+        <label class="form-label" for="rich-title-trend-height">_#(js:Height)</label>
+        <number-stepper [id]="'rich-title-trend-height'" [min]="shapeSizes.trendHeight.min"
+          [max]="shapeSizes.trendHeight.max" [unit]="'px'"
+          [ngModel]="run.trendHeight" (ngModelChange)="setShapeSize('trendHeight', $event)"
+          [ngModelOptions]="{standalone: true}"
+          (input)="typedShapeSize('trendHeight', $any($event.target).value)"></number-stepper>
+        @if (shapeRangeNote === 'trendHeight') {
+          <ng-container [ngTemplateOutlet]="line" [ngTemplateOutletContext]="{$implicit: '_#(js:From 12 to 200 px.)'}"></ng-container>
+        }
+      </div>
     </div>
   }
   @else {
@@ -443,7 +540,7 @@
               [operatorTreeRoot]="scriptTreeModel?.operatorTree"
               [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
               [value]="run.driver == null ? '' : run.driver"
-              [promptString]="run.type === 'symbol' ? '' : isProgress ? '_#(js:Empty: the ratio)' : '_#(js:Empty: the value)'"
+              [promptString]="run.type === 'symbol' || isShapes ? '' : isProgress ? '_#(js:Empty: the ratio)' : '_#(js:Empty: the value)'"
               [tooltip]="driverTip"
               ariaLabelledby="rich-title-driver-label"
               (valueChange)="setDriver($event)">
@@ -466,13 +563,15 @@
         </div>
       }
       <div class="rich-title-why small" id="rich-title-driver-users">{{driverUsersText}}</div>
-      <div class="form-check">
-        <input class="form-check-input" type="checkbox" id="rich-title-hide-empty"
-          [title]="hideTip"
-          [checked]="run.hideWhenEmpty" (change)="setHideWhenEmpty($any($event.target).checked)">
-        <label class="form-check-label" for="rich-title-hide-empty"
-          [title]="hideTip">{{hideText}}</label>
-      </div>
+      @if (!isTrend) {
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="rich-title-hide-empty"
+            [title]="hideTip"
+            [checked]="run.hideWhenEmpty" (change)="setHideWhenEmpty($any($event.target).checked)">
+          <label class="form-check-label" for="rich-title-hide-empty"
+            [title]="hideTip">{{hideText}}</label>
+        </div>
+      }
       @if (run.type === 'badge') {
         <div class="shell-form-row--field">
           <div class="form-floating">
@@ -540,6 +639,12 @@
         <rich-title-color-field id="rich-title-track-colour" [color]="run.track"
           [nullTone]="'muted'" label="_#(js:Track)" [role]="'background'" [tones]="tones"
           [series]="null" [darkLook]="dark" [inherited]="trackInk" (colorChange)="setTrack($event)">
+        </rich-title-color-field>
+      }
+      @else if (isShapes) {
+        <rich-title-color-field id="rich-title-shapes-colour" [color]="run.foreground"
+          nullLabel="_#(js:Default)" label="_#(js:Colour)" [role]="'text'" [tones]="tones"
+          [series]="null" [darkLook]="dark" [inherited]="barInk" (colorChange)="setColor($event)">
         </rich-title-color-field>
       }
       @else {

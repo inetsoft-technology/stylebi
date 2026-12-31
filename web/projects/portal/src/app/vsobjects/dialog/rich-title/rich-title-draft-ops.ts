@@ -17,8 +17,10 @@
  */
 import { FormatInfoModel } from "../../../common/data/format-info-model";
 import {
-   RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft, RichTitleRunType, RichTitleShape
+   RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft, RichTitleRunType, RichTitleShape,
+   RichTitleTrendType
 } from "./rich-title-draft";
+import { iconLabel, ICON_NAMES } from "./rich-title-icons";
 
 export const RICH_TITLE_CAPS = { rows: 6, columns: 4, runsPerCell: 12 };
 export const SERIES_PREFIX = "series:";
@@ -29,13 +31,28 @@ export const PROGRESS_BAR = {
    fixedWidth: 96, minWidth: 16, maxWidth: 1000, height: 8, minHeight: 2, maxHeight: 16
 };
 
+// icon and trend sizes in px, as the server clamps them
+export const SHAPE_SIZES = {
+   iconSize: { min: 8, max: 64, preset: 16 },
+   // a trend switched to a fixed width takes the preset
+   trendWidth: { min: 24, max: 1000, preset: 96 },
+   trendHeight: { min: 12, max: 200, preset: 32 }
+};
+
+export const TREND_TYPES: { value: RichTitleTrendType, label: string }[] = [
+   { value: "LINE", label: "_#(js:richTitle.trend.line)" },
+   { value: "AREA", label: "_#(js:richTitle.trend.area)" },
+   { value: "BARS", label: "_#(js:richTitle.trend.bars)" }
+];
+
 export const LAST_UPDATED = "lastUpdated";
 // a footer's columns
 export const FOOTER_PLACES = ["_#(js:richTitle.align.start)", "_#(js:richTitle.align.end)"];
 
 // the default run names, each followed by a number
 const NAME_PREFIX: Record<RichTitleRunType, string> = {
-   text: "text", symbol: "symbol", badge: "badge", key: "legend", progress: "progress"
+   text: "text", symbol: "symbol", badge: "badge", key: "legend", progress: "progress",
+   icon: "icon", trend: "trend"
 };
 
 export interface RowEntry {
@@ -164,6 +181,15 @@ export function runLabel(run: RichTitleRunDraft, col: number, places?: string[])
       return `${place} · _#(js:Legend)`;
    }
 
+   if(run.type === "icon") {
+      return `${place} · _#(js:richTitle.run.icon) ${iconLabel(run.icon)}`;
+   }
+
+   if(run.type === "trend") {
+      const type = TREND_TYPES.find(t => t.value === run.trendType)?.label ?? "";
+      return `${place} · _#(js:richTitle.run.trend) ${type}`;
+   }
+
    if(run.source) {
       return `${place} · ${sourceLabel(run)}`;
    }
@@ -249,6 +275,26 @@ function createRun(draft: RichTitleDraft, type: RichTitleRunType): RichTitleRunD
       run.highlights = null;
       run.hideWhenEmpty = false;
    }
+   else if(type === "icon" || type === "trend") {
+      run.type = type;
+      run.value = "";
+      run.driver = null;
+      run.highlights = null;
+      run.hideWhenEmpty = false;
+
+      if(type === "icon") {
+         run.icon = ICON_NAMES[0];
+         run.iconSize = SHAPE_SIZES.iconSize.preset;
+         run.iconCircle = false;
+      }
+      // takes the rest of its line until a width is set
+      else {
+         run.trendType = "AREA";
+         run.endDot = true;
+         run.trendWidth = 0;
+         run.trendHeight = SHAPE_SIZES.trendHeight.preset;
+      }
+   }
    else if(type !== "text") {
       run.type = type;
       run.shape = type === "symbol" ? "AUTO" : null;
@@ -303,6 +349,16 @@ export function convertRun(run: RichTitleRunDraft, type: RichTitleRunType): void
 
 export function isInfoSymbol(run: RichTitleRunDraft | null | undefined): boolean {
    return !!run && run.type === "symbol" && run.shape === "INFO";
+}
+
+/** True for an icon or a trend, which the server sends as filled shapes. */
+export function isShapesRun(run: RichTitleRunDraft | null | undefined): boolean {
+   return run?.type === "icon" || run?.type === "trend";
+}
+
+/** True when an unset colour draws the default fill instead of the title's ink. */
+export function hasDefaultFill(run: RichTitleRunDraft | null | undefined): boolean {
+   return run?.type === "progress" || isShapesRun(run);
 }
 
 export function isSeriesColor(color: string | null | undefined): boolean {
@@ -498,8 +554,10 @@ export function addKey(draft: RichTitleDraft,
 function markSpaceBefore(cell: RichTitleCellDraft, run: RichTitleRunDraft): void {
    const before = cell.runs[cell.runs.indexOf(run) - 1];
 
-   // after a bar too, so the words keep a space when the bar is dropped or hidden
-   if(run.type === "text" && before && (before.type === "text" || before.type === "progress")) {
+   // after a bar or a trend too, so the words keep a space when it is dropped or hidden
+   if(run.type === "text" && before &&
+      (before.type === "text" || before.type === "progress" || before.type === "trend"))
+   {
       run.spaceBefore = true;
    }
 }

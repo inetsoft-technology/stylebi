@@ -115,10 +115,32 @@ public final class RichTitleResolver {
                                                  KeyEntries keys, boolean export,
                                                  RunTranslator tr)
    {
+      return content(rt, titleFormat, dark, series, keys, export, tr, TrendPoints.NONE, null);
+   }
+
+   /**
+    * Resolves every visible run's content, its texts read through the translator.
+    * @param series the colours the plot gives its series.
+    * @param keys the entries the host recorded for a key, or null for none.
+    * @param export true for a layout that leaves out info symbols.
+    * @param tr the translator of the title's texts, or null for none.
+    * @param points the points of the title's trends, or null for none.
+    * @param accent the colour of an icon or a trend that has none of its own, its alpha
+    *               ignored, or null for the default one.
+    */
+   public static Map<String, RunContent> content(RichTitle rt, VSCompositeFormat titleFormat,
+                                                 boolean dark, SeriesColors series,
+                                                 KeyEntries keys, boolean export,
+                                                 RunTranslator tr, TrendPoints points,
+                                                 Color accent)
+   {
       KeyEntries entries = keys == null ? KeyEntries.NONE : keys;
       RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
       Map<String, RunContent> content = new HashMap<>();
       SeriesColors colors = series == null ? SeriesColors.NONE : series;
+      // a tint over a see-through colour would come out stronger than the colour
+      Color shapeInk = accent == null ? ProgressRun.defaultFill(dark) :
+         new Color(accent.getRed(), accent.getGreen(), accent.getBlue());
 
       for(TitleCell cell : rt.getCells()) {
          CellBox box = cell.getBox();
@@ -151,8 +173,8 @@ public final class RichTitleResolver {
                if(text.isValueRun()) {
                   content.put(run.getId(), RunContent.value(
                      shown, RichTitleLocalization.translatedText(text, translator) != null ?
-                        null : RichTitleText.compactText(text, titleFormat), font, color,
-                     floor(titleFormat)));
+                        null : RichTitleText.compactText(text, titleFormat, translator), font,
+                     color, floor(titleFormat)));
                }
                else {
                   content.put(run.getId(), new RunContent(shown, font, color));
@@ -166,6 +188,19 @@ public final class RichTitleResolver {
             }
             else if(run instanceof ProgressRun) {
                content.put(run.getId(), progress((ProgressRun) run, titleFormat, dark));
+            }
+            else if(run instanceof IconRun) {
+               // an unknown icon has no content
+               if(((IconRun) run).getIcon() != null) {
+                  content.put(run.getId(), icon((IconRun) run, titleFormat, shapeInk, dark));
+               }
+            }
+            else if(run instanceof TrendRun) {
+               // nor has a trend that would draw nothing
+               if(points != null && points.isDrawable()) {
+                  content.put(run.getId(), trend((TrendRun) run, titleFormat, points, shapeInk,
+                                                 dark));
+               }
             }
             else if(run instanceof SymbolRun) {
                SymbolRun symbol = (SymbolRun) run;
@@ -213,13 +248,30 @@ public final class RichTitleResolver {
                                            int authorHeight, boolean dark, int lead,
                                            TextMeasurer m)
    {
+      return resolve(rt, content, insets, laneWidth, minLaneHeight, authorHeight, dark, lead,
+                     false, m);
+   }
+
+   /**
+    * Sizes the lane around the content laid out clear of a lead at the lane's top right.
+    * @param lead the width kept clear at the right end of every row that starts within
+    *             LEAD_HEIGHT of the lane's top, 0 for none.
+    * @param wholeValues true to never show part of a value in a Fill cell either, as in an Auto
+    *                    cell that is cut.
+    */
+   public static ResolvedRichTitle resolve(RichTitle rt, Map<String, RunContent> content,
+                                           Insets insets, int laneWidth, int minLaneHeight,
+                                           int authorHeight, boolean dark, int lead,
+                                           boolean wholeValues, TextMeasurer m)
+   {
       int top = insets == null ? 0 : insets.top;
       // from the content's top, which a lane taller than its content only moves down; the
       // first row always, since the way back centres on a first row taller than it
       int reach = Math.max(1, LEAD_HEIGHT - top);
       int right = insets == null ? 0 : insets.right;
       ResolvedRichTitle resolved =
-         RichTitleLayout.layout(rt, content, laneWidth, m, dark, lead, reach, right);
+         RichTitleLayout.layout(rt, content, laneWidth, m, dark, lead, reach, right,
+                                wholeValues);
       int bottom = insets == null ? 0 : insets.bottom;
 
       if(authorHeight > 0) {
@@ -332,7 +384,7 @@ public final class RichTitleResolver {
       Color fill = ink(run, ProgressRun.defaultFill(dark), dark, SeriesColors.NONE);
       RunColor track = run.getTrack();
       Color trackColor = track == null ? null : track.resolve(RunColor.Role.FILL, dark);
-      float scale = titleFormat == null ? 1 : titleFormat.getRScaleFont();
+      float scale = scale(titleFormat);
       int fixed = run.isFill() ? 0 : scaled(run.getBarWidth(), scale, 1);
       int min = run.isFill() ? scaled(ProgressRun.FILL_MIN_WIDTH, scale, 1) : fixed;
       int height = scaled(run.getBarHeight(), scale, ProgressRun.MIN_HEIGHT);
@@ -340,6 +392,31 @@ public final class RichTitleResolver {
                                         trackColor == null ? Tone.MUTED.fill(dark) : trackColor,
                                         run.fraction());
       return RunContent.progress(font(run, titleFormat, false), fill, bar);
+   }
+
+   // the box's and the title's ink never colour an icon or a trend
+   private static RunContent icon(IconRun run, VSCompositeFormat titleFormat, Color inherited,
+                                  boolean dark)
+   {
+      Color ink = ink(run, inherited, dark, SeriesColors.NONE);
+      return RunContent.icon(font(run, titleFormat, false), ink, IconGlyph.of(
+         run.getIcon(), scaled(run.getSize(), scale(titleFormat), 1), run.isCircle(), ink, dark));
+   }
+
+   private static RunContent trend(TrendRun run, VSCompositeFormat titleFormat,
+                                   TrendPoints points, Color inherited, boolean dark)
+   {
+      Color ink = ink(run, inherited, dark, SeriesColors.NONE);
+      float scale = scale(titleFormat);
+      int fixed = run.isFill() ? 0 : scaled(run.getWidth(), scale, 1);
+      int min = run.isFill() ? scaled(TrendRun.FILL_MIN_WIDTH, scale, 1) : fixed;
+      return RunContent.trend(font(run, titleFormat, false), ink, new TrendSpec(
+         points, run.getType(), run.isEndDot(), fixed, min,
+         scaled(run.getHeight(), scale, 1), scale));
+   }
+
+   private static float scale(VSCompositeFormat titleFormat) {
+      return titleFormat == null ? 1 : titleFormat.getRScaleFont();
    }
 
    private static int scaled(int px, float scale, int least) {

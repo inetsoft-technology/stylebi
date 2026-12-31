@@ -41,9 +41,10 @@ import {
    FormulaEditorDialog
 } from "../../../widget/formula-editor/formula-editor-dialog.component";
 import {
-   RichTitleCellDraft, RichTitleDraft, RichTitleFinding, RichTitleLegendSymbolEdits,
+   RichTitleCellDraft, RichTitleDraft, RichTitleFinding, RichTitleIcon, RichTitleLegendSymbolEdits,
    RichTitleLegendSymbols, RichTitlePolarity, RichTitleRunDraft,
-   RichTitleRunType, RichTitleSeriesOption, RichTitleShape, RichTitleTextValue, RichTitleTone
+   RichTitleRunType, RichTitleSeriesOption, RichTitleShape, RichTitleTextValue, RichTitleTone,
+   RichTitleTrendType
 } from "./rich-title-draft";
 import { injectTitleCaps } from "./rich-title-capabilities";
 import {
@@ -55,14 +56,18 @@ import {
 } from "./rich-title-rule-ops";
 import {
    capMessage, convertRun, coveringCell, FOOTER_PLACES, insertSeriesDot, isInfoSymbol,
-   isSeriesColor, LAST_UPDATED, legendSymbolSizeOutOfRange, moveRunToColumn, PROGRESS_BAR,
+   isSeriesColor, isShapesRun, LAST_UPDATED, legendSymbolSizeOutOfRange,
+   moveRunToColumn, PROGRESS_BAR,
    PROGRESS_DEFAULT_FILL,
-   RICH_TITLE_CAPS, runNameError, showsSeriesDot, sourceLabel, spansFillColumn
+   RICH_TITLE_CAPS, runNameError, SHAPE_SIZES, showsSeriesDot, sourceLabel,
+   spansFillColumn, TREND_TYPES
 } from "./rich-title-draft-ops";
 import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import {
    cellInk, RichTitleColorField, shownColor
 } from "./rich-title-color-field.component";
+
+import { iconLabel, ICON_NAMES } from "./rich-title-icons";
 
 const FORMAT_TYPE = "inetsoft.web.adhoc.model.FormatInfoModel";
 
@@ -77,6 +82,9 @@ export const SHAPES: { value: RichTitleShape, label: string }[] = [
 
 // an info symbol never leads a badge
 const LEADING_SHAPES = SHAPES.filter(s => s.value !== "INFO");
+
+// the sizes of an icon or a trend
+export type ShapeSize = keyof typeof SHAPE_SIZES;
 
 export interface RunColumnOption {
    index: number;
@@ -119,6 +127,7 @@ export class RichTitleRunPane {
       if(run !== this._run) {
          this.driverOpenedFor = null;
          this.barRangeNote = null;
+         this.shapeRangeNote = null;
       }
 
       this._run = run;
@@ -152,6 +161,8 @@ export class RichTitleRunPane {
    @Input() findings: RichTitleFinding[] = [];
    @Input() textValues: RichTitleTextValue[] = [];
    @Input() objectId: string;
+   // the server's icons, empty where they aren't offered
+   @Input() icons: RichTitleIcon[] = [];
    // the chart's plot gives the key no entries
    @Input() keyEmpty: boolean = false;
    @Input() legendSymbols: RichTitleLegendSymbols | null = null;
@@ -173,7 +184,7 @@ export class RichTitleRunPane {
    get tipsHost(): string | null {
       const shown: string[] = [];
 
-      if(this.run.type !== "symbol" && !this.run.source) {
+      if(this.run.type !== "symbol" && !this.isShapes && !this.run.source) {
          shown.push("value");
       }
 
@@ -204,12 +215,12 @@ export class RichTitleRunPane {
       }
 
       // a bar hides on its own data
-      if(this.isProgress) {
+      if(this.isProgress || this.isTrend) {
          return "_#(js:Highlight rules read this number.)";
       }
 
-      // a text run has no Auto symbol to read it
-      return this.run.type === "text" ?
+      // a text run or an icon has no Auto symbol to read it
+      return this.run.type === "text" || this.isIcon ?
          "_#(js:Highlight rules and Hide when missing read this number.)" :
          "_#(js:Highlight rules, Hide when missing and Auto symbols read this number.)";
    }
@@ -219,6 +230,10 @@ export class RichTitleRunPane {
    }
 
    get driverTip(): string {
+      if(this.isShapes) {
+         return "_#(js:The number that highlight rules check, so the run can react to a value it doesn't show.)";
+      }
+
       return this.isProgress ?
          "_#(js:The number that highlight rules check. Leave it empty to use the ratio of value to target.)" :
          "_#(js:The number that highlight rules, Hide and Auto symbols check, so the run can react to a value it doesn't show.)";
@@ -267,6 +282,77 @@ export class RichTitleRunPane {
 
    get isProgress(): boolean {
       return this.run?.type === "progress";
+   }
+
+   get isIcon(): boolean {
+      return this.run?.type === "icon";
+   }
+
+   get isTrend(): boolean {
+      return this.run?.type === "trend";
+   }
+
+   get isShapes(): boolean {
+      return isShapesRun(this.run);
+   }
+
+   readonly iconLabel = iconLabel;
+   readonly trendTypes = TREND_TYPES;
+   readonly shapeSizes = SHAPE_SIZES;
+   // the size whose typed value is out of range, until it is committed
+   shapeRangeNote: ShapeSize | null = null;
+
+   // a stored name that isn't in the list stays on offer
+   get iconNames(): string[] {
+      const names = this.icons.length > 0 ? this.icons.map(icon => icon.name) : ICON_NAMES;
+      return names.includes(this.run.icon) ? names : [this.run.icon ?? "", ...names];
+   }
+
+   setIcon(name: string): void {
+      this.run.icon = name;
+      this.changed.emit();
+   }
+
+   setIconCircle(on: boolean): void {
+      this.run.iconCircle = on;
+      this.changed.emit();
+   }
+
+   setTrendType(type: string): void {
+      this.run.trendType = <RichTitleTrendType> type;
+      this.changed.emit();
+   }
+
+   setEndDot(on: boolean): void {
+      this.run.endDot = on;
+      this.changed.emit();
+   }
+
+   get trendFixed(): boolean {
+      return this.run.trendWidth > 0;
+   }
+
+   setTrendWidthMode(mode: string): void {
+      this.shapeRangeNote = null;
+      this.run.trendWidth = mode === "fixed" ? SHAPE_SIZES.trendWidth.preset : 0;
+      this.changed.emit();
+   }
+
+   typedShapeSize(size: ShapeSize, text: string): void {
+      const value = Number(text);
+      const { min, max } = SHAPE_SIZES[size];
+      this.shapeRangeNote = text != null && text.trim() !== "" &&
+         !(value >= min && value <= max) ? size : null;
+   }
+
+   // the stepper commits a number clamped to the range
+   setShapeSize(size: ShapeSize, px: number): void {
+      this.shapeRangeNote = null;
+
+      if(Number.isFinite(px) && Math.round(px) !== this.run[size]) {
+         this.run[size] = Math.round(px);
+         this.changed.emit();
+      }
    }
 
    readonly barSizes = PROGRESS_BAR;
@@ -419,6 +505,10 @@ export class RichTitleRunPane {
 
    // what an empty Driver does to a symbol: no value to fall back on, only a bound series
    get driverNote(): string | null {
+      if(this.isShapes) {
+         return "_#(js:Empty means no change.)";
+      }
+
       if(this.run.type !== "symbol") {
          return null;
       }
@@ -625,7 +715,7 @@ export class RichTitleRunPane {
          "#rich-title-driver input" : "#rich-title-value input");
       // an info symbol shows no driver, a key no value
       const target = input ?? expression ?? host.querySelector<HTMLElement>(
-         "#rich-title-shape, #rich-title-font-mode");
+         "#rich-title-shape, #rich-title-icon, #rich-title-trend-type, #rich-title-font-mode");
       target?.focus();
 
       if(select && input instanceof HTMLInputElement) {

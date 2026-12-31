@@ -22,8 +22,11 @@ import java.awt.Font;
 import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Turns resolved run content into cell, line and run geometry.
@@ -32,6 +35,8 @@ public final class RichTitleLayout {
    public static final int COLUMN_GAP = 16;
    public static final int ROW_GAP = 4;
    public static final String ELLIPSIS = "\u2026";
+
+   private static final Pattern SPACES = Pattern.compile("\\s+");
 
    private RichTitleLayout() {
    }
@@ -67,27 +72,90 @@ public final class RichTitleLayout {
                                           int width, TextMeasurer m, boolean dark, int lead,
                                           int reach)
    {
-      return layout(rt, content, width, m, dark, lead, reach, 0);
+      return layout(rt, content, width, m, dark, lead, reach, 0, false);
+   }
+
+   /**
+    * Lays out. A trend is drawn only where everything else comes out as it does without it, so it
+    * goes before anything is cut for it.
+    * @param inset how far past the width the lane still shows.
+    * @param wholeValues true to never show part of a value in a Fill cell either, as in an Auto
+    *                    cell that is cut.
+    */
+   static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content, int width,
+                                   TextMeasurer m, boolean dark, int lead, int reach, int inset,
+                                   boolean wholeValues)
+   {
+      List<TrendSlot> trends = trends(rt, content);
+      Set<String> held = new HashSet<>();
+      trends.forEach(trend -> held.add(trend.id()));
+      Laid bare = fitted(rt, content, width, m, dark, lead, reach, inset, wholeValues, held);
+      Laid laid = bare;
+      List<TitleCell> refused = new ArrayList<>();
+      int drawn = 0;
+
+      for(TrendSlot trend : trends) {
+         // never the room that something else in its rows gave up
+         if(refused.stream().noneMatch(trend::sharesRow) &&
+            bare.cut().stream().noneMatch(trend::sharesRow))
+         {
+            held.remove(trend.id());
+            Laid with =
+               fitted(rt, content, width, m, dark, lead, reach, inset, wholeValues, held);
+
+            if(with.rest().equals(bare.rest()) && with.trends() == drawn + 1) {
+               laid = with;
+               drawn++;
+               continue;
+            }
+
+            held.add(trend.id());
+         }
+
+         refused.add(trend.cell());
+      }
+
+      return laid.title();
+   }
+
+   // the trends that have something to draw, in reading order
+   private static List<TrendSlot> trends(RichTitle rt, Map<String, RunContent> content) {
+      List<TrendSlot> trends = new ArrayList<>();
+
+      for(TitleCell cell : rt.getCells()) {
+         for(TitleRun run : cell.getRuns()) {
+            RunContent rc = run.getId() == null ? null : content.get(run.getId());
+
+            if(rc != null && rc.getKind() == RunKind.TREND && rt.isInGrid(cell)) {
+               trends.add(new TrendSlot(run.getId(), cell));
+            }
+         }
+      }
+
+      trends.sort(Comparator.<TrendSlot>comparingInt(trend -> trend.cell().getRow())
+                     .thenComparingInt(trend -> trend.cell().getCol()));
+      return trends;
    }
 
    /**
     * Lays out whole; if a line reaches past the width and the inset, or past the lead, lays out
     * once more with every cell ended at the width, or at the lead beside it.
-    * @param inset how far past the width the lane still shows.
+    * @param held the trends that keep their line's height and nothing else.
     */
-   static ResolvedRichTitle layout(RichTitle rt, Map<String, RunContent> content, int width,
-                                   TextMeasurer m, boolean dark, int lead, int reach, int inset)
+   private static Laid fitted(RichTitle rt, Map<String, RunContent> content, int width,
+                              TextMeasurer m, boolean dark, int lead, int reach, int inset,
+                              boolean wholeValues, Set<String> held)
    {
       boolean[] leadRows = new boolean[rt.getRows().size()];
-      ResolvedRichTitle whole =
-         arrange(rt, content, width, m, dark, lead, reach, leadRows, false);
+      Laid whole = arrange(rt, content, width, m, dark, lead, reach, leadRows, false,
+                           wholeValues, held);
 
-      if(!overruns(whole, width + inset, width - lead, leadRows)) {
+      if(!overruns(whole.title(), width + inset, width - lead, leadRows)) {
          return whole;
       }
 
       return arrange(rt, content, width, m, dark, lead, reach, new boolean[leadRows.length],
-                     true);
+                     true, wholeValues, held);
    }
 
    // true if a line reaches past the end of its row
@@ -112,19 +180,21 @@ public final class RichTitleLayout {
    /**
     * @param leadRows all false; set for the rows beside the lead.
     * @param cut true to end each cell at the width, or at the lead beside it.
+    * @param held the trends that keep their line's height and nothing else.
     */
-   private static ResolvedRichTitle arrange(RichTitle rt, Map<String, RunContent> content,
-                                            int width, TextMeasurer m, boolean dark, int lead,
-                                            int reach, boolean[] leadRows, boolean cut)
+   private static Laid arrange(RichTitle rt, Map<String, RunContent> content, int width,
+                               TextMeasurer m, boolean dark, int lead, int reach,
+                               boolean[] leadRows, boolean cut, boolean wholeValues,
+                               Set<String> held)
    {
-      Pass pass = pass(rt, content, width, m, lead, leadRows, cut);
+      Pass pass = pass(rt, content, width, m, lead, leadRows, cut, wholeValues, held);
 
       // one row at a time from the top, since a row starts lower as the rows above it grow
       for(int r = lead > 0 ? pass.nextLeadRow(leadRows, reach) : -1; r >= 0;
           r = pass.nextLeadRow(leadRows, reach))
       {
          leadRows[r] = true;
-         pass = pass(rt, content, width, m, lead, leadRows, cut);
+         pass = pass(rt, content, width, m, lead, leadRows, cut, wholeValues, held);
       }
 
       List<ResolvedCell> cells = new ArrayList<>();
@@ -140,14 +210,15 @@ public final class RichTitleLayout {
       ResolvedRichTitle resolved = new ResolvedRichTitle(width, pass.colW, pass.rowH, cells);
       resolved.setShortened(pass.shortened);
       resolved.setLead(leads ? lead : 0);
-      return resolved;
+      return new Laid(resolved, rest(pass.items), pass.cut, trendCount(pass.items));
    }
 
    /**
     * Lays out the cells once, the rows flagged in leadRows beside the lead.
     */
    private static Pass pass(RichTitle rt, Map<String, RunContent> content, int width,
-                            TextMeasurer m, int lead, boolean[] leadRows, boolean cut)
+                            TextMeasurer m, int lead, boolean[] leadRows, boolean cut,
+                            boolean wholeValues, Set<String> held)
    {
       int nc = rt.getColumns().size();
       int nr = rt.getRows().size();
@@ -158,14 +229,17 @@ public final class RichTitleLayout {
             continue;
          }
 
-         Item item = measure(cell, content, nr, nc, m);
+         Item item = measure(cell, content, nr, nc, m, held);
 
          // a cell with nothing to show draws nothing, its box included
          if(!item.lines.isEmpty()) {
+            item.whole = shown(item, Integer.MAX_VALUE);
             items.add(item);
          }
       }
 
+      // the cells that lose some of their content
+      List<TitleCell> lost = new ArrayList<>();
       items.sort((a, b) -> a.row != b.row ? Integer.compare(a.row, b.row) :
          Integer.compare(a.col, b.col));
 
@@ -230,6 +304,7 @@ public final class RichTitleLayout {
          }
 
          items.remove(drop);
+         lost.add(drop.cell);
          shortened = true;
       }
 
@@ -270,7 +345,7 @@ public final class RichTitleLayout {
 
       for(Item item : items) {
          item.room = room(item, width, lead, leadRows);
-         shortened |= fitLines(item, cut && !inFill(rt, item), m);
+         shortened |= fitLines(item, inFill(rt, item) ? wholeValues : cut, m);
       }
 
       int[] rowH = layoutRows(rt, items, nr);
@@ -307,11 +382,17 @@ public final class RichTitleLayout {
          }
       }
 
-      return new Pass(items, grid.colW, rowH, rowY, shortened);
+      for(Item item : items) {
+         if(!item.whole.equals(shown(item))) {
+            lost.add(item.cell);
+         }
+      }
+
+      return new Pass(items, grid.colW, rowH, rowY, shortened, lost);
    }
 
    /**
-    * @param cut true for an Auto cell that ends at the lane's end.
+    * @param cut true for a cell that never shows part of a value.
     * @return true if the cell no longer shows all of its text.
     */
    private static boolean fitLines(Item item, boolean cut, TextMeasurer m) {
@@ -714,7 +795,7 @@ public final class RichTitleLayout {
    }
 
    private static Item measure(TitleCell cell, Map<String, RunContent> content, int nr,
-                               int nc, TextMeasurer m)
+                               int nc, TextMeasurer m, Set<String> held)
    {
       Item item = new Item();
       item.cell = cell;
@@ -774,6 +855,13 @@ public final class RichTitleLayout {
          else if(seg.kind == RunKind.PROGRESS) {
             progress(seg, rc, m);
          }
+         else if(seg.kind == RunKind.ICON) {
+            icon(seg, rc, m);
+         }
+         else if(seg.kind == RunKind.TREND) {
+            trend(seg, rc, m);
+            seg.held = held.contains(run.getId());
+         }
 
          line.runs.add(seg);
       }
@@ -783,8 +871,14 @@ public final class RichTitleLayout {
 
       for(Line ln : item.lines) {
          ln.update();
+         ln.hold();
          maxW = Math.max(maxW, ln.width);
          sumH += ln.height;
+      }
+
+      // nothing but held trends
+      if(item.lines.stream().allMatch(ln -> ln.runs.isEmpty())) {
+         item.lines.clear();
       }
 
       item.contentW = maxW + item.l + item.r;
@@ -837,6 +931,25 @@ public final class RichTitleLayout {
       seg.width = seg.bar.fixedWidth() > 0 ? seg.bar.fixedWidth() : seg.bar.minWidth();
       seg.height = Math.max(seg.height, seg.bar.height());
       seg.setOff = seg.metrics.badgeSetOff;
+   }
+
+   // the icon's box, centred halfway up the capitals
+   private static void icon(Seg seg, RunContent rc, TextMeasurer m) {
+      seg.icon = rc.getIcon();
+      seg.width = seg.icon.box();
+      seg.height = seg.icon.box();
+      seg.ascent = Math.round((m.capHeight(seg.font) + seg.icon.box()) / 2);
+      seg.setOff = Math.round(0.5f * seg.font.getSize2D());
+   }
+
+   // the trend's box, standing on the baseline; it counts for its fixed width, or its least
+   // width until its line is fitted
+   private static void trend(Seg seg, RunContent rc, TextMeasurer m) {
+      seg.trend = rc.getTrend();
+      seg.width = seg.trend.fixedWidth() > 0 ? seg.trend.fixedWidth() : seg.trend.minWidth();
+      seg.height = seg.trend.height();
+      seg.ascent = seg.trend.height();
+      seg.setOff = new Metrics(seg.font, m).badgeSetOff;
    }
 
    // a wrapping cell whose saved runs are all keys
@@ -1073,6 +1186,66 @@ public final class RichTitleLayout {
       return rowH;
    }
 
+   // what the fitted cells show apart from their trends
+   private static String rest(List<Item> items) {
+      StringBuilder all = new StringBuilder();
+
+      for(Item item : items) {
+         String shown = shown(item);
+
+         if(!shown.isEmpty()) {
+            all.append(item.row).append(',').append(item.col).append(shown).append('\n');
+         }
+      }
+
+      return all.toString();
+   }
+
+   private static String shown(Item item) {
+      return shown(item, Math.max(0, item.width - item.l - item.r));
+   }
+
+   // a cell's content apart from its trends, and how far it reaches past the room; where a text
+   // breaks doesn't count. A kind of run left out here could lose content to a trend.
+   private static String shown(Item item, int avail) {
+      StringBuilder cell = new StringBuilder();
+      float size = 0;
+
+      for(Line line : item.lines) {
+         for(Seg seg : line.runs) {
+            if(seg.trend != null) {
+               continue;
+            }
+
+            if(seg.kind != RunKind.TEXT || size != seg.font.getSize2D()) {
+               size = seg.kind == RunKind.TEXT ? seg.font.getSize2D() : 0;
+               cell.append('\n').append(seg.kind).append(size);
+            }
+
+            cell.append(SPACES.matcher(seg.text).replaceAll(""));
+
+            // a bar may grow less beside a trend, but not under its least width
+            if(seg.bar != null) {
+               cell.append(Math.min(seg.width, seg.bar.minWidth()));
+            }
+            else if(seg.key != null) {
+               cell.append(seg.key.width());
+            }
+         }
+
+         if(!line.runs.isEmpty() && line.width > avail) {
+            cell.append('\n').append(line.width - avail);
+         }
+      }
+
+      return cell.toString();
+   }
+
+   private static int trendCount(List<Item> items) {
+      return (int) items.stream().flatMap(item -> item.lines.stream())
+         .flatMap(line -> line.runs.stream()).filter(seg -> seg.trend != null).count();
+   }
+
    private static ResolvedCell resolve(Item item, TitleColumn.Align align, boolean dark,
                                        Map<String, RunContent> content)
    {
@@ -1284,6 +1457,16 @@ public final class RichTitleLayout {
                                         (int) Math.round(width * bar.fraction()));
          }
 
+         if(kind == RunKind.ICON) {
+            return ResolvedRun.icon(font, color, x, lineAscent - ascent, width,
+                                    icon.shapes(color));
+         }
+
+         if(kind == RunKind.TREND) {
+            return ResolvedRun.trend(font, color, x, lineAscent - ascent, width, height,
+                                     TrendShapes.of(trend, width, color));
+         }
+
          return new ResolvedRun(text, font, color, x, lineAscent - ascent, width, height,
                                 ascent);
       }
@@ -1311,6 +1494,11 @@ public final class RichTitleLayout {
       RunContent keyContent;
       // a progress run's bar, null for any other segment
       ProgressBar bar;
+      // an icon run's icon and a trend run's trend, null for any other segment
+      IconGlyph icon;
+      TrendSpec trend;
+      // a trend without room keeps only its line's height
+      boolean held;
       // the bar's top in its line, set once the line is fitted
       int barTop;
       int textX;
@@ -1383,6 +1571,16 @@ public final class RichTitleLayout {
          ascent = Math.max(ascent, minAscent);
       }
 
+      // takes the held trends out and keeps the line's height and baseline
+      void hold() {
+         if(runs.stream().anyMatch(seg -> seg.held)) {
+            minHeight = height;
+            minAscent = ascent;
+            runs.removeIf(seg -> seg.held);
+            update();
+         }
+      }
+
       private static boolean endsInSpace(String text) {
          return !text.isEmpty() && Character.isWhitespace(text.charAt(text.length() - 1));
       }
@@ -1400,6 +1598,23 @@ public final class RichTitleLayout {
       // kept from before fitting, so fitting never moves the baseline
       int minHeight;
       int minAscent;
+   }
+
+   /**
+    * One finished layout.
+    * @param rest what it shows apart from its trends.
+    * @param cut the cells that show less than with room for all.
+    * @param trends the number of trends it draws.
+    */
+   private record Laid(ResolvedRichTitle title, String rest, List<TitleCell> cut, int trends) {
+   }
+
+   // a trend run and its cell
+   private record TrendSlot(String id, TitleCell cell) {
+      boolean sharesRow(TitleCell other) {
+         return cell.getRow() < other.getRow() + Math.max(1, other.getRowSpan()) &&
+            other.getRow() < cell.getRow() + Math.max(1, cell.getRowSpan());
+      }
    }
 
    // the columns of one layout
@@ -1433,12 +1648,15 @@ public final class RichTitleLayout {
 
    // one layout of the cells
    private static final class Pass {
-      Pass(List<Item> items, int[] colW, int[] rowH, int[] rowY, boolean shortened) {
+      Pass(List<Item> items, int[] colW, int[] rowH, int[] rowY, boolean shortened,
+           List<TitleCell> cut)
+      {
          this.items = items;
          this.colW = colW;
          this.rowH = rowH;
          this.rowY = rowY;
          this.shortened = shortened;
+         this.cut = cut;
       }
 
       // the first row not yet beside the lead that draws a cell and starts above the reach,
@@ -1459,6 +1677,8 @@ public final class RichTitleLayout {
       final int[] rowH;
       final int[] rowY;
       final boolean shortened;
+      // the cells that show less than with room for all
+      final List<TitleCell> cut;
    }
 
    private static final class Item {
@@ -1492,5 +1712,7 @@ public final class RichTitleLayout {
       int height;
       // the inner width short of the lane's end, which its keys were cut to
       int room;
+      // what it shows with room for all
+      String whole;
    }
 }

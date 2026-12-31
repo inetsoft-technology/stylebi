@@ -22,9 +22,11 @@ import inetsoft.uql.asset.AssemblyRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Insets;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -163,6 +165,41 @@ public interface RichTitleAssemblyInfo {
       return KeyEntries.NONE;
    }
 
+   /**
+    * Get the points of the rich title's trends. They are runtime state: a clone keeps them, but
+    * they are not stored or compared.
+    * @return the points, or {@link TrendPoints#NONE} for an assembly without a trend.
+    */
+   default TrendPoints getTrendPoints() {
+      return TrendPoints.NONE;
+   }
+
+   /**
+    * Get the colour of an icon or a trend that has none of its own.
+    * @param dark true for the colour in a dark look.
+    * @return an opaque colour, or null for the default one.
+    */
+   default Color getRichTitleAccent(boolean dark) {
+      return null;
+   }
+
+   /**
+    * Check whether a value of the rich title is never shown in part: without room in a Fill
+    * column it shrinks, goes compact and then leaves an ellipsis, as in an Auto column.
+    * @return true to never cut a value; false lets the edge of a Fill column cut it.
+    */
+   default boolean isRichTitleValueWhole() {
+      return false;
+   }
+
+   /**
+    * Get the locale the rich title writes numbers and dates in.
+    * @return the locale, or null for the server's.
+    */
+   default Locale getRichTitleLocale() {
+      return null;
+   }
+
    // --- the same for every host, not meant to be overridden
 
    /**
@@ -200,11 +237,12 @@ public interface RichTitleAssemblyInfo {
    }
 
    /**
-    * Get the translator of the assembly's text IDs for its rich title runs.
+    * Get the translator of the assembly's text IDs for its rich title runs, with the locale of
+    * the title's numbers and dates.
     * @return the translator, which leaves every run as it is when the assembly has no text IDs.
     */
    default RunTranslator getRunTranslator() {
-      return RichTitleLocalization.translator(getViewsheet(), getName());
+      return RichTitleLocalization.translator(getViewsheet(), getName()).in(getRichTitleLocale());
    }
 
    /**

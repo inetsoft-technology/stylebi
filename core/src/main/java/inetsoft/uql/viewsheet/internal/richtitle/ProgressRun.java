@@ -125,7 +125,7 @@ public class ProgressRun extends TitleRun {
     * Sets the track colour; a series colour is dropped.
     */
    public void setTrack(RunColor track) {
-      this.track = isSeries(track) ? null : track;
+      this.track = withoutSeries(track);
    }
 
    /**
@@ -133,7 +133,7 @@ public class ProgressRun extends TitleRun {
     */
    @Override
    public void setForeground(RunColor foreground) {
-      super.setForeground(isSeries(foreground) ? null : foreground);
+      super.setForeground(withoutSeries(foreground));
    }
 
    /**
@@ -303,24 +303,6 @@ public class ProgressRun extends TitleRun {
 
    private static String designText(DynamicValue2 dv) {
       return dv.getDValue() == null ? "" : dv.getDValue();
-   }
-
-   // the attribute's whole number, else the default
-   private static int parseInt(String text, int defaultValue) {
-      if(text == null) {
-         return defaultValue;
-      }
-
-      try {
-         return Integer.parseInt(text.trim());
-      }
-      catch(NumberFormatException ex) {
-         return defaultValue;
-      }
-   }
-
-   private static boolean isSeries(RunColor color) {
-      return color != null && color.getSeries() != null;
    }
 
    @Override

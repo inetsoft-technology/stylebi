@@ -63,11 +63,13 @@ public enum SymbolShape {
     */
    public String svgPath() {
       Shape shape = outline();
+      return shape == null ? null : svgPath(shape);
+   }
 
-      if(shape == null) {
-         return null;
-      }
-
+   /**
+    * @return the shape as SVG path data, its numbers to 3 decimals.
+    */
+   static String svgPath(Shape shape) {
       StringBuilder path = new StringBuilder();
       double[] coords = new double[6];
 

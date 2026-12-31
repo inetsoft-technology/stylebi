@@ -131,6 +131,44 @@ public final class RunContent {
    }
 
    /**
+    * An icon.
+    * @param font the font whose line the icon sits on.
+    * @param ink the glyph's colour.
+    */
+   public static RunContent icon(Font font, Color ink, IconGlyph icon) {
+      RunContent content = new RunContent(RunKind.ICON, null, font, ink, null, null, null, 0,
+                                          false, null, null);
+      content.icon = icon;
+      return content;
+   }
+
+   /**
+    * A trend.
+    * @param font the font whose line the trend sits on.
+    * @param ink the colour its shapes are drawn in.
+    */
+   public static RunContent trend(Font font, Color ink, TrendSpec trend) {
+      RunContent content = new RunContent(RunKind.TREND, null, font, ink, null, null, null, 0,
+                                          false, null, null);
+      content.trend = trend;
+      return content;
+   }
+
+   /**
+    * @return an icon run's icon, or null for another run.
+    */
+   public IconGlyph getIcon() {
+      return icon;
+   }
+
+   /**
+    * @return a trend run's trend, or null for another run.
+    */
+   public TrendSpec getTrend() {
+      return trend;
+   }
+
+   /**
     * @return a progress run's bar, or null for another run.
     */
    public ProgressBar getProgress() {
@@ -236,13 +274,14 @@ public final class RunContent {
          Objects.equals(color, c.color) && Objects.equals(fill, c.fill) && shape == c.shape &&
          Objects.equals(tooltip, c.tooltip) && Objects.equals(label, c.label) &&
          Objects.equals(keys, c.keys) && Objects.equals(more, c.more) &&
-         Objects.equals(bar, c.bar);
+         Objects.equals(bar, c.bar) && Objects.equals(icon, c.icon) &&
+         Objects.equals(trend, c.trend);
    }
 
    @Override
    public int hashCode() {
       return Objects.hash(kind, text, compact, font, color, fill, shape, floor, valueRun, tooltip,
-                          label, keys, more, bar);
+                          label, keys, more, bar, icon, trend);
    }
 
    private final RunKind kind;
@@ -259,4 +298,6 @@ public final class RunContent {
    private final KeyEntries keys;
    private final String more;
    private ProgressBar bar;
+   private IconGlyph icon;
+   private TrendSpec trend;
 }

@@ -47,7 +47,8 @@ export interface RichTitleBoxDraft {
    highlights?: RichTitleRuleDraft[] | null;
 }
 
-export type RichTitleRunType = "text" | "symbol" | "badge" | "key" | "progress";
+export type RichTitleRunType = "text" | "symbol" | "badge" | "key" | "progress" | "icon" | "trend";
+export type RichTitleTrendType = "LINE" | "AREA" | "BARS";
 export type RichTitleShape = "UP" | "DOWN" | "AUTO" | "DOT" | "FLAT" | "INFO";
 
 export interface RichTitleTone {
@@ -56,6 +57,12 @@ export interface RichTitleTone {
    lightFill: string;
    darkInk: string;
    darkFill: string;
+}
+
+/** An icon of the server's closed list, outlined on a 24 by 24 grid. */
+export interface RichTitleIcon {
+   name: string;
+   path: string;
 }
 
 export type RichTitlePolarity = "HIGHER_BETTER" | "HIGHER_WORSE";
@@ -95,6 +102,15 @@ export interface RichTitleRunDraft {
    barWidth?: number;
    barHeight?: number;
    track?: string | null;
+   // an icon's name, which may be unknown, and its size in px without the circle
+   icon?: string;
+   iconSize?: number;
+   iconCircle?: boolean;
+   // a trend's width in px, 0 for the rest of the line
+   trendType?: RichTitleTrendType;
+   endDot?: boolean;
+   trendWidth?: number;
+   trendHeight?: number;
    // where a footer's run takes its value from; left out for its own value
    source?: string;
    // a plus sign on a rise; left out when off

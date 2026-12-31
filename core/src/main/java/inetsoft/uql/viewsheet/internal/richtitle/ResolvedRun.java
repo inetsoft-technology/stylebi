@@ -134,7 +134,36 @@ public final class ResolvedRun implements Serializable {
    }
 
    /**
-    * @return "symbol", "badge", "key" or "progress", or null for text.
+    * An icon in a square box of the size.
+    * @param shapes the filled paths in the box, in drawing order.
+    */
+   public static ResolvedRun icon(Font font, Color ink, int x, int top, int size,
+                                  List<ResolvedShape> shapes)
+   {
+      return shapes(RunKind.ICON, font, ink, x, top, size, size, shapes);
+   }
+
+   /**
+    * A trend.
+    * @param shapes the filled paths in the box, in drawing order.
+    */
+   public static ResolvedRun trend(Font font, Color ink, int x, int top, int width, int height,
+                                   List<ResolvedShape> shapes)
+   {
+      return shapes(RunKind.TREND, font, ink, x, top, width, height, shapes);
+   }
+
+   private static ResolvedRun shapes(RunKind kind, Font font, Color ink, int x, int top,
+                                     int width, int height, List<ResolvedShape> shapes)
+   {
+      ResolvedRun run = new ResolvedRun(kind, "", font, ink, x, top, width, height, 0, null,
+                                        null, null, null);
+      run.shapes = List.copyOf(shapes);
+      return run;
+   }
+
+   /**
+    * @return "symbol", "badge", "key", "progress", "icon" or "trend", or null for text.
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public String getKind() {
@@ -147,6 +176,10 @@ public final class ResolvedRun implements Serializable {
          return "key";
       case PROGRESS:
          return "progress";
+      case ICON:
+         return "icon";
+      case TREND:
+         return "trend";
       default:
          return null;
       }
@@ -317,6 +350,15 @@ public final class ResolvedRun implements Serializable {
       return fillWidth;
    }
 
+   /**
+    * @return the filled paths of an icon or a trend in its box, in drawing order, or null for
+    *         another run.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public List<ResolvedShape> getShapes() {
+      return shapes;
+   }
+
    private final RunKind kind;
    private final String text;
    private final Font font;
@@ -337,4 +379,5 @@ public final class ResolvedRun implements Serializable {
    private int keyLines = 1;
    private Color track;
    private Integer fillWidth;
+   private List<ResolvedShape> shapes;
 }

@@ -218,7 +218,8 @@ class ResolvedRunProgressJsonTest {
    @Test
    void runKindsKeepTheirOrder() {
       assertEquals(List.of(RunKind.TEXT, RunKind.SYMBOL, RunKind.BADGE, RunKind.KEY,
-                           RunKind.PROGRESS), List.of(RunKind.values()));
+                           RunKind.PROGRESS, RunKind.ICON, RunKind.TREND),
+                   List.of(RunKind.values()));
    }
 
    @Test

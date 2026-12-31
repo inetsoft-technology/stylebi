@@ -181,6 +181,20 @@
               (click)="addProgress()">_#(js:+ Progress)</button>
           </span>
         }
+        @if (caps.icons) {
+          <span class="rich-title-cap" [attr.title]="textCapMessage">
+            <button type="button" class="btn btn-default btn-sm" id="rich-title-add-icon"
+              [disabled]="!canAddText"
+              (click)="addIcon()">_#(js:+ Icon)</button>
+          </span>
+        }
+        @if (caps.trend) {
+          <span class="rich-title-cap" [attr.title]="textCapMessage">
+            <button type="button" class="btn btn-default btn-sm" id="rich-title-add-trend"
+              [disabled]="!canAddText"
+              (click)="addTrend()">_#(js:+ Trend)</button>
+          </span>
+        }
         @if (caps.legends) {
           <span class="rich-title-cap" [attr.title]="keyCapMessage">
             <button type="button" class="btn btn-default btn-sm"
@@ -217,6 +231,7 @@
           [textValues]="textValues" [objectId]="objectId" [titleInk]="preview?.titleInk"
           [keyEmpty]="!!preview?.keyEmpty" [legendSymbols]="preview?.legendSymbols ?? null"
           [symbolEdits]="legendSymbols" (symbolEditsChange)="setLegendSymbols($event)"
+          [icons]="icons"
           (selectRun)="selectFromPane($event)" (changed)="paneChanged()">
         </rich-title-run-pane>
         @if (!isInfo(sel.run) && sel.run.type !== 'key' && !sel.run.source) {

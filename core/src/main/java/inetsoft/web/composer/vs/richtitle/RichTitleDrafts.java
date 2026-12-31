@@ -112,7 +112,9 @@ public final class RichTitleDrafts {
          RichTitleDraft.Run r = run instanceof TextRun ? fromRun((TextRun) run) :
             run instanceof SymbolRun ? fromSymbol((SymbolRun) run) :
             run instanceof KeyRun ? fromKey((KeyRun) run) :
-            run instanceof ProgressRun ? fromProgress((ProgressRun) run) : null;
+            run instanceof ProgressRun ? fromProgress((ProgressRun) run) :
+            run instanceof IconRun ? fromIcon((IconRun) run) :
+            run instanceof TrendRun ? fromTrend((TrendRun) run) : null;
 
          if(r != null) {
             r.setName(names.get(run));
@@ -147,6 +149,28 @@ public final class RichTitleDrafts {
       r.setTrack(attribute(run.getTrack()));
       String nullText = run.getNullText();
       r.setNullText(TextRun.DEFAULT_NULL_TEXT.equals(nullText) ? null : nullText);
+      return r;
+   }
+
+   // the stored name, also one that draws nothing
+   private static RichTitleDraft.Run fromIcon(IconRun run) {
+      RichTitleDraft.Run r = new RichTitleDraft.Run();
+      copyCommon(run, r);
+      r.setType("icon");
+      r.setIcon(run.getIconName());
+      r.setIconSize(run.getSize());
+      r.setIconCircle(run.isCircle());
+      return r;
+   }
+
+   private static RichTitleDraft.Run fromTrend(TrendRun run) {
+      RichTitleDraft.Run r = new RichTitleDraft.Run();
+      copyCommon(run, r);
+      r.setType("trend");
+      r.setTrendType(run.getType().name());
+      r.setEndDot(run.isEndDot());
+      r.setTrendWidth(run.getWidth());
+      r.setTrendHeight(run.getHeight());
       return r;
    }
 
@@ -222,7 +246,8 @@ public final class RichTitleDrafts {
       run.setDriver(r.getDriver());
       run.setBreakBefore(r.isBreakBefore());
       run.setForeground(run instanceof BadgeRun || run instanceof KeyRun ||
-                           run instanceof ProgressRun ?
+                           run instanceof ProgressRun || run instanceof IconRun ||
+                           run instanceof TrendRun ?
                            plainColor(r.getForeground()) : RunColor.parse(r.getForeground()));
       run.setFont(toFont(r.getFont()));
    }
@@ -518,6 +543,25 @@ public final class RichTitleDrafts {
                bar.setTrack(plainColor(r.getTrack()));
                bar.setNullText(r.getNullText());
                cell.getRuns().add(bar);
+            }
+            else if("icon".equals(r.getType())) {
+               IconRun icon = new IconRun(r.getId(), r.getIcon());
+               applyCommon(r, icon);
+               // the setter keeps the size in range
+               icon.setSize(r.getIconSize() == null ? IconRun.DEFAULT_SIZE : r.getIconSize());
+               icon.setCircle(Boolean.TRUE.equals(r.getIconCircle()));
+               cell.getRuns().add(icon);
+            }
+            else if("trend".equals(r.getType())) {
+               TrendRun trend = new TrendRun(r.getId(), parseEnum(
+                  TrendRun.Type.class, r.getTrendType(), TrendRun.Type.AREA));
+               applyCommon(r, trend);
+               trend.setEndDot(!Boolean.FALSE.equals(r.getEndDot()));
+               // the setters keep the sizes in range
+               trend.setWidth(r.getTrendWidth() == null ? TrendRun.FILL : r.getTrendWidth());
+               trend.setHeight(r.getTrendHeight() == null ?
+                                  TrendRun.DEFAULT_HEIGHT : r.getTrendHeight());
+               cell.getRuns().add(trend);
             }
          }
       }

@@ -160,6 +160,9 @@ final class HTMLRichTitle {
       else if("progress".equals(run.getKind())) {
          appendProgress(buf, run);
       }
+      else if(run.getShapes() != null) {
+         appendShapes(buf, run);
+      }
       else {
          appendText(buf, run, run.getText(), run.getX(), run.getTop(), run.getHeight());
       }
@@ -231,6 +234,26 @@ final class HTMLRichTitle {
       }
 
       buf.append("</span>");
+   }
+
+   private static void appendShapes(StringBuilder buf, ResolvedRun run) {
+      buf.append("<svg viewBox='0 0 ").append(run.getWidth()).append(" ").append(run.getHeight())
+         .append("' aria-hidden='true' style='position:absolute;");
+      appendBox(buf, run.getX(), run.getTop(), run.getWidth(), run.getHeight());
+      buf.append("'>");
+
+      for(ResolvedShape shape : run.getShapes()) {
+         buf.append("<path d='").append(shape.getPath()).append("' fill='")
+            .append(shape.getCssColor()).append("'");
+
+         if(shape.getOpacity() != null) {
+            buf.append(" fill-opacity='").append(shape.getOpacity()).append("'");
+         }
+
+         buf.append("/>");
+      }
+
+      buf.append("</svg>");
    }
 
    private static void appendText(StringBuilder buf, ResolvedRun run, String text, int x, int top,

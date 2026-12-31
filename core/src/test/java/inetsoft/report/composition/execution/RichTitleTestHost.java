@@ -146,6 +146,15 @@ public final class RichTitleTestHost {
       }
 
       @Override
+      public TrendPoints getTrendPoints() {
+         return trendPoints;
+      }
+
+      public void setTrendPoints(TrendPoints trendPoints) {
+         this.trendPoints = trendPoints;
+      }
+
+      @Override
       public synchronized ResolvedTitleCache getRichTitleCache() {
          if(cache == null) {
             cache = new ResolvedTitleCache();
@@ -208,6 +217,43 @@ public final class RichTitleTestHost {
             this, TableDataVSAssemblyInfo.class, "titleInfo");
       }
 
+      private TrendPoints trendPoints = TrendPoints.NONE;
       private transient ResolvedTitleCache cache;
+   }
+
+   /**
+    * A host that supplies all a card does, each as set.
+    */
+   public static class CardInfo extends HostInfo {
+      public CardInfo(RichTitle title) {
+         setVizMark(VizMark.MODERN_LIGHT);
+         setRichTitle(title);
+      }
+
+      @Override
+      public TrendPoints getTrendPoints() {
+         return points;
+      }
+
+      @Override
+      public Color getRichTitleAccent(boolean dark) {
+         return dark ? darkAccent : lightAccent;
+      }
+
+      @Override
+      public boolean isRichTitleValueWhole() {
+         return wholeValues;
+      }
+
+      @Override
+      public Locale getRichTitleLocale() {
+         return locale;
+      }
+
+      public TrendPoints points = TrendPoints.NONE;
+      public Color lightAccent;
+      public Color darkAccent;
+      public boolean wholeValues;
+      public Locale locale;
    }
 }

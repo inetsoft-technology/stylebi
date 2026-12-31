@@ -52,12 +52,13 @@ final class RichTitleLane {
       int minHeight = host.getRichTitleMinHeight();
       Map<String, RunContent> content = RichTitleResolver.content(
          rt, titleFormat, dark, host.getSeriesColors(), host.getKeyEntries(), export,
-         host.getRunTranslator());
+         host.getRunTranslator(), host.getTrendPoints(), host.getRichTitleAccent(dark));
 
       return host.getRichTitleCache().get(
          rt, content, insets, laneWidth, minHeight, author, dark, lead,
          () -> RichTitleResolver.resolve(rt, content, insets, laneWidth, minHeight, author,
-                                         dark, lead, TextMeasurer.common()));
+                                         dark, lead, host.isRichTitleValueWhole(),
+                                         TextMeasurer.common()));
    }
 
    /**
@@ -111,7 +112,7 @@ final class RichTitleLane {
     */
    static String spoken(RichTitleAssemblyInfo host, RichTitle rich) {
       return RichTitleSpeech.sentence(rich, host.getRichTitleFormat(), host.getRunTranslator(),
-                                      host.getKeyEntries());
+                                      host.getKeyEntries(), host.getTrendPoints());
    }
 
    /**
