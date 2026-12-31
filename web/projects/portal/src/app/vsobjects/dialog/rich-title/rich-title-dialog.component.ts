@@ -349,6 +349,11 @@ export class RichTitleDialog implements OnInit, OnDestroy {
                                       [this.preview.setHeight]);
    }
 
+   get previewSizeText(): string {
+      return Tool.formatCatalogString(this.caps.texts.previewSize,
+                                      [this.preview.laneWidth, this.preview.laneHeight]);
+   }
+
    get rowsCapMessage(): string {
       return this.draft.rows.length >= this.caps.maxRows ? this.caps.texts.rowCap : null;
    }
@@ -556,7 +561,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
          return;
       }
 
-      this.selectAdded(addRun(this.draft, this.selected, type));
+      this.selectAdded(addRun(this.draft, this.selected, type, this.caps.runStyle));
    }
 
    private selectAdded(run: RichTitleRunDraft | null): void {

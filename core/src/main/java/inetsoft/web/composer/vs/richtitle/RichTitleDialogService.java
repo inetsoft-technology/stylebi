@@ -333,8 +333,13 @@ public class RichTitleDialogService {
                                             Map<DynamicValue, String> failures)
    {
       // an automatic height is fitted when the card is saved
-      return draw(info, info.resolveRichTitle(), info.getRichTitle(), info.getRuntimeRichTitle(),
-                  info.isUserSize(), KeyEntries.NONE, failures, Map.of());
+      RichTitlePreviewModel model = draw(
+         info, info.resolveRichTitle(), info.getRichTitle(), info.getRuntimeRichTitle(),
+         info.isUserSize(), KeyEntries.NONE, failures, Map.of());
+      Insets insets = info.getRichTitleInsets();
+      // as wide and as high as the inside of the card
+      model.setLaneHeight(Math.max(0, model.getLaneHeight() - insets.top - insets.bottom));
+      return model;
    }
 
    /**

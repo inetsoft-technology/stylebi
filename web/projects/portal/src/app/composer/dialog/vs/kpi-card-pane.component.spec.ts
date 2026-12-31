@@ -513,12 +513,12 @@ describe("KpiCardPane", () => {
 
       it("should let the target's direction follow the change's until the author chooses one, even the same", async () => {
          await render({ dateField: "Signup Date", comparison: "LAST_YEAR", target: "5" }, BOUND);
-         await pick("better", "_#(js:Higher is worse)");
-         expect(select("target-better").textContent.trim()).toBe("_#(js:Higher is worse)");
+         await pick("better", "_#(js:composer.vs.kpiCard.lower)");
+         expect(select("target-better").textContent.trim()).toBe("_#(js:composer.vs.kpiCard.lower)");
          expect(pane.card.targetPolarity).toBeNull();
-         await pick("better", "_#(js:Higher is better)");
-         await pick("target-better", "_#(js:Higher is better)");
-         await pick("better", "_#(js:Higher is worse)");
+         await pick("better", "_#(js:composer.vs.kpiCard.higher)");
+         await pick("target-better", "_#(js:composer.vs.kpiCard.higher)");
+         await pick("better", "_#(js:composer.vs.kpiCard.lower)");
          expect(pane.card.targetPolarity).toBe("HIGHER_BETTER");
       });
    });

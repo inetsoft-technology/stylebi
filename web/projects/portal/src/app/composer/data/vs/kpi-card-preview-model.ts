@@ -52,7 +52,7 @@ export interface KpiCardPreviewModel {
    error?: string;
    // the table has more rows than the one that is read
    moreRows?: boolean;
-   // a row limit cut the data
+   // a read reached its row limit
    limited?: boolean;
    // what an unmarked card shows
    unmarkedText?: string;

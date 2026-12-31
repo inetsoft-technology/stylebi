@@ -39,6 +39,7 @@ import inetsoft.uql.viewsheet.internal.kpicard.KpiCardData;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCardLayouts;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.CancelledException;
+import inetsoft.util.Catalog;
 import inetsoft.util.ThreadContext;
 import inetsoft.web.composer.model.vs.DataOutputPaneModel;
 import inetsoft.web.composer.vs.kpicard.*;
@@ -528,6 +529,54 @@ class KpiCardPreviewTest extends KpiCardFixture {
       assertEquals("The card cannot use the column Nowhere.", preview(card, edited).getError());
    }
 
+   /** A target that gives no number leaves the card without a word, so the preview tells. */
+   @Test
+   void aTargetWithoutANumberIsTold() throws Exception {
+      sheet();
+      TextVSAssembly card = card("Card", "orders", new KpiCard());
+      compose();
+      String told = Catalog.getCatalog().getString("composer.vs.kpiCard.hint.noTarget");
+
+      for(String target : List.of("='x'", "=1/0", "=0/0", "=null", "=''", "$(goal)")) {
+         KpiCard edited = months();
+         edited.setTargetValue(target);
+         KpiCardPreviewModel model = preview(card, edited);
+         assertEquals(told, model.getError(), target);
+         assertFalse(kinds(model).contains("progress"), target);
+         assertShows("126976", model);
+      }
+
+      for(String target : Arrays.asList(null, "", "5", "0", "-5", "='5'", "=card.value * 1.1")) {
+         KpiCard edited = months();
+         edited.setTargetValue(target);
+         assertNull(preview(card, edited).getError(), target);
+      }
+
+      // another failure is told first
+      KpiCard edited = months();
+      edited.setTargetValue("='x'");
+      edited.setLabel("=nosuch.label");
+      assertTrue(preview(card, edited).getError().startsWith("Label: "));
+
+      // the column counts, not what was entered
+      edited = new KpiCard();
+      edited.setMode(Mode.ROW);
+      edited.setTargetValue("='x'");
+      edited.setTargetColumn("Amount");
+      assertNull(preview(card, edited).getError());
+
+      // without rows there is nothing to work a target out from
+      createTable("nothing", new Object[0][]);
+      sheet("nothing");
+      card = card("Card", "nothing", new KpiCard());
+      compose();
+      edited = new KpiCard();
+      edited.setTargetValue("=card.value");
+      assertNull(preview(card, edited).getError());
+      edited.setTargetValue("$(goal)");
+      assertEquals(told, preview(card, edited).getError());
+   }
+
    /** An expression finds in the preview whatever it finds on the open card. */
    @Test
    void anExpressionReadsTheSameAsOnTheCard() throws Exception {
@@ -643,18 +692,34 @@ class KpiCardPreviewTest extends KpiCardFixture {
    }
 
    @Test
-   void aRowLimitIsTold() throws Exception {
+   void aRowLimitIsToldWhenItIsReached() throws Exception {
       sheet();
       TextVSAssembly card = card("Card", "orders", new KpiCard());
       open();
       assertFalse(preview(card, new KpiCard()).isLimited());
       assertFalse(advanced(card, new KpiCard()).isSample());
+
+      // the composer's own limit is there for every table, and far away
+      compose();
+      AssetDataCache.getCache().clearCache();
+
+      for(KpiCard edited : List.of(new KpiCard(), months(), withTrend(months()))) {
+         assertFalse(preview(card, edited).isLimited());
+         assertFalse(advanced(card, edited).isSample());
+      }
+
+      open();
       AssetDataCache.getCache().clearCache();
       SreeEnv.setProperty("query.runtime.maxrow", "7");
 
       try {
-         assertTrue(preview(card, new KpiCard()).isLimited());
-         assertTrue(advanced(card, new KpiCard()).isSample());
+         // the database adds up the rows below the limit, and nobody knows how many there were
+         assertFalse(preview(card, new KpiCard()).isLimited());
+         // these rows are read, and there are as many as the limit lets through
+         assertTrue(preview(card, request(new KpiCard(), "orders", "Amount", "Average"))
+                       .isLimited());
+         assertTrue(preview(card, withTrend(months())).isLimited());
+         assertTrue(advanced(card, withTrend(months())).isSample());
       }
       finally {
          SreeEnv.remove("query.runtime.maxrow");

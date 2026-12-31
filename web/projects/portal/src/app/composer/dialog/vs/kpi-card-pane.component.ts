@@ -137,8 +137,8 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
       { label: "_#(js:composer.vs.kpiCard.difference)", value: "DIFFERENCE" }
    ];
    readonly polarities: CustomSelectOption<KpiCardPolarity>[] = [
-      { label: "_#(js:Higher is better)", value: "HIGHER_BETTER" },
-      { label: "_#(js:Higher is worse)", value: "HIGHER_WORSE" }
+      { label: "_#(js:composer.vs.kpiCard.higher)", value: "HIGHER_BETTER" },
+      { label: "_#(js:composer.vs.kpiCard.lower)", value: "HIGHER_WORSE" }
    ];
    readonly trendLabels: CustomSelectOption<KpiCardTrend>[] = [
       { label: NONE, value: "NONE" },

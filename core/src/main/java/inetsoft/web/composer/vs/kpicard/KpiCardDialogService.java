@@ -89,8 +89,10 @@ public class KpiCardDialogService {
          KpiCardData data = info.getCardData();
          KpiCardPreviewModel model =
             new KpiCardPreviewModel(info.getCardSize(), new VSTextModel(draft.card(), rvs));
-         model.setError(data.error() != null ? dataFailure(draft, principal) :
-                           firstFailure(draft, principal));
+         String error = data.error() != null ? dataFailure(draft, principal) :
+            firstFailure(draft, principal);
+         model.setError(error == null && isTargetMissing(draft) ?
+                           Catalog.getCatalog(principal).getString(NO_TARGET) : error);
          model.setMoreRows(data.moreRows());
          model.setLimited(data.limited());
          model.setBackdrop(backdrop(rvs.getViewsheet()));
@@ -331,6 +333,15 @@ public class KpiCardDialogService {
       return ((TextVSAssemblyInfo) card.getVSAssemblyInfo()).getCardData().error();
    }
 
+   // a target was entered and gave no number; the card only leaves it out
+   private static boolean isTargetMissing(Draft draft) {
+      KpiCard card = draft.info().getKpiCard();
+      KpiCardData data = draft.info().getCardData();
+      // an expression can miss the value of a card without rows
+      return card.isTargetTyped() && data.target() == null &&
+         (data.value() != null || !VSUtil.isScriptValue(card.getTargetValue()));
+   }
+
    // the message of the first piece that failed, with its name
    private static String firstFailure(Draft draft, Principal principal) {
       for(DynamicValue value : draft.info().getRichTitle().getDynamicValues()) {
@@ -366,6 +377,7 @@ public class KpiCardDialogService {
    private static final List<Class<? extends RuntimeException>> TRANSIENT =
       List.of(CancelledException.class, ConfirmException.class, LockRestoreException.class);
    private static final String PIECE = "composer.vs.kpiCard.piece.";
+   private static final String NO_TARGET = "composer.vs.kpiCard.hint.noTarget";
    private final ViewsheetService viewsheetService;
    private final VSDialogService dialogService;
    private final QueryManagerService queryManagerService;

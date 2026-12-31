@@ -116,7 +116,7 @@ public class KpiCardPreviewModel {
    }
 
    /**
-    * @return true if a row limit applies to the data.
+    * @return true if a read of the data reached its row limit.
     */
    public boolean isLimited() {
       return limited;

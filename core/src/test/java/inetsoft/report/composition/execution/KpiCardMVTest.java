@@ -20,6 +20,7 @@ package inetsoft.report.composition.execution;
 import inetsoft.mv.MVColumn;
 import inetsoft.mv.MVDef;
 import inetsoft.mv.MVManager;
+import inetsoft.sree.SreeEnv;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
@@ -153,6 +154,19 @@ class KpiCardMVTest extends KpiCardFixture {
       assertEquals(2, viewReads(card));
       assertEquals(0, reads);
       assertValues(126976, 4032, data(card));
+
+      // the view's rows don't pass the limit
+      SreeEnv.setProperty("query.runtime.maxrow", "7");
+
+      try {
+         assertEquals(2, viewReads(card));
+         assertValues(126976, 4032, data(card));
+         assertFalse(data(card).limited());
+      }
+      finally {
+         SreeEnv.remove("query.runtime.maxrow");
+      }
+
       close();
 
       // the trend's own table

@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { readFileSync } from "fs";
+import { resolve } from "path";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from "@angular/common/http/testing";
@@ -202,6 +204,14 @@ describe("KpiCardPreview", () => {
          render();
          flush(newPreview("a", { backdrop: "rgb(20, 20, 20)" }));
          expect(one(".kpi-card-preview__scroll").style.background).toBe("rgb(20, 20, 20)");
+      });
+
+      it("should be repainted with the composer's page while that has its default colour", () => {
+         const css = readFileSync(resolve(__dirname, "../../../../scss/_themeable.scss"), "utf8");
+         const selector = /:is\(([^)]*\.vs-pane-container[^)]*)\)(\[style\*="rgb\(248, 247, 244\)"\])/.exec(css);
+         render();
+         flush(newPreview("a", { backdrop: "rgba(248,247,244,1.0)" }));
+         expect(one(`:is(${selector[1]})${selector[2]}`)).toBe(one(".kpi-card-preview__scroll"));
       });
 
       it("should keep the last picture, marked as old, while the next one is awaited", () => {

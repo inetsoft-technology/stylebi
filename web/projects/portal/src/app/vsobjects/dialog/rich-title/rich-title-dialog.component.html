@@ -21,7 +21,12 @@
     <div class="rich-title-preview-header">
       <span>_#(js:Preview) · _#(js:current data)</span>
       @if (preview) {
-        <span>_#(js:Width) {{preview.laneWidth}} px · _#(js:height) {{preview.laneHeight}} px</span>
+        @if (caps.texts.previewSize) {
+          <span>{{previewSizeText}}</span>
+        }
+        @else {
+          <span>_#(js:Width) {{preview.laneWidth}} px · _#(js:height) {{preview.laneHeight}} px</span>
+        }
       }
     </div>
     <div class="rich-title-preview-scroll">

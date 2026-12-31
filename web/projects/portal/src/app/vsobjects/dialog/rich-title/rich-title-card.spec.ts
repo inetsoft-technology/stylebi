@@ -18,6 +18,7 @@
 import { HttpClientTestingModule, HttpTestingController } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
+import { Tool } from "../../../../../../shared/util/tool";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import {
    CHART_FOOTER, CHART_TITLE, KPI_CARD, RichTitleCapabilities, TABLE_TITLE
@@ -137,6 +138,7 @@ describe("RichTitleDialog of a card", () => {
    });
 
    afterEach(() => {
+      vi.restoreAllMocks();
       comp?.destroy();
       vi.useRealTimers();
    });
@@ -219,9 +221,55 @@ describe("RichTitleDialog of a card", () => {
       expect(said.filter(word => /\btitle|\bchart|\btable/i.test(word) && !neutral.test(word))).toEqual([]);
 
       for(const key of ["heading", "scriptNote", "scriptRunNames", "failure", "font", "size", "place", "whole", "spokenHint", "rowCap",
-         "columnCap", "columnWidth", "valueRun", "narrow", "inheritedColour", "missingFont", "tooTall"])
+         "columnCap", "columnWidth", "valueRun", "narrow", "inheritedColour", "missingFont", "tooTall", "inside"])
       {
          expect(said.some(word => word.includes(`composer.vs.kpiCard.advanced.${key})`)) || key === "heading", key).toBe(true);
+      }
+   });
+
+   it("should tell the room inside the card, and draw the preview in it", () => {
+      vi.spyOn(Tool, "formatCatalogString");
+      create();
+      const header = () => el().querySelector(".rich-title-preview-header").textContent;
+      const box = el().querySelector<HTMLElement>(".rich-title-preview-box").style;
+      expect(header()).toContain("_#(js:composer.vs.kpiCard.advanced.inside)");
+      expect(header()).not.toContain("_#(js:Width)");
+      expect(Tool.formatCatalogString).toHaveBeenCalledWith("_#(js:composer.vs.kpiCard.advanced.inside)", [200, 90]);
+      expect([box.width, box.height]).toEqual(["200px", "90px"]);
+
+      for(const caps of [CHART_TITLE, TABLE_TITLE, CHART_FOOTER]) {
+         create(caps);
+         expect(header()).toContain("_#(js:Width) 200 px · _#(js:height) 90 px");
+      }
+   });
+
+   it("should start an added run with the style of the card's own lines, and of no other object's", () => {
+      const add = (kind: string) => {
+         dialog.draft.cells[0].runs.splice(1);
+         select("label");
+         Array.from(el().querySelectorAll("button")).find(b => b.textContent.trim() === `_#(js:+ ${kind})`).click();
+         settle();
+         const { type, font, foreground } = dialog.draft.cells[0].runs[1];
+         return [type, font && [font.fontFamily, font.fontSize, font.fontWeight], foreground];
+      };
+      const plain = ["Default", "12", "normal"];
+      create();
+      expect(["Text", "Symbol", "Badge", "Icon", "Trend", "Progress"].map(add)).toEqual([
+         ["text", plain, "tone:muted"], ["symbol", plain, null], ["badge", plain, null], ["icon", plain, null],
+         ["trend", plain, null], ["progress", null, null]
+      ]);
+
+      // in an empty row too, and each with a font of its own
+      dialog.selectRow(5);
+      settle();
+      dialog.addText();
+      const added = dialog.draft.cells.find(cell => cell.row === 5).runs[0];
+      expect([added.font.fontSize, added.foreground]).toEqual(["12", "tone:muted"]);
+      expect(added.font).not.toBe(KPI_CARD.runStyle.font);
+
+      for(const caps of [CHART_TITLE, TABLE_TITLE]) {
+         create(caps);
+         expect(["Text", "Symbol", "Badge"].map(add)).toEqual([["text", null, null], ["symbol", null, null], ["badge", null, null]]);
       }
    });
 

@@ -293,6 +293,10 @@ class KpiCardDialogTest {
          assertNotNull(info().getCardData().change(), "premise: there is an earlier value");
 
          assertEquals(json(shown.getRichTitle()), json(advanced.getTitle()));
+         // both of the room inside the padding
+         Insets inside = info().getRichTitleInsets();
+         assertEquals(300 - inside.left - inside.right, advanced.getLaneWidth());
+         assertEquals(preview.getHeight() - inside.top - inside.bottom, advanced.getLaneHeight());
          assertEquals(preview.getSpoken(), advanced.getSpoken());
          assertEquals("2026", advanced.getRuns().stream()
             .filter(run -> "label".equals(run.getId())).findFirst().orElseThrow().getText());
@@ -438,6 +442,8 @@ class KpiCardDialogTest {
       RichTitlePreviewModel advanced = previews.previewAdvanced(id(), NAME, request, null);
       assertTrue(advanced.isTooTall());
       assertEquals(40, advanced.getSetHeight());
+      Insets inside = info().getRichTitleInsets();
+      assertEquals(Math.max(0, 40 - inside.top - inside.bottom), advanced.getLaneHeight());
 
       ok(model);
       assertEquals(40, info().getPixelSize().height);

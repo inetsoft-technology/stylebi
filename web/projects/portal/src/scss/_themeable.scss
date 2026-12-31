@@ -2333,11 +2333,12 @@ wizard-binding-tree .bg-node-selected {
 // classic sheet (#f5f5f5) do not match. Chrome writes the colour as rgb(248, 247, 244); the hex form
 // covers other browsers. Exports, thumbnails and the stored value keep #f8f7f4: server exports do not use
 // this stylesheet. The rule is not wrapped in @media screen, so a browser print also shows the cool
-// backdrop. [style*=...] matches the text in any inline property of these two elements; the only writer
-// today is the sheet background. The value is the canvas ($cool-surface-canvas), not the canvas token: both
+// backdrop. [style*=...] matches the text in any inline property of these three elements; the only
+// writer today is the sheet background, which the preview of a KPI card's form stands on too. The value is
+// the canvas ($cool-surface-canvas), not the canvas token: the first two
 // elements are dashboard content, where the cool pin (_variables.scss) puts today's warm canvas back.
-:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell :is(.viewer-root, .vs-pane-container)[style*="rgb(248, 247, 244)"],
-:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell :is(.viewer-root, .vs-pane-container)[style*="#f8f7f4" i] {
+:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell :is(.viewer-root, .vs-pane-container, .kpi-card-preview__scroll)[style*="rgb(248, 247, 244)"],
+:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-shell :is(.viewer-root, .vs-pane-container, .kpi-card-preview__scroll)[style*="#f8f7f4" i] {
   background-color: #{$cool-surface-canvas} !important;
 }
 

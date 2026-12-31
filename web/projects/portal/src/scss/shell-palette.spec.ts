@@ -2389,8 +2389,8 @@ describe("canvas, backdrop and lines (Bug #84646)", () => {
 
    it("C11: the backdrop rule is light only, screen only, matches both inline forms and uses !important", () => {
       const sel = [
-         `${LIGHT84646} :is(.viewer-root, .vs-pane-container)[style*="rgb(248, 247, 244)"]`,
-         `${LIGHT84646} :is(.viewer-root, .vs-pane-container)[style*="#f8f7f4" i]`,
+         `${LIGHT84646} :is(.viewer-root, .vs-pane-container, .kpi-card-preview__scroll)[style*="rgb(248, 247, 244)"]`,
+         `${LIGHT84646} :is(.viewer-root, .vs-pane-container, .kpi-card-preview__scroll)[style*="#f8f7f4" i]`,
       ];
       const rule = oneRule(...sel);
 

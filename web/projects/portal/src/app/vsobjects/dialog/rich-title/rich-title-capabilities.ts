@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { inject, Injectable } from "@angular/core";
+import { FontInfo } from "../../../common/data/format-info-model";
 import { capMessage, PROGRESS_DEFAULT_FILL, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 
 /** Sentences that name the object the title belongs to. */
@@ -42,6 +43,15 @@ export interface RichTitleHostTexts {
    inheritedColour?: string;
    missingFont?: string;
    tooTall?: string;
+   // the size of the preview; width and height when left out
+   previewSize?: string;
+}
+
+/** What an added run starts with. */
+export interface RichTitleRunStyle {
+   font: FontInfo;
+   // of a text only
+   foreground: string;
 }
 
 const TITLE_TEXTS = {
@@ -79,6 +89,8 @@ export interface RichTitleCapabilities {
    previewUri?: string;
    // the dialog's heading, by kind when left out
    heading?: string;
+   // the style of an added run, the object's when left out
+   runStyle?: RichTitleRunStyle;
 }
 
 export const CHART_TITLE: RichTitleCapabilities = {
@@ -165,6 +177,14 @@ export const KPI_CARD: RichTitleCapabilities = {
    plainTitle: false,
    previewUri: "../api/composer/vs/kpi-card/advanced-preview/",
    heading: "_#(js:composer.vs.kpiCard.advanced.heading)",
+   // that of the lines the layouts make
+   runStyle: {
+      font: {
+         fontFamily: "Default", fontSize: "12", fontStyle: "normal", fontWeight: "normal",
+         fontUnderline: "normal", fontStrikethrough: "normal"
+      },
+      foreground: "tone:muted"
+   },
    texts: {
       sample: "_#(js:composer.vs.kpiCard.hint.composerData)",
       scriptNote: "_#(js:composer.vs.kpiCard.advanced.scriptNote)",
@@ -185,7 +205,8 @@ export const KPI_CARD: RichTitleCapabilities = {
       narrow: "_#(js:composer.vs.kpiCard.advanced.narrow)",
       inheritedColour: "_#(js:composer.vs.kpiCard.advanced.inheritedColour)",
       missingFont: "_#(js:composer.vs.kpiCard.advanced.missingFont)",
-      tooTall: "_#(js:composer.vs.kpiCard.advanced.tooTall)"
+      tooTall: "_#(js:composer.vs.kpiCard.advanced.tooTall)",
+      previewSize: "_#(js:composer.vs.kpiCard.advanced.inside)"
    }
 };
 
