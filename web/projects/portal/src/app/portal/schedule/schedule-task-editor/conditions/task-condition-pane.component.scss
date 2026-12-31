@@ -90,6 +90,10 @@
   padding: 4px;
   border: 1px solid var(--inet-default-border-color);
   border-radius: 10px;
+}
+
+// the strip and hover fills are the shell's own, so a custom-themed page draws neither (#85978)
+.condition-edit-view__type-nav:where(:not(:root.custom-theme *)) {
   background-color: var(--inet-shell-surface-subtle);
 }
 
@@ -106,10 +110,23 @@
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
+// without the fills, a themed page marks the selected pill by weight and border
+.condition-edit-view__type-link:where(:root.custom-theme *) {
+  color: var(--inet-text-color);
+}
+
+.condition-edit-view__type-link.selected:where(:root.custom-theme *) {
+  border-color: var(--inet-nav-tabs-selected-border-color);
+  font-weight: 600;
+}
+
 .condition-edit-view__type-link:hover {
-  background-color: var(--inet-ui-neutral-hover-bg-color);
   color: var(--inet-text-color);
   text-decoration: none;
+}
+
+.condition-edit-view__type-link:where(:not(:root.custom-theme *)):hover {
+  background-color: var(--inet-ui-neutral-hover-bg-color);
 }
 
 :host-context(.viz-shell) .condition-edit-view__type-link:focus-visible {

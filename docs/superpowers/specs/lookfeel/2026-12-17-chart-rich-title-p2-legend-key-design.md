@@ -105,21 +105,22 @@ the chart also records the key's entries, when the active rich title has a key. 
 
 How the entries are made:
 - **Which frames.** The frames the chart's colour legend shows, chosen the way `EGraph.getVisualFrames()` and
-  `LegendGroup` choose them, but as if the author had not hidden the colour legend: a colour legend hidden by the
-  author (D19's "Hide legend", `LegendDescriptor` visibility in normal and max mode, `NO_LEGEND`) still supplies its
-  entries. Every hide the engine makes itself stays (Claude's call, from the builder check): sparkline, donut-total and
-  Gantt critical-path colours, the line/point "show points" and contour duplicates, scatter-matrix measure colours,
-  date-comparison change measures (`GraphGenerator` ~1998 and ~2040, `SeparateGraphGenerator` ~669,
-  `ChartDcProcessor` ~1002), and an author-hidden shape or line legend (so the colour frame is not merged into it and
-  the key's swatch matches the legend that shows). Today both kinds of hide end as one `LegendSpec`/frame visibility
-  flag, so the chart engine must keep the author's colour-legend hide apart from its own (an additive flag set where
-  `GraphGenerator.processColorLegend` applies the descriptor); no drawn output may change. Where a colour frame is merged into a shape
-  or line legend on the same field (`getVisualFrames` drops the colour frame when a categorical shape, line or texture
-  frame shares its id), that merged legend is the key's source and its swatch is that legend's (a coloured marker, a
-  coloured line). Size legends, colour gradients (`LinearColorFrame`) and shape or line legends on other fields are
-  not part of the key. A multi-style chart's several colour legends give one row, in the legends' order
-  (`EGraph.createComparator`). `LegendEntryCount` is the precedent for "the legends' frames, de-duplicated as
-  `LegendGroup` does".
+  `LegendGroup` choose them, but as if the author had not hidden a legend: a legend hidden by the author (D19's "Hide
+  legend", the chart menu's Hide Legend, `LegendDescriptor` visibility in normal and max mode, `NO_LEGEND`) still
+  supplies its entries. This covers a shape, line or texture legend the colours are merged into (owner, 2026-12-30):
+  hiding it keeps the key's lines, markers or patterns. So a chart whose merged shape or line legend alone is hidden
+  draws a plain colour legend while the key keeps the lines the plot draws (Claude's call, 2026-12-30). Every hide the
+  engine makes itself stays (Claude's call, from the builder check): sparkline, donut-total and Gantt critical-path
+  colours, the line/point "show points" and contour duplicates, scatter-matrix measure colours, date-comparison change
+  measures (`GraphGenerator` ~1998 and ~2040, `SeparateGraphGenerator` ~669, `ChartDcProcessor` ~1002). Today both kinds
+  of hide end as one `LegendSpec`/frame visibility flag, so the chart engine must keep the author's hide apart from its
+  own (an additive flag set where `GraphGenerator.processColorLegend` and `processShapeLegend` apply the descriptor); no
+  drawn output may change. Where a colour frame is merged into a shape or line legend on the same field
+  (`getVisualFrames` drops the colour frame when a categorical shape, line or texture frame shares its id), that merged
+  legend is the key's source and its swatch is that legend's (a coloured marker, a coloured line). Size legends, colour
+  gradients (`LinearColorFrame`) and shape or line legends on other fields are not part of the key. A multi-style
+  chart's several colour legends give one row, in the legends' order (`EGraph.createComparator`). `LegendEntryCount` is
+  the precedent for "the legends' frames, de-duplicated as `LegendGroup` does".
 - **Items.** For each source frame, `Legend.createLegend(frame, graph)` builds the legend's items with its own code:
   labels with aliases (`LegendSpec` text frame), `Tool.localize`, the number step format, `graph.legend.maxcount`,
   per-item visibility, the item's symbol colour and alpha. Each entry takes `LegendItem.getLabel()` (the label the
@@ -198,7 +199,8 @@ modern legend item gap for the chart's density (`VSChartChromeDefaults.legendIte
      than its stand-in gives way to "+N more" before such a cell drops, and a key narrower than its stand-in can push
      out a cell that would have fitted beside it (both accepted with H1);
   2. then every key in the row gives way, entry by entry, down to its floor; a key in an auto or end column is the one
-     exception to D5's "auto and end columns never shrink";
+     exception to D5's "auto and end columns never shrink" (since changed: an auto or end cell now ends at the title's
+     end, see D5 in the phase 1 design);
   3. then today's order resumes unchanged (the fill column's last label is cut; rules C and E; value runs shrink, go
      compact; marks drop).
   Inside a cell's line, a key sharing the line with text runs gives way in step 2, before any label is cut or any value

@@ -154,7 +154,44 @@ class LegendAuthorPathsTest {
       VSChartLegendsVisibilityEvent event = mock(VSChartLegendsVisibilityEvent.class);
       when(event.getAestheticType()).thenReturn("Size");
       new VSChartLegendsVisibilityService(null, null, null, null, null)
-         .hideDescriptorLegends(info, info.getChartDescriptor(), event, false);
+         .hideDescriptorLegends(info, info.getChartDescriptor(), event, false, false);
+   }
+
+   @Test
+   void hidingOneMeasuresMergedLegendLeavesTheOtherMeasuresColours() {
+      VSChartInfo cinfo = new VSChartInfo();
+      cinfo.setMultiStyles(true);
+      VSChartAggregateRef total = aestheticAggregate("Total");
+      VSChartAggregateRef paid = aestheticAggregate("Paid");
+      cinfo.addYField(total);
+      cinfo.addYField(paid);
+      ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
+      info.setVSChartInfo(cinfo);
+      VSChartLegendsVisibilityEvent event = mock(VSChartLegendsVisibilityEvent.class);
+      when(event.getAestheticType()).thenReturn("Line");
+      when(event.getField()).thenReturn("Region");
+      when(event.getTargetFields()).thenReturn(List.of(total.getFullName()));
+
+      new VSChartLegendsVisibilityService(null, null, null, null, null)
+         .hideDescriptorLegends(info, info.getChartDescriptor(), event, false, true);
+
+      assertFalse(total.getShapeField().getLegendDescriptor().isVisible());
+      assertFalse(total.getColorField().getLegendDescriptor().isVisible());
+      assertTrue(paid.getShapeField().getLegendDescriptor().isVisible());
+      assertTrue(paid.getColorField().getLegendDescriptor().isVisible());
+   }
+
+   // an aggregate with Region on its colour and its shape
+   private static VSChartAggregateRef aestheticAggregate(String name) {
+      VSChartAggregateRef ref = new VSChartAggregateRef();
+      ref.setDataRef(new AttributeRef(null, name));
+      VSAestheticRef color = new VSAestheticRef();
+      color.setDataRef(new VSChartDimensionRef(new AttributeRef(null, "Region")));
+      ref.setColorField(color);
+      VSAestheticRef shape = new VSAestheticRef();
+      shape.setDataRef(new VSChartDimensionRef(new AttributeRef(null, "Region")));
+      ref.setShapeField(shape);
+      return ref;
    }
 
    @Test

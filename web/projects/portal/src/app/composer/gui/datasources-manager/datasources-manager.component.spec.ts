@@ -1137,6 +1137,7 @@ describe("DatasourcesManagerComponent", () => {
       });
 
       it("should start rename with F2, delete with Delete and ignore Ctrl+Space on a model row", async () => {
+         allowMultiSelection();
          await expandOrders();
          const editors = TestBed.inject(DatasourceEditorService);
          const rename = vi.spyOn(editors, "renameModel").mockImplementation(() => {});

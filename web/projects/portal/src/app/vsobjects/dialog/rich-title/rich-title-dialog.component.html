@@ -101,14 +101,14 @@
           <div class="shell-form-row--field">
             <div class="form-floating">
               <select class="form-control" id="rich-title-column-width"
-                title="_#(js:Auto: as wide as its widest cell. Fill: takes the room left over, where long text can be cut, shrunk or wrapped.)"
+                title="_#(js:Auto: as wide as its widest cell, but cut at the end of the title. Fill: takes the room left over, where long text can be cut, shrunk or wrapped.)"
                 [ngModel]="draft.columns[selectedColumn].width"
                 (ngModelChange)="setColumnWidth(selectedColumn, $event)">
                 <option value="AUTO">_#(js:Auto)</option>
                 <option value="FILL">_#(js:richTitle.width.fill)</option>
               </select>
               <label for="rich-title-column-width"
-                title="_#(js:Auto: as wide as its widest cell. Fill: takes the room left over, where long text can be cut, shrunk or wrapped.)">_#(js:Width)</label>
+                title="_#(js:Auto: as wide as its widest cell, but cut at the end of the title. Fill: takes the room left over, where long text can be cut, shrunk or wrapped.)">_#(js:Width)</label>
             </div>
           </div>
           <div class="shell-form-row--field">

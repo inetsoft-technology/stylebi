@@ -99,7 +99,7 @@ public final class ChartKeyTable implements KeyEntries {
    }
 
    // as EGraph merges a colour frame into a legend of its field
-   private static boolean isMerged(EGraph graph, VisualFrame frame) {
+   static boolean isMerged(EGraph graph, VisualFrame frame) {
       String id = frame.getShareId();
 
       for(int i = 0; i < graph.getElementCount(); i++) {

@@ -50,14 +50,12 @@
         @if (isModified(_tab)) {
           <span class="sheet-tab-modified-indicator">*</span>
         }
-        @if (_tab.type !== "viewsheet" && _tab.type !== "worksheet") {
-          @if (modern) {
-            <button type="button" class="close-icon icon-btn-in-row sheet-tab-close" tabindex="-1"
-              aria-label="_#(Close)" (click)="$event.stopPropagation(); closeTab(_tab)"></button>
-          }
-          @else {
-            <span class="close-icon icon-btn-in-row" (click)="$event.stopPropagation(); closeTab(_tab)"></span>
-          }
+        @if (modern) {
+          <button type="button" class="close-icon icon-btn-in-row sheet-tab-close" tabindex="-1"
+            aria-label="_#(Close)" (click)="$event.stopPropagation(); closeTab(_tab)"></button>
+        }
+        @else {
+          <span class="close-icon icon-btn-in-row" (click)="$event.stopPropagation(); closeTab(_tab)"></span>
         }
       </a>
     </li>

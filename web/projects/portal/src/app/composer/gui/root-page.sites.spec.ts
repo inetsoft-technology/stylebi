@@ -111,7 +111,7 @@ describe("rootPage sites (one assertion per site)", () => {
 
    it("composer-main close fallback treats a focused page like the Data Sources tab", () => {
       expect(source("composer-main.component.ts")).toMatch(
-         /this\.focusedTab\.type == "datasources" \|\|\s*this\.focusedTab\.type == "rootPage"/);
+         /const keepTab = [^;]*!this\.isSheet\(this\.focusedTab\.asset\);/);
    });
 
    it("composer-main template: the highlight input and the tab host", () => {

@@ -215,7 +215,8 @@ class RichTitleProgressLayoutTest {
       ResolvedRun bar = onlyBar(rt);
 
       assertEquals(216, cell.getX());
-      assertEquals(120, cell.getWidth(), "premise: the column reaches past the lane");
+      assertEquals(120, rt.getColumnWidths()[1], "premise: the column reaches past the lane");
+      assertEquals(84, cell.getWidth());
       assertEquals(84, bar.getWidth());
       assertEquals(300, cell.getX() + cell.getLines().get(0).getX() + bar.getX() + bar.getWidth());
    }

@@ -110,11 +110,14 @@ describe("dialog tabs underline, modern shell (#84399)", () => {
       expect(link).toMatch(/color: var\(--inet-text-muted-color\);/);
    });
 
-   it("B3: hovering an inactive tab shows the neutral fill and the default text colour", () => {
-      const hover = rule(".nav-link:not(.active):hover");
-
-      expect(hover).toMatch(/background-color: var\(--inet-ui-neutral-hover-bg-color\);/);
-      expect(hover).toMatch(/color: var\(--inet-text-color\);/);
+   it("B3: hovering an inactive tab shows the default text colour, and the neutral fill unless themed (#85060)", () => {
+      expect(rule(".nav-link:not(.active):hover").replace(/\s+/g, " "))
+         .toBe(".nav-link:not(.active):hover { color: var(--inet-text-color); }");
+      // behind the custom-theme gate, whose braces would end the rule early
+      const gated = block.replaceAll("#{$not-themed}", "<not-themed>");
+      expect(ruleFrom(gated, ".nav-link:not(.active)<not-themed>:hover {").replace(/\s+/g, " "))
+         .toBe(".nav-link:not(.active)<not-themed>:hover { " +
+            "background-color: var(--inet-ui-neutral-hover-bg-color); }");
    });
 
    it("B5: a disabled tab is dimmed so it differs from an inactive one", () => {

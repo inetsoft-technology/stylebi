@@ -28,7 +28,8 @@ import java.util.List;
 /**
  * Wraps a too-wide line in two, and fits one drawn line to its width: progress bars drop
  * first, then labels give way label by label, value runs shrink and then go compact, and
- * symbols and badges drop whole. A key never drops.
+ * symbols and badges drop whole. A key never drops. In an Auto cell cut at the lane's end, the
+ * last value, badge or bar left on a line narrows instead.
  */
 final class RichTitleFit {
    private RichTitleFit() {
@@ -305,6 +306,101 @@ final class RichTitleFit {
       }
 
       return cut;
+   }
+
+   /**
+    * Fits a line of an Auto cell that ends at the lane's end, as fit does. A value or badge that
+    * still has no room goes together with what follows it, and what comes before it gets the
+    * room. If only symbols are left, the first value or badge, else the first bar, takes their
+    * place, narrowed if it doesn't fit alone.
+    * @return true if the line no longer shows all of its text.
+    */
+   static boolean fitCut(Line line, int avail, TextMeasurer m) {
+      List<Seg> rest = line.copy().runs;
+      Seg keep = null;
+      boolean cut = fit(line, avail, m);
+
+      for(int i = rest.size() - 1; i >= 0 && (bare(line) || line.width > avail); i--) {
+         Seg seg = rest.get(i);
+
+         if(seg.valueRun || seg.kind == RunKind.BADGE) {
+            keep = seg;
+
+            while(i > 0 && leads(rest.get(i - 1))) {
+               i--;
+            }
+
+            // a key stays
+            rest.subList(i, rest.size()).removeIf(run -> run.key == null);
+            line.runs.clear();
+            copy(rest, line.runs);
+            line.update();
+            fit(line, avail, m);
+            cut = true;
+         }
+         else if(seg.bar != null && (keep == null || keep.bar != null)) {
+            keep = seg;
+         }
+      }
+
+      if(bare(line) && keep != null && fitAlone(keep, avail, m)) {
+         cut |= !line.runs.isEmpty();
+         line.runs.clear();
+         line.runs.add(keep);
+         line.update();
+      }
+
+      return cut;
+   }
+
+   // true if nothing is left, or symbols alone
+   private static boolean bare(Line line) {
+      return line.runs.stream().allMatch(seg -> seg.kind == RunKind.SYMBOL);
+   }
+
+   // fits the run on a line of its own; what doesn't fit so narrows: a bar is drawn narrower, a
+   // badge's text is cut, a value leaves an ellipsis; false without the room
+   private static boolean fitAlone(Seg seg, int avail, TextMeasurer m) {
+      Line alone = new Line();
+      alone.runs.add(seg);
+      alone.update();
+      fit(alone, avail, m);
+
+      if(!alone.runs.isEmpty() && alone.width <= avail) {
+         return true;
+      }
+
+      if(seg.bar != null) {
+         // a shorter one is a dot
+         if(avail < 2 * seg.bar.height()) {
+            return false;
+         }
+
+         seg.width = avail;
+         return true;
+      }
+
+      if(seg.valueRun) {
+         // the first digits alone would read as another number
+         seg.text = RichTitleLayout.ELLIPSIS;
+
+         if(seg.font.getSize2D() > seg.floor) {
+            seg.font = seg.font.deriveFont(seg.floor);
+         }
+
+         seg.measureText(m);
+         return seg.width <= avail;
+      }
+
+      // the pill keeps its padding and symbol
+      int around = seg.width - (int) Math.ceil(m.width(seg.text, seg.font));
+
+      if(!cut(seg, avail - around, m)) {
+         return false;
+      }
+
+      seg.width += around;
+      return true;
    }
 
    private static void fitRuns(Line line, int avail, TextMeasurer m) {

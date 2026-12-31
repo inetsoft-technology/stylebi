@@ -121,14 +121,13 @@ describe("SheetTabSelectorComponent - modern look", () => {
       expect(closed).not.toHaveBeenCalled();
    });
 
-   it("should give a closable tab a Close button that is not in the tab order", async () => {
+   it("should give every tab, sheets included, a Close button that is not in the tab order", async () => {
       const { container } = await renderStrip([sheetTab("A", true), scriptTab("C")]);
       const close = container.querySelector<HTMLElement>("button.sheet-tab-close");
 
       expect(close.getAttribute("aria-label")).toBe("_#(Close)");
       expect(close.getAttribute("tabindex")).toBe("-1");
-      // a sheet has no close control in this strip
-      expect(container.querySelectorAll("button.sheet-tab-close").length).toBe(1);
+      expect(container.querySelectorAll("button.sheet-tab-close").length).toBe(2);
    });
 
    it("should show the Data Sources tab with its icon, no star and an icon per editor kind", async () => {
@@ -181,6 +180,6 @@ describe("SheetTabSelectorComponent - classic look", () => {
       expect(container.querySelector("[role=tablist]")).toBeNull();
       expect(container.querySelector("[role=tab]")).toBeNull();
       expect(container.querySelector("button.sheet-tab-close")).toBeNull();
-      expect(container.querySelector("span.close-icon")).not.toBeNull();
+      expect(container.querySelectorAll("span.close-icon").length).toBe(2);
    });
 });

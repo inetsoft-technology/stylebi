@@ -428,11 +428,6 @@ export class RichTitleRunPane {
          "_#(js:Empty hides the symbol.)" : "_#(js:Empty means no change.)";
    }
 
-   // a value run shrinks only where a Fill column gives way
-   get valueRunApplies(): boolean {
-      return spansFillColumn(this.draft, this.cell);
-   }
-
    get showsAddDot(): boolean {
       return this.titleCaps().seriesColours && showsSeriesDot(this.cell, this.run);
    }

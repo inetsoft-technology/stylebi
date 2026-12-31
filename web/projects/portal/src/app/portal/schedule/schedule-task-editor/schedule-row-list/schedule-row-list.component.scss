@@ -17,6 +17,7 @@
  */
 // The modern look's list of a task's schedules or actions (#85302). The component is drawn only in the
 // modern look; the rules are still gated on .viz-shell so no other look can pick them up. Tokens only.
+// The header, hover and selected fills are off on a custom-themed page (#85978).
 :host-context(.viz-shell) {
   display: block;
   flex: 0 0 auto;
@@ -39,8 +40,11 @@
     gap: 8px;
     height: 36px;
     padding: 0 var(--inet-space-4, 8px) 0 var(--inet-space-5, 12px);
-    background-color: var(--inet-shell-surface-subtle);
     border-bottom: 1px solid var(--inet-default-border-color);
+
+    &:where(:not(:root.custom-theme *)) {
+      background-color: var(--inet-shell-surface-subtle);
+    }
   }
 
   .schedule-row-list__title {
@@ -66,7 +70,7 @@
     font-weight: 500;
     cursor: pointer;
 
-    &:hover {
+    &:where(:not(:root.custom-theme *)):hover {
       background-color: var(--inet-ui-neutral-hover-bg-color);
     }
   }
@@ -86,13 +90,16 @@
       border-top: 0;
     }
 
-    &:hover {
+    &:where(:not(:root.custom-theme *)):hover {
       background-color: var(--inet-ui-neutral-hover-bg-color);
     }
 
     // after :hover, so the selected row keeps its fill under the pointer
-    &.is-selected {
+    &.is-selected:where(:not(:root.custom-theme *)) {
       background-color: var(--inet-shell-selected-bg-color);
+    }
+
+    &.is-selected {
       box-shadow: inset 3px 0 0 var(--inet-focus-ring-color);
     }
 
@@ -149,6 +156,13 @@
     color: var(--inet-dark-danger-text-color, var(--inet-danger-color-dark));
   }
 
+  // the red, and the icon font's own colour, may not show on a custom theme's card
+  .schedule-row-list__status:where(:root.custom-theme *) {
+    &, i {
+      color: var(--inet-text-color);
+    }
+  }
+
   .schedule-row-list__del {
     position: absolute;
     top: 50%;
@@ -177,6 +191,9 @@
 
     &:hover {
       color: var(--inet-text-color);
+    }
+
+    &:where(:not(:root.custom-theme *)):hover {
       background-color: var(--inet-ui-neutral-hover-bg-color);
     }
   }
