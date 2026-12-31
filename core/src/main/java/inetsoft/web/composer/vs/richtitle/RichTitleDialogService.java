@@ -22,6 +22,7 @@ import inetsoft.cluster.*;
 import inetsoft.graph.EGraph;
 import inetsoft.graph.LegendSpec;
 import inetsoft.graph.aesthetic.VisualFrame;
+import inetsoft.report.StyleFont;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.report.composition.execution.ChartDataTime;
@@ -263,7 +264,6 @@ public class RichTitleDialogService {
       // a failed expression leaves its run's value null
       Map<DynamicValue, String> failures = new IdentityHashMap<>();
       RichTitleEvaluation.evaluate(box, assembly, rich.getDynamicValues(), rich, failures);
-      RunTranslator tr = copy.getRunTranslator();
 
       EGraph graph = chart == null ? null : plotGraph(box, objectId, chart);
       ChartSeriesTable table = chart == null ? null :
@@ -302,29 +302,11 @@ public class RichTitleDialogService {
 
       ResolvedRichTitle resolved = copy.resolveRichTitle();
       Insets insets = copy.getRichTitleInsets();
-      VSCompositeFormat titleFormat = copy.getRichTitleFormat();
       boolean userHeight = !copy.isRichTitleAutoHeight();
       int setHeight = copy.getRichTitleSetHeight();
-
-      RichTitlePreviewModel model = new RichTitlePreviewModel();
-      model.setTitle(resolved);
-      model.setDark(copy.getRichTitleContext().dark);
-      model.setLaneWidth(copy.getRichTitleLaneWidth(copy.getPixelSize().width));
-      model.setLaneHeight(resolved.getLaneHeight());
-      model.setBackground(
-         RunColor.fixed(getBackground((VSAssemblyInfo) copy, titleFormat)).toAttribute());
-      model.setTitleInk(RunColor.fixed(RichTitleResolver.titleInk(titleFormat)).toAttribute());
-      model.setSetHeight(setHeight);
-      int need = resolved.getContentHeight() + insets.top + insets.bottom;
-      boolean tooTall = userHeight && need > setHeight;
-      model.setTooTall(tooTall);
-      model.setNeedHeight(tooTall && keyTwoLines(resolved) ? need : 0);
+      RichTitlePreviewModel model = draw(copy, resolved, rich, rich, userHeight, keys, failures,
+                                         comparisonOff(chart, rich, principal));
       model.setSample(RichTitleSample.isCut(box, objectId));
-      model.setPlainValue(RichTitleText.plainValue(rich, titleFormat));
-      model.setFlatText(RichTitleText.flatten(rich, titleFormat, tr));
-      model.setRuns(runPreviews(rich, titleFormat, tr));
-      model.setBoxes(boxPreviews(rich));
-      addFindings(model, rich, titleFormat, tr, failures, comparisonOff(chart, rich, principal));
 
       List<ChartSeriesTable.Entry> entries = chart == null ? List.of() : legendEntries(table);
       List<RichTitleLegendRef> legendRefs = chart == null ? List.of() :
@@ -339,8 +321,57 @@ public class RichTitleDialogService {
                                          legendRefs));
       model.setKeyEmpty(keyEmpty);
       model.setLegendSymbols(legendSymbols);
+      return model;
+   }
+
+   /**
+    * Previews the title of a card being edited, which is not in the dashboard.
+    * @param info     the card with the draft as its title, its values run.
+    * @param failures the message of each value that failed, by identity.
+    */
+   public RichTitlePreviewModel previewCard(TextVSAssemblyInfo info,
+                                            Map<DynamicValue, String> failures)
+   {
+      // an automatic height is fitted when the card is saved
+      return draw(info, info.resolveRichTitle(), info.getRichTitle(), info.getRuntimeRichTitle(),
+                  info.isUserSize(), KeyEntries.NONE, failures, Map.of());
+   }
+
+   /**
+    * Fills in what the title of every host has.
+    * @param rich  the title with the draft's own values.
+    * @param shown the title whose texts are drawn; a card completes its pieces.
+    */
+   private RichTitlePreviewModel draw(RichTitleAssemblyInfo copy, ResolvedRichTitle resolved,
+                                      RichTitle rich, RichTitle shown, boolean userHeight,
+                                      KeyEntries keys, Map<DynamicValue, String> failures,
+                                      Map<DynamicValue, String> comparisonOff)
+   {
+      Insets insets = copy.getRichTitleInsets();
+      VSCompositeFormat titleFormat = copy.getRichTitleFormat();
+      RunTranslator tr = copy.getRunTranslator();
+      int setHeight = copy.getRichTitleSetHeight();
+      RichTitlePreviewModel model = new RichTitlePreviewModel();
+      model.setTitle(resolved);
+      model.setDark(copy.getRichTitleContext().dark);
+      model.setLaneWidth(copy.getRichTitleLaneWidth(copy.getPixelSize().width));
+      model.setLaneHeight(resolved.getLaneHeight());
+      model.setBackground(
+         RunColor.fixed(getBackground((VSAssemblyInfo) copy, titleFormat)).toAttribute());
+      model.setTitleInk(RunColor.fixed(RichTitleResolver.titleInk(titleFormat)).toAttribute());
+      model.setSetHeight(setHeight);
+      int need = resolved.getContentHeight() + insets.top + insets.bottom;
+      boolean tooTall = userHeight && need > setHeight;
+      model.setTooTall(tooTall);
+      model.setNeedHeight(tooTall && keyTwoLines(resolved) ? need : 0);
+      model.setPlainValue(RichTitleText.plainValue(shown, titleFormat));
+      model.setFlatText(RichTitleText.flatten(shown, titleFormat, tr));
+      model.setRuns(runPreviews(shown, titleFormat, tr));
+      model.setBoxes(boxPreviews(shown));
+      addFindings(model, rich, copy instanceof TextVSAssemblyInfo ? inObjectFont(rich) : rich,
+                  titleFormat, tr, failures, comparisonOff);
       // the field's placeholder, so without the author's own sentence
-      RichTitle generated = rich.clone();
+      RichTitle generated = shown.clone();
       generated.setAltTextValue(null);
       model.setSpoken(RichTitleSpeech.sentence(generated, titleFormat, tr, keys,
                                                copy.getTrendPoints()));
@@ -406,7 +437,7 @@ public class RichTitleDialogService {
       model.setSample(RichTitleSample.isCut(box, objectId));
       model.setFlatText(RichTitleText.flatten(shown, format, tr));
       model.setRuns(runPreviews(shown, format, tr));
-      addFindings(model, footer, format, tr, failures, comparisonOff(chart, footer, principal));
+      addFindings(model, footer, footer, format, tr, failures, comparisonOff(chart, footer, principal));
       // the field's placeholder, so without the author's own sentence
       RichTitle generated = footer.clone();
       generated.setAltTextValue(null);
@@ -449,8 +480,9 @@ public class RichTitleDialogService {
     * Adds the font, character, script and date comparison findings to the preview; a failing font
     * check leaves out only the font and character findings, and any other failure leaves out all
     * of them.
+    * @param checked the title with the fonts to check.
     */
-   private void addFindings(RichTitlePreviewModel model, RichTitle rich,
+   private void addFindings(RichTitlePreviewModel model, RichTitle rich, RichTitle checked,
                             VSCompositeFormat titleFormat, RunTranslator tr,
                             Map<DynamicValue, String> failures,
                             Map<DynamicValue, String> comparisonOff)
@@ -458,7 +490,7 @@ public class RichTitleDialogService {
       RichTitleChecks.Result result = null;
 
       try {
-         result = RichTitleChecks.check(rich, titleFormat, tr, fontProbe);
+         result = RichTitleChecks.check(checked, titleFormat, tr, fontProbe);
       }
       catch(Exception ex) {
          LOG.debug("Failed to check the fonts and expressions of a title", ex);
@@ -527,6 +559,19 @@ public class RichTitleDialogService {
       catch(Exception ex) {
          LOG.debug("Failed to check the fonts and expressions of a title", ex);
       }
+   }
+
+   // on a card the default family stands for the object's font, which has its own finding
+   private static RichTitle inObjectFont(RichTitle rich) {
+      RichTitle copy = rich.clone();
+
+      for(TitleRun run : copy.getRuns()) {
+         if(StyleFont.isDefaultFont(run.getFont())) {
+            run.setFont(null);
+         }
+      }
+
+      return copy;
    }
 
    private static void addFailure(Map<String, List<RichTitleFinding>> found, TitleRun run,
@@ -952,6 +997,12 @@ public class RichTitleDialogService {
    private static Color getBackground(VSAssemblyInfo info, VSCompositeFormat titleFormat) {
       Color background = VSObjectChromeDefaults.cardComposite(VizContext.of(info));
       VSCompositeFormat objectFormat = info.getFormat();
+
+      // the format of its title is the object's
+      if(info instanceof TextVSAssemblyInfo card && card.isCard()) {
+         return objectFormat.isDefaultCardTint() && !card.getKpiCard().isTinted() ? background :
+            flattenOver(card.getCardBox().fill(), background);
+      }
 
       if(objectFormat != null && !objectFormat.isDefaultCardTint()) {
          background = flattenOver(objectFormat.getBackground(), background);

@@ -34,6 +34,7 @@ import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
 import inetsoft.util.Tool;
 import inetsoft.web.vswizard.recommender.WizardRecommenderUtil;
 import org.slf4j.Logger;
@@ -422,7 +423,28 @@ public class VSModelContext extends AbstractModelContext {
          addAttributes(aggs, agg);
       }
 
+      if(info instanceof TextVSAssemblyInfo text && text.isCard()) {
+         for(String column : getCardColumns(text.getKpiCard())) {
+            DataRef ref = column == null ? null : selection.getAttribute(column);
+
+            if(ref != null) {
+               addAttributes(all, ref);
+            }
+         }
+      }
+
       helper = null;
+   }
+
+   /**
+    * Get the columns of the bound table that a card reads beside its value.
+    */
+   private static List<String> getCardColumns(KpiCard card) {
+      return card.getMode() == KpiCard.Mode.ROW ?
+         Arrays.asList(card.getPreviousColumn(), card.getTargetColumn()) :
+         card.getComparison() == KpiCard.Comparison.NONE &&
+            card.getTrend() == KpiCard.Trend.NONE ?
+         List.of() : Collections.singletonList(card.getDateField());
    }
 
    /**

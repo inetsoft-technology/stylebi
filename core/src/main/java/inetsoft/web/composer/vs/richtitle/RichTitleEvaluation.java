@@ -101,7 +101,7 @@ public final class RichTitleEvaluation {
     * @return the failure as the author should read it: the first line of the script's own
     *         message, cut at 200 characters, then the engine's "To fix" line; null for none.
     */
-   static String scriptMessage(Throwable ex) {
+   public static String scriptMessage(Throwable ex) {
       Throwable wrapper = ex;
 
       for(Throwable t = ex; t != null; t = t.getCause() == t ? null : t.getCause()) {
