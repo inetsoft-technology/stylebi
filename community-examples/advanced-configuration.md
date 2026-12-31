@@ -92,7 +92,7 @@ A node that is not in single node mode (`singleNode` is `false`, the default) do
 
 Each node signs its own certificate with the CA and keeps it in `node.jks` and `trust.jks` in its home directory. On every start, a node replaces these files if the certificate has expired, if the files are damaged, or if they do not belong to the configured CA and password, so they never have to be deleted by hand. Certificates of further CAs that you add to `trust.jks` are kept as long as the file also holds the configured CA certificate; their subjects are logged on every start.
 
-The [example Docker Compose file](./docker-compose.yaml) creates a CA and uses TLS, if the StyleBI image is version 2.1 or later. With an older image, its cluster runs without TLS. The templates for AWS, Azure and Google create a CA, but they still turn TLS off. The StyleBI Kubernetes operator creates a CA and uses TLS, unless the resource turns it off. The example resources for the operator turn it off.
+The [example Docker Compose file](./docker-compose.yaml) creates a CA and uses TLS, if the StyleBI image is version 2.1 or later. With an older image, its cluster runs without TLS. The templates for AWS, Azure and Google create a CA and use TLS. They need an image of version 2.1 or later. The StyleBI Kubernetes operator creates a CA and uses TLS, unless the resource turns it off. The example resources for the operator do not turn it off.
 
 ##### Creating a CA
 
