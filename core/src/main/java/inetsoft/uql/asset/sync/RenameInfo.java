@@ -464,6 +464,13 @@ public class RenameInfo implements Serializable, XMLSerializable, Cloneable {
       return isWorksheet() && isTable() && parentRenameInfo != null && parentRenameInfo.isEntity();
    }
 
+   /**
+    * Check if this is the rename of a table of a worksheet.
+    */
+   boolean isWorksheetTable() {
+      return isWorksheet() && isTable() && !isCausedByEntity();
+   }
+
    public String getOldPath() {
       return opath;
    }
@@ -503,6 +510,21 @@ public class RenameInfo implements Serializable, XMLSerializable, Cloneable {
          RenameInfo copy = clone();
          copy.oname = prior.oname;
          copy.opath = npath == null ? null : prior.opath;
+         return copy;
+      }
+      catch(CloneNotSupportedException e) {
+         throw new IllegalStateException(e);
+      }
+   }
+
+   /**
+    * Gets a copy of this rename with other names.
+    */
+   RenameInfo copyWithNames(String oname, String nname) {
+      try {
+         RenameInfo copy = clone();
+         copy.oname = oname;
+         copy.nname = nname;
          return copy;
       }
       catch(CloneNotSupportedException e) {

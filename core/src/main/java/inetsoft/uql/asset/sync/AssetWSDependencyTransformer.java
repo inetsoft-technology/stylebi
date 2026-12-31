@@ -20,14 +20,19 @@ package inetsoft.uql.asset.sync;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.internal.Util;
 import inetsoft.sree.security.IdentityID;
-import inetsoft.uql.asset.AssetEntry;
-import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.internal.FunctionIterator;
 import inetsoft.uql.asset.internal.ScriptIterator;
 import inetsoft.uql.util.XNamedGroupInfo;
 import inetsoft.util.Tool;
 import inetsoft.util.XMLTool;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.w3c.dom.*;
+
+import java.util.*;
 
 /**
  * AssetWSDependencyTransformer is a class to rename dependenies for ws/vs binding worksheet
@@ -233,6 +238,47 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
    }
 
    @Override
+   protected boolean isSourceColumn(RenameInfo info, String name) {
+      List<RenameInfo> columns = renames.stream()
+         .filter(rename -> rename.isColumn() &&
+            Tool.equals(rename.getSource(), info.getSource()) &&
+            Tool.equals(rename.getTable(), info.getTable()))
+         .toList();
+
+      // the stored worksheet has the new names already
+      if(columns.stream().anyMatch(rename -> name.equals(rename.getOldName()))) {
+         return true;
+      }
+
+      if(columns.stream().anyMatch(rename -> name.equals(rename.getNewName()))) {
+         return false;
+      }
+
+      return tableColumns.computeIfAbsent(Arrays.asList(info.getSource(), info.getTable()),
+                                          key -> getTableColumns(info))
+         .getAttribute(name) != null;
+   }
+
+   private static ColumnSelection getTableColumns(RenameInfo info) {
+      try {
+         AssetEntry entry = AssetEntry.createAssetEntry(info.getSource());
+
+         if(entry != null && info.getTable() != null &&
+            AssetUtil.getAssetRepository(false).getSheet(
+               entry, null, false, AssetContent.ALL) instanceof Worksheet ws &&
+            ws.getAssembly(info.getTable()) instanceof TableAssembly table)
+         {
+            return table.getColumnSelection(true);
+         }
+      }
+      catch(Exception e) {
+         LOG.debug("Failed to read the columns of {} in {}", info.getTable(), info.getSource(), e);
+      }
+
+      return new ColumnSelection();
+   }
+
+   @Override
    protected boolean renameWSColumn(Element elem, RenameInfo info) {
       String oname = info.getOldName();
       String nname = info.getNewName();
@@ -403,4 +449,8 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
 
       return script;
    }
+
+   // the columns of the renamed tables, by worksheet and table
+   private final Map<List<String>, ColumnSelection> tableColumns = new HashMap<>();
+   private static final Logger LOG = LoggerFactory.getLogger(AssetWSDependencyTransformer.class);
 }

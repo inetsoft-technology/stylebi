@@ -400,7 +400,7 @@ class VSBookmarkRenamer {
    /**
     * Get the name of the table or model a renamed column or entity belongs to.
     */
-   private static String getColumnSource(RenameInfo info) {
+   static String getColumnSource(RenameInfo info) {
       return info.isWorksheet() ? info.getTable() : info.getSource();
    }
 
@@ -417,7 +417,7 @@ class VSBookmarkRenamer {
    /**
     * Check if a rename changes a name that a bookmark may hold.
     */
-   private static boolean isInBookmark(RenameInfo info) {
+   static boolean isInBookmark(RenameInfo info) {
       return info.getOldName() != null && info.getNewName() != null &&
          (info.isHyperlink() || info.isBookmark() || info.isScriptFunction() ||
           isColumnRename(info) || isCubeRename(info) || isPrefixRename(info) ||
@@ -580,14 +580,8 @@ class VSBookmarkRenamer {
 
       private boolean isRenamedWorksheet(RenameInfo info) {
          AssetEntry ws = AssetEntry.createAssetEntry(info.getSource());
-         return ws != null && base.isWorksheet() && base.getScope() == ws.getScope() &&
-            Tool.equals(base.getPath(), ws.getPath()) &&
-            Tool.equals(getUserName(base), getUserName(ws));
-      }
-
-      // an old entry has no organization in its user
-      private static String getUserName(AssetEntry entry) {
-         return entry.getUser() == null ? null : entry.getUser().getName();
+         return ws != null && base.isWorksheet() &&
+            AssetDependencyTransformer.isSameEntry(base, ws);
       }
 
       private boolean isRenamedModel(RenameInfo info) {
@@ -621,7 +615,10 @@ class VSBookmarkRenamer {
             return false;
          }
 
-         if(!embedded || !info.isWorksheet() || tableRenames.isEmpty()) {
+         // the embedded viewsheets are renamed before the bookmarks of their host
+         if(!embedded || transformer.isBookmarksOnly() || !info.isWorksheet() ||
+            tableRenames.isEmpty())
+         {
             return transformer.isSameVSSource(assembly, info, false);
          }
 

@@ -534,8 +534,8 @@ public class RenameTransformTask
             // The index moves first, so that the dependents rewritten before a failure or stop
             // are found under the new name by a later rename. The rewrite works from the task's
             // own list of dependents and changes only the values equal to the old name, so a
-            // replay finishes it (except for worksheet tables that took each other's names),
-            // and its index move finds nothing to move.
+            // replay finishes it (except for worksheet tables or columns that took each
+            // other's names), and its index move finds nothing to move.
             if(info.isUpdateStorage()) {
                for(RenameInfo rinfo : info.getRenameInfos()) {
                   DependencyTransformer.renameDepStorage(rinfo);
