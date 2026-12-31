@@ -41,10 +41,13 @@ import inetsoft.report.internal.binding.ChartOption;
 import inetsoft.report.internal.table.PresenterRef;
 import inetsoft.report.internal.table.TableHighlightAttr.HighlightTableLens;
 import inetsoft.report.io.viewsheet.AbstractVSExporter;
+import inetsoft.report.io.viewsheet.KpiCardDrawing;
+import inetsoft.report.io.viewsheet.KpiCardPainter;
 import inetsoft.report.io.viewsheet.VSTableDataHelper;
 import inetsoft.report.lens.AttributeTableLens;
 import inetsoft.report.lens.DefaultTextLens;
 import inetsoft.report.painter.ImagePainter;
+import inetsoft.report.pdf.PDF8Generator;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.portal.PortalThemesManager;
@@ -411,6 +414,13 @@ public class VsToReportConverter {
          return ((ChartElement) elem).getLayout() == ReportSheet.PAINTER_BREAKABLE;
       }
 
+      // nor a card
+      if(elem instanceof PainterElementDef painter &&
+         painter.getPainter() instanceof KpiCardPainter)
+      {
+         return false;
+      }
+
       return true;
    }
 
@@ -772,8 +782,14 @@ public class VsToReportConverter {
             addTextBoxElement(assembly, text, sectionName);
             break;
          case AbstractSheet.TEXT_ASSET:
-            addText(toFlatText((TextVSAssembly) assembly), sectionName);
-           break;
+            if(KpiCardDrawing.isDrawn((TextVSAssembly) assembly)) {
+               addCard((TextVSAssembly) assembly, sectionName);
+            }
+            else {
+               addText(toFlatText((TextVSAssembly) assembly), sectionName);
+            }
+
+            break;
          case AbstractSheet.IMAGE_ASSET:
             addImage((ImageVSAssembly) assembly, sectionName);
             break;
@@ -814,6 +830,11 @@ public class VsToReportConverter {
          }
       }
       catch(Exception ex) {
+         // also on its way out of a container or an embedded dashboard
+         if(ex == cardStop) {
+            throw cardStop;
+         }
+
          LOG.error("Failed to convert viewsheet to report", ex);
       }
    }
@@ -2756,6 +2777,32 @@ public class VsToReportConverter {
       addElement0(bounds, elem, sectionName);
    }
 
+   // the whole card is one painter; a failure costs only the card
+   private void addCard(TextVSAssembly card, String sectionName) {
+      try {
+         Rectangle bounds = getPixelBounds(card);
+         PainterElementDef elem = new PainterElementDef(
+            report,
+            KpiCardDrawing.of(card, bounds.getSize(), box.getVariableTable()).painter());
+         elem.setZIndex(card.getZIndex());
+         // for the log, if it fails when it is printed
+         elem.setProperty(PDF8Generator.CARD_NAME, card.getAbsoluteName());
+         processHyperlink(card, elem);
+         addElement0(bounds, elem, sectionName);
+      }
+      catch(Exception ex) {
+         try {
+            KpiCardDrawing.rethrowStop(ex);
+         }
+         catch(RuntimeException stop) {
+            cardStop = stop;
+            throw stop;
+         }
+
+         LOG.error("Failed to write the card {}", card.getAbsoluteName(), ex);
+      }
+   }
+
    // a card as plain text, with the values of the parameters in it
    private TextVSAssembly toFlatText(TextVSAssembly text) {
       TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
@@ -3808,6 +3855,8 @@ public class VsToReportConverter {
    private PrintLayout playout = null;
    private String baseName = null;
    private String scriptErrorMessage = null;
+   // what a card threw to end the report
+   private RuntimeException cardStop = null;
    private ViewsheetSandbox box = null;
    private TabularSheet report;
    // sections used to hold content elements

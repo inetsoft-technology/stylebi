@@ -22,6 +22,7 @@ import inetsoft.report.SectionBand;
 import inetsoft.report.StyleConstants;
 import inetsoft.report.TabularSheet;
 import inetsoft.report.internal.*;
+import inetsoft.report.io.viewsheet.KpiCardPainter;
 import inetsoft.report.TextLens;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
@@ -52,6 +53,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -240,11 +243,13 @@ class VsToReportConverterRichTitleTest {
                  "print leaves the info symbol out");
    }
 
-   @Test
-   void aParameterInsideACardIsFilledIn() throws Exception {
+   // a card without the modern mark is printed as text
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void aParameterInsideACardIsFilledIn(boolean marked) throws Exception {
       TextVSAssembly text = new TextVSAssembly(new Viewsheet(), "Text1");
       TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
-      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setVizMark(marked ? VizMark.MODERN_LIGHT : null);
       info.setLayoutPosition(new Point(0, 0));
       info.setLayoutSize(new Dimension(220, 100));
       KpiCard card = new KpiCard();
@@ -269,8 +274,18 @@ class VsToReportConverterRichTitleTest {
       convert.invoke(converter, text, SECTION);
 
       SectionBand band = section.getSection().getSectionContent()[0];
-      assertEquals("Sales for West\n\u2014",
-                   text(elements(band, TextBoxElementDef.class).get(0)));
+      assertEquals(1, band.getElementCount());
+
+      if(marked) {
+         String sentence = ((KpiCardPainter) ((PainterElementDef) band.getElement(0)).getPainter())
+            .getAltText();
+         assertTrue(sentence.startsWith("Sales for West"), sentence);
+      }
+      else {
+         assertEquals("Sales for West\n\u2014",
+                      text(elements(band, TextBoxElementDef.class).get(0)));
+      }
+
       assertEquals("text", text.getTextValue());
    }
 

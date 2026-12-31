@@ -26,6 +26,7 @@ import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.kpicard.*;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.uql.viewsheet.vslayout.*;
 
 import java.awt.*;
@@ -138,6 +139,38 @@ public final class KpiCardExportFixture {
    }
 
    /**
+    * Gives the dashboard a print layout with the objects at these places, on letter paper without
+    * margins, where a pixel is a point.
+    */
+   public void print(float scaleFont, VSAssemblyLayout... places) {
+      PrintLayout layout = new PrintLayout();
+      PrintInfo page = new PrintInfo();
+      page.setUnit("inches");
+      layout.setPrintInfo(page);
+      layout.setScaleFont(scaleFont);
+      layout.setVSAssemblyLayouts(new ArrayList<>(List.of(places)));
+      chart.vs().getLayoutInfo().setPrintLayout(layout);
+   }
+
+   /**
+    * Adds a normal text in the place of a card.
+    */
+   public TextVSAssembly plain(String name, Rectangle bounds, VizMark mark, String value)
+      throws Exception
+   {
+      TextVSAssembly text = new TextVSAssembly(chart.vs(), name);
+      TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
+      info.setVizMark(mark);
+      text.initDefaultFormat();
+      info.setPixelOffset(bounds.getLocation());
+      info.setPixelSize(bounds.getSize());
+      text.setTextValue(value);
+      chart.vs().addAssembly(text);
+      chart.view(name);
+      return text;
+   }
+
+   /**
     * Exports a dashboard to no format, for what an export runs.
     */
    public static void export(ViewsheetSandbox box) throws Exception {
@@ -185,6 +218,30 @@ public final class KpiCardExportFixture {
          SreeEnv.setProperty("pdf.compress.text", compress);
          SreeEnv.setProperty("accessibility.enabled", accessible);
       }
+   }
+
+   /**
+    * Changes the pieces of a card that is worked out.
+    */
+   public static KpiCardDrawing withTitle(KpiCardDrawing card, ResolvedRichTitle title) {
+      return new KpiCardDrawing(card.box(), card.info(), card.geometry(), card.frame(), title,
+                                card.insets(), card.alt());
+   }
+
+   /**
+    * Gets pieces that can't be drawn after some whole cells: a badge without its parts.
+    */
+   public static ResolvedRichTitle broken(ResolvedRichTitle rich, int whole) {
+      ResolvedCell cell = new ResolvedCell(0, 0, 1, 1, 0, 0, 100, 20);
+      cell.getLines().add(new ResolvedLine(0, 0, 100, 20, 14, List.of(ResolvedRun.badge(
+         "x", new Font("Dialog", Font.PLAIN, 12), Color.RED, 0, 0, 70, 20, 12, null))));
+      List<ResolvedCell> cells = new ArrayList<>(
+         rich.getCells().subList(0, Math.min(whole, rich.getCells().size())));
+      cells.add(cell);
+      ResolvedRichTitle broken = new ResolvedRichTitle(
+         rich.getWidth(), new int[] { rich.getWidth() }, new int[] { 20 }, cells);
+      broken.setLaneHeight(rich.getLaneHeight());
+      return broken;
    }
 
    private TextVSAssembly text() {

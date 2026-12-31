@@ -17,6 +17,7 @@
  */
 package inetsoft.report.io.viewsheet.ppt;
 
+import inetsoft.report.Painter;
 import inetsoft.report.StyleFont;
 import inetsoft.report.internal.Common;
 import inetsoft.report.io.viewsheet.VSFontHelper;
@@ -66,6 +67,27 @@ final class PPTRichTitle {
    }
 
    /**
+    * Writes a KPI card, its frame and its pieces, as one group. Nothing is left on the slide when
+    * it fails.
+    * @param frame draws the card's fill, stripes and border.
+    * @param bounds the whole card on the slide, in points.
+    * @param rich the card's pieces.
+    * @param content the box of the pieces on the slide, in points, or null for no pieces.
+    * @param alt the sentence for assistive technology, or null.
+    */
+   static XSLFGroupShape card(XSLFSlide slide, Painter frame, Rectangle2D bounds,
+                              ResolvedRichTitle rich, Rectangle2D content, String alt)
+   {
+      return write(slide, bounds, alt, out -> {
+         out.writeFrame(frame);
+
+         if(content != null) {
+            new PPTRichTitle(out.group, content).writeTitle(rich);
+         }
+      });
+   }
+
+   /**
     * Writes a footnote. Nothing is left on the slide when it fails.
     * @param bounds the footnote's box on the slide, in points.
     * @param alt the notes for assistive technology, or null.
@@ -104,6 +126,13 @@ final class PPTRichTitle {
       this.bounds = bounds;
       this.lane = new Rectangle2D.Double(0, 0, bounds.getWidth() / SCALE,
                                          bounds.getHeight() / SCALE);
+   }
+
+   private void writeFrame(Painter frame) {
+      ShapeGraphics g = new ShapeGraphics(group);
+      g.translate(bounds.getX(), bounds.getY());
+      g.scale(SCALE, SCALE);
+      frame.paint(g, 0, 0, (int) Math.round(lane.getWidth()), (int) Math.round(lane.getHeight()));
    }
 
    // all shapes, then all text: no text lies under a shape
