@@ -456,6 +456,14 @@ public class RenameInfo implements Serializable, XMLSerializable, Cloneable {
       this.parentRenameInfo = parentRenameInfo;
    }
 
+   /**
+    * Check if this rename of a worksheet table comes from the rename of a logical model entity
+    * the table is bound to. It has the names of the entity, the table keeps its own name.
+    */
+   boolean isCausedByEntity() {
+      return isWorksheet() && isTable() && parentRenameInfo != null && parentRenameInfo.isEntity();
+   }
+
    public String getOldPath() {
       return opath;
    }

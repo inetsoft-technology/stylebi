@@ -275,7 +275,7 @@ public abstract class DependencyTransformer {
          }
          else {
             causeRenameDepsInfos = AssetDependencyTransformer.renameDep((AssetEntry) entry,
-                  dinfo.getAssetFile(entry), dinfo.getRenameInfo(entry));
+                  dinfo.getAssetFile(entry), dinfo.getRenameInfo(entry), dinfo.isUpdateStorage());
          }
 
          if(!(causeRenameDepsInfos == null || causeRenameDepsInfos.size() == 0)) {

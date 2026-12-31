@@ -134,7 +134,8 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
       renameVSCalcTableCellAssetNamedGroup(doc, info);
    }
 
-   private void renameVSCalcTableCellAssetNamedGroup(Element doc, RenameInfo info) {
+   @Override
+   protected void renameVSCalcTableCellAssetNamedGroup(Element doc, RenameInfo info) {
       if(!isSameWSSource(doc, info)) {
          return;
       }

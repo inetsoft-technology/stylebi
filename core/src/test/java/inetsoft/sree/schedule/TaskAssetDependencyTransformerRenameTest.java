@@ -22,9 +22,12 @@ import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.SRPrincipal;
 import inetsoft.storage.KeyValueStorageManager;
 import inetsoft.test.*;
+import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.XRepository;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.sync.*;
+import inetsoft.uql.erm.AttributeRef;
 import inetsoft.util.*;
 import inetsoft.util.dep.XAsset;
 import org.junit.jupiter.api.*;
@@ -524,6 +527,53 @@ class TaskAssetDependencyTransformerRenameTest {
 
       assertEquals(List.of("col2", "col"), parameters(key));
       assertEquals(List.of(WS_RENAMED, "other"), queryPaths(key));
+   }
+
+   // a parameter of a table on a logical model is named by the entity, which the worksheet
+   // passes on when the entity is renamed. The table keeps its name, also if it is that of the
+   // entity, so a query on the table keeps its path
+   @ParameterizedTest(name = "query on the table: {0}")
+   @ValueSource(booleans = { false, true })
+   void modelEntityRenameFollowedByBatchAction(boolean tableQuery) throws Exception {
+      Worksheet ws = new Worksheet();
+      BoundTableAssembly table = new BoundTableAssembly(ws, "Cust");
+      table.setSourceInfo(new SourceInfo(SourceInfo.MODEL, "ds", "Model"));
+      ColumnSelection columns = new ColumnSelection();
+      columns.addAttribute(new ColumnRef(new AttributeRef("Cust", "amount")));
+      table.setColumnSelection(columns, false);
+      ws.addAssembly(table);
+      AssetEntry wsEntry = AssetEntry.createAssetEntry(batchWsId(WS));
+      AssetUtil.getAssetRepository(false).setSheet(wsEntry, ws, null, true);
+      BatchAction action = batch();
+      action.getQueryParameters().put("pK", "Cust.amount");
+      String path = tableQuery ? WS + "/Cust" : WS;
+
+      if(tableQuery) {
+         action.setQueryEntry(new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.TABLE,
+                                             path, null, ORG));
+      }
+
+      ScheduleTask task = batchTask("entity", List.of(action));
+      String key = store(task);
+      DependencyHandler handler = new LocalDependencyHandler((XRepository) null);
+      handler.updateTaskDependencies(task, true);
+
+      try {
+         RenameInfo info = new RenameInfo("Cust", "Client",
+                                          RenameInfo.LOGIC_MODEL | RenameInfo.TABLE,
+                                          "Model", "Client");
+         info.setPrefix("ds");
+         info.setOldEntity("Cust");
+         RenameDependencyInfo dinfo = new RenameDependencyInfo();
+         dinfo.addRenameInfo(wsEntry, info);
+         DependencyTransformer.renameDep(dinfo, false);
+      }
+      finally {
+         handler.updateTaskDependencies(task, false);
+      }
+
+      assertEquals(List.of("Client.amount"), parameters(key));
+      assertEquals(List.of(path), queryPaths(key));
    }
 
    // Bug #77893 helpers
