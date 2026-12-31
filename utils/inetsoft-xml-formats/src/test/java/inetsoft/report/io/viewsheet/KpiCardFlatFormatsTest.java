@@ -48,7 +48,8 @@ import static inetsoft.report.io.viewsheet.KpiCardExportFixture.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Every format and the print layout write a KPI card as the normal text of the same words, once.
+ * Every format and the print layout write a KPI card without the modern mark as the normal text of the
+ * same words, once.
  * The sheet has a chart beside it.
  */
 @ExtendWith(SpringExtension.class)
@@ -68,13 +69,13 @@ class KpiCardFlatFormatsTest {
    @ParameterizedTest
    @ValueSource(booleans = { true, false })
    void pdf(boolean match) throws Exception {
-      sheet.card();
+      sheet.unmarkedCard();
       assertOnce(pdfText(match));
    }
 
    @Test
    void thePrintLayout() throws Exception {
-      sheet.card();
+      sheet.unmarkedCard();
       sheet.print();
       String card = pdfText(true);
       assertOnce(card);
@@ -87,7 +88,7 @@ class KpiCardFlatFormatsTest {
 
    @Test
    void powerPoint() throws Exception {
-      sheet.card();
+      sheet.unmarkedCard();
       StringBuilder text = new StringBuilder();
 
       try(XMLSlideShow show = new XMLSlideShow(new ByteArrayInputStream(
@@ -105,13 +106,13 @@ class KpiCardFlatFormatsTest {
    @ParameterizedTest
    @ValueSource(booleans = { true, false })
    void excel(boolean match) throws Exception {
-      sheet.card();
+      sheet.unmarkedCard();
       assertOnce(excelText(export(FileFormatInfo.EXPORT_TYPE_EXCEL, match, false)));
    }
 
    @Test
    void excelWithDataOnly() throws Exception {
-      sheet.card();
+      sheet.unmarkedCard();
       String card = excelText(export(FileFormatInfo.EXPORT_TYPE_EXCEL, false, true));
       sheet.remove();
       sheet.twin();
@@ -120,7 +121,7 @@ class KpiCardFlatFormatsTest {
 
    @Test
    void html() throws Exception {
-      sheet.card();
+      sheet.unmarkedCard();
       assertOnce(new String(export(FileFormatInfo.EXPORT_TYPE_HTML, true, false),
                             StandardCharsets.UTF_8));
    }
@@ -129,7 +130,7 @@ class KpiCardFlatFormatsTest {
    @Test
    void theImageIsThatOfTheNormalText() throws Exception {
       byte[] none = export(FileFormatInfo.EXPORT_TYPE_PNG, true, false);
-      sheet.card();
+      sheet.unmarkedCard();
       byte[] card = export(FileFormatInfo.EXPORT_TYPE_PNG, true, false);
       sheet.remove();
       sheet.twin();
@@ -141,7 +142,7 @@ class KpiCardFlatFormatsTest {
 
    @Test
    void theSvgIsThatOfTheNormalText() throws Exception {
-      sheet.card();
+      sheet.unmarkedCard();
       String card = svg();
       sheet.remove();
       sheet.twin();
@@ -150,7 +151,7 @@ class KpiCardFlatFormatsTest {
 
    @Test
    void theCsvIsThatOfTheNormalText() throws Exception {
-      sheet.card();
+      sheet.unmarkedCard();
       byte[] card = export(FileFormatInfo.EXPORT_TYPE_CSV, false, true);
       sheet.remove();
       sheet.twin();

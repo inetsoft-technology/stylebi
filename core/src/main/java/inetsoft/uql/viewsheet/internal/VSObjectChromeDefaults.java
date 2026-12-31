@@ -292,11 +292,13 @@ public final class VSObjectChromeDefaults {
    }
 
    /**
-    * The fill a spreadsheet writes in place of the card tint: the opaque card for a chart or table,
-    * none for any other card, whose dark-mode ink is put back to near-black on white cells.
+    * The fill a spreadsheet writes in place of the card tint: the opaque card for a chart, a table
+    * or a KPI card, none for any other card, whose dark-mode ink is put back to near-black on
+    * white cells.
     */
    public static Color excelCardFill(VSAssemblyInfo info) {
-      return info instanceof ChartVSAssemblyInfo || info instanceof TableDataVSAssemblyInfo ?
+      return info instanceof ChartVSAssemblyInfo || info instanceof TableDataVSAssemblyInfo ||
+         info instanceof TextVSAssemblyInfo text && text.isRichTitleActive() ?
          cardBackground(VizContext.of(info)) : null;
    }
 

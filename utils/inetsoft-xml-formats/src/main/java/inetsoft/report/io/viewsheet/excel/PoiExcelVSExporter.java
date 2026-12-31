@@ -2179,7 +2179,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
          if(alt != null && pic.getCTPicture() != null &&
             pic.getCTPicture().getNvPicPr() != null)
          {
-            pic.getCTPicture().getNvPicPr().getCNvPr().setDescr(alt);
+            pic.getCTPicture().getNvPicPr().getCNvPr().setDescr(PoiExportUtil.clean(alt));
          }
       }
       catch(SheetMaxRowsException e) {

@@ -32,6 +32,7 @@ import { ShowHyperlinkService } from "../../../show-hyperlink.service";
 import { DataTipService } from "../../data-tip/data-tip.service";
 import { PopComponentService } from "../../data-tip/pop-component.service";
 import { VSRichTitle } from "../../title/vs-rich-title.component";
+import { VSKpiCard } from "./vs-kpi-card.component";
 import { VSText } from "./vs-text.component";
 
 const ACCENT = "rgb(4, 144, 255)";
@@ -166,7 +167,7 @@ describe("VSText as a KPI card", () => {
       };
       links = { singleClick: true, clickLink: vi.fn(), showHyperlinks: vi.fn() };
       TestBed.overrideComponent(VSText, {
-         set: { imports: [VSRichTitle], schemas: [NO_ERRORS_SCHEMA] }
+         set: { imports: [VSKpiCard], schemas: [NO_ERRORS_SCHEMA] }
       });
       TestBed.configureTestingModule({
          imports: [VSText],

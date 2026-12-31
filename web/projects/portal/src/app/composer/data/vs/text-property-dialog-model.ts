@@ -18,11 +18,14 @@
 import { TextGeneralPaneModel } from "./text-general-pane-model";
 import { DataOutputPaneModel } from "./data-output-pane-model";
 import { ClickableScriptPaneModel } from "./clickable-script-pane-model";
+import { KpiCardPaneModel } from "./kpi-card-model";
 
 export interface TextPropertyDialogModel {
    textGeneralPaneModel: TextGeneralPaneModel;
    dataOutputPaneModel: DataOutputPaneModel;
    clickableScriptPaneModel: ClickableScriptPaneModel;
+   // a card's form, absent for every other Text
+   cardPaneModel?: KpiCardPaneModel;
 
    // The write-coordination revision this model was read at. Sent back only on a final commit
    // (OK), never on Apply -- the dialog's own held copy is never refreshed after a commit, so

@@ -36,6 +36,7 @@ import java.util.*;
  * @param trend         the points, oldest first and evenly spaced; null is a gap, an empty list
  *                      no trend. Only the newest 366 are kept.
  * @param moreRows      true if the data had more rows than the one read.
+ * @param limited       true if a read reached its row limit, so that numbers can be incomplete.
  * @param error         why the values are missing, or null.
  */
 public record KpiCardData(Object value, Number previous, Number change, Number percentChange,

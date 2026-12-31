@@ -801,7 +801,7 @@ public class KpiCard implements XMLSerializable, Cloneable, Serializable {
    /**
     * The size of a new card.
     */
-   public static final int DEFAULT_WIDTH = 220;
+   public static final int DEFAULT_WIDTH = 280;
    /**
     * The height of a new card, and the least one a card gets from its content.
     */

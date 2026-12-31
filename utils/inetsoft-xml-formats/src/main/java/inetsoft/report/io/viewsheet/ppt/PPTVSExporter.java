@@ -1071,6 +1071,25 @@ public class PPTVSExporter extends AbstractVSExporter {
       PPTRichTitle.footnote(slide, footnote, bounds, alt);
    }
 
+   @Override
+   protected boolean drawsCards() {
+      return true;
+   }
+
+   // at exact points, as whole ones would part the frame from the pieces
+   @Override
+   protected void drawCard(KpiCardDrawing card) {
+      double scale = coordinator.getScale();
+      Rectangle2D bounds = coordinator.scaleBounds(coordinator.getBounds(card.info(), true));
+      ResolvedRichTitle rich = card.title();
+      Insets insets = card.insets();
+      Rectangle2D content = rich == null ? null : new Rectangle2D.Double(
+         bounds.getX() + insets.left * scale, bounds.getY() + insets.top * scale,
+         rich.getWidth() * scale,
+         getRichTitleContentHeight(card.box(), rich, insets) * scale);
+      PPTRichTitle.card(slide, card.frame(), bounds, rich, content, card.alt());
+   }
+
    // the size is the layout's, as the box's is cut to whole points
    private Rectangle2D getTitleBounds(TextVSAssembly box, Insets insets, int width, int height) {
       Rectangle2D bounds = getTitleImageBounds(coordinator, box, insets);

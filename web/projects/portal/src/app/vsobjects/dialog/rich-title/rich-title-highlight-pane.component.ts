@@ -32,10 +32,10 @@ import {
    RichTitleCellDraft, RichTitleDraft, RichTitleFinding, RichTitleRuleDraft, RichTitleRunDraft,
    RichTitleRunPreview, RichTitleSeriesOption, RichTitleTone
 } from "./rich-title-draft";
-import { injectTitleCaps } from "./rich-title-capabilities";
+import { injectDefaultFill, injectTitleCaps } from "./rich-title-capabilities";
 import { findingText, shownFindings } from "./rich-title-checks";
 import {
-   capMessage, hasDefaultFill, PROGRESS_DEFAULT_FILL, RICH_TITLE_CAPS
+   capMessage, hasDefaultFill, RICH_TITLE_CAPS
 } from "./rich-title-draft-ops";
 import { chipColor, RichTitleRuleChip, RichTitleRuleList } from "./rich-title-rule-list.component";
 import {
@@ -93,7 +93,7 @@ export class RichTitleHighlightPane {
 
    get runInk(): string | null {
       return shownColor(this.run?.foreground ?? null, this.tones, this.dark, "text", this.series) ??
-         (hasDefaultFill(this.run) ? PROGRESS_DEFAULT_FILL[this.dark ? "dark" : "light"] :
+         (hasDefaultFill(this.run) ? this.defaultFill(this.dark) :
             this.boxInk);
    }
 
@@ -116,6 +116,7 @@ export class RichTitleHighlightPane {
    }
 
    readonly titleCaps = injectTitleCaps();
+   private readonly defaultFill = injectDefaultFill();
    readonly findingText = (finding: RichTitleFinding) => findingText(finding, this.titleCaps());
    private readonly ruleKeys = new WeakMap<object, number>();
    private ruleCount = 0;
@@ -142,7 +143,7 @@ export class RichTitleHighlightPane {
    readonly chip = (rule: RichTitleRuleDraft): RichTitleRuleChip => {
       const badge = this.run.type === "badge";
       const ink = rule.foreground || this.run.foreground || (badge ? NEUTRAL :
-         hasDefaultFill(this.run) ? PROGRESS_DEFAULT_FILL[this.dark ? "dark" : "light"] : null);
+         hasDefaultFill(this.run) ? this.defaultFill(this.dark) : null);
       const fill = rule.background || this.run.background || NEUTRAL;
       return {
          ink: chipColor(ink, false, this.tones, this.dark),

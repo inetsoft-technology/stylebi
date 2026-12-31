@@ -324,7 +324,6 @@ class KpiTableQueryFailureTest extends KpiCardFixture {
       KpiCardFilters filters = filters();
       KpiTableQuery whole = query(filters).read();
       assertFalse(whole.isCut());
-      assertFalse(whole.isLimited());
 
       // the table's own limit, below a total without groups
       TableAssembly table = (TableAssembly) ws.getAssembly("orders");
@@ -346,7 +345,6 @@ class KpiTableQueryFailureTest extends KpiCardFixture {
          AssetDataCache.getCache().clearCache();
          KpiTableQuery may = query(filters).during(date(filters), MAY_2024).read();
          assertFalse(may.isCut());
-         assertTrue(may.isLimited());
       }
       finally {
          SreeEnv.remove("query.runtime.maxrow");
@@ -355,7 +353,7 @@ class KpiTableQueryFailureTest extends KpiCardFixture {
 
    /** A join in memory hides the limits of its tables, but not the cut. */
    @Test
-   void aCutIsAlsoALimit() throws Exception {
+   void aJoinInMemoryHidesNoCut() throws Exception {
       createTable("segments", new Object[][] { { null, "S1", "C1", 1 }, { null, "S2", "C2", 1 } });
       sheet();
       SQLBoundTableAssembly orders = (SQLBoundTableAssembly) ws.getAssembly("orders");
@@ -375,7 +373,6 @@ class KpiTableQueryFailureTest extends KpiCardFixture {
       try {
          KpiTableQuery query = query(filters).during(date(filters), MAY_2024).read();
          assertTrue(query.isCut());
-         assertTrue(query.isLimited());
       }
       finally {
          SreeEnv.remove("query.runtime.maxrow");

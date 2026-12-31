@@ -175,7 +175,7 @@ public interface RichTitleAssemblyInfo {
    }
 
    /**
-    * Get the colour of an icon or a trend that has none of its own.
+    * Get the colour of a progress bar, an icon or a trend that has none of its own.
     * @param dark true for the colour in a dark look.
     * @return an opaque colour, or null for the default one.
     */

@@ -119,6 +119,72 @@ class KpiCardContrastTest {
       assertEquals(Tone.BAD.ink(true), color(info, true, "target"));
    }
 
+   /** A card as it is seeded: the colours were recorded before any tone could change. */
+   @ParameterizedTest
+   @CsvSource({ "false, 0, #646464, #19766d", "false, 1, #646464, #9d5817",
+                "true, 0, #a8a5ad, #3fbfb2", "true, 1, #a8a5ad, #e8954a" })
+   void aDefaultCardKeepsEveryColour(boolean dark, int rule, String muted, String tone) {
+      TextVSAssemblyInfo info = ruled(dark, null, rule);
+      info.getKpiCard().setTinted(false);
+      assertEquals(Color.decode(muted), color(info, dark, "label"));
+      assertEquals(Color.decode(muted), color(info, dark, "compareLabel"));
+      assertEquals(Color.decode(tone), color(info, dark, "change"));
+      assertEquals(Color.decode(tone), color(info, dark, "target"));
+      assertEquals(Color.decode(tone), arrow(info, dark));
+   }
+
+   /** Without a tint, on a middle fill and on one that doesn't suit the look. */
+   @ParameterizedTest
+   @CsvSource({ "false, #A4A4A5, 0", "false, #A4A4A5, 1", "true, #A4A4A5, 0", "true, #A4A4A5, 1",
+                "false, #808080, 0", "false, #808080, 1", "true, #808080, 0", "true, #808080, 1",
+                "false, #203040, 0", "false, #203040, 1", "true, #F0F0F0, 0", "true, #F0F0F0, 1" })
+   void everyToneIsReadableOnAFillOfTheAuthor(boolean dark, String background, int rule) {
+      TextVSAssemblyInfo info = ruled(dark, null, rule);
+      info.getKpiCard().setTinted(false);
+      fill(info, background, 100);
+      Color fill = Color.decode(background);
+      assertEquals(fill, drawn(info, null), "premise: no tint");
+      assertTrue(contrast((rule == 0 ? Tone.GOOD : Tone.BAD).ink(dark), fill) < 4.5, "premise");
+      assertTrue(contrast(Tone.MUTED.ink(dark), fill) < 4.5, "premise");
+      String saved = KpiCardFixtures.write(info.getRichTitle());
+
+      for(Color ink : List.of(color(info, dark, "label"), color(info, dark, "compareLabel"),
+                              color(info, dark, "change"), color(info, dark, "target"),
+                              arrow(info, dark)))
+      {
+         assertTrue(contrast(ink, fill) >= 4.5, ink + ": " + contrast(ink, fill));
+      }
+
+      Color own = new Color(0x777777);
+      info.getRichTitle().getRun("label").setForeground(RunColor.fixed(own));
+      assertEquals(own, color(info, dark, "label"), "the author's colour stays");
+      info.getRichTitle().getRun("label").setForeground(RunColor.tone(Tone.MUTED));
+      assertEquals(saved, KpiCardFixtures.write(info.getRichTitle()), "nothing is stored");
+   }
+
+   @ParameterizedTest
+   @CsvSource({ "false, #FF0000", "true, #FF0000", "false,", "true," })
+   void aCardWithoutAFillIsReadOnThePage(boolean dark, String background) {
+      TextVSAssemblyInfo info = ruled(dark, null, 0);
+      info.getKpiCard().setTinted(false);
+      Color page = new Color(0x808080);
+      Viewsheet vs = new Viewsheet();
+      vs.getVSAssemblyInfo().getFormat().getUserDefinedFormat().setBackgroundValue("#808080");
+      info.setViewsheet(vs);
+
+      if(background == null) {
+         info.getFormat().getDefaultFormat().setBackgroundValue(null);
+         assertNull(info.getCardBox().fill(), "premise");
+      }
+      else {
+         fill(info, background, 0);
+      }
+
+      for(String id : List.of("label", "change")) {
+         assertTrue(contrast(color(info, dark, id), page) >= 4.5, id);
+      }
+   }
+
    @Test
    void theDefaultDarkTintTakesTheNextLighterGrey() {
       TextVSAssemblyInfo info = card(true, null);
@@ -208,24 +274,38 @@ class KpiCardContrastTest {
    }
 
    @ParameterizedTest
-   @ValueSource(booleans = { false, true })
-   void theBrowserGetsTheSameColour(boolean dark) {
+   @CsvSource({ "false,", "true,", "false, #A4A4A5", "true, #808080" })
+   void theBrowserGetsTheSameColour(boolean dark, String background) {
       Viewsheet vs = new Viewsheet();
       vs.getVSAssemblyInfo().setName("vs1");
       TextVSAssembly text = new TextVSAssembly(vs, "Text1");
-      text.setVSAssemblyInfo(card(dark, null));
+      text.setVSAssemblyInfo(ruled(dark, null, 1));
       vs.addAssembly(text);
       RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
       when(rvs.getViewsheet()).thenReturn(vs);
       TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
-      Color label = color(info, dark, "label");
+
+      if(background != null) {
+         info.getKpiCard().setTinted(false);
+         fill(info, background, 100);
+      }
 
       JsonNode model = new ObjectMapper().valueToTree(new VSTextModel(text, rvs));
 
       List<String> colours = model.path("richTitle").findValues("runs").stream()
          .flatMap(runs -> runs.findValuesAsText("color").stream()).toList();
-      assertTrue(colours.contains(String.format("#%06x", label.getRGB() & 0xffffff)),
-                 label + " in " + colours);
+
+      for(String id : List.of("label", "change")) {
+         Color ink = color(info, dark, id);
+         assertTrue(colours.contains(String.format("#%06x", ink.getRGB() & 0xffffff)),
+                    id + " " + ink + " in " + colours);
+      }
+   }
+
+   private static void fill(TextVSAssemblyInfo info, String background, int alpha) {
+      VSFormat format = info.getFormat().getUserDefinedFormat();
+      format.setBackgroundValue(background);
+      format.setAlphaValue(alpha);
    }
 
    private static TextVSAssemblyInfo card(boolean dark, Color accent) {
@@ -244,6 +324,7 @@ class KpiCardContrastTest {
    // with a change and a difference to the target that match the first or second seeded rule
    private static TextVSAssemblyInfo ruled(boolean dark, Color accent, int rule) {
       KpiCard card = new KpiCard();
+      card.setLabel("New MRR");
       card.setComparison(KpiCard.Comparison.PREVIOUS_PERIOD);
       card.setPolarity(Polarity.HIGHER_BETTER);
       card.setTargetValue("50000");

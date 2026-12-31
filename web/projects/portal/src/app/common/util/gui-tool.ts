@@ -917,7 +917,7 @@ export class GuiTool {
       { dragName: "dragcalendar", width: 300, height: 200 },
       { dragName: "dragselectioncontainer", width: 300, height: 240 },
       { dragName: "dragtext", width: 100, height: 20 },
-      { dragName: "dragkpicard", width: 220, height: 100 },
+      { dragName: "dragkpicard", width: 280, height: 100 },
       { dragName: "dragimage", width: 100, height: 40 },
       { dragName: "draggauge", width: 140, height: 140 },
       { dragName: "dragslider", width: 200, height: 40 },

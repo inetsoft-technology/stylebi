@@ -20,6 +20,7 @@ import {
    RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft, RichTitleRunType, RichTitleShape,
    RichTitleTrendType
 } from "./rich-title-draft";
+import type { RichTitleRunStyle } from "./rich-title-capabilities";
 import { iconLabel, ICON_NAMES } from "./rich-title-icons";
 
 export const RICH_TITLE_CAPS = { rows: 6, columns: 4, runsPerCell: 12 };
@@ -252,7 +253,9 @@ export function addRow(draft: RichTitleDraft, maxRows: number = RICH_TITLE_CAPS.
    return true;
 }
 
-function createRun(draft: RichTitleDraft, type: RichTitleRunType): RichTitleRunDraft {
+function createRun(draft: RichTitleDraft, type: RichTitleRunType,
+                   style?: RichTitleRunStyle): RichTitleRunDraft
+{
    const run: RichTitleRunDraft = {
       type: "text", id: newRunId(draft), value: "Text", nullText: null, format: null,
       font: null, foreground: null, breakBefore: false
@@ -301,6 +304,12 @@ function createRun(draft: RichTitleDraft, type: RichTitleRunType): RichTitleRunD
       run.driver = null;
       run.background = null;
       run.value = type === "symbol" ? "" : "Badge";
+   }
+
+   // a bar shows no text
+   if(style && type !== "progress") {
+      run.font = { ...style.font };
+      run.foreground = type === "text" ? style.foreground : null;
    }
 
    return run;
@@ -437,7 +446,8 @@ export function addText(draft: RichTitleDraft,
 
 export function addRun(draft: RichTitleDraft,
                        after: { cell: RichTitleCellDraft, run: RichTitleRunDraft } |
-                          { row: number }, type: RichTitleRunType): RichTitleRunDraft | null
+                          { row: number }, type: RichTitleRunType,
+                       style?: RichTitleRunStyle): RichTitleRunDraft | null
 {
    if("row" in after) {
       const col = rowTargetColumn(draft, after.row);
@@ -452,7 +462,7 @@ export function addRun(draft: RichTitleDraft,
          return null;
       }
 
-      const run = createRun(draft, type);
+      const run = createRun(draft, type, style);
       cell = cell || createCell(draft, after.row, col);
       cell.runs.push(run);
       ensureRunNames(draft);
@@ -466,7 +476,7 @@ export function addRun(draft: RichTitleDraft,
       return null;
    }
 
-   const run = createRun(draft, type);
+   const run = createRun(draft, type, style);
    cell.runs.splice(cell.runs.indexOf(after.run) + 1, 0, run);
    ensureRunNames(draft);
    markSpaceBefore(cell, run);

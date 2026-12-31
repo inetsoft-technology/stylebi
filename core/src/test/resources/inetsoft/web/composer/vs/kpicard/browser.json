@@ -1,0 +1,4718 @@
+{
+ "preview": {
+  "pane": {
+   "card": {
+    "accent": "#336699",
+    "changeDisplay": "BOTH",
+    "compareLabel": "vs before",
+    "comparison": "PREVIOUS_PERIOD",
+    "comparisonUnit": "MONTH",
+    "count": 5,
+    "date": "2024-06-20",
+    "dateField": "Date",
+    "icon": "coin",
+    "iconCircle": true,
+    "label": "New MRR",
+    "layout": "TREND_BELOW",
+    "likeWithLike": false,
+    "mode": "CALCULATE",
+    "polarity": "HIGHER_WORSE",
+    "previousColumn": "Prev",
+    "stripeWidth": 6,
+    "stripes": [
+     "TOP",
+     "LEFT"
+    ],
+    "target": "50000",
+    "targetColumn": "Prev",
+    "targetDisplay": "PROGRESS",
+    "targetPolarity": "HIGHER_BETTER",
+    "thisPeriod": "DATE",
+    "tinted": true,
+    "trend": "AREA",
+    "trendAggregate": "Max",
+    "trendDateField": "Date",
+    "trendEndDot": false,
+    "trendMeasure": "Prev",
+    "trendPoints": 20,
+    "trendTable": "RegionalProductSales",
+    "trendUnit": "DAY",
+    "unit": "h"
+   },
+   "baseCard": {
+    "accent": "#336699",
+    "changeDisplay": "BOTH",
+    "compareLabel": "vs before",
+    "comparison": "PREVIOUS_PERIOD",
+    "comparisonUnit": "MONTH",
+    "count": 5,
+    "date": "2024-06-20",
+    "dateField": "Date",
+    "icon": "coin",
+    "iconCircle": true,
+    "label": "New MRR",
+    "layout": "TREND_BELOW",
+    "likeWithLike": false,
+    "mode": "CALCULATE",
+    "polarity": "HIGHER_WORSE",
+    "previousColumn": "Prev",
+    "stripeWidth": 6,
+    "stripes": [
+     "TOP",
+     "LEFT"
+    ],
+    "target": "50000",
+    "targetColumn": "Prev",
+    "targetDisplay": "PROGRESS",
+    "targetPolarity": "HIGHER_BETTER",
+    "thisPeriod": "DATE",
+    "tinted": true,
+    "trend": "AREA",
+    "trendAggregate": "Max",
+    "trendDateField": "Date",
+    "trendEndDot": false,
+    "trendMeasure": "Prev",
+    "trendPoints": 20,
+    "trendTable": "RegionalProductSales",
+    "trendUnit": "DAY",
+    "unit": "h"
+   },
+   "restored": [],
+   "title": {
+    "altText": null,
+    "cells": [
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 0,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "icon": "coin",
+        "iconCircle": true,
+        "iconSize": 16,
+        "id": "icon",
+        "leadingDriver": null,
+        "name": "icon",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "icon",
+        "value": "",
+        "valueRun": false
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "label",
+        "leadingDriver": null,
+        "name": "label",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "New MRR",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 1,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "24",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "bold"
+        },
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "value",
+        "leadingDriver": null,
+        "name": "value",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.value",
+        "valueRun": true
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.value",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "unit",
+        "leadingDriver": null,
+        "name": "unit",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "h",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 2,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.change",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:neutral",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [
+         {
+          "background": "tone:bad",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 4,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:bad",
+          "name": "Worse"
+         },
+         {
+          "background": "tone:good",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 3,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:good",
+          "name": "Better"
+         }
+        ],
+        "id": "direction",
+        "leadingDriver": null,
+        "name": "direction",
+        "nullText": null,
+        "polarity": null,
+        "shape": "AUTO",
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "symbol",
+        "value": "",
+        "valueRun": false
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.change",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "bold"
+        },
+        "foreground": "#ff00ff",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [
+         {
+          "background": "tone:bad",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 4,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:bad",
+          "name": "Worse"
+         },
+         {
+          "background": "tone:good",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 3,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:good",
+          "name": "Better"
+         }
+        ],
+        "id": "change",
+        "leadingDriver": null,
+        "name": "change",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "signed": true,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.change",
+        "valueRun": true
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": {
+         "align": null,
+         "backgroundColor": null,
+         "borderBottomCSS": null,
+         "borderBottomColor": null,
+         "borderBottomStyle": null,
+         "borderBottomWidth": null,
+         "borderColor": null,
+         "borderLeftCSS": null,
+         "borderLeftColor": null,
+         "borderLeftStyle": null,
+         "borderLeftWidth": null,
+         "borderRightCSS": null,
+         "borderRightColor": null,
+         "borderRightStyle": null,
+         "borderRightWidth": null,
+         "borderTopCSS": null,
+         "borderTopColor": null,
+         "borderTopStyle": null,
+         "borderTopWidth": null,
+         "color": "#000000",
+         "dateSpec": null,
+         "decimalFmts": null,
+         "durationPadZeros": true,
+         "font": null,
+         "format": "DecimalFormat",
+         "formatEnabled": true,
+         "formatSpec": "(#,##0.0%);(-#,##0.0%)",
+         "halignmentEnabled": true,
+         "type": "inetsoft.web.adhoc.model.FormatInfoModel",
+         "valignmentEnabled": true
+        },
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "percent",
+        "leadingDriver": null,
+        "name": "percent",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.percentChange",
+        "valueRun": true
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.change",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "compareLabel",
+        "leadingDriver": null,
+        "name": "compareLabel",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "vs before",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 3,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "barHeight": 8,
+        "barWidth": 0,
+        "breakBefore": false,
+        "driver": null,
+        "font": null,
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "target",
+        "leadingDriver": null,
+        "name": "target",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "target": "=card.target",
+        "tooltip": null,
+        "type": "progress",
+        "value": "=card.value",
+        "valueRun": false
+       },
+       {
+        "background": null,
+        "breakBefore": true,
+        "driver": "=card.targetPercent",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "targetLabel",
+        "leadingDriver": null,
+        "name": "targetLabel",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.targetLabel",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 4,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "endDot": false,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "trend",
+        "leadingDriver": null,
+        "name": "trend",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "trendHeight": 32,
+        "trendType": "AREA",
+        "trendWidth": 0,
+        "type": "trend",
+        "value": "",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 5,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": null,
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "r1",
+        "leadingDriver": null,
+        "name": "source",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "Source: CRM & <b>",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     }
+    ],
+    "columns": [
+     {
+      "align": "START",
+      "width": "FILL"
+     }
+    ],
+    "infoFootnote": false,
+    "rows": [
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     }
+    ],
+    "runIdMark": 1
+   }
+  },
+  "data": {
+   "table": "RegionalProductSales",
+   "column": "Total",
+   "aggregate": "Sum",
+   "with": null,
+   "num": "1",
+   "magnitude": 1,
+   "columnType": "double"
+  },
+  "width": 420,
+  "height": 240,
+  "followContent": true,
+  "padding": {
+   "bottom": 12,
+   "followsDefault": null,
+   "left": 12,
+   "right": 12,
+   "top": 12
+  }
+ },
+ "title": {
+  "pane": {
+   "card": {
+    "accent": "#336699",
+    "changeDisplay": "BOTH",
+    "compareLabel": "vs before",
+    "comparison": "PREVIOUS_PERIOD",
+    "comparisonUnit": "MONTH",
+    "count": 5,
+    "date": "2024-06-20",
+    "dateField": "Date",
+    "icon": "coin",
+    "iconCircle": true,
+    "label": "New MRR",
+    "layout": "TREND_BELOW",
+    "likeWithLike": false,
+    "mode": "CALCULATE",
+    "polarity": "HIGHER_WORSE",
+    "previousColumn": "Prev",
+    "stripeWidth": 6,
+    "stripes": [
+     "TOP",
+     "LEFT"
+    ],
+    "target": "50000",
+    "targetColumn": "Prev",
+    "targetDisplay": "PROGRESS",
+    "targetPolarity": "HIGHER_BETTER",
+    "thisPeriod": "DATE",
+    "tinted": true,
+    "trend": "LINE",
+    "trendAggregate": "Max",
+    "trendDateField": "Date",
+    "trendEndDot": false,
+    "trendMeasure": "Prev",
+    "trendPoints": 20,
+    "trendTable": "RegionalProductSales",
+    "trendUnit": "DAY",
+    "unit": "h"
+   },
+   "baseCard": {
+    "accent": "#336699",
+    "changeDisplay": "BOTH",
+    "compareLabel": "vs before",
+    "comparison": "PREVIOUS_PERIOD",
+    "comparisonUnit": "MONTH",
+    "count": 5,
+    "date": "2024-06-20",
+    "dateField": "Date",
+    "icon": "coin",
+    "iconCircle": true,
+    "label": "New MRR",
+    "layout": "TREND_BELOW",
+    "likeWithLike": false,
+    "mode": "CALCULATE",
+    "polarity": "HIGHER_WORSE",
+    "previousColumn": "Prev",
+    "stripeWidth": 6,
+    "stripes": [
+     "TOP",
+     "LEFT"
+    ],
+    "target": "50000",
+    "targetColumn": "Prev",
+    "targetDisplay": "PROGRESS",
+    "targetPolarity": "HIGHER_BETTER",
+    "thisPeriod": "DATE",
+    "tinted": true,
+    "trend": "AREA",
+    "trendAggregate": "Max",
+    "trendDateField": "Date",
+    "trendEndDot": false,
+    "trendMeasure": "Prev",
+    "trendPoints": 20,
+    "trendTable": "RegionalProductSales",
+    "trendUnit": "DAY",
+    "unit": "h"
+   },
+   "title": {
+    "altText": null,
+    "cells": [
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 0,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "icon": "coin",
+        "iconCircle": true,
+        "iconSize": 16,
+        "id": "icon",
+        "leadingDriver": null,
+        "name": "icon",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "icon",
+        "value": "",
+        "valueRun": false
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "label",
+        "leadingDriver": null,
+        "name": "label",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "New MRR",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 1,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "24",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "bold"
+        },
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "value",
+        "leadingDriver": null,
+        "name": "value",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.value",
+        "valueRun": true
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.value",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "unit",
+        "leadingDriver": null,
+        "name": "unit",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "h",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 2,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.change",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:neutral",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [
+         {
+          "background": "tone:bad",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 4,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:bad",
+          "name": "Worse"
+         },
+         {
+          "background": "tone:good",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 3,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:good",
+          "name": "Better"
+         }
+        ],
+        "id": "direction",
+        "leadingDriver": null,
+        "name": "direction",
+        "nullText": null,
+        "polarity": null,
+        "shape": "AUTO",
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "symbol",
+        "value": "",
+        "valueRun": false
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.change",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "bold"
+        },
+        "foreground": "#ff00ff",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [
+         {
+          "background": "tone:bad",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 4,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:bad",
+          "name": "Worse"
+         },
+         {
+          "background": "tone:good",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 3,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:good",
+          "name": "Better"
+         }
+        ],
+        "id": "change",
+        "leadingDriver": null,
+        "name": "change",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "signed": true,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.change",
+        "valueRun": true
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": {
+         "align": null,
+         "backgroundColor": null,
+         "borderBottomCSS": null,
+         "borderBottomColor": null,
+         "borderBottomStyle": null,
+         "borderBottomWidth": null,
+         "borderColor": null,
+         "borderLeftCSS": null,
+         "borderLeftColor": null,
+         "borderLeftStyle": null,
+         "borderLeftWidth": null,
+         "borderRightCSS": null,
+         "borderRightColor": null,
+         "borderRightStyle": null,
+         "borderRightWidth": null,
+         "borderTopCSS": null,
+         "borderTopColor": null,
+         "borderTopStyle": null,
+         "borderTopWidth": null,
+         "color": "#000000",
+         "dateSpec": null,
+         "decimalFmts": null,
+         "durationPadZeros": true,
+         "font": null,
+         "format": "DecimalFormat",
+         "formatEnabled": true,
+         "formatSpec": "(#,##0.0%);(-#,##0.0%)",
+         "halignmentEnabled": true,
+         "type": "inetsoft.web.adhoc.model.FormatInfoModel",
+         "valignmentEnabled": true
+        },
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "percent",
+        "leadingDriver": null,
+        "name": "percent",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.percentChange",
+        "valueRun": true
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.change",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "compareLabel",
+        "leadingDriver": null,
+        "name": "compareLabel",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "vs before",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 3,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "barHeight": 8,
+        "barWidth": 0,
+        "breakBefore": false,
+        "driver": null,
+        "font": null,
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "target",
+        "leadingDriver": null,
+        "name": "target",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "target": "=card.target",
+        "tooltip": null,
+        "type": "progress",
+        "value": "=card.value",
+        "valueRun": false
+       },
+       {
+        "background": null,
+        "breakBefore": true,
+        "driver": "=card.targetPercent",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "targetLabel",
+        "leadingDriver": null,
+        "name": "targetLabel",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.targetLabel",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 4,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "endDot": false,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "trend",
+        "leadingDriver": null,
+        "name": "trend",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "trendHeight": 32,
+        "trendType": "AREA",
+        "trendWidth": 0,
+        "type": "trend",
+        "value": "",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 5,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": null,
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "r1",
+        "leadingDriver": null,
+        "name": "source",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "Source: CRM & <b>",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     }
+    ],
+    "columns": [
+     {
+      "align": "START",
+      "width": "FILL"
+     }
+    ],
+    "infoFootnote": false,
+    "rows": [
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     }
+    ],
+    "runIdMark": 1
+   },
+   "restored": []
+  }
+ },
+ "advancedPreview": {
+  "draft": {
+   "altText": null,
+   "cells": [
+    {
+     "align": null,
+     "box": null,
+     "col": 0,
+     "colSpan": 1,
+     "hideWhenNarrow": false,
+     "row": 0,
+     "rowSpan": 1,
+     "runs": [
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": null,
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "normal"
+       },
+       "foreground": null,
+       "format": null,
+       "hideWhenEmpty": false,
+       "highlights": [],
+       "icon": "coin",
+       "iconCircle": true,
+       "iconSize": 16,
+       "id": "icon",
+       "leadingDriver": null,
+       "name": "icon",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": false,
+       "tooltip": null,
+       "type": "icon",
+       "value": "",
+       "valueRun": false
+      },
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": null,
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "normal"
+       },
+       "foreground": "tone:muted",
+       "format": null,
+       "hideWhenEmpty": false,
+       "highlights": [],
+       "id": "label",
+       "leadingDriver": null,
+       "name": "label",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": false,
+       "tooltip": null,
+       "type": "text",
+       "value": "Net MRR",
+       "valueRun": false
+      }
+     ],
+     "vAlign": null,
+     "wrap": false
+    },
+    {
+     "align": null,
+     "box": null,
+     "col": 0,
+     "colSpan": 1,
+     "hideWhenNarrow": false,
+     "row": 1,
+     "rowSpan": 1,
+     "runs": [
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": null,
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "24",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "bold"
+       },
+       "foreground": null,
+       "format": null,
+       "hideWhenEmpty": false,
+       "highlights": [],
+       "id": "value",
+       "leadingDriver": null,
+       "name": "value",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": false,
+       "tooltip": null,
+       "type": "text",
+       "value": "=card.value",
+       "valueRun": true
+      }
+     ],
+     "vAlign": null,
+     "wrap": false
+    },
+    {
+     "align": null,
+     "box": null,
+     "col": 0,
+     "colSpan": 1,
+     "hideWhenNarrow": false,
+     "row": 2,
+     "rowSpan": 1,
+     "runs": [
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": "=card.change",
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "normal"
+       },
+       "foreground": "tone:neutral",
+       "format": null,
+       "hideWhenEmpty": true,
+       "highlights": [
+        {
+         "background": "tone:bad",
+         "conditions": [
+          {
+           "equal": false,
+           "field": {
+            "alias": null,
+            "attribute": "Driver",
+            "classType": "ColumnRef",
+            "dataRefModel": {
+             "attribute": "Driver",
+             "caption": null,
+             "classType": "AttributeRef",
+             "dataType": "string",
+             "defaultFormula": null,
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "refType": 0,
+             "sqlType": 12,
+             "view": "Driver"
+            },
+            "dataType": "double",
+            "defaultFormula": null,
+            "description": "",
+            "entity": null,
+            "entityBlank": true,
+            "expression": false,
+            "name": "Driver",
+            "order": 0,
+            "refType": 0,
+            "sql": true,
+            "valid": true,
+            "view": "Driver",
+            "visible": true,
+            "width": 1
+           },
+           "jsonType": "condition",
+           "level": 0,
+           "negated": false,
+           "operation": 4,
+           "values": [
+            {
+             "choiceQuery": null,
+             "type": "VALUE",
+             "value": 0
+            }
+           ]
+          }
+         ],
+         "font": null,
+         "foreground": "tone:bad",
+         "name": "Worse"
+        },
+        {
+         "background": "tone:good",
+         "conditions": [
+          {
+           "equal": false,
+           "field": {
+            "alias": null,
+            "attribute": "Driver",
+            "classType": "ColumnRef",
+            "dataRefModel": {
+             "attribute": "Driver",
+             "caption": null,
+             "classType": "AttributeRef",
+             "dataType": "string",
+             "defaultFormula": null,
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "refType": 0,
+             "sqlType": 12,
+             "view": "Driver"
+            },
+            "dataType": "double",
+            "defaultFormula": null,
+            "description": "",
+            "entity": null,
+            "entityBlank": true,
+            "expression": false,
+            "name": "Driver",
+            "order": 0,
+            "refType": 0,
+            "sql": true,
+            "valid": true,
+            "view": "Driver",
+            "visible": true,
+            "width": 1
+           },
+           "jsonType": "condition",
+           "level": 0,
+           "negated": false,
+           "operation": 3,
+           "values": [
+            {
+             "choiceQuery": null,
+             "type": "VALUE",
+             "value": 0
+            }
+           ]
+          }
+         ],
+         "font": null,
+         "foreground": "tone:good",
+         "name": "Better"
+        }
+       ],
+       "id": "direction",
+       "leadingDriver": null,
+       "name": "direction",
+       "nullText": null,
+       "polarity": null,
+       "shape": "AUTO",
+       "showStateWord": false,
+       "spaceBefore": false,
+       "tooltip": null,
+       "type": "symbol",
+       "value": "",
+       "valueRun": false
+      },
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": "=card.change",
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "bold"
+       },
+       "foreground": "#ff00ff",
+       "format": null,
+       "hideWhenEmpty": true,
+       "highlights": [
+        {
+         "background": "tone:bad",
+         "conditions": [
+          {
+           "equal": false,
+           "field": {
+            "alias": null,
+            "attribute": "Driver",
+            "classType": "ColumnRef",
+            "dataRefModel": {
+             "attribute": "Driver",
+             "caption": null,
+             "classType": "AttributeRef",
+             "dataType": "string",
+             "defaultFormula": null,
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "refType": 0,
+             "sqlType": 12,
+             "view": "Driver"
+            },
+            "dataType": "double",
+            "defaultFormula": null,
+            "description": "",
+            "entity": null,
+            "entityBlank": true,
+            "expression": false,
+            "name": "Driver",
+            "order": 0,
+            "refType": 0,
+            "sql": true,
+            "valid": true,
+            "view": "Driver",
+            "visible": true,
+            "width": 1
+           },
+           "jsonType": "condition",
+           "level": 0,
+           "negated": false,
+           "operation": 4,
+           "values": [
+            {
+             "choiceQuery": null,
+             "type": "VALUE",
+             "value": 0
+            }
+           ]
+          }
+         ],
+         "font": null,
+         "foreground": "tone:bad",
+         "name": "Worse"
+        },
+        {
+         "background": "tone:good",
+         "conditions": [
+          {
+           "equal": false,
+           "field": {
+            "alias": null,
+            "attribute": "Driver",
+            "classType": "ColumnRef",
+            "dataRefModel": {
+             "attribute": "Driver",
+             "caption": null,
+             "classType": "AttributeRef",
+             "dataType": "string",
+             "defaultFormula": null,
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "refType": 0,
+             "sqlType": 12,
+             "view": "Driver"
+            },
+            "dataType": "double",
+            "defaultFormula": null,
+            "description": "",
+            "entity": null,
+            "entityBlank": true,
+            "expression": false,
+            "name": "Driver",
+            "order": 0,
+            "refType": 0,
+            "sql": true,
+            "valid": true,
+            "view": "Driver",
+            "visible": true,
+            "width": 1
+           },
+           "jsonType": "condition",
+           "level": 0,
+           "negated": false,
+           "operation": 3,
+           "values": [
+            {
+             "choiceQuery": null,
+             "type": "VALUE",
+             "value": 0
+            }
+           ]
+          }
+         ],
+         "font": null,
+         "foreground": "tone:good",
+         "name": "Better"
+        }
+       ],
+       "id": "change",
+       "leadingDriver": null,
+       "name": "change",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "signed": true,
+       "spaceBefore": false,
+       "tooltip": null,
+       "type": "text",
+       "value": "=card.change",
+       "valueRun": true
+      },
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": null,
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "normal"
+       },
+       "foreground": "tone:muted",
+       "format": {
+        "align": null,
+        "backgroundColor": null,
+        "borderBottomCSS": null,
+        "borderBottomColor": null,
+        "borderBottomStyle": null,
+        "borderBottomWidth": null,
+        "borderColor": null,
+        "borderLeftCSS": null,
+        "borderLeftColor": null,
+        "borderLeftStyle": null,
+        "borderLeftWidth": null,
+        "borderRightCSS": null,
+        "borderRightColor": null,
+        "borderRightStyle": null,
+        "borderRightWidth": null,
+        "borderTopCSS": null,
+        "borderTopColor": null,
+        "borderTopStyle": null,
+        "borderTopWidth": null,
+        "color": "#000000",
+        "dateSpec": null,
+        "decimalFmts": null,
+        "durationPadZeros": true,
+        "font": null,
+        "format": "DecimalFormat",
+        "formatEnabled": true,
+        "formatSpec": "(#,##0.0%);(-#,##0.0%)",
+        "halignmentEnabled": true,
+        "type": "inetsoft.web.adhoc.model.FormatInfoModel",
+        "valignmentEnabled": true
+       },
+       "hideWhenEmpty": true,
+       "highlights": [],
+       "id": "percent",
+       "leadingDriver": null,
+       "name": "percent",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": true,
+       "tooltip": null,
+       "type": "text",
+       "value": "=card.percentChange",
+       "valueRun": true
+      },
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": "=card.change",
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "normal"
+       },
+       "foreground": "tone:muted",
+       "format": null,
+       "hideWhenEmpty": true,
+       "highlights": [],
+       "id": "compareLabel",
+       "leadingDriver": null,
+       "name": "compareLabel",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": true,
+       "tooltip": null,
+       "type": "text",
+       "value": "vs before",
+       "valueRun": false
+      }
+     ],
+     "vAlign": null,
+     "wrap": false
+    },
+    {
+     "align": null,
+     "box": null,
+     "col": 0,
+     "colSpan": 1,
+     "hideWhenNarrow": false,
+     "row": 3,
+     "rowSpan": 1,
+     "runs": [
+      {
+       "background": null,
+       "barHeight": 8,
+       "barWidth": 0,
+       "breakBefore": false,
+       "driver": null,
+       "font": null,
+       "foreground": null,
+       "format": null,
+       "hideWhenEmpty": true,
+       "highlights": [],
+       "id": "target",
+       "leadingDriver": null,
+       "name": "target",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": false,
+       "target": "=card.target",
+       "tooltip": null,
+       "type": "progress",
+       "value": "=card.value",
+       "valueRun": false
+      }
+     ],
+     "vAlign": null,
+     "wrap": false
+    },
+    {
+     "align": null,
+     "box": null,
+     "col": 0,
+     "colSpan": 1,
+     "hideWhenNarrow": false,
+     "row": 4,
+     "rowSpan": 1,
+     "runs": [
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": null,
+       "endDot": false,
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "normal"
+       },
+       "foreground": null,
+       "format": null,
+       "hideWhenEmpty": false,
+       "highlights": [],
+       "id": "trend",
+       "leadingDriver": null,
+       "name": "trend",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": false,
+       "tooltip": null,
+       "trendHeight": 32,
+       "trendType": "LINE",
+       "trendWidth": 0,
+       "type": "trend",
+       "value": "",
+       "valueRun": false
+      }
+     ],
+     "vAlign": null,
+     "wrap": false
+    },
+    {
+     "align": null,
+     "box": null,
+     "col": 0,
+     "colSpan": 1,
+     "hideWhenNarrow": false,
+     "row": 5,
+     "rowSpan": 1,
+     "runs": [
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": null,
+       "font": null,
+       "foreground": null,
+       "format": null,
+       "hideWhenEmpty": false,
+       "highlights": [],
+       "id": "r1",
+       "leadingDriver": null,
+       "name": "source",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": false,
+       "tooltip": null,
+       "type": "text",
+       "value": "Source: CRM & <b>",
+       "valueRun": false
+      }
+     ],
+     "vAlign": null,
+     "wrap": false
+    }
+   ],
+   "columns": [
+    {
+     "align": "START",
+     "width": "FILL"
+    }
+   ],
+   "infoFootnote": false,
+   "rows": [
+    {
+     "height": 0,
+     "vAlign": "BASELINE"
+    },
+    {
+     "height": 0,
+     "vAlign": "BASELINE"
+    },
+    {
+     "height": 0,
+     "vAlign": "BASELINE"
+    },
+    {
+     "height": 0,
+     "vAlign": "BASELINE"
+    },
+    {
+     "height": 0,
+     "vAlign": "BASELINE"
+    },
+    {
+     "height": 0,
+     "vAlign": "BASELINE"
+    }
+   ],
+   "runIdMark": 1
+  },
+  "pane": {
+   "card": {
+    "accent": "#336699",
+    "changeDisplay": "BOTH",
+    "compareLabel": "vs before",
+    "comparison": "PREVIOUS_PERIOD",
+    "comparisonUnit": "MONTH",
+    "count": 5,
+    "date": "2024-06-20",
+    "dateField": "Date",
+    "icon": "coin",
+    "iconCircle": true,
+    "label": "New MRR",
+    "layout": "TREND_BELOW",
+    "likeWithLike": false,
+    "mode": "CALCULATE",
+    "polarity": "HIGHER_WORSE",
+    "previousColumn": "Prev",
+    "stripeWidth": 6,
+    "stripes": [
+     "TOP",
+     "LEFT"
+    ],
+    "target": "50000",
+    "targetColumn": "Prev",
+    "targetDisplay": "PROGRESS",
+    "targetPolarity": "HIGHER_BETTER",
+    "thisPeriod": "DATE",
+    "tinted": true,
+    "trend": "LINE",
+    "trendAggregate": "Max",
+    "trendDateField": "Date",
+    "trendEndDot": false,
+    "trendMeasure": "Prev",
+    "trendPoints": 20,
+    "trendTable": "RegionalProductSales",
+    "trendUnit": "DAY",
+    "unit": "h"
+   },
+   "baseCard": {
+    "accent": "#336699",
+    "changeDisplay": "BOTH",
+    "compareLabel": "vs before",
+    "comparison": "PREVIOUS_PERIOD",
+    "comparisonUnit": "MONTH",
+    "count": 5,
+    "date": "2024-06-20",
+    "dateField": "Date",
+    "icon": "coin",
+    "iconCircle": true,
+    "label": "New MRR",
+    "layout": "TREND_BELOW",
+    "likeWithLike": false,
+    "mode": "CALCULATE",
+    "polarity": "HIGHER_WORSE",
+    "previousColumn": "Prev",
+    "stripeWidth": 6,
+    "stripes": [
+     "TOP",
+     "LEFT"
+    ],
+    "target": "50000",
+    "targetColumn": "Prev",
+    "targetDisplay": "PROGRESS",
+    "targetPolarity": "HIGHER_BETTER",
+    "thisPeriod": "DATE",
+    "tinted": true,
+    "trend": "AREA",
+    "trendAggregate": "Max",
+    "trendDateField": "Date",
+    "trendEndDot": false,
+    "trendMeasure": "Prev",
+    "trendPoints": 20,
+    "trendTable": "RegionalProductSales",
+    "trendUnit": "DAY",
+    "unit": "h"
+   },
+   "restored": []
+  },
+  "data": {
+   "table": "RegionalProductSales",
+   "column": "Total",
+   "aggregate": "Sum",
+   "with": null,
+   "num": "1",
+   "magnitude": 1,
+   "columnType": "double"
+  },
+  "width": 420,
+  "height": 240,
+  "followContent": true,
+  "padding": {
+   "bottom": 12,
+   "followsDefault": null,
+   "left": 12,
+   "right": 12,
+   "top": 12
+  },
+  "openedPlain": false
+ },
+ "advanced": {
+  "pane": {
+   "card": {
+    "accent": "#336699",
+    "changeDisplay": "BOTH",
+    "compareLabel": "vs before",
+    "comparison": "PREVIOUS_PERIOD",
+    "comparisonUnit": "MONTH",
+    "count": 5,
+    "date": "2024-06-20",
+    "dateField": "Date",
+    "icon": "coin",
+    "iconCircle": true,
+    "label": "New MRR",
+    "layout": "TREND_BELOW",
+    "likeWithLike": false,
+    "mode": "CALCULATE",
+    "polarity": "HIGHER_WORSE",
+    "previousColumn": "Prev",
+    "stripeWidth": 6,
+    "stripes": [
+     "TOP",
+     "LEFT"
+    ],
+    "target": "50000",
+    "targetColumn": "Prev",
+    "targetDisplay": "PROGRESS",
+    "targetPolarity": "HIGHER_BETTER",
+    "thisPeriod": "DATE",
+    "tinted": true,
+    "trend": "LINE",
+    "trendAggregate": "Max",
+    "trendDateField": "Date",
+    "trendEndDot": false,
+    "trendMeasure": "Prev",
+    "trendPoints": 20,
+    "trendTable": "RegionalProductSales",
+    "trendUnit": "DAY",
+    "unit": "h"
+   },
+   "baseCard": {
+    "accent": "#336699",
+    "changeDisplay": "BOTH",
+    "compareLabel": "vs before",
+    "comparison": "PREVIOUS_PERIOD",
+    "comparisonUnit": "MONTH",
+    "count": 5,
+    "date": "2024-06-20",
+    "dateField": "Date",
+    "icon": "coin",
+    "iconCircle": true,
+    "label": "New MRR",
+    "layout": "TREND_BELOW",
+    "likeWithLike": false,
+    "mode": "CALCULATE",
+    "polarity": "HIGHER_WORSE",
+    "previousColumn": "Prev",
+    "stripeWidth": 6,
+    "stripes": [
+     "TOP",
+     "LEFT"
+    ],
+    "target": "50000",
+    "targetColumn": "Prev",
+    "targetDisplay": "PROGRESS",
+    "targetPolarity": "HIGHER_BETTER",
+    "thisPeriod": "DATE",
+    "tinted": true,
+    "trend": "AREA",
+    "trendAggregate": "Max",
+    "trendDateField": "Date",
+    "trendEndDot": false,
+    "trendMeasure": "Prev",
+    "trendPoints": 20,
+    "trendTable": "RegionalProductSales",
+    "trendUnit": "DAY",
+    "unit": "h"
+   },
+   "title": {
+    "altText": null,
+    "cells": [
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 0,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "icon": "coin",
+        "iconCircle": true,
+        "iconSize": 16,
+        "id": "icon",
+        "leadingDriver": null,
+        "name": "icon",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "icon",
+        "value": "",
+        "valueRun": false
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "label",
+        "leadingDriver": null,
+        "name": "label",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "New MRR",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 1,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "24",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "bold"
+        },
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "value",
+        "leadingDriver": null,
+        "name": "value",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.value",
+        "valueRun": true
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.value",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "unit",
+        "leadingDriver": null,
+        "name": "unit",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "h",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 2,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.change",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:neutral",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [
+         {
+          "background": "tone:bad",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 4,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:bad",
+          "name": "Worse"
+         },
+         {
+          "background": "tone:good",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 3,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:good",
+          "name": "Better"
+         }
+        ],
+        "id": "direction",
+        "leadingDriver": null,
+        "name": "direction",
+        "nullText": null,
+        "polarity": null,
+        "shape": "AUTO",
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "symbol",
+        "value": "",
+        "valueRun": false
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.change",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "bold"
+        },
+        "foreground": "#ff00ff",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [
+         {
+          "background": "tone:bad",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 4,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:bad",
+          "name": "Worse"
+         },
+         {
+          "background": "tone:good",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 3,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:good",
+          "name": "Better"
+         }
+        ],
+        "id": "change",
+        "leadingDriver": null,
+        "name": "change",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "signed": true,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.change",
+        "valueRun": true
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": {
+         "align": null,
+         "backgroundColor": null,
+         "borderBottomCSS": null,
+         "borderBottomColor": null,
+         "borderBottomStyle": null,
+         "borderBottomWidth": null,
+         "borderColor": null,
+         "borderLeftCSS": null,
+         "borderLeftColor": null,
+         "borderLeftStyle": null,
+         "borderLeftWidth": null,
+         "borderRightCSS": null,
+         "borderRightColor": null,
+         "borderRightStyle": null,
+         "borderRightWidth": null,
+         "borderTopCSS": null,
+         "borderTopColor": null,
+         "borderTopStyle": null,
+         "borderTopWidth": null,
+         "color": "#000000",
+         "dateSpec": null,
+         "decimalFmts": null,
+         "durationPadZeros": true,
+         "font": null,
+         "format": "DecimalFormat",
+         "formatEnabled": true,
+         "formatSpec": "(#,##0.0%);(-#,##0.0%)",
+         "halignmentEnabled": true,
+         "type": "inetsoft.web.adhoc.model.FormatInfoModel",
+         "valignmentEnabled": true
+        },
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "percent",
+        "leadingDriver": null,
+        "name": "percent",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.percentChange",
+        "valueRun": true
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.change",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "compareLabel",
+        "leadingDriver": null,
+        "name": "compareLabel",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "vs before",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 3,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "barHeight": 8,
+        "barWidth": 0,
+        "breakBefore": false,
+        "driver": null,
+        "font": null,
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "target",
+        "leadingDriver": null,
+        "name": "target",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "target": "=card.target",
+        "tooltip": null,
+        "type": "progress",
+        "value": "=card.value",
+        "valueRun": false
+       },
+       {
+        "background": null,
+        "breakBefore": true,
+        "driver": "=card.targetPercent",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "targetLabel",
+        "leadingDriver": null,
+        "name": "targetLabel",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.targetLabel",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 4,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "endDot": false,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "trend",
+        "leadingDriver": null,
+        "name": "trend",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "trendHeight": 32,
+        "trendType": "AREA",
+        "trendWidth": 0,
+        "type": "trend",
+        "value": "",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 5,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": null,
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "r1",
+        "leadingDriver": null,
+        "name": "source",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "Source: CRM & <b>",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     }
+    ],
+    "columns": [
+     {
+      "align": "START",
+      "width": "FILL"
+     }
+    ],
+    "infoFootnote": false,
+    "rows": [
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     }
+    ],
+    "runIdMark": 1
+   },
+   "restored": []
+  },
+  "advanced": {
+   "altText": null,
+   "cells": [
+    {
+     "align": null,
+     "box": null,
+     "col": 0,
+     "colSpan": 1,
+     "hideWhenNarrow": false,
+     "row": 0,
+     "rowSpan": 1,
+     "runs": [
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": null,
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "normal"
+       },
+       "foreground": null,
+       "format": null,
+       "hideWhenEmpty": false,
+       "highlights": [],
+       "icon": "coin",
+       "iconCircle": true,
+       "iconSize": 16,
+       "id": "icon",
+       "leadingDriver": null,
+       "name": "icon",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": false,
+       "tooltip": null,
+       "type": "icon",
+       "value": "",
+       "valueRun": false
+      },
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": null,
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "normal"
+       },
+       "foreground": "tone:muted",
+       "format": null,
+       "hideWhenEmpty": false,
+       "highlights": [],
+       "id": "label",
+       "leadingDriver": null,
+       "name": "label",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": false,
+       "tooltip": null,
+       "type": "text",
+       "value": "Net MRR",
+       "valueRun": false
+      }
+     ],
+     "vAlign": null,
+     "wrap": false
+    },
+    {
+     "align": null,
+     "box": null,
+     "col": 0,
+     "colSpan": 1,
+     "hideWhenNarrow": false,
+     "row": 1,
+     "rowSpan": 1,
+     "runs": [
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": null,
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "24",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "bold"
+       },
+       "foreground": null,
+       "format": null,
+       "hideWhenEmpty": false,
+       "highlights": [],
+       "id": "value",
+       "leadingDriver": null,
+       "name": "value",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": false,
+       "tooltip": null,
+       "type": "text",
+       "value": "=card.value",
+       "valueRun": true
+      }
+     ],
+     "vAlign": null,
+     "wrap": false
+    },
+    {
+     "align": null,
+     "box": null,
+     "col": 0,
+     "colSpan": 1,
+     "hideWhenNarrow": false,
+     "row": 2,
+     "rowSpan": 1,
+     "runs": [
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": "=card.change",
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "normal"
+       },
+       "foreground": "tone:neutral",
+       "format": null,
+       "hideWhenEmpty": true,
+       "highlights": [
+        {
+         "background": "tone:bad",
+         "conditions": [
+          {
+           "equal": false,
+           "field": {
+            "alias": null,
+            "attribute": "Driver",
+            "classType": "ColumnRef",
+            "dataRefModel": {
+             "attribute": "Driver",
+             "caption": null,
+             "classType": "AttributeRef",
+             "dataType": "string",
+             "defaultFormula": null,
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "refType": 0,
+             "sqlType": 12,
+             "view": "Driver"
+            },
+            "dataType": "double",
+            "defaultFormula": null,
+            "description": "",
+            "entity": null,
+            "entityBlank": true,
+            "expression": false,
+            "name": "Driver",
+            "order": 0,
+            "refType": 0,
+            "sql": true,
+            "valid": true,
+            "view": "Driver",
+            "visible": true,
+            "width": 1
+           },
+           "jsonType": "condition",
+           "level": 0,
+           "negated": false,
+           "operation": 4,
+           "values": [
+            {
+             "choiceQuery": null,
+             "type": "VALUE",
+             "value": 0
+            }
+           ]
+          }
+         ],
+         "font": null,
+         "foreground": "tone:bad",
+         "name": "Worse"
+        },
+        {
+         "background": "tone:good",
+         "conditions": [
+          {
+           "equal": false,
+           "field": {
+            "alias": null,
+            "attribute": "Driver",
+            "classType": "ColumnRef",
+            "dataRefModel": {
+             "attribute": "Driver",
+             "caption": null,
+             "classType": "AttributeRef",
+             "dataType": "string",
+             "defaultFormula": null,
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "refType": 0,
+             "sqlType": 12,
+             "view": "Driver"
+            },
+            "dataType": "double",
+            "defaultFormula": null,
+            "description": "",
+            "entity": null,
+            "entityBlank": true,
+            "expression": false,
+            "name": "Driver",
+            "order": 0,
+            "refType": 0,
+            "sql": true,
+            "valid": true,
+            "view": "Driver",
+            "visible": true,
+            "width": 1
+           },
+           "jsonType": "condition",
+           "level": 0,
+           "negated": false,
+           "operation": 3,
+           "values": [
+            {
+             "choiceQuery": null,
+             "type": "VALUE",
+             "value": 0
+            }
+           ]
+          }
+         ],
+         "font": null,
+         "foreground": "tone:good",
+         "name": "Better"
+        }
+       ],
+       "id": "direction",
+       "leadingDriver": null,
+       "name": "direction",
+       "nullText": null,
+       "polarity": null,
+       "shape": "AUTO",
+       "showStateWord": false,
+       "spaceBefore": false,
+       "tooltip": null,
+       "type": "symbol",
+       "value": "",
+       "valueRun": false
+      },
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": "=card.change",
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "bold"
+       },
+       "foreground": "#ff00ff",
+       "format": null,
+       "hideWhenEmpty": true,
+       "highlights": [
+        {
+         "background": "tone:bad",
+         "conditions": [
+          {
+           "equal": false,
+           "field": {
+            "alias": null,
+            "attribute": "Driver",
+            "classType": "ColumnRef",
+            "dataRefModel": {
+             "attribute": "Driver",
+             "caption": null,
+             "classType": "AttributeRef",
+             "dataType": "string",
+             "defaultFormula": null,
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "refType": 0,
+             "sqlType": 12,
+             "view": "Driver"
+            },
+            "dataType": "double",
+            "defaultFormula": null,
+            "description": "",
+            "entity": null,
+            "entityBlank": true,
+            "expression": false,
+            "name": "Driver",
+            "order": 0,
+            "refType": 0,
+            "sql": true,
+            "valid": true,
+            "view": "Driver",
+            "visible": true,
+            "width": 1
+           },
+           "jsonType": "condition",
+           "level": 0,
+           "negated": false,
+           "operation": 4,
+           "values": [
+            {
+             "choiceQuery": null,
+             "type": "VALUE",
+             "value": 0
+            }
+           ]
+          }
+         ],
+         "font": null,
+         "foreground": "tone:bad",
+         "name": "Worse"
+        },
+        {
+         "background": "tone:good",
+         "conditions": [
+          {
+           "equal": false,
+           "field": {
+            "alias": null,
+            "attribute": "Driver",
+            "classType": "ColumnRef",
+            "dataRefModel": {
+             "attribute": "Driver",
+             "caption": null,
+             "classType": "AttributeRef",
+             "dataType": "string",
+             "defaultFormula": null,
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "refType": 0,
+             "sqlType": 12,
+             "view": "Driver"
+            },
+            "dataType": "double",
+            "defaultFormula": null,
+            "description": "",
+            "entity": null,
+            "entityBlank": true,
+            "expression": false,
+            "name": "Driver",
+            "order": 0,
+            "refType": 0,
+            "sql": true,
+            "valid": true,
+            "view": "Driver",
+            "visible": true,
+            "width": 1
+           },
+           "jsonType": "condition",
+           "level": 0,
+           "negated": false,
+           "operation": 3,
+           "values": [
+            {
+             "choiceQuery": null,
+             "type": "VALUE",
+             "value": 0
+            }
+           ]
+          }
+         ],
+         "font": null,
+         "foreground": "tone:good",
+         "name": "Better"
+        }
+       ],
+       "id": "change",
+       "leadingDriver": null,
+       "name": "change",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "signed": true,
+       "spaceBefore": false,
+       "tooltip": null,
+       "type": "text",
+       "value": "=card.change",
+       "valueRun": true
+      },
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": null,
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "normal"
+       },
+       "foreground": "tone:muted",
+       "format": {
+        "align": null,
+        "backgroundColor": null,
+        "borderBottomCSS": null,
+        "borderBottomColor": null,
+        "borderBottomStyle": null,
+        "borderBottomWidth": null,
+        "borderColor": null,
+        "borderLeftCSS": null,
+        "borderLeftColor": null,
+        "borderLeftStyle": null,
+        "borderLeftWidth": null,
+        "borderRightCSS": null,
+        "borderRightColor": null,
+        "borderRightStyle": null,
+        "borderRightWidth": null,
+        "borderTopCSS": null,
+        "borderTopColor": null,
+        "borderTopStyle": null,
+        "borderTopWidth": null,
+        "color": "#000000",
+        "dateSpec": null,
+        "decimalFmts": null,
+        "durationPadZeros": true,
+        "font": null,
+        "format": "DecimalFormat",
+        "formatEnabled": true,
+        "formatSpec": "(#,##0.0%);(-#,##0.0%)",
+        "halignmentEnabled": true,
+        "type": "inetsoft.web.adhoc.model.FormatInfoModel",
+        "valignmentEnabled": true
+       },
+       "hideWhenEmpty": true,
+       "highlights": [],
+       "id": "percent",
+       "leadingDriver": null,
+       "name": "percent",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": true,
+       "tooltip": null,
+       "type": "text",
+       "value": "=card.percentChange",
+       "valueRun": true
+      },
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": "=card.change",
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "normal"
+       },
+       "foreground": "tone:muted",
+       "format": null,
+       "hideWhenEmpty": true,
+       "highlights": [],
+       "id": "compareLabel",
+       "leadingDriver": null,
+       "name": "compareLabel",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": true,
+       "tooltip": null,
+       "type": "text",
+       "value": "vs before",
+       "valueRun": false
+      }
+     ],
+     "vAlign": null,
+     "wrap": false
+    },
+    {
+     "align": null,
+     "box": null,
+     "col": 0,
+     "colSpan": 1,
+     "hideWhenNarrow": false,
+     "row": 3,
+     "rowSpan": 1,
+     "runs": [
+      {
+       "background": null,
+       "barHeight": 8,
+       "barWidth": 0,
+       "breakBefore": false,
+       "driver": null,
+       "font": null,
+       "foreground": null,
+       "format": null,
+       "hideWhenEmpty": true,
+       "highlights": [],
+       "id": "target",
+       "leadingDriver": null,
+       "name": "target",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": false,
+       "target": "=card.target",
+       "tooltip": null,
+       "type": "progress",
+       "value": "=card.value",
+       "valueRun": false
+      }
+     ],
+     "vAlign": null,
+     "wrap": false
+    },
+    {
+     "align": null,
+     "box": null,
+     "col": 0,
+     "colSpan": 1,
+     "hideWhenNarrow": false,
+     "row": 4,
+     "rowSpan": 1,
+     "runs": [
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": null,
+       "endDot": false,
+       "font": {
+        "fontFamily": "Default",
+        "fontSize": "12",
+        "fontStrikethrough": "normal",
+        "fontStyle": "normal",
+        "fontUnderline": "normal",
+        "fontWeight": "normal"
+       },
+       "foreground": null,
+       "format": null,
+       "hideWhenEmpty": false,
+       "highlights": [],
+       "id": "trend",
+       "leadingDriver": null,
+       "name": "trend",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": false,
+       "tooltip": null,
+       "trendHeight": 32,
+       "trendType": "LINE",
+       "trendWidth": 0,
+       "type": "trend",
+       "value": "",
+       "valueRun": false
+      }
+     ],
+     "vAlign": null,
+     "wrap": false
+    },
+    {
+     "align": null,
+     "box": null,
+     "col": 0,
+     "colSpan": 1,
+     "hideWhenNarrow": false,
+     "row": 5,
+     "rowSpan": 1,
+     "runs": [
+      {
+       "background": null,
+       "breakBefore": false,
+       "driver": null,
+       "font": null,
+       "foreground": null,
+       "format": null,
+       "hideWhenEmpty": false,
+       "highlights": [],
+       "id": "r1",
+       "leadingDriver": null,
+       "name": "source",
+       "nullText": null,
+       "polarity": null,
+       "shape": null,
+       "showStateWord": false,
+       "spaceBefore": false,
+       "tooltip": null,
+       "type": "text",
+       "value": "Source: CRM & <b>",
+       "valueRun": false
+      }
+     ],
+     "vAlign": null,
+     "wrap": false
+    }
+   ],
+   "columns": [
+    {
+     "align": "START",
+     "width": "FILL"
+    }
+   ],
+   "infoFootnote": false,
+   "rows": [
+    {
+     "height": 0,
+     "vAlign": "BASELINE"
+    },
+    {
+     "height": 0,
+     "vAlign": "BASELINE"
+    },
+    {
+     "height": 0,
+     "vAlign": "BASELINE"
+    },
+    {
+     "height": 0,
+     "vAlign": "BASELINE"
+    },
+    {
+     "height": 0,
+     "vAlign": "BASELINE"
+    },
+    {
+     "height": 0,
+     "vAlign": "BASELINE"
+    }
+   ],
+   "runIdMark": 1
+  }
+ },
+ "saved": {
+  "cardPaneModel": {
+   "baseCard": {
+    "accent": "#336699",
+    "changeDisplay": "BOTH",
+    "compareLabel": "vs before",
+    "comparison": "PREVIOUS_PERIOD",
+    "comparisonUnit": "MONTH",
+    "count": 5,
+    "date": "2024-06-20",
+    "dateField": "Date",
+    "icon": "coin",
+    "iconCircle": true,
+    "label": "Net MRR",
+    "layout": "TREND_BELOW",
+    "likeWithLike": false,
+    "mode": "CALCULATE",
+    "polarity": "HIGHER_WORSE",
+    "previousColumn": "Prev",
+    "stripeWidth": 6,
+    "stripes": [
+     "TOP",
+     "LEFT"
+    ],
+    "target": "50000",
+    "targetColumn": "Prev",
+    "targetDisplay": "PROGRESS",
+    "targetPolarity": "HIGHER_BETTER",
+    "thisPeriod": "DATE",
+    "tinted": true,
+    "trend": "LINE",
+    "trendAggregate": "Max",
+    "trendDateField": "Date",
+    "trendEndDot": false,
+    "trendMeasure": "Prev",
+    "trendPoints": 20,
+    "trendTable": "RegionalProductSales",
+    "trendUnit": "DAY",
+    "unit": "h"
+   },
+   "card": {
+    "accent": "#336699",
+    "changeDisplay": "BOTH",
+    "compareLabel": "vs before",
+    "comparison": "PREVIOUS_PERIOD",
+    "comparisonUnit": "MONTH",
+    "count": 5,
+    "date": "2024-06-20",
+    "dateField": "Date",
+    "icon": "coin",
+    "iconCircle": true,
+    "label": "Net MRR",
+    "layout": "TREND_BELOW",
+    "likeWithLike": false,
+    "mode": "CALCULATE",
+    "polarity": "HIGHER_WORSE",
+    "previousColumn": "Prev",
+    "stripeWidth": 6,
+    "stripes": [
+     "TOP",
+     "LEFT"
+    ],
+    "target": "50000",
+    "targetColumn": "Prev",
+    "targetDisplay": "PROGRESS",
+    "targetPolarity": "HIGHER_BETTER",
+    "thisPeriod": "DATE",
+    "tinted": true,
+    "trend": "LINE",
+    "trendAggregate": "Max",
+    "trendDateField": "Date",
+    "trendEndDot": false,
+    "trendMeasure": "Prev",
+    "trendPoints": 20,
+    "trendTable": "RegionalProductSales",
+    "trendUnit": "DAY",
+    "unit": "h"
+   },
+   "defaultAccent": "#0490ff",
+   "edited": true,
+   "locale": "en_US",
+   "marked": true,
+   "missing": [
+    "unit",
+    "targetLabel"
+   ],
+   "restored": [
+    "unit"
+   ],
+   "title": {
+    "altText": null,
+    "cells": [
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 0,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "icon": "coin",
+        "iconCircle": true,
+        "iconSize": 16,
+        "id": "icon",
+        "leadingDriver": null,
+        "name": "icon",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "icon",
+        "value": "",
+        "valueRun": false
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "label",
+        "leadingDriver": null,
+        "name": "label",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "Net MRR",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 1,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "24",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "bold"
+        },
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "value",
+        "leadingDriver": null,
+        "name": "value",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.value",
+        "valueRun": true
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 2,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.change",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:neutral",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [
+         {
+          "background": "tone:bad",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 4,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:bad",
+          "name": "Worse"
+         },
+         {
+          "background": "tone:good",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 3,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:good",
+          "name": "Better"
+         }
+        ],
+        "id": "direction",
+        "leadingDriver": null,
+        "name": "direction",
+        "nullText": null,
+        "polarity": null,
+        "shape": "AUTO",
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "symbol",
+        "value": "",
+        "valueRun": false
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.change",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "bold"
+        },
+        "foreground": "#ff00ff",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [
+         {
+          "background": "tone:bad",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 4,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:bad",
+          "name": "Worse"
+         },
+         {
+          "background": "tone:good",
+          "conditions": [
+           {
+            "equal": false,
+            "field": {
+             "alias": null,
+             "attribute": "Driver",
+             "classType": "ColumnRef",
+             "dataRefModel": {
+              "attribute": "Driver",
+              "caption": null,
+              "classType": "AttributeRef",
+              "dataType": "string",
+              "defaultFormula": null,
+              "entity": null,
+              "entityBlank": true,
+              "expression": false,
+              "name": "Driver",
+              "refType": 0,
+              "sqlType": 12,
+              "view": "Driver"
+             },
+             "dataType": "double",
+             "defaultFormula": null,
+             "description": "",
+             "entity": null,
+             "entityBlank": true,
+             "expression": false,
+             "name": "Driver",
+             "order": 0,
+             "refType": 0,
+             "sql": true,
+             "valid": true,
+             "view": "Driver",
+             "visible": true,
+             "width": 1
+            },
+            "jsonType": "condition",
+            "level": 0,
+            "negated": false,
+            "operation": 3,
+            "values": [
+             {
+              "choiceQuery": null,
+              "type": "VALUE",
+              "value": 0
+             }
+            ]
+           }
+          ],
+          "font": null,
+          "foreground": "tone:good",
+          "name": "Better"
+         }
+        ],
+        "id": "change",
+        "leadingDriver": null,
+        "name": "change",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "signed": true,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.change",
+        "valueRun": true
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": {
+         "align": null,
+         "backgroundColor": null,
+         "borderBottomCSS": null,
+         "borderBottomColor": null,
+         "borderBottomStyle": null,
+         "borderBottomWidth": null,
+         "borderColor": null,
+         "borderLeftCSS": null,
+         "borderLeftColor": null,
+         "borderLeftStyle": null,
+         "borderLeftWidth": null,
+         "borderRightCSS": null,
+         "borderRightColor": null,
+         "borderRightStyle": null,
+         "borderRightWidth": null,
+         "borderTopCSS": null,
+         "borderTopColor": null,
+         "borderTopStyle": null,
+         "borderTopWidth": null,
+         "color": "#000000",
+         "dateSpec": null,
+         "decimalFmts": null,
+         "durationPadZeros": true,
+         "font": null,
+         "format": "DecimalFormat",
+         "formatEnabled": true,
+         "formatSpec": "(#,##0.0%);(-#,##0.0%)",
+         "halignmentEnabled": true,
+         "type": "inetsoft.web.adhoc.model.FormatInfoModel",
+         "valignmentEnabled": true
+        },
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "percent",
+        "leadingDriver": null,
+        "name": "percent",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "=card.percentChange",
+        "valueRun": true
+       },
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": "=card.change",
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": "tone:muted",
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "compareLabel",
+        "leadingDriver": null,
+        "name": "compareLabel",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": true,
+        "tooltip": null,
+        "type": "text",
+        "value": "vs before",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 3,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "barHeight": 8,
+        "barWidth": 0,
+        "breakBefore": false,
+        "driver": null,
+        "font": null,
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": true,
+        "highlights": [],
+        "id": "target",
+        "leadingDriver": null,
+        "name": "target",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "target": "=card.target",
+        "tooltip": null,
+        "type": "progress",
+        "value": "=card.value",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 4,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "endDot": false,
+        "font": {
+         "fontFamily": "Default",
+         "fontSize": "12",
+         "fontStrikethrough": "normal",
+         "fontStyle": "normal",
+         "fontUnderline": "normal",
+         "fontWeight": "normal"
+        },
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "trend",
+        "leadingDriver": null,
+        "name": "trend",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "trendHeight": 32,
+        "trendType": "LINE",
+        "trendWidth": 0,
+        "type": "trend",
+        "value": "",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     },
+     {
+      "align": null,
+      "box": null,
+      "col": 0,
+      "colSpan": 1,
+      "hideWhenNarrow": false,
+      "row": 5,
+      "rowSpan": 1,
+      "runs": [
+       {
+        "background": null,
+        "breakBefore": false,
+        "driver": null,
+        "font": null,
+        "foreground": null,
+        "format": null,
+        "hideWhenEmpty": false,
+        "highlights": [],
+        "id": "r1",
+        "leadingDriver": null,
+        "name": "source",
+        "nullText": null,
+        "polarity": null,
+        "shape": null,
+        "showStateWord": false,
+        "spaceBefore": false,
+        "tooltip": null,
+        "type": "text",
+        "value": "Source: CRM & <b>",
+        "valueRun": false
+       }
+      ],
+      "vAlign": null,
+      "wrap": false
+     }
+    ],
+    "columns": [
+     {
+      "align": "START",
+      "width": "FILL"
+     }
+    ],
+    "infoFootnote": false,
+    "rows": [
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     },
+     {
+      "height": 0,
+      "vAlign": "BASELINE"
+     }
+    ],
+    "runIdMark": 1
+   },
+   "ownText": [],
+   "ownRules": []
+  },
+  "clickableScriptPaneModel": {
+   "onClickExpression": "",
+   "scriptEnabled": true,
+   "scriptExpression": ""
+  },
+  "dataOutputPaneModel": {
+   "aggregate": "Sum",
+   "column": "Total",
+   "columnType": "double",
+   "grayedOutFields": null,
+   "logicalModel": false,
+   "magnitude": 1,
+   "num": "1",
+   "table": "RegionalProductSales",
+   "tableType": "table",
+   "targetTree": {
+    "calculatedFieldPermission": true,
+    "children": [
+     {
+      "calculatedFieldPermission": true,
+      "children": [],
+      "data": "",
+      "disabled": false,
+      "expanded": false,
+      "expired": false,
+      "label": "None",
+      "leaf": true,
+      "materialized": false
+     },
+     {
+      "calculatedFieldPermission": true,
+      "children": [],
+      "data": "RegionalProductSales",
+      "disabled": false,
+      "expanded": false,
+      "expired": false,
+      "label": "RegionalProductSales",
+      "leaf": true,
+      "materialized": false,
+      "tooltip": "",
+      "type": "table"
+     }
+    ],
+    "disabled": false,
+    "expanded": false,
+    "expired": false,
+    "leaf": false,
+    "materialized": false
+   },
+   "with": null
+  },
+  "id": null,
+  "revision": 1,
+  "textGeneralPaneModel": {
+   "alpha": "100",
+   "outputGeneralPaneModel": {
+    "generalPropPaneModel": {
+     "basicGeneralPaneModel": {
+      "editable": false,
+      "enabled": false,
+      "name": "Card1",
+      "nameEditable": true,
+      "objectNames": [
+       "Chart1"
+      ],
+      "primary": true,
+      "refresh": false,
+      "shadow": false,
+      "showEditableCheckbox": false,
+      "showEnabledCheckbox": false,
+      "showRefreshCheckbox": false,
+      "showShadowCheckbox": false,
+      "visible": "show"
+     },
+     "enabled": "true",
+     "popLocation": null,
+     "showEnabledGroup": true,
+     "showSubmitCheckbox": false,
+     "submitOnChange": false
+    }
+   },
+   "paddingPaneModel": {
+    "bottom": 12,
+    "followsDefault": null,
+    "left": 12,
+    "right": 12,
+    "top": 12
+   },
+   "popComponent": "",
+   "popComponents": [
+    "Chart1"
+   ],
+   "popLocation": "MOUSE",
+   "sizePositionPaneModel": {
+    "card": true,
+    "cellHeight": 0,
+    "cellHeightFollowsDensity": null,
+    "container": false,
+    "densityHeightOnly": true,
+    "height": 240,
+    "left": 10,
+    "locked": false,
+    "scaleVertical": true,
+    "sizeFollowsDensity": true,
+    "titleHeight": 0,
+    "titleHeightFollowsDensity": null,
+    "top": 20,
+    "width": 420
+   },
+   "textPaneModel": {
+    "autoSize": false,
+    "card": true,
+    "text": "text",
+    "url": false
+   },
+   "tipPaneModel": {
+    "alpha": null,
+    "chart": false,
+    "dataViewEnabled": false,
+    "flyOnClick": false,
+    "flyOverViews": null,
+    "flyoverComponents": null,
+    "popComponents": null,
+    "tipCustomizeDialogModel": {
+     "availableTipValues": [
+      "{0} Sum(Total)"
+     ],
+     "chart": false,
+     "combinedSupported": false,
+     "combinedTip": false,
+     "customRB": "DEFAULT",
+     "customTip": null,
+     "dataRefList": [
+      "Sum(Total)"
+     ],
+     "snapSupported": false,
+     "snapTooltip": false,
+     "tooltipStyle": "DEFAULT"
+    },
+    "tipOnClick": false,
+    "tipOption": true,
+    "tipView": null
+   }
+  }
+ }
+}

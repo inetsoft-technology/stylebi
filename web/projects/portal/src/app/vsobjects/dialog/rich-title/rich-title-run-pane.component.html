@@ -697,10 +697,10 @@
       @if (!titleCaps().footer) {
         <div class="form-check">
           <input class="form-check-input" type="checkbox" id="rich-title-value-run"
-            title="_#(js:For a key number. When there is too little room, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M. In an Auto column, a value that still doesn't fit is replaced by an ellipsis.)"
+            [attr.title]="valueRunTitle"
             [checked]="!!run.valueRun" (change)="setValueRun($any($event.target).checked)">
           <label class="form-check-label" for="rich-title-value-run"
-            title="_#(js:For a key number. When there is too little room, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M. In an Auto column, a value that still doesn't fit is replaced by an ellipsis.)">_#(js:Shrink when narrow, never cut off)</label>
+            [attr.title]="valueRunTitle">_#(js:Shrink when narrow, never cut off)</label>
         </div>
       }
     }

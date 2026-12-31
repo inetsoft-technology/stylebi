@@ -283,8 +283,8 @@ export function hasClientNotes(run: RichTitleRunDraft): boolean {
          .some(v => trapNotes(v).length > 0);
 }
 
-export function missingFontText(family: string, title: boolean): string {
-   const lead = title ? "_#(js:This server doesn't have the title font)" :
+export function missingFontText(family: string, title: boolean, titleLead?: string): string {
+   const lead = title ? titleLead ?? "_#(js:This server doesn't have the title font)" :
       "_#(js:This server doesn't have the font)";
    const fallback = "_#(js:Exports use a fallback font, so widths, ellipsis and height may differ from the screen.)";
    return join(lead, family) + ". " + fallback;

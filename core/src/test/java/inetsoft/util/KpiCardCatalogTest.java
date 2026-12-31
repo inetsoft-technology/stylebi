@@ -24,6 +24,9 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -39,7 +42,7 @@ class KpiCardCatalogTest {
       for(String file : FILES) {
          PropertyResourceBundle bundle = load(file);
 
-         for(String key : KEYS) {
+         for(String key : keys()) {
             // a bundle silently keeps the last of two equal keys
             String raw = key.replace(" ", "\\ ") + "=";
             assertEquals(1, Files.readAllLines(path(file)).stream()
@@ -52,6 +55,30 @@ class KpiCardCatalogTest {
       }
    }
 
+   // those of the card's form are read from its pages
+   private static Set<String> keys() throws Exception {
+      Set<String> keys = new TreeSet<>(KEYS);
+
+      for(String folder : FORM) {
+         try(Stream<Path> files = Files.walk(path(folder))) {
+            for(Path file : files.toList()) {
+               Matcher key = KEY.matcher(!file.toString().matches(".*(?<!spec)[.](ts|html)") ?
+                                            "" : Files.readString(file));
+
+               while(key.find()) {
+                  keys.add(key.group(1));
+               }
+            }
+         }
+      }
+
+      load(CORE).keySet().stream().filter(key -> key.startsWith("composer.vs.kpiCard."))
+         .forEach(keys::add);
+
+      assertTrue(keys.size() > 100, "the form's keys are found: " + keys.size());
+      return keys;
+   }
+
    private static PropertyResourceBundle load(String file) throws Exception {
       try(InputStream input = Files.newInputStream(path(file))) {
          return new PropertyResourceBundle(input);
@@ -62,6 +89,11 @@ class KpiCardCatalogTest {
       return Path.of(System.getProperty("basedir")).resolve(file);
    }
 
+   private static final Pattern KEY =
+      Pattern.compile("_#\\((?:js:)?(composer[.]vs[.]kpiCard[.][\\w.]+)[)]");
+   private static final List<String> FORM = List.of(
+      "../web/projects/portal/src/app/composer/dialog/vs",
+      "../web/projects/portal/src/app/vsobjects/dialog/rich-title");
    private static final String CORE = "src/main/resources/inetsoft/util/srinter.properties";
    private static final String LOCALES = "../community-examples/localize/srinter_";
    private static final String EN = LOCALES + "en_US.properties";
@@ -70,5 +102,6 @@ class KpiCardCatalogTest {
       LOCALES + "zh_CN.properties");
    private static final List<String> KEYS = List.of(
       "KPI Card", "Turn into a card", "Turn into plain text", "composer.vs.followContent",
-      "composer.vs.kpiCard.toPlainConfirm", "composer.vs.kpiCard.parameterText", "{0} pts");
+      "composer.vs.kpiCard.toPlainConfirm", "composer.vs.kpiCard.parameterText",
+      "composer.vs.kpiCard.expressionText", "{0} pts");
 }

@@ -25,6 +25,8 @@ import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -36,7 +38,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 /**
- * Every exporter gets a normal text in place of a KPI card, and a normal text as it is.
+ * An exporter that doesn't draw cards gets a normal text in place of a KPI card, and a normal text
+ * as it is.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(
@@ -52,9 +55,11 @@ class KpiCardFlatExportTest {
       WorksheetService.ASSET_EXCEPTIONS.remove();
    }
 
-   @Test
-   void anExporterWritesTheCardAsANormalTextOnce() throws Exception {
-      String before = TitleRunScriptFixture.xml(sheet.card());
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void anExporterWritesTheCardAsANormalTextOnce(boolean marked) throws Exception {
+      String before = TitleRunScriptFixture.xml(
+         marked ? sheet.card() : sheet.unmarkedCard());
 
       Map<String, TextVSAssembly> written = export();
 
@@ -81,7 +86,7 @@ class KpiCardFlatExportTest {
 
    @Test
    void aHiddenCardIsNotWritten() throws Exception {
-      sheet.card().getVSAssemblyInfo().setVisibleValue("false");
+      sheet.unmarkedCard().getVSAssemblyInfo().setVisibleValue("false");
       chart.view(NAME);
       assertEquals(Map.of(), export());
    }

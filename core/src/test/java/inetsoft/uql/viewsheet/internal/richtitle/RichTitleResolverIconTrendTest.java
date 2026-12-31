@@ -53,7 +53,7 @@ class RichTitleResolverIconTrendTest {
    @Test
    void theColourIsTheRulesThenTheRunsThenTheAccentThenTheDefault() {
       for(boolean dark : new boolean[] { false, true }) {
-         for(TitleRun run : List.of(icon(), trend())) {
+         for(TitleRun run : List.of(icon(), trend(), bar())) {
             assertEquals(ProgressRun.defaultFill(dark), ink(run, dark, null));
             assertEquals(ACCENT, ink(run, dark, ACCENT));
 
@@ -82,6 +82,50 @@ class RichTitleResolverIconTrendTest {
       assertEquals(ACCENT, content.get("t").getColor());
       assertEquals(ACCENT, content.get("i").getColor());
       assertEquals(content(ACCENT, icon, trend()), content);
+   }
+
+   @Test
+   void anAccentThatWouldBeLostOnTheTrackLeavesTheBarAsItIs() {
+      for(boolean dark : new boolean[] { false, true }) {
+         Color usual = ProgressRun.defaultFill(dark);
+         Color track = Tone.MUTED.fill(dark);
+         int kept = 0;
+
+         // every eighth step of each channel
+         for(int i = 0; i < 32 * 32 * 32; i++) {
+            Color accent = new Color((i >> 10) * 8, (i >> 5 & 31) * 8, (i & 31) * 8);
+            boolean clear = PageMarkCheck.contrast(accent, track) >= 1.5;
+            assertEquals(clear ? accent : usual, ink(bar(), dark, accent));
+            assertEquals(track, track(bar(), dark, accent));
+            kept += clear ? 1 : 0;
+         }
+
+         assertTrue(kept > 32 * 32 * 16 && kept < 32 * 32 * 32, "most accents: " + kept);
+         assertEquals(usual, ink(bar(), dark, usual));
+      }
+   }
+
+   @Test
+   void theAuthorsColoursOfABarAndItsTrackStay() {
+      for(boolean dark : new boolean[] { false, true }) {
+         Color faint = Tone.MUTED.fill(dark);
+         ProgressRun bar = bar();
+         bar.setForeground(RunColor.fixed(faint));
+         assertEquals(faint, ink(bar, dark, ACCENT));
+         assertEquals(faint, track(bar, dark, ACCENT));
+
+         // the accent is compared with the track that is drawn
+         bar = bar();
+         bar.setTrack(RunColor.fixed(ACCENT));
+         assertEquals(ACCENT, track(bar, dark, ACCENT));
+         assertEquals(ProgressRun.defaultFill(dark), ink(bar, dark, ACCENT));
+
+         // no better with the default
+         Color usual = ProgressRun.defaultFill(dark);
+         bar.setTrack(RunColor.fixed(usual));
+         Color near = new Color(usual.getRed(), usual.getGreen(), 200);
+         assertEquals(near, ink(bar, dark, near));
+      }
    }
 
    @Test
@@ -247,6 +291,15 @@ class RichTitleResolverIconTrendTest {
       VSCompositeFormat format = new VSCompositeFormat();
       format.setRScaleFont(scale);
       return format;
+   }
+
+   private static Color track(ProgressRun run, boolean dark, Color accent) {
+      return content(RichTitleTestHost.title(run), format(1), dark, accent, POINTS)
+         .get(run.getId()).getProgress().track();
+   }
+
+   private static ProgressRun bar() {
+      return new ProgressRun("p", "72", "100");
    }
 
    private static IconRun icon() {

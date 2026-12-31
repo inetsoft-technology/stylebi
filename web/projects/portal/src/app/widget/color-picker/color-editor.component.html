@@ -29,7 +29,7 @@
         @if (!gradient) {
           <cp-color-picker [color]="color" [enabled]="enabled" [palette]="palette"
             [isTableStyle]="isTableStyle" [label]="label" [popupAnchor]="popupAnchor"
-            [framed]="framed" (colorChanged)="changeColor($event)">
+            [framed]="framed" [focusOnOpen]="focusOnOpen" (colorChanged)="changeColor($event)">
           </cp-color-picker>
         }
         @if (gradient) {

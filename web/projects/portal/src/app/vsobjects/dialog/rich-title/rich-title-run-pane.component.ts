@@ -46,7 +46,7 @@ import {
    RichTitleRunType, RichTitleSeriesOption, RichTitleShape, RichTitleTextValue, RichTitleTone,
    RichTitleTrendType
 } from "./rich-title-draft";
-import { injectTitleCaps } from "./rich-title-capabilities";
+import { injectDefaultFill, injectTitleCaps } from "./rich-title-capabilities";
 import {
    findingText, PointerNote, pointerNote, pointerText, shownFindings, TrapKind, trapNotes, trapText
 } from "./rich-title-checks";
@@ -58,7 +58,6 @@ import {
    capMessage, convertRun, coveringCell, FOOTER_PLACES, insertSeriesDot, isInfoSymbol,
    isSeriesColor, isShapesRun, LAST_UPDATED, legendSymbolSizeOutOfRange,
    moveRunToColumn, PROGRESS_BAR,
-   PROGRESS_DEFAULT_FILL,
    RICH_TITLE_CAPS, runNameError, SHAPE_SIZES, showsSeriesDot, sourceLabel,
    spansFillColumn, TREND_TYPES
 } from "./rich-title-draft-ops";
@@ -171,6 +170,7 @@ export class RichTitleRunPane {
    @Output() changed = new EventEmitter<void>();
    @Output() selectRun = new EventEmitter<{ run: RichTitleRunDraft, focus: boolean }>();
    readonly titleCaps = injectTitleCaps();
+   private readonly defaultFill = injectDefaultFill();
    readonly pointerText = pointerText;
    readonly trapText = trapText;
    // the expression field whose Text value list is open
@@ -370,7 +370,7 @@ export class RichTitleRunPane {
 
    // what an unset bar colour draws
    get barInk(): string {
-      return PROGRESS_DEFAULT_FILL[this.dark ? "dark" : "light"];
+      return this.defaultFill(this.dark);
    }
 
    get trackInk(): string | null {
@@ -490,9 +490,15 @@ export class RichTitleRunPane {
       this.symbolEditsChange.emit(changed ? edits : null);
    }
 
+   get valueRunTitle(): string {
+      return this.titleCaps().texts.valueRun ??
+         "_#(js:For a key number. When there is too little room, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M. In an Auto column, a value that still doesn't fit is replaced by an ellipsis.)";
+   }
+
    // Inherit's tooltip
    get inheritTitle(): string | null {
       return this.titleCaps().footer ? null :
+         this.titleCaps().texts.inheritedColour ??
          "_#(js:Uses the cell box's text colour if it has one, otherwise the title's text colour.)";
    }
 

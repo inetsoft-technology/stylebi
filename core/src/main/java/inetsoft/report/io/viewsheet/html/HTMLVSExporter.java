@@ -27,6 +27,7 @@ import inetsoft.report.gui.viewsheet.VSImage;
 import inetsoft.report.internal.table.TableFormat;
 import inetsoft.report.io.viewsheet.AbstractVSExporter;
 import inetsoft.report.io.viewsheet.ExportUtil;
+import inetsoft.report.io.viewsheet.KpiCardDrawing;
 import inetsoft.report.io.viewsheet.ShapeShadowUtil;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.AssetUtil;
@@ -295,6 +296,20 @@ public class HTMLVSExporter extends AbstractVSExporter {
          footer, "chartFooter_" + info.getAbsoluteName(),
          getTitleImageBounds(helper, box, new Insets(0, 0, 0, 0)), null, info.getZIndex() + 1,
          alt));
+   }
+
+   @Override
+   protected boolean drawsCards() {
+      return true;
+   }
+
+   @Override
+   protected void drawCard(KpiCardDrawing card) {
+      TextVSAssemblyInfo info = card.info();
+      writer.write(HTMLKpiCard.frame(
+         card, helper.getBounds(info), helper.getBorderString(info.getFormat(), false),
+         info.getHyperlinkRef()));
+      drawCardTitle(card);
    }
 
    /**

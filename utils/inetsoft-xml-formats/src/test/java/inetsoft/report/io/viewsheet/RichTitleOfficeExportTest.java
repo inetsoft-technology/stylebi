@@ -48,6 +48,7 @@ import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.apache.poi.xslf.usermodel.XMLSlideShow;
 import org.apache.poi.xslf.usermodel.XSLFGroupShape;
 import org.apache.poi.xslf.usermodel.XSLFTextBox;
+import org.apache.poi.xssf.usermodel.*;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -214,6 +215,27 @@ class RichTitleOfficeExportTest {
                    "the PowerPoint description: " + descriptions(ppt, "ppt/slides/"));
       assertEquals(SENTENCE, ((CTGroupShape) groups(ppt).get(0).getXmlObject()).getNvGrpSpPr()
          .getCNvPr().getDescr(), "it is on the group");
+   }
+
+   @Test
+   void aControlCharacterIsLeftOutOfTheExcelDescription() throws Exception {
+      ChartVSAssemblyInfo info = markedChart();
+      info.setRichTitle(RichTitleFixtures.oneToneRun(Tone.GOOD));
+      info.getRichTitle().setAltTextValue("Sales\u0001 went\u001f up");
+
+      byte[] excel = export(FileFormatInfo.EXPORT_TYPE_EXCEL);
+
+      try(XSSFWorkbook book = new XSSFWorkbook(new ByteArrayInputStream(excel))) {
+         List<String> found = new ArrayList<>();
+         book.sheetIterator().forEachRemaining(sheet -> {
+            if(sheet.getDrawingPatriarch() instanceof XSSFDrawing drawing) {
+               drawing.getShapes().stream().filter(XSSFPicture.class::isInstance).forEach(
+                  shape -> found.add(((XSSFPicture) shape).getCTPicture().getNvPicPr().getCNvPr()
+                                        .getDescr()));
+            }
+         });
+         assertTrue(found.contains("Sales went up"), found + "");
+      }
    }
 
    @Test

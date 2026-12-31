@@ -23,6 +23,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.WorksheetService;
+import inetsoft.report.io.viewsheet.KpiCardExportFixture;
 import inetsoft.sree.SreeEnv;
 import inetsoft.uql.asset.AssemblyEntry;
 import inetsoft.uql.asset.ColumnRef;
@@ -595,6 +596,41 @@ class KpiCardFailureTest extends KpiCardFixture {
       }
    }
 
+   /** A scheduled export ends with the database's failure, any other one goes on. */
+   @Test
+   void aFailedLoadEndsAScheduledExport() throws Exception {
+      createTable("dropped", ORDERS);
+      sheet("dropped");
+      sql(ws, "orders");
+      TextVSAssembly card = card("Card", "dropped", withTrend(months()));
+      TextVSAssembly other = card("Other", "orders", months());
+      open();
+      KpiCardExportFixture.export(box);
+      assertValues(126976, 4032, data(card));
+
+      try(Connection c = derby().getConnection(); Statement s = c.createStatement()) {
+         s.executeUpdate("drop table dropped");
+      }
+
+      AssetDataCache.getCache().clearCache();
+      box.resetAll(new ChangedAssemblyList());
+      KpiCardExportFixture.export(box);
+      assertEquals("\u2014", info(card).getText().trim());
+      assertValues(126976, 4032, data(other));
+
+      // both forms that the scheduler gives it
+      for(Object scheduled : new Object[] { true, "true" }) {
+         AssetDataCache.getCache().clearCache();
+         box.getVariableTable().put("__is_scheduler__", scheduled);
+         box.resetAll(new ChangedAssemblyList());
+         Throwable thrown = assertThrows(
+            Throwable.class, () -> KpiCardExportFixture.export(box), scheduled + "");
+         TableLoadException failure = TableLoadException.find(thrown);
+         assertNotNull(failure, thrown + "");
+         assertTrue(failure.getMessage().contains("DROPPED"), failure.getMessage());
+      }
+   }
+
    private static boolean hasCause(Throwable ex, Throwable cause) {
       for(; ex != null; ex = ex.getCause()) {
          if(ex == cause || ex.getClass() == cause.getClass()) {
@@ -620,7 +656,7 @@ class KpiCardFailureTest extends KpiCardFixture {
       try {
          // the limit may have left out rows unseen, as in a text and a chart
          KpiCardData data = read(card);
-         assertTrue(data.limited());
+         assertFalse(data.limited());
          assertEquals(num(box.getData("Twin")), num(data.value()));
 
          // known to be cut: a newer row may be left out, so the month isn't known

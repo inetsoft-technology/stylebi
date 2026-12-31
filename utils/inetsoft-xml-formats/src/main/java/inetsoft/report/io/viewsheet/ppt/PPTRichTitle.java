@@ -17,6 +17,7 @@
  */
 package inetsoft.report.io.viewsheet.ppt;
 
+import inetsoft.report.Painter;
 import inetsoft.report.StyleFont;
 import inetsoft.report.internal.Common;
 import inetsoft.report.io.viewsheet.VSFontHelper;
@@ -49,6 +50,8 @@ import java.util.List;
 import java.util.*;
 import java.util.function.Consumer;
 
+import static inetsoft.report.io.viewsheet.PoiExportUtil.clean;
+
 /**
  * Writes a resolved rich title, or its footnote, to a slide as one group of native shapes and
  * editable text boxes.
@@ -63,6 +66,27 @@ final class PPTRichTitle {
                                String alt)
    {
       return write(slide, bounds, alt, out -> out.writeTitle(rich));
+   }
+
+   /**
+    * Writes a KPI card, its frame and its pieces, as one group. Nothing is left on the slide when
+    * it fails.
+    * @param frame draws the card's fill, stripes and border.
+    * @param bounds the whole card on the slide, in points.
+    * @param rich the card's pieces.
+    * @param content the box of the pieces on the slide, in points, or null for no pieces.
+    * @param alt the sentence for assistive technology, or null.
+    */
+   static XSLFGroupShape card(XSLFSlide slide, Painter frame, Rectangle2D bounds,
+                              ResolvedRichTitle rich, Rectangle2D content, String alt)
+   {
+      return write(slide, bounds, alt, out -> {
+         out.writeFrame(frame);
+
+         if(content != null) {
+            new PPTRichTitle(out.group, content).writeTitle(rich);
+         }
+      });
    }
 
    /**
@@ -106,24 +130,50 @@ final class PPTRichTitle {
                                          bounds.getHeight() / SCALE);
    }
 
+   private void writeFrame(Painter frame) {
+      ShapeGraphics g = new ShapeGraphics(group);
+      g.translate(bounds.getX(), bounds.getY());
+      g.scale(SCALE, SCALE);
+      frame.paint(g, 0, 0, (int) Math.round(lane.getWidth()), (int) Math.round(lane.getHeight()));
+   }
+
    // all shapes, then all text: no text lies under a shape
    private void writeTitle(ResolvedRichTitle rich) {
       ShapeGraphics g = new ShapeGraphics(group);
       g.clip(bounds);
       g.translate(bounds.getX(), bounds.getY());
       g.scale(SCALE, SCALE);
-      new RichTitlePainter(rich, null, (g2, text, x, baseline) -> {}).paint(
-         g, 0, 0, rich.getWidth(), (int) Math.ceil(lane.getHeight()));
+      new RichTitlePainter(rich, null, (g2, text, x, baseline) -> {}) {
+         // a symbol goes with the text of its line
+         @Override
+         protected boolean isSymbolShown(ResolvedCell cell, ResolvedLine line) {
+            Rectangle2D clip = getClip(rich, cell);
+            double top = rich.getOffsetY() + cell.getY() + line.getTop();
+            List<ResolvedRun> texts = line.getRuns().stream()
+               .filter(run -> run.getKind() == null).toList();
+            return texts.isEmpty() || texts.stream().anyMatch(
+               run -> isOnLine(top + run.getTop() + run.getAscent(), clip));
+         }
+      }.paint(g, 0, 0, rich.getWidth(), (int) Math.ceil(lane.getHeight()));
 
       for(ResolvedCell cell : rich.getCells()) {
-         Rectangle2D clip = new Rectangle2D.Double(
-            cell.getX(), rich.getOffsetY() + cell.getY(), cell.getWidth(),
-            cell.getHeight()).createIntersection(lane);
+         Rectangle2D clip = getClip(rich, cell);
 
          for(ResolvedLine line : cell.getLines()) {
             writeLine(cell, line, clip, rich.getOffsetY(), g.getRoundShapes());
          }
       }
+   }
+
+   private Rectangle2D getClip(ResolvedRichTitle rich, ResolvedCell cell) {
+      return new Rectangle2D.Double(
+         cell.getX(), rich.getOffsetY() + cell.getY(), cell.getWidth(),
+         cell.getHeight()).createIntersection(lane);
+   }
+
+   // a text is written only when its baseline is inside
+   private static boolean isOnLine(double baseline, Rectangle2D clip) {
+      return baseline > clip.getMinY() && baseline <= clip.getMaxY();
    }
 
    private void writeLine(ResolvedCell cell, ResolvedLine line, Rectangle2D clip, int offsetY,
@@ -427,22 +477,6 @@ final class PPTRichTitle {
          Math.abs(a.getHeight() - b.getHeight()) < NEAR;
    }
 
-   // the text without the characters an XML file cannot hold
-   private static String clean(String text) {
-      StringBuilder out = new StringBuilder(text.length());
-
-      text.codePoints().forEach(c -> {
-         if(c == '\t' || c == '\n' || c == '\r') {
-            out.append(' ');
-         }
-         else if(c >= 0x20 && c <= 0xD7FF || c >= 0xE000 && c <= 0xFFFD || c >= 0x10000) {
-            out.appendCodePoint(c);
-         }
-      });
-
-      return out.toString();
-   }
-
    /**
     * The directions of a text that is reordered to be shown, by character.
     * @param base true when the text as a whole runs right to left.
@@ -531,9 +565,7 @@ final class PPTRichTitle {
        *         is left or the baseline is outside.
        */
       Piece cut(Rectangle2D clip) {
-         if(baseline <= clip.getMinY() || baseline > clip.getMaxY() || x >= clip.getMaxX() ||
-            x + width <= clip.getMinX())
-         {
+         if(!isOnLine(baseline, clip) || x >= clip.getMaxX() || x + width <= clip.getMinX()) {
             return null;
          }
 

@@ -92,7 +92,7 @@ public class VSTextService {
    /**
     * Turns a text into a KPI card or a card into plain text. A text that can't be turned is
     * only refreshed, so the browser shows what is stored. The author is told why when the menu
-    * can't know it: the text only shows a parameter.
+    * can't know it: the text only shows a parameter, or an expression as its words.
     */
    @ClusterWriteMethod
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
@@ -110,10 +110,13 @@ public class VSTextService {
 
       // an embedded dashboard is edited in its own window
       if(assembly.isEmbedded() || !KpiCardService.changeMode(info, event.isCard())) {
-         if(event.isCard() && !assembly.isEmbedded() && KpiCardService.isParameterText(info)) {
-            coreLifecycleService.sendMessage(
-               Catalog.getCatalog().getString("composer.vs.kpiCard.parameterText"),
-               MessageCommand.Type.ERROR, dispatcher);
+         String reason = !event.isCard() || assembly.isEmbedded() ? null :
+            KpiCardService.isParameterText(info) ? "composer.vs.kpiCard.parameterText" :
+            KpiCardService.isExpressionText(info) ? "composer.vs.kpiCard.expressionText" : null;
+
+         if(reason != null) {
+            coreLifecycleService.sendMessage(Catalog.getCatalog().getString(reason),
+                                             MessageCommand.Type.ERROR, dispatcher);
          }
 
          coreLifecycleService.refreshVSAssembly(rvs, assembly, dispatcher);

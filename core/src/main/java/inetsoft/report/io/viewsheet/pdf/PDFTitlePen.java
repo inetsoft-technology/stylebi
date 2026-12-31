@@ -35,7 +35,7 @@ import static inetsoft.report.StyleConstants.NO_BORDER;
  * Draws title text on a PDF printer as text, at the width it was laid out with. Characters the
  * PDF font lacks are drawn as outlines, which are not extractable.
  */
-final class PDFTitlePen implements TextPen {
+public final class PDFTitlePen implements TextPen {
    @Override
    public void draw(Graphics g, String text, float x, float baseline) {
       if(text == null || text.isEmpty()) {

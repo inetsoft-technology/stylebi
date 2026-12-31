@@ -1,0 +1,2298 @@
+### static classic model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":null,"column":null,"columnType":null,"grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":null,"tableType":"table","with":null},"id":null,"revision":0,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text2","nameEditable":true,"objectNames":["Chart1"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":null,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"a\nb & <c>","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":[],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":[],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### static classic unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" zIndex="2" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text2]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text2]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[a
+b & <c>]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[a
+b & <c>]]></text>
+<textValue><![CDATA[a
+b & <c>]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### static classic changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="2" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text2]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text2]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[typed]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[typed]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### parameter classic model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":null,"column":null,"columnType":null,"grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":null,"tableType":"table","with":null},"id":null,"revision":2,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text3","nameEditable":true,"objectNames":["Chart1","Text2"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text2"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":null,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"$(p)","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":[],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":[],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### parameter classic unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" zIndex="3" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text3]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text3]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><textValue><![CDATA[$(p)]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### parameter classic changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="3" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text3]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text3]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[typed]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[typed]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### expression classic model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":null,"column":null,"columnType":null,"grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":null,"tableType":"table","with":null},"id":null,"revision":4,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text4","nameEditable":true,"objectNames":["Chart1","Text2","Text3"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text2","Text3"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":null,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"='New ' + 1","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":[],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":[],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### expression classic unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" zIndex="4" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text4]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text4]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[New 1]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[New 1]]></text>
+<textValue><![CDATA[='New ' + 1]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### expression classic changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="4" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text4]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text4]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[typed]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[typed]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### bound classic model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":"var x = 1;"},"dataOutputPaneModel":{"aggregate":"Sum","column":"Total","columnType":"string","grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":"RegionalProductSales","tableType":"table","with":null},"id":null,"revision":6,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text5","nameEditable":true,"objectNames":["Chart1","Text2","Text3","Text4"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text2","Text3","Text4"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":null,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"text","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":["{0} Sum(Total)"],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":["Sum(Total)"],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### bound classic unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" zIndex="5" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text5]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text5]]></absoluteName>
+<embedded embedded="false" /><actionNames><![CDATA[Condition^D_Sort Column^Highlight^Toolbar:fixed]]></actionNames>
+<script><![CDATA[var x = 1;]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" format="DecimalFormat" formatValue="DecimalFormat" fgColor="0" hint="131072" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<table><![CDATA[RegionalProductSales]]></table>
+<scale>1</scale><aggregateValue><![CDATA[Sum]]></aggregateValue>
+<columnValue><![CDATA[Total]]></columnValue>
+<columnType><![CDATA[double]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[1]]></nValue>
+<view><![CDATA[Sum(Total)]]></view>
+</bindingInfo><displayValue><![CDATA[17656854]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[17,656,854]]></text>
+<textValue><![CDATA[text]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### bound classic changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="5" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text5]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text5]]></absoluteName>
+<embedded embedded="false" /><actionNames><![CDATA[Condition^D_Sort Column^Highlight^Toolbar:fixed]]></actionNames>
+<script><![CDATA[var x = 1;]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" format="DecimalFormat" formatValue="DecimalFormat" fgColor="0" hint="131072" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<table><![CDATA[RegionalProductSales]]></table>
+<scale>1000</scale><aggregateValue><![CDATA[Sum]]></aggregateValue>
+<columnValue><![CDATA[Total]]></columnValue>
+<columnType><![CDATA[double]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[3]]></nValue>
+<view><![CDATA[Sum(Total)]]></view>
+</bindingInfo><displayValue><![CDATA[17656.854]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[17,656.854]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### weighted classic model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":"WeightedAverage","column":"Total","columnType":"string","grayedOutFields":null,"logicalModel":false,"magnitude":1000,"num":"1","table":"RegionalProductSales","tableType":"table","with":"Total"},"id":null,"revision":8,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text6","nameEditable":true,"objectNames":["Chart1","Text2","Text3","Text4","Text5"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text2","Text3","Text4","Text5"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":null,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"text","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":["{0} WeightedAverage(Total, Total)"],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":["WeightedAverage(Total, Total)"],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### weighted classic unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" zIndex="6" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text6]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text6]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<table><![CDATA[RegionalProductSales]]></table>
+<scale>1000</scale><aggregateValue><![CDATA[WeightedAverage]]></aggregateValue>
+<columnValue><![CDATA[Total]]></columnValue>
+<columnType><![CDATA[double]]></columnType>
+<column2Value><![CDATA[Total]]></column2Value>
+<nValue><![CDATA[1]]></nValue>
+<view><![CDATA[Weighted Average(Total, Total)]]></view>
+</bindingInfo><displayValue><![CDATA[25.78561564228826]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[25.78561564228826]]></text>
+<textValue><![CDATA[text]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### weighted classic changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="6" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text6]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text6]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<table><![CDATA[RegionalProductSales]]></table>
+<scale>1000</scale><aggregateValue><![CDATA[WeightedAverage]]></aggregateValue>
+<columnValue><![CDATA[Total]]></columnValue>
+<columnType><![CDATA[double]]></columnType>
+<column2Value><![CDATA[Total]]></column2Value>
+<nValue><![CDATA[3]]></nValue>
+<view><![CDATA[Weighted Average(Total, Total)]]></view>
+</bindingInfo><displayValue><![CDATA[25.78561564228826]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[25.78561564228826]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### dynamic column classic model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":"=agg","column":"$(col)","columnType":"string","grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":"RegionalProductSales","tableType":"table","with":null},"id":null,"revision":10,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text7","nameEditable":true,"objectNames":["Chart1","Text2","Text3","Text4","Text5","Text6"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text2","Text3","Text4","Text5","Text6"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":null,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"text","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":["{0} null"],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":["null"],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### dynamic column classic unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" zIndex="7" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text7]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text7]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<table><![CDATA[RegionalProductSales]]></table>
+<scale>1</scale><aggregateValue><![CDATA[=agg]]></aggregateValue>
+<columnValue><![CDATA[$(col)]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[1]]></nValue>
+</bindingInfo><displayValue><![CDATA[text]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[text]]></text>
+<textValue><![CDATA[text]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### dynamic column classic changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="7" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text7]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text7]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<table><![CDATA[RegionalProductSales]]></table>
+<scale>1000</scale><aggregateValue><![CDATA[=agg]]></aggregateValue>
+<columnValue><![CDATA[$(col)]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[3]]></nValue>
+</bindingInfo><displayValue><![CDATA[typed]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[typed]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### auto size classic model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":null,"column":null,"columnType":null,"grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":null,"tableType":"table","with":null},"id":null,"revision":12,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text8","nameEditable":true,"objectNames":["Chart1","Text2","Text3","Text4","Text5","Text6","Text7"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text2","Text3","Text4","Text5","Text6","Text7"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":null,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":true,"text":"text","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":[],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":[],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### auto size classic unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" zIndex="8" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="true" scaleVerticalValue="true" urlValue="false" autoSizeValue="true" keepSpace="false">
+<name><![CDATA[Text8]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text8]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[text]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[text]]></text>
+<textValue><![CDATA[text]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### auto size classic changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" zIndex="8" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="true" scaleVerticalValue="true" urlValue="false" autoSizeValue="true" keepSpace="false">
+<name><![CDATA[Text8]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text8]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[typed]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[typed]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### url classic model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":null,"column":null,"columnType":null,"grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":null,"tableType":"table","with":null},"id":null,"revision":14,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text9","nameEditable":true,"objectNames":["Chart1","Text2","Text3","Text4","Text5","Text6","Text7","Text8"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text2","Text3","Text4","Text5","Text6","Text7","Text8"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":null,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"https://example.com","url":true},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":[],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":[],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### url classic unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" zIndex="9" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="true" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text9]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text9]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[https://example.com]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[https://example.com]]></text>
+<textValue><![CDATA[https://example.com]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### url classic changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="9" scriptEnabled="true" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="true" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text9]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text9]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="2829099" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x2b2b2b]]></foreground>
+<borderColorValue><![CDATA[14342874,14342874,14342874,14342874]]></borderColorValue>
+<borderColor><![CDATA[14342874,14342874,14342874,14342874]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[typed]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[typed]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### static light model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":null,"column":null,"columnType":null,"grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":null,"tableType":"table","with":null},"id":null,"revision":16,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text10","nameEditable":true,"objectNames":["Chart1","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":false,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"a\nb & <c>","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":[],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":[],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### static light unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="10" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text10]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text10]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[a
+b & <c>]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[a
+b & <c>]]></text>
+<textValue><![CDATA[a
+b & <c>]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### static light changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="10" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text10]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text10]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[typed]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[typed]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### parameter light model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":null,"column":null,"columnType":null,"grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":null,"tableType":"table","with":null},"id":null,"revision":18,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text11","nameEditable":true,"objectNames":["Chart1","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9","Text10"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text10","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":false,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"$(p)","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":[],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":[],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### parameter light unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="11" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text11]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text11]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><textValue><![CDATA[$(p)]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### parameter light changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="11" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text11]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text11]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[typed]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[typed]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### expression light model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":null,"column":null,"columnType":null,"grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":null,"tableType":"table","with":null},"id":null,"revision":20,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text12","nameEditable":true,"objectNames":["Chart1","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9","Text10","Text11"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text10","Text11","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":false,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"='New ' + 1","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":[],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":[],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### expression light unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="12" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text12]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text12]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[New 1]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[New 1]]></text>
+<textValue><![CDATA[='New ' + 1]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### expression light changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="12" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text12]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text12]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[typed]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[typed]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### bound light model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":"var x = 1;"},"dataOutputPaneModel":{"aggregate":"Sum","column":"Total","columnType":"string","grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":"RegionalProductSales","tableType":"table","with":null},"id":null,"revision":22,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text13","nameEditable":true,"objectNames":["Chart1","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9","Text10","Text11","Text12"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text10","Text11","Text12","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":false,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"text","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":["{0} Sum(Total)"],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":["Sum(Total)"],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### bound light unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="13" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text13]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text13]]></absoluteName>
+<embedded embedded="false" /><actionNames><![CDATA[Condition^D_Sort Column^Highlight^Toolbar:fixed]]></actionNames>
+<script><![CDATA[var x = 1;]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" format="DecimalFormat" formatValue="DecimalFormat" fgColor="0" hint="131072" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<table><![CDATA[RegionalProductSales]]></table>
+<scale>1</scale><aggregateValue><![CDATA[Sum]]></aggregateValue>
+<columnValue><![CDATA[Total]]></columnValue>
+<columnType><![CDATA[double]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[1]]></nValue>
+<view><![CDATA[Sum(Total)]]></view>
+</bindingInfo><displayValue><![CDATA[17656854]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[17,656,854]]></text>
+<textValue><![CDATA[text]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### bound light changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="13" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text13]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text13]]></absoluteName>
+<embedded embedded="false" /><actionNames><![CDATA[Condition^D_Sort Column^Highlight^Toolbar:fixed]]></actionNames>
+<script><![CDATA[var x = 1;]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" format="DecimalFormat" formatValue="DecimalFormat" fgColor="0" hint="131072" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<table><![CDATA[RegionalProductSales]]></table>
+<scale>1000</scale><aggregateValue><![CDATA[Sum]]></aggregateValue>
+<columnValue><![CDATA[Total]]></columnValue>
+<columnType><![CDATA[double]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[3]]></nValue>
+<view><![CDATA[Sum(Total)]]></view>
+</bindingInfo><displayValue><![CDATA[17656.854]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[17,656.854]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### weighted light model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":"WeightedAverage","column":"Total","columnType":"string","grayedOutFields":null,"logicalModel":false,"magnitude":1000,"num":"1","table":"RegionalProductSales","tableType":"table","with":"Total"},"id":null,"revision":24,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text14","nameEditable":true,"objectNames":["Chart1","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9","Text10","Text11","Text12","Text13"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text10","Text11","Text12","Text13","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":false,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"text","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":["{0} WeightedAverage(Total, Total)"],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":["WeightedAverage(Total, Total)"],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### weighted light unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="14" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text14]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text14]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<table><![CDATA[RegionalProductSales]]></table>
+<scale>1000</scale><aggregateValue><![CDATA[WeightedAverage]]></aggregateValue>
+<columnValue><![CDATA[Total]]></columnValue>
+<columnType><![CDATA[double]]></columnType>
+<column2Value><![CDATA[Total]]></column2Value>
+<nValue><![CDATA[1]]></nValue>
+<view><![CDATA[Weighted Average(Total, Total)]]></view>
+</bindingInfo><displayValue><![CDATA[25.78561564228826]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[25.78561564228826]]></text>
+<textValue><![CDATA[text]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### weighted light changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="14" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text14]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text14]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<table><![CDATA[RegionalProductSales]]></table>
+<scale>1000</scale><aggregateValue><![CDATA[WeightedAverage]]></aggregateValue>
+<columnValue><![CDATA[Total]]></columnValue>
+<columnType><![CDATA[double]]></columnType>
+<column2Value><![CDATA[Total]]></column2Value>
+<nValue><![CDATA[3]]></nValue>
+<view><![CDATA[Weighted Average(Total, Total)]]></view>
+</bindingInfo><displayValue><![CDATA[25.78561564228826]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[25.78561564228826]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### dynamic column light model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":"=agg","column":"$(col)","columnType":"string","grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":"RegionalProductSales","tableType":"table","with":null},"id":null,"revision":26,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text15","nameEditable":true,"objectNames":["Chart1","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9","Text10","Text11","Text12","Text13","Text14"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text10","Text11","Text12","Text13","Text14","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":false,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"text","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":["{0} null"],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":["null"],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### dynamic column light unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="15" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text15]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text15]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<table><![CDATA[RegionalProductSales]]></table>
+<scale>1</scale><aggregateValue><![CDATA[=agg]]></aggregateValue>
+<columnValue><![CDATA[$(col)]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[1]]></nValue>
+</bindingInfo><displayValue><![CDATA[text]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[text]]></text>
+<textValue><![CDATA[text]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### dynamic column light changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="15" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="false" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text15]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text15]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<table><![CDATA[RegionalProductSales]]></table>
+<scale>1000</scale><aggregateValue><![CDATA[=agg]]></aggregateValue>
+<columnValue><![CDATA[$(col)]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[3]]></nValue>
+</bindingInfo><displayValue><![CDATA[typed]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[typed]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### auto size light model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":null,"column":null,"columnType":null,"grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":null,"tableType":"table","with":null},"id":null,"revision":28,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text16","nameEditable":true,"objectNames":["Chart1","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9","Text10","Text11","Text12","Text13","Text14","Text15"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text10","Text11","Text12","Text13","Text14","Text15","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":null,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":true,"text":"text","url":false},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":[],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":[],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### auto size light unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" zIndex="16" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="true" scaleVerticalValue="true" urlValue="false" autoSizeValue="true" keepSpace="false">
+<name><![CDATA[Text16]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text16]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[text]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[text]]></text>
+<textValue><![CDATA[text]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### auto size light changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" zIndex="16" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="true" scaleVerticalValue="true" urlValue="false" autoSizeValue="true" keepSpace="false">
+<name><![CDATA[Text16]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text16]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[typed]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[typed]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### url light model
+{"clickableScriptPaneModel":{"onClickExpression":"","scriptEnabled":true,"scriptExpression":""},"dataOutputPaneModel":{"aggregate":null,"column":null,"columnType":null,"grayedOutFields":null,"logicalModel":false,"magnitude":1,"num":"1","table":null,"tableType":"table","with":null},"id":null,"revision":30,"textGeneralPaneModel":{"alpha":"100","outputGeneralPaneModel":{"generalPropPaneModel":{"basicGeneralPaneModel":{"editable":false,"enabled":false,"name":"Text17","nameEditable":true,"objectNames":["Chart1","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9","Text10","Text11","Text12","Text13","Text14","Text15","Text16"],"primary":true,"refresh":false,"shadow":false,"showEditableCheckbox":false,"showEnabledCheckbox":false,"showRefreshCheckbox":false,"showShadowCheckbox":true,"visible":"show"},"enabled":"true","popLocation":null,"showEnabledGroup":true,"showSubmitCheckbox":false,"submitOnChange":false}},"paddingPaneModel":{"bottom":0,"followsDefault":null,"left":0,"right":0,"top":0},"popComponent":"","popComponents":["Chart1","Text10","Text11","Text12","Text13","Text14","Text15","Text16","Text2","Text3","Text4","Text5","Text6","Text7","Text8","Text9"],"popLocation":"MOUSE","sizePositionPaneModel":{"cellHeight":0,"cellHeightFollowsDensity":null,"container":false,"densityHeightOnly":true,"height":40,"left":10,"locked":false,"scaleVertical":true,"sizeFollowsDensity":false,"titleHeight":0,"titleHeightFollowsDensity":null,"top":20,"width":150},"textPaneModel":{"autoSize":false,"text":"https://example.com","url":true},"tipPaneModel":{"alpha":null,"chart":false,"dataViewEnabled":false,"flyOnClick":false,"flyOverViews":null,"flyoverComponents":null,"popComponents":null,"tipCustomizeDialogModel":{"availableTipValues":[],"chart":false,"combinedSupported":false,"combinedTip":false,"customRB":"DEFAULT","customTip":null,"dataRefList":[],"snapSupported":false,"snapTooltip":false,"tooltipStyle":"DEFAULT"},"tipOnClick":false,"tipOption":true,"tipView":null}}}
+### url light unchanged
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="40" primary="true" paddingTop="0" paddingLeft="0" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="17" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="true" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text17]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text17]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[https://example.com]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[https://example.com]]></text>
+<textValue><![CDATA[https://example.com]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
+### url light changed
+<assembly class="inetsoft.uql.viewsheet.TextVSAssembly">
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo" pixelOffX="10" pixelOffY="20" pixelWidth="150" pixelHeight="77" primary="true" paddingTop="0" paddingLeft="9" paddingBottom="0" paddingRight="0" userPadding="false" userSize="true" zIndex="17" scriptEnabled="true" vizMark="modern-light" shadow="false" shadowValue="false" tooltipVisible="true" popOption="0" popOptionValue="0" popLocationValue="MOUSE" popLocation="MOUSE" autoSize="false" scaleVerticalValue="true" urlValue="true" autoSizeValue="false" keepSpace="false">
+<name><![CDATA[Text17]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[Text17]]></absoluteName>
+<embedded embedded="false" /><script><![CDATA[]]></script><formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="true" align="17" wrap="true" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="3486767" hint="10402" roundCorner="0">
+<foreground><![CDATA[0x35342f]]></foreground>
+<borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Text">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>65536</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Viewsheet">
+<cssAttributes><cssAttribute><key><![CDATA[format]]></key>
+<value><![CDATA[null]]></value>
+</cssAttribute>
+<cssAttribute><key><![CDATA[print]]></key>
+<value><![CDATA[false]]></value>
+</cssAttribute>
+</cssAttributes>
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><bindingInfo class="inetsoft.uql.viewsheet.ScalarBindingInfo" >
+<scale>1</scale><aggregateValue><![CDATA[none]]></aggregateValue>
+<columnValue><![CDATA[null]]></columnValue>
+<columnType><![CDATA[string]]></columnType>
+<column2Value><![CDATA[null]]></column2Value>
+<nValue><![CDATA[0]]></nValue>
+</bindingInfo><displayValue><![CDATA[typed]]></displayValue>
+<hyperlinks>
+</hyperlinks>
+<highlightGroup><HighlightGroup>
+</HighlightGroup>
+</highlightGroup>
+<onClick><![CDATA[]]></onClick><text><![CDATA[typed]]></text>
+<textValue><![CDATA[typed]]></textValue>
+<popLocation><![CDATA[MOUSE]]></popLocation>
+<popLocationValue><![CDATA[MOUSE]]></popLocationValue>
+<alphaValue><![CDATA[100]]></alphaValue>
+<alpha><![CDATA[100]]></alpha>
+</assemblyInfo></assembly>
