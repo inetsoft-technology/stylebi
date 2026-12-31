@@ -402,6 +402,46 @@ class KpiCardPreviewTest extends KpiCardFixture {
       assertShows("126976", model);
    }
 
+   /** A target that is a script doesn't run a query again that failed. */
+   @ParameterizedTest
+   @ValueSource(strings = { "5", "=card.previous * 1.1", "=card.previous.toFixed(0)" })
+   void aFailedValueIsReadOnce(String target) throws Exception {
+      sheet();
+      TextVSAssembly card = card("Card", "orders", months());
+      compose();
+      AtomicInteger statements = new AtomicInteger();
+      onStatement = () -> {
+         statements.incrementAndGet();
+         throw new IllegalStateException("table is broken");
+      };
+      KpiCard edited = months();
+      edited.setTargetValue(target);
+      AssetDataCache.getCache().clearCache();
+      KpiCardPreviewModel model = preview(card, edited);
+      assertEquals(1, statements.get());
+      assertTrue(model.getError().contains("table is broken"), model.getError());
+      assertShows("\u2014", model);
+   }
+
+   /** An empty period has no value, and yet numbers that a target can use. */
+   @Test
+   void aMissingValueIsNoFailedOne() throws Exception {
+      sheet();
+      TextVSAssembly card = card("Card", "orders", new KpiCard());
+      open();
+      assertNull(data(card).previous(), "premise: the open card has no earlier value");
+      KpiCard edited = months();
+      edited.setThisPeriod(ThisPeriod.DATE);
+      edited.setDateValue("2024-07-15");
+      edited.setLikeWithLike(false);
+      edited.setTargetValue("=card.previous.toFixed(0)");
+      edited.setLabel("='target ' + card.target");
+      KpiCardPreviewModel model = preview(card, edited);
+      assertNull(model.getError());
+      assertShows("\u2014", model);
+      assertShows("target 126976", model);
+   }
+
    /** Only the trend is missing. */
    @Test
    void aFailedTrendLeavesTheNumbers() throws Exception {

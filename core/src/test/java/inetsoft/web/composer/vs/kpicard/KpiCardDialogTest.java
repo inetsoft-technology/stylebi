@@ -70,6 +70,7 @@ import java.awt.*;
 import java.util.List;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -501,7 +502,8 @@ class KpiCardDialogTest {
    /**
     * The browser's specs read the same two files: they answer the form with {@code server.json}
     * and compare what it sends with {@code browser.json}. {@code -Dkpi.card.record=<folder>}
-    * writes the former, and the spec writes the latter when it is gone.
+    * writes the former, and the spec writes the latter when it is gone. A new field of a model that
+    * others use too needs no new files, one of the form does.
     */
    @Test
    void theServerReadsWhatTheBrowserSends() throws Exception {
@@ -560,15 +562,21 @@ class KpiCardDialogTest {
       }
 
       JsonNode expected = contract("server.json");
-      assertEquals(shape(expected), shape(answers));
+      Set<String> recorded = shape(expected);
+      Set<String> now = shape(answers);
+      assertEquals(Set.of(), without(recorded, now), "recorded, and missing now");
+      assertEquals(List.of(), without(now, recorded).stream()
+         .filter(field -> OWN_FIELD.matcher(field).lookingAt()).toList(), "new in the form");
 
       // these hold no measured text
-      for(String part : List.of("title", "advanced")) {
-         assertEquals(withoutLocale(expected.path(part)), withoutLocale(answers.path(part)));
+      for(String part : List.of("/title", "/advanced", "/model/cardPaneModel")) {
+         JsonNode pane = expected.at(part);
+         JsonNode answer = answers.at(part);
+         assertEquals(ownPart(pane), ownPart(answer), part);
+         Set<String> lost = new TreeSet<>();
+         compare(pane.path("title"), answer.path("title"), part + "/title", false, lost);
+         assertEquals(Set.of(), lost);
       }
-
-      assertEquals(withoutLocale(expected.path("model").path("cardPaneModel")),
-                   withoutLocale(answers.path("model").path("cardPaneModel")));
 
       TextPropertyDialogModel saved = read(sent, "saved", TextPropertyDialogModel.class);
       saved.setRevision(null);
@@ -595,24 +603,30 @@ class KpiCardDialogTest {
    private static <T> T read(JsonNode sent, String part, Class<T> type) throws Exception {
       T model = web.treeToValue(sent.path(part), type);
       Set<String> lost = new TreeSet<>();
-      compare(sent.path(part), web.valueToTree(model), "", lost);
+      compare(sent.path(part), web.valueToTree(model), "", true, lost);
       assertEquals(Set.of(), lost, part);
       return model;
    }
 
-   private static void compare(JsonNode sent, JsonNode read, String path, Set<String> lost) {
-      if(sent.isObject()) {
+   /**
+    * @param lenient true to accept that a model leaves out what says nothing.
+    */
+   private static void compare(JsonNode sent, JsonNode read, String path, boolean lenient,
+                               Set<String> lost)
+   {
+      if(sent.isObject() && (lenient || read.isObject())) {
          sent.properties().forEach(field -> compare(
-            field.getValue(), read.path(field.getKey()), path + "/" + field.getKey(), lost));
+            field.getValue(), read.path(field.getKey()), path + "/" + field.getKey(), lenient,
+            lost));
       }
-      else if(sent.isArray() && sent.size() == read.size()) {
+      else if(sent.isArray() && sent.size() == read.size() && (lenient || read.isArray())) {
          for(int i = 0; i < sent.size(); i++) {
-            compare(sent.get(i), read.get(i), path + "/" + i, lost);
+            compare(sent.get(i), read.get(i), path + "/" + i, lenient, lost);
          }
       }
-      // a model leaves out what says nothing
-      else if(!sent.asText().equals(read.asText()) &&
-         !(read.isMissingNode() && (sent.isNull() || "false".equals(sent.asText()))))
+      else if(lenient ? !sent.asText().equals(read.asText()) &&
+         !(read.isMissingNode() && (sent.isNull() || "false".equals(sent.asText()))) :
+         !sent.equals(read))
       {
          lost.add(path + ": " + sent + " -> " + read);
       }
@@ -637,8 +651,17 @@ class KpiCardDialogTest {
       }
    }
 
-   private static JsonNode withoutLocale(JsonNode pane) {
-      return ((ObjectNode) pane.deepCopy()).without("locale");
+   // the server names a font it lacks, which depends on the machine
+   private static Set<String> without(Set<String> fields, Set<String> others) {
+      Set<String> rest = new TreeSet<>(fields);
+      rest.removeAll(others);
+      rest.remove("/advancedPreview/missingTitleFont: STRING");
+      return rest;
+   }
+
+   // the title is a model of charts and tables too
+   private static JsonNode ownPart(JsonNode pane) {
+      return ((ObjectNode) pane.deepCopy()).without(List.of("locale", "title"));
    }
 
    private static JsonNode contract(String file) throws Exception {
@@ -913,4 +936,8 @@ class KpiCardDialogTest {
    private static final String NAME = "Card1";
    private static final ObjectMapper mapper = new ObjectMapper();
    private static final ObjectMapper web = new WebConfig().objectMapper();
+   // in the recorded answers, what only the form and its preview use
+   private static final Pattern OWN_FIELD = Pattern.compile(
+      "/(title|advanced|model/cardPaneModel)/(?!title/)|" +
+         "/(preview|failed|moreRows|limited|unmarked)/(?!format/|title/)");
 }

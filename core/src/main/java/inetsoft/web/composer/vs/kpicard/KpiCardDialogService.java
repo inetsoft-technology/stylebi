@@ -193,14 +193,21 @@ public class KpiCardDialogService {
    // a failure is in the data that is read
    private static void read(ViewsheetSandbox box, TextVSAssembly card) throws Exception {
       TextVSAssemblyInfo info = (TextVSAssemblyInfo) card.getVSAssemblyInfo();
-      info.setCardData(box.readCard(card));
+      KpiCardData data = box.readCard(card);
+      info.setCardData(data);
 
       // these can use the numbers of the card, which were still those of the open one
-      if(info.getKpiCard().getDataValues().stream()
+      if(!isValueFailed(data) && info.getKpiCard().getDataValues().stream()
          .anyMatch(value -> VSUtil.isScriptValue(value.getDValue())))
       {
          info.setCardData(box.readCard(card));
       }
+   }
+
+   // nothing but the message was read, so another read would only fail again
+   private static boolean isValueFailed(KpiCardData data) {
+      return data.error() != null && data.equals(
+         KpiCardData.builder().limited(data.limited()).error(data.error()).build());
    }
 
    // the message of the value or the aggregate with its name, or null if neither is what failed
