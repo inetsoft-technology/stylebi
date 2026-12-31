@@ -474,7 +474,6 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
     * Get the Excel sheet names.
     */
    public String[] getExcelSheetNames() {
-      FileInputStream fileInput = null;
       String[] sheets = new String[1];
 
       if(temp == null || !temp.exists()) {
@@ -482,30 +481,14 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
       }
 
       try {
-         fileInput = new FileInputStream(temp.getAbsolutePath());
-
-         if(OneDriveFileUtil.isXlsx(path)) {
-            ExcelFileReader xlsx = ExcelFileSupport.getInstance().createXLSXReader();
-            sheets = xlsx.getSheetNames(fileInput);
-         }
-         else if(OneDriveFileUtil.isExcel(path)) {
-            ExcelFileReader xls = ExcelFileSupport.getInstance().createXLSReader();
-            sheets = xls.getSheetNames(fileInput);
+         if(OneDriveFileUtil.isExcel(path)) {
+            sheets = OneDriveFileUtil.readSheetNames(temp, path);
          }
       }
       catch(Exception e) {
          e.printStackTrace();
       }
       finally {
-         if(fileInput != null) {
-            try {
-               fileInput.close();
-            }
-            catch(IOException e) {
-               e.printStackTrace();
-            }
-         }
-
          if(this.excelSheet == null || this.excelSheet.isBlank()) {
             this.excelSheet = sheets[0];
             this.excelSheetDefaulted = true;
@@ -666,17 +649,17 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
    public void loadFile() {
       loadFailure = null;
       downloadDropped = false;
-
-      if(temp != null) {
-         temp.delete();
-      }
+      // Bug #85911, don't delete the earlier download, a clone of this query shares it
+      temp = null;
 
       if(path == null) {
          return;
       }
 
+      File download = null;
+
       try {
-         temp = File.createTempFile("oneDrive", ".dat");
+         download = File.createTempFile("oneDrive", ".dat");
          InputStream inputStream = getFile();
 
          // the Graph client returns no stream for a file with no content
@@ -684,25 +667,25 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
             throw new EmptyFileException();
          }
 
-         try(inputStream; FileOutputStream outputStream = new FileOutputStream(temp)) {
+         try(inputStream; FileOutputStream outputStream = new FileOutputStream(download)) {
             IOUtils.copy(inputStream, outputStream);
          }
 
          // a body of unknown length gives an empty stream instead of no stream
-         if(temp.length() == 0) {
+         if(download.length() == 0) {
             throw new EmptyFileException();
          }
 
-         temp.deleteOnExit();
+         download.deleteOnExit();
+         temp = download;
       }
       catch(Exception e) {
          LOG.error("Failed to create temp file", e);
 
-         if(temp != null) {
-            temp.delete();
+         if(download != null) {
+            download.delete();
          }
 
-         temp = null;
          loadFailure = getLoadFailureMessage(e);
          // the button that calls this method can't show an exception, report the cause so that
          // it isn't taken for a file with no columns
