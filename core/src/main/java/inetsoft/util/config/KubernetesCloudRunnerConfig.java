@@ -112,6 +112,30 @@ public class KubernetesCloudRunnerConfig implements Serializable {
       this.serviceAccount = serviceAccount;
    }
 
+   /**
+    * The name of an existing Secret, in the namespace of the runner jobs, that holds the master
+    * password. If set, the runner job refers to the Secret instead of containing the password.
+    */
+   public String getMasterPasswordSecretName() {
+      return masterPasswordSecretName;
+   }
+
+   public void setMasterPasswordSecretName(String masterPasswordSecretName) {
+      this.masterPasswordSecretName = masterPasswordSecretName;
+   }
+
+   /**
+    * The key of the master password in {@link #getMasterPasswordSecretName()}. If not set,
+    * INETSOFT_MASTER_PASSWORD is used.
+    */
+   public String getMasterPasswordSecretKey() {
+      return masterPasswordSecretKey;
+   }
+
+   public void setMasterPasswordSecretKey(String masterPasswordSecretKey) {
+      this.masterPasswordSecretKey = masterPasswordSecretKey;
+   }
+
    private String configFilePath;
    private String namespace = "default";
    private String dockerImageUri;
@@ -122,4 +146,6 @@ public class KubernetesCloudRunnerConfig implements Serializable {
    private String[] volumeMounts;
    private String[] tolerations;
    private String serviceAccount;
+   private String masterPasswordSecretName;
+   private String masterPasswordSecretKey;
 }
