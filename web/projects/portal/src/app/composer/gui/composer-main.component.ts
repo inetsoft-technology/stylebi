@@ -1135,16 +1135,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       return (<LibraryAsset>tab.asset).id;
    }
 
-   closePreview(index: number, hasClosedOnServer: boolean = false): void {
-      if(this.sheets && index >= 0 && index <= this.sheets.length) {
-         this.uiContextService.sheetClose(this.sheets[index].runtimeId);
-
-         if(!!this.sheets[index]) {
-            this.sheets[index].closedOnServer = hasClosedOnServer;
-         }
-
-         this.onSheetClosed(this.sheets[index]);
-      }
+   closePreview(sheet: Sheet, hasClosedOnServer: boolean = false): void {
+      this.uiContextService.sheetClose(sheet.runtimeId);
+      sheet.closedOnServer = hasClosedOnServer;
+      this.onSheetClosed(sheet);
    }
 
    copySheet(sheet: Sheet): void {

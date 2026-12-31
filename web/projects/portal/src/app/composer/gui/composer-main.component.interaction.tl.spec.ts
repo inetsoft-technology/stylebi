@@ -79,6 +79,7 @@ import { ComposerMainComponent, SidebarTab } from "./composer-main.component";
 import { ComposerTabModel } from "./composer-tab-model";
 import { Viewsheet } from "../data/vs/viewsheet";
 import { Worksheet } from "../data/ws/worksheet";
+import { DatasourcesAsset } from "../data/datasources-asset";
 import { LocalStorage } from "../../common/util/local-storage.util";
 import { makeMocks, renderComponent } from "./composer-main.spec-helpers";
 
@@ -728,7 +729,7 @@ describe("ComposerMainComponent — closePreview: parent focus (Bug #19612)", ()
       const { comp } = await renderComponent();
       makePreviewPair(comp);
 
-      comp.closePreview(1);
+      comp.closePreview(comp.sheets[1]);
 
       expect(comp.focusedSheet!.runtimeId).toBe("vs1");
    });
@@ -739,10 +740,23 @@ describe("ComposerMainComponent — closePreview: parent focus (Bug #19612)", ()
       const { comp } = await renderComponent();
       makePreviewPair(comp);
 
-      comp.closePreview(1);
+      comp.closePreview(comp.sheets[1]);
 
       expect(comp.sheets).toHaveLength(1);
       expect(comp.openedTabs).toHaveLength(1);
+   });
+
+   // Bug #86164: the template's tab position is not a position in sheets once a page tab is left of it
+   it("should close the preview when a page tab is left of it", async () => {
+      const { comp } = await renderComponent();
+      const page = new DatasourcesAsset();
+      comp.openedTabs.push(new ComposerTabModel(page.type, page));
+      const { parentVS } = makePreviewPair(comp);
+
+      comp.closePreview(comp.sheets[1]);
+
+      expect(comp.sheets).toEqual([parentVS]);
+      expect(comp.openedTabs.map(tab => tab.asset)).toEqual([page, parentVS]);
    });
 });
 
