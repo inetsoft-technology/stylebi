@@ -44,6 +44,10 @@
   cursor: pointer;
 }
 
+.datasource-category-option.bg-selected {
+  background-color: var(--inet-list-selected-bg-color);
+}
+
 // a list row hovers with the neutral fill, no border box (shell-design-spec.md); a selected category
 // keeps its selected fill while hovered. On a custom-themed page the row hovers with the theme's own
 // hover fill.
