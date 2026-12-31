@@ -148,6 +148,35 @@ public class AuthenticationChain
    }
 
    /**
+    * Asks the provider that owns the user. The owner is only looked up when some provider reports
+    * the name as disabled, so this is cheap enough to call on every request.
+    */
+   @Override
+   public boolean isDirectoryDisabled(IdentityID userIdentity) {
+      boolean reported = false;
+
+      for(AuthenticationProvider p : getProviders()) {
+         try {
+            reported |= p.isDirectoryDisabled(userIdentity);
+         }
+         catch(RuntimeException e) {
+            if(e instanceof ShutdownException) {
+               throw e;
+            }
+
+            warnSkippedProvider(p, userIdentity, e);
+         }
+      }
+
+      if(!reported) {
+         return false;
+      }
+
+      UserOwner owner = findUserOwner(userIdentity);
+      return owner != null && owner.provider().isDirectoryDisabled(userIdentity);
+   }
+
+   /**
     * Logs, at most once per provider per minute, that a provider failed a user lookup and was
     * skipped. The stack trace is logged at debug level only.
     */

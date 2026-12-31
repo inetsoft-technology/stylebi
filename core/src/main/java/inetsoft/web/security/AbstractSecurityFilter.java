@@ -250,6 +250,13 @@ public abstract class AbstractSecurityFilter
                                    SRPrincipal principal) throws AuthenticationFailureException
    {
       final IdentityID pId = principal == null ? null : IdentityID.getIdentityIDFromKey(principal.getName());
+
+      // the identity provider may still admit a user that the directory reports as disabled
+      if(isDirectoryDisabled(pId)) {
+         LOG.warn("Sign in refused, the account of user {} is disabled in the directory", pId);
+         throw new AuthenticationFailureException(AuthenticationFailureReason.INVALID_CREDENTIALS);
+      }
+
       final IdentityID[] currentRoles = principal.getRoles();
       final String[] roles = getSSODefaultRole();
       final SRPrincipal ssoPrincipal = principal;
@@ -568,6 +575,22 @@ public abstract class AbstractSecurityFilter
     *
     * @return <tt>true</tt> if security is enabled; <tt>false</tt> otherwise.
     */
+   /**
+    * Determines if the directory reports a user as disabled. A user that can't be checked is not
+    * reported as disabled.
+    */
+   protected boolean isDirectoryDisabled(IdentityID user) {
+      try {
+         SecurityEngine engine = getSecurityEngine();
+         SecurityProvider provider = engine == null ? null : engine.getSecurityProvider();
+         return user != null && provider != null && provider.isDirectoryDisabled(user);
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to check if user {} is disabled", user, e);
+         return false;
+      }
+   }
+
    protected boolean isSecurityEnabled() {
       boolean result = false;
 

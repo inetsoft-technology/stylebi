@@ -53,6 +53,36 @@ class LdapAuthenticationClient {
       return users;
    }
 
+   /**
+    * Lists the names of the users that the directory reports as disabled, searching the same user
+    * bases with the same scope as {@link #getUsers()}. A name is disabled if any of its entries
+    * matches.
+    *
+    * @param disabledFilter the condition that marks a disabled user.
+    *
+    * @return the lower-cased user names.
+    */
+   Set<String> getDisabledUsers(String disabledFilter) {
+      return searchUserNames("(&(" + provider.getUserSearch() + ")(" + disabledFilter + "))");
+   }
+
+   /**
+    * The single user form of {@link #getDisabledUsers(String)}.
+    */
+   boolean isDisabledUser(String name, String disabledFilter) {
+      return !searchUserNames(
+         "(&(" + provider.getUserSearch() + ")(" + disabledFilter + ")(" +
+         provider.getUserAttribute() + '=' + Tool.encodeForLDAP(name) + "))").isEmpty();
+   }
+
+   private Set<String> searchUserNames(String filter) {
+      String attr = provider.getUserAttribute();
+      return Arrays.stream(provider.getUserBases(provider.getUserBase()))
+         .flatMap(base -> searchDirectory(base, filter, provider.getUserScope(), attr).stream())
+         .map(String::toLowerCase)
+         .collect(Collectors.toSet());
+   }
+
    public Map<String, String> getRoles() {
       Map<String, String> roles = new HashMap<>();
       String filter = provider.getRoleSearch();

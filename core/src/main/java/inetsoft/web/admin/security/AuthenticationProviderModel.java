@@ -110,7 +110,9 @@ public abstract class AuthenticationProviderModel {
                .userRoleFilter(provider.getUserRolesSearch())
                .groupRoleFilter(genericProvider.getGroupRolesSearch())
                .roleRoleFilter(genericProvider.getRoleRolesSearch())
-               .startTls(genericProvider.isStartTls());
+               .startTls(genericProvider.isStartTls())
+               .disabledAttr(genericProvider.getDisabledAttribute())
+               .disabledValue(genericProvider.getDisabledValue());
          }
 
          return ldapProviderModel(builder.build());

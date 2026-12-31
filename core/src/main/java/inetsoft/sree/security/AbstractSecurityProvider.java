@@ -87,6 +87,11 @@ public abstract class AbstractSecurityProvider implements SecurityProvider {
    }
 
    @Override
+   public boolean isDirectoryDisabled(IdentityID userIdentity) {
+      return authentication.isDirectoryDisabled(userIdentity);
+   }
+
+   @Override
    public String getCredentialStamp(IdentityID userIdentity) {
       return authentication.getCredentialStamp(userIdentity);
    }

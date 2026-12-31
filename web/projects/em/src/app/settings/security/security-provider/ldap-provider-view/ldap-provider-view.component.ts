@@ -197,6 +197,8 @@ export class LdapProviderViewComponent implements OnInit, OnDestroy {
             disabled: this.isAD
          }, this.requiredForGeneric),
          mailAttr: new UntypedFormControl(""),
+         disabledAttr: new UntypedFormControl(""),
+         disabledValue: new UntypedFormControl(""),
       });
       this.form.addControl("userSearch", userSearchForm);
 
