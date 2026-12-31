@@ -542,6 +542,7 @@ const ALLOWLIST: Record<string, { reason: string, usages: [string, string][] }> 
          ["vsobjects/format/vs-formats-pane.component.html", "color"],
          ["vsobjects/format/vs-formats-pane.component.html", "backgroundColor"],
          ["vsobjects/format/vs-formats-pane.component.html", "getColorLabel(vsObjectFormat.valueFillColor)"],
+         ["vsobjects/format/vs-formats-pane.component.html", "getColorLabel(vsObjectFormat.bandFillColor)"],
       ]
    },
 };
