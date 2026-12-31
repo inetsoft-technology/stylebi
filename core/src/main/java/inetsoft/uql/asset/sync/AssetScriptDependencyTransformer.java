@@ -83,7 +83,8 @@ public class AssetScriptDependencyTransformer extends AssetDependencyTransformer
    private void renameAssemblyScript(Element doc, RenameInfo info) {
       NodeList list = getChildNodes(doc,
          "//assemblies/oneAssembly/assembly/assemblyInfo/script |" +
-         "//state_calctable/assemblyInfo/script");
+         "//state_calctable/assemblyInfo/script |" +
+         "//assembly/oneAssembly/assembly/assemblyInfo/script");
       renameScript(list, info);
    }
 

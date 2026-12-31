@@ -216,10 +216,35 @@ class VSBookmarkRenamer {
          else if(renamed) {
             renameAssemblySource(assembly, sources.assemblies.get(name), info);
          }
+
+         // a script may read any worksheet, also if the base is another one
+         if(info.isWorksheet() && (info.isTable() || column)) {
+            renameScripts(assembly, sources, info, renamed);
+         }
       }
 
       if(renamed) {
          renameCalcFields(state, info);
+      }
+   }
+
+   /**
+    * Rename in the scripts of a freehand table and of the selections of a container.
+    */
+   private void renameScripts(Element assembly, SheetSources sources, RenameInfo info,
+                              boolean renamed)
+   {
+      List<Element> infos = new ArrayList<>();
+      infos.add(getDescendant(assembly, "state_calctable", "assemblyInfo"));
+      getContainedAssemblies(assembly)
+         .forEach(selection -> infos.add(getDescendant(selection, "assemblyInfo")));
+
+      for(Element assemblyInfo : infos) {
+         Element script = getDescendant(assemblyInfo, "script");
+
+         if(script != null) {
+            transformer.renameStateScript(script, info, renamed, sources.getScriptNames());
+         }
       }
    }
 
@@ -495,6 +520,7 @@ class VSBookmarkRenamer {
        *                 renames yet, because it is another dependent of the renamed source.
        */
       SheetSources(Element sheet, boolean embedded) {
+         this.sheet = sheet;
          this.embedded = embedded;
          base = readBase(sheet);
          NodeList list = DependencyTransformer.getChildNodes(
@@ -522,6 +548,22 @@ class VSBookmarkRenamer {
             LOG.warn("Failed to read the base of {}, its bookmarks may keep old names", asset, e);
             return null;
          }
+      }
+
+      /**
+       * Get the names that the scripts use for something else than a worksheet table.
+       */
+      Set<String> getScriptNames() {
+         if(scriptNames == null) {
+            // both copies of a script must be renamed alike
+            scriptNames = embedded ? null : transformer.getScriptNames();
+
+            if(scriptNames == null) {
+               scriptNames = transformer.getScriptNames(sheet);
+            }
+         }
+
+         return scriptNames;
       }
 
       /**
@@ -635,11 +677,13 @@ class VSBookmarkRenamer {
                   rename.getKey()), false));
       }
 
+      private final Element sheet;
       private final boolean embedded;
       private final AssetEntry base;
       private final Map<String, Element> assemblies = new HashMap<>();
       private final Map<String, SheetSources> embeddedSheets = new HashMap<>();
       private final Map<List<String>, Boolean> bound = new HashMap<>();
+      private Set<String> scriptNames;
    }
 
    private final AssetDependencyTransformer transformer;
