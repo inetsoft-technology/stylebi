@@ -1942,20 +1942,8 @@ public class PoiExcelVSUtil {
    public static String getCellReference(int firstRow, int lastRow,
                                           int firstCol, int lastCol)
    {
-      String firstColRef = "!$";
-      String lastColRef = "";
-
-      if((firstCol / 26) != 0) {
-         firstColRef = firstColRef + (char) ((firstCol / 26) - 1 + 65);
-      }
-
-      firstColRef += (char) ((firstCol % 26) - 1 + 65);
-
-      if((lastCol / 26) != 0) {
-         lastColRef = lastColRef + (char) ((lastCol / 26) - 1 + 65);
-      }
-
-      lastColRef += (char) ((lastCol % 26) - 1 + 65);
+      String firstColRef = "!$" + CellReference.convertNumToColString(firstCol - 1);
+      String lastColRef = CellReference.convertNumToColString(lastCol - 1);
 
       if(firstRow == lastRow && firstCol == lastCol) {
          return firstColRef + "$" + firstRow;
@@ -2086,20 +2074,8 @@ public class PoiExcelVSUtil {
 
       int startIdx = cellRef.indexOf('$') + 1;
       int endIdx = cellRef.indexOf('$', startIdx);
-      String colRef = cellRef.substring(startIdx, endIdx);
-      String rowRef = cellRef.substring(endIdx + 1);
-      int colIdx = -1;
-      int rowIdx = -1;
-
-      if(colRef.length() == 1) {
-         colIdx = (int) colRef.charAt(0) % 65;
-         rowIdx = Integer.parseInt(rowRef) - 1;
-      }
-      else if(colRef.length() == 2) {
-         colIdx = ((int) colRef.charAt(0) / 65) * 26 +
-            ((int) colRef.charAt(1) % 65);
-         rowIdx = Integer.parseInt(rowRef) - 1;
-      }
+      int colIdx = CellReference.convertColStringToIndex(cellRef.substring(startIdx, endIdx));
+      int rowIdx = Integer.parseInt(cellRef.substring(endIdx + 1)) - 1;
 
       return new int[]{rowIdx, colIdx};
    }
