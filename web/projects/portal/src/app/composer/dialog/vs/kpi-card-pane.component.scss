@@ -130,8 +130,9 @@
   padding-top: 0.75rem;
   border-top: 1px solid var(--inet-default-border-color);
 
-  .kpi-card-pane__note {
-    margin-top: 0.5rem;
+  .kpi-card-pane__note,
+  .kpi-card-pane__error {
+    margin: 0.5rem 0 0;
   }
 }
 
@@ -144,7 +145,7 @@
   .kpi-card-pane__side {
     position: static;
     order: -1;
-    padding: 0 calc(var(--bs-gutter-x, 1.5rem) * 0.5);
+    padding: 0.5rem calc(var(--bs-gutter-x, 1.5rem) * 0.5) 0;
     margin-bottom: 1rem;
   }
 }

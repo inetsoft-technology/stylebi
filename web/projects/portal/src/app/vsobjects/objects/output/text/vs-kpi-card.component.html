@@ -1,0 +1,36 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2026  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+@for (side of look.stripes; track side) {
+  <div class="kpi-card__stripe" aria-hidden="true" [attr.data-side]="side"
+    [style.top.px]="side === 'bottom' ? null : 0"
+    [style.left.px]="side === 'right' ? null : 0"
+    [style.bottom.px]="side === 'top' ? null : 0"
+    [style.right.px]="side === 'left' ? null : 0"
+    [style.width.px]="side === 'left' || side === 'right' ? look.stripeWidth : null"
+    [style.height.px]="side === 'top' || side === 'bottom' ? look.stripeWidth : null"
+    [style.background-color]="look.stripeColor"></div>
+}
+<div class="kpi-card__content"
+  [style.top.px]="look.padding.top"
+  [style.left.px]="look.padding.left"
+  [style.bottom.px]="look.padding.bottom"
+  [style.right.px]="look.padding.right">
+  @if (richTitle) {
+    <vs-rich-title [model]="richTitle" [spoken]="spoken" [interactive]="interactive"></vs-rich-title>
+  }
+</div>

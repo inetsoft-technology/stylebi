@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { inject, Injectable } from "@angular/core";
-import { capMessage, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
+import { capMessage, PROGRESS_DEFAULT_FILL, RICH_TITLE_CAPS } from "./rich-title-draft-ops";
 
 /** Sentences that name the object the title belongs to. */
 export interface RichTitleHostTexts {
@@ -34,6 +34,14 @@ export interface RichTitleHostTexts {
    whole: string;
    spokenHint: string;
    rowCap: string;
+   // the rest speak of a title when left out
+   columnCap?: string;
+   columnWidth?: string;
+   valueRun?: string;
+   narrow?: string;
+   inheritedColour?: string;
+   missingFont?: string;
+   tooTall?: string;
 }
 
 const TITLE_TEXTS = {
@@ -65,6 +73,12 @@ export interface RichTitleCapabilities {
    trend: boolean;
    maxRows: number;
    texts: RichTitleHostTexts;
+   // false for a host that has no plain title to go back to
+   plainTitle?: boolean;
+   // the host's own preview, for a title drawn from unsaved settings
+   previewUri?: string;
+   // the dialog's heading, by kind when left out
+   heading?: string;
 }
 
 export const CHART_TITLE: RichTitleCapabilities = {
@@ -138,10 +152,49 @@ export const CHART_FOOTER: RichTitleCapabilities = {
    }
 };
 
+export const KPI_CARD: RichTitleCapabilities = {
+   legends: false,
+   seriesColours: false,
+   comparison: false,
+   infoFootnote: false,
+   failureStopsHost: false,
+   footer: false,
+   icons: true,
+   trend: true,
+   maxRows: RICH_TITLE_CAPS.rows,
+   plainTitle: false,
+   previewUri: "../api/composer/vs/kpi-card/advanced-preview/",
+   heading: "_#(js:composer.vs.kpiCard.advanced.heading)",
+   texts: {
+      sample: "_#(js:composer.vs.kpiCard.hint.composerData)",
+      scriptNote: "_#(js:composer.vs.kpiCard.advanced.scriptNote)",
+      scriptRunNames: "_#(js:composer.vs.kpiCard.advanced.scriptRunNames)",
+      failure: "_#(js:composer.vs.kpiCard.advanced.failure)",
+      thresholds: "_#(js:composer.vs.kpiCard.advanced.thresholds)",
+      wrap: TABLE_TITLE.texts.wrap,
+      missing: TABLE_TITLE.texts.missing,
+      font: "_#(js:composer.vs.kpiCard.advanced.font)",
+      size: "_#(js:composer.vs.kpiCard.advanced.size)",
+      place: "_#(js:composer.vs.kpiCard.advanced.place)",
+      whole: "_#(js:composer.vs.kpiCard.advanced.whole)",
+      spokenHint: "_#(js:composer.vs.kpiCard.advanced.spokenHint)",
+      rowCap: "_#(js:composer.vs.kpiCard.advanced.rowCap)",
+      columnCap: "_#(js:composer.vs.kpiCard.advanced.columnCap)",
+      columnWidth: "_#(js:composer.vs.kpiCard.advanced.columnWidth)",
+      valueRun: "_#(js:composer.vs.kpiCard.advanced.valueRun)",
+      narrow: "_#(js:composer.vs.kpiCard.advanced.narrow)",
+      inheritedColour: "_#(js:composer.vs.kpiCard.advanced.inheritedColour)",
+      missingFont: "_#(js:composer.vs.kpiCard.advanced.missingFont)",
+      tooTall: "_#(js:composer.vs.kpiCard.advanced.tooTall)"
+   }
+};
+
 /** Holds one dialog's capabilities for the panes inside it. */
 @Injectable()
 export class RichTitleHost {
    caps: RichTitleCapabilities = CHART_TITLE;
+   // the colour the host gives a bar, an icon and a trend without their own
+   accent: string | null = null;
 }
 
 /**
@@ -151,4 +204,10 @@ export class RichTitleHost {
 export function injectTitleCaps(): () => RichTitleCapabilities {
    const host = inject(RichTitleHost, { optional: true });
    return () => host?.caps ?? CHART_TITLE;
+}
+
+/** What draws a bar, an icon or a trend that has no colour of its own. */
+export function injectDefaultFill(): (dark: boolean) => string {
+   const host = inject(RichTitleHost, { optional: true });
+   return dark => host?.accent ?? PROGRESS_DEFAULT_FILL[dark ? "dark" : "light"];
 }

@@ -23,7 +23,7 @@ import { DataOutputPaneModel } from "../../data/vs/data-output-pane-model";
 import { KpiCardModel, KpiCardPaneModel } from "../../data/vs/kpi-card-model";
 import { KpiCardPane } from "./kpi-card-pane.component";
 import { newMemory } from "./kpi-card-memory";
-import { BOUND, COLUMNS, newCard, newData, newPane } from "./kpi-card-test-model";
+import { BOUND, COLUMNS, newCard, newData, newGeneral, newPane, newPreview } from "./kpi-card-test-model";
 
 const K = "_#(js:composer.vs.kpiCard.";
 const T = "_#(composer.vs.kpiCard.";
@@ -34,6 +34,7 @@ describe("KpiCardPane", () => {
    let pane: KpiCardPaneModel;
    let data: DataOutputPaneModel;
    let requests: string[];
+   let modals: { hasOpenModals: () => boolean };
 
    const root = (): HTMLElement => fixture.nativeElement;
    const id = (name: string) => fixture.componentInstance.uid + name;
@@ -150,9 +151,10 @@ describe("KpiCardPane", () => {
    beforeEach(() => {
       requests = [];
       document.body.classList.add("viz-shell");
+      modals = { hasOpenModals: () => false };
       TestBed.configureTestingModule({
          imports: [KpiCardPane],
-         providers: [provideHttpClient(), provideHttpClientTesting(), { provide: NgbModal, useValue: {} }]
+         providers: [provideHttpClient(), provideHttpClientTesting(), { provide: NgbModal, useValue: modals }]
       });
       http = TestBed.inject(HttpTestingController);
    });
@@ -332,10 +334,17 @@ describe("KpiCardPane", () => {
    });
 
    describe("a row", () => {
+      const previews = () => http.match(request => request.url.includes("/kpi-card/preview/")).filter(r => !r.cancelled);
+
       it("should say when the table has more rows, and only then", async () => {
          await render({ mode: "ROW" }, { table: "KPI Summary", column: "MRR Now", aggregate: "none" });
+         expect(previews()).toEqual([]);
+         fixture.componentRef.setInput("general", newGeneral({ width: 333 }));
+         await settle();
          expect(at("more-rows")).toBeNull();
-         fixture.componentRef.setInput("moreRows", true);
+         const [request] = previews();
+         expect(request.request.body).toMatchObject({ width: 333, data: { table: "KPI Summary" } });
+         request.flush(newPreview("1", { moreRows: true }));
          await settle();
          expect(labelText("more-rows")).toBe(T + "hint.moreRows)");
          await check("calculate");
@@ -771,6 +780,32 @@ describe("KpiCardPane", () => {
          expect(at("label").value).toBe("From Advanced");
       });
 
+      it("should drop the pieces put back when another layout is chosen, and the marks with it", async () => {
+         await render(full, BOUND, { missing: ["direction", "trend"], ownText: ["change"] });
+         await check("piece-direction");
+         const tile = (layout: string) => root().querySelector<HTMLElement>(`[data-layout="${layout}"]`);
+         tile("CENTRED").click();
+         await settle();
+         expect([pane.card.layout, pane.restored, pane.baseCard.layout]).toEqual(["CENTRED", [], "TREND_BESIDE"]);
+         expect([at("piece-direction"), at("show-as-own")]).toEqual([null, null]);
+         tile("TREND_BESIDE").click();
+         await settle();
+         expect([pane.card.layout, at("piece-direction").checked]).toEqual(["TREND_BESIDE", false]);
+      });
+
+      it("should not open with a wrong field, and tell when it could not be opened", async () => {
+         await render({ stripes: ["TOP"] });
+         fixture.componentInstance.setNumber("stripeWidth", null);
+         await settle();
+         expect(at("advanced").disabled).toBe(true);
+         expect(at("advanced").getAttribute("aria-describedby").split(" ")).toContain(id("advanced-invalid"));
+         expect(labelText("advanced-invalid")).toBe(T + "hint.advancedInvalid)");
+
+         fixture.componentRef.setInput("advancedFailed", true);
+         await settle();
+         expect(root().querySelector(".kpi-card-pane__advanced [role=alert]").textContent).toBe(T + "advancedFailed)");
+      });
+
       it("should not open on a card that is drawn as plain text, and say so", async () => {
          await render();
          const opened = vi.fn();
@@ -804,6 +839,16 @@ describe("KpiCardPane", () => {
          expect(document.querySelector("fixed-dropdown")).toBeNull();
          expect(document.activeElement).toBe(toggle);
 
+         esc("keydown");
+         expect(esc("keyup")).toBe(false);
+      });
+
+      it("should leave the dialog open when it closes a window above", async () => {
+         await render();
+         modals.hasOpenModals = () => true;
+         esc("keydown");
+         modals.hasOpenModals = () => false;
+         expect(esc("keyup")).toBe(true);
          esc("keydown");
          expect(esc("keyup")).toBe(false);
       });
@@ -865,12 +910,13 @@ describe("KpiCardPane", () => {
          }
       });
 
-      it("should group its fields and leave a place for the preview and the layouts", async () => {
+      it("should group its fields, and name the preview and the layouts", async () => {
          await render();
          expect(Array.from(root().querySelectorAll("fieldset > legend")).map(legend => legend.textContent))
             .toEqual(["_#(Data)", T + "compare)", T + "look)"]);
-         expect(root().querySelector("section .kpi-card-pane__preview-place")).not.toBeNull();
-         expect(root().querySelector("section .kpi-card-pane__layouts-place")).not.toBeNull();
+         expect(Array.from(root().querySelectorAll("section")).map(section => [
+            document.getElementById(section.getAttribute("aria-labelledby")).textContent, section.lastElementChild.localName]))
+            .toEqual([["_#(Preview)", "kpi-card-preview"], ["_#(Layout)", "kpi-card-layouts"]]);
       });
    });
 });

@@ -23,7 +23,7 @@ import { Observable, of } from "rxjs";
 import { catchError, map, shareReplay } from "rxjs/operators";
 import { FixedDropdownDirective } from "../../../widget/fixed-dropdown/fixed-dropdown.directive";
 import { ListboxNavDirective } from "../../../widget/listbox-nav/listbox-nav.directive";
-import { ICON_NAMES, iconLabel } from "./kpi-card-icons-stand-in";
+import { ICON_NAMES, iconLabel } from "../../../vsobjects/dialog/rich-title/rich-title-icons";
 
 const ICONS_URI = "../api/composer/vs/rich-title/icons";
 const COLUMNS = 8;

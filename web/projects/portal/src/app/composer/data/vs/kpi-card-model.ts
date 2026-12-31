@@ -29,8 +29,9 @@ export type KpiCardPolarity = "HIGHER_BETTER" | "HIGHER_WORSE";
 export type KpiCardStripe = "TOP" | "LEFT" | "BOTTOM" | "RIGHT";
 
 /** The IDs of the pieces the form makes. */
-export type KpiCardPiece = "label" | "icon" | "value" | "unit" | "direction" | "change" |
-   "percent" | "compareLabel" | "trend" | "target" | "targetLabel";
+export const KPI_CARD_PIECES = ["label", "icon", "value", "unit", "direction", "change", "percent",
+   "compareLabel", "trend", "target", "targetLabel"] as const;
+export type KpiCardPiece = typeof KPI_CARD_PIECES[number];
 
 /** A card's settings; every enum goes by its server name. */
 export interface KpiCardModel {

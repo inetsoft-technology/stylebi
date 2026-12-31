@@ -25,17 +25,6 @@
   overflow: hidden;
 }
 
-// pinned to the sides, so they follow a live resize
-.kpi-card__stripe {
-  position: absolute;
-  pointer-events: none;
-}
-
-.kpi-card__content {
-  position: absolute;
-  overflow: hidden;
-}
-
 .text-content {
   overflow: hidden;
   display: block;

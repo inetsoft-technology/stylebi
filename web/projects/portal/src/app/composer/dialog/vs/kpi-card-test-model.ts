@@ -17,6 +17,8 @@
  */
 import { DataOutputPaneModel } from "../../data/vs/data-output-pane-model";
 import { KpiCardModel, KpiCardPaneModel } from "../../data/vs/kpi-card-model";
+import { KpiCardPreviewModel } from "../../data/vs/kpi-card-preview-model";
+import { TextGeneralPaneModel } from "../../data/vs/text-general-pane-model";
 
 /** Fixtures of the card form's specs: a card as the server sends it. */
 export function newCard(extra: Partial<KpiCardModel> = {}): KpiCardModel {
@@ -72,3 +74,33 @@ export function newData(extra: Partial<DataOutputPaneModel> = {}): DataOutputPan
 }
 
 export const BOUND = { table: "Subscriptions", column: "Amount", aggregate: "Sum", columnType: "double" };
+
+export function newGeneral(size: any = {}): TextGeneralPaneModel {
+   return {
+      sizePositionPaneModel: { width: 220, height: 100, sizeFollowsDensity: true, card: true, ...size },
+      paddingPaneModel: { top: 12, left: 12, bottom: 12, right: 12 }
+   } as TextGeneralPaneModel;
+}
+
+/** A preview as the server sends it, with one line of text. */
+export function newPreview(text: string = "$41,200", extra: Partial<KpiCardPreviewModel> = {}): KpiCardPreviewModel {
+   return {
+      width: 220, height: 126, spoken: "New MRR, " + text, backdrop: "#ffffff",
+      format: {
+         background: "rgb(255, 255, 255)", foreground: "#111111", font: "12px Roboto", roundCorner: 6, hAlign: "left",
+         border: { top: "1px solid #dddddd", left: "1px solid #dddddd", bottom: "1px solid #dddddd", right: "1px solid #dddddd" }
+      } as any,
+      look: { stripes: ["left"], stripeWidth: 4, stripeColor: "rgb(4, 144, 255)", innerCorner: 5,
+         padding: { top: 12, left: 16, bottom: 12, right: 12 } },
+      title: {
+         width: 190, columnWidths: [190], rowHeights: [28], columnGap: 0, rowGap: 0, contentHeight: 28, laneHeight: 100, offsetY: 0,
+         cells: [{
+            row: 0, col: 0, rowSpan: 1, colSpan: 1, x: 0, y: 0, width: 190, height: 28, radius: 0,
+            boxX: 0, boxY: 0, boxWidth: 0, boxHeight: 0,
+            lines: [{ x: 0, top: 0, width: 190, height: 28, ascent: 22, runs: [{
+               text, x: 0, top: 0, width: 90, height: 28, ascent: 22, cssFont: "bold 24px Roboto", color: "#35342f" }] }]
+         }]
+      },
+      ...extra
+   };
+}

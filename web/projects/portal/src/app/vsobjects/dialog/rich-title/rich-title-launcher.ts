@@ -54,6 +54,8 @@ export interface RichTitleLauncherArgs {
    legendSymbols?: RichTitleLegendSymbolEdits;
    // what the object's title offers, a chart's when left out
    capabilities?: RichTitleCapabilities;
+   // the host's colour for a bar, an icon and a trend, the default blue when left out
+   accent?: string;
 }
 
 export function openRichTitleDialog(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
@@ -90,6 +92,7 @@ function open(deps: RichTitleLauncherDeps, args: RichTitleLauncherArgs,
       { windowClass: "rich-title-dialog-window", popup: true,
         objectId: ownsObject ? args.objectId : undefined, limitResize: false });
    dialog.caps = args.capabilities ?? CHART_TITLE;
+   dialog.accent = args.accent ?? null;
    dialog.draft = model.draft;
    dialog.rich = model.rich;
    dialog.scriptSetsTitle = !!model.scriptSetsTitle;

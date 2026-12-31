@@ -18,6 +18,7 @@
 import { NgTemplateOutlet } from "@angular/common";
 import { Component, DoCheck, EventEmitter, Input, OnDestroy, OnInit, Output } from "@angular/core";
 import { FormsModule } from "@angular/forms";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { Tool } from "../../../../../../shared/util/tool";
 import { AggregateFormula } from "../../../binding/util/aggregate-formula";
 import { XSchema } from "../../../common/data/xschema";
@@ -31,9 +32,10 @@ import { DropdownStackService } from "../../../widget/fixed-dropdown/dropdown-st
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
 import { DataOutputPaneModel } from "../../data/vs/data-output-pane-model";
 import {
-   KPI_CARD_LIMITS, KpiCardChangeDisplay, KpiCardComparison, KpiCardMode, KpiCardModel, KpiCardPaneModel,
-   KpiCardPeriod, KpiCardPolarity, KpiCardStripe, KpiCardTargetDisplay, KpiCardThisPeriod, KpiCardTrend
+   KPI_CARD_LIMITS, KpiCardChangeDisplay, KpiCardComparison, KpiCardLayout, KpiCardMode, KpiCardModel,
+   KpiCardPaneModel, KpiCardPeriod, KpiCardPolarity, KpiCardStripe, KpiCardTargetDisplay, KpiCardThisPeriod, KpiCardTrend
 } from "../../data/vs/kpi-card-model";
+import { TextGeneralPaneModel } from "../../data/vs/text-general-pane-model";
 import {
    cardErrors, comparisonOn, hasOwnRules, hasOwnText, isCubeTable, isRow, KpiCardBlock, KpiCardErrors,
    KpiCardField, KpiCardNumber, missingAt, periodBlock, readTarget, rollingUnits, showNumber, targetOn,
@@ -44,10 +46,12 @@ import {
    KpiCardColumns, tableOptions, trendAggregatesOf
 } from "./kpi-card-columns";
 import { KpiCardIconPicker } from "./kpi-card-icon-picker.component";
+import { KpiCardLayouts } from "./kpi-card-layouts.component";
 import {
    changeComparison, changeMode, changeTrendTable, chooseColumn, completeAggregate, enterTable, enterTrendTable,
    KpiCardMemory, leaveTable, LeftTable, LeftTrend, newMemory, settle
 } from "./kpi-card-memory";
+import { KpiCardPreview } from "./kpi-card-preview.component";
 
 let nextPaneId = 0;
 
@@ -89,19 +93,21 @@ const BLOCK_HINTS: Record<KpiCardBlock, string> = {
    providers: [KpiCardColumnLoader],
    imports: [
       NgTemplateOutlet, FormsModule, CustomSelectComponent, DynamicComboBox, DynamicValueEditorComponent, NumberStepperComponent,
-      ColorEditor, KpiCardIconPicker
+      ColorEditor, KpiCardIconPicker, KpiCardPreview, KpiCardLayouts
    ]
 })
 export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
    @Input() pane: KpiCardPaneModel;
    @Input() data: DataOutputPaneModel;
+   // size and padding, for the preview
+   @Input() general: TextGeneralPaneModel | null = null;
    // outlives this pane, which goes with its tab
    @Input() memory: KpiCardMemory = newMemory();
    @Input() runtimeId: string;
    @Input() assemblyName: string;
    @Input() variableValues: string[] = [];
-   // the preview's answer: the table has more rows than the one that is read
-   @Input() moreRows: boolean = false;
+   // Advanced was asked for and could not be opened
+   @Input() advancedFailed: boolean = false;
    @Output() openAdvanced = new EventEmitter<void>();
 
    readonly uid = "kpi-card-" + (++nextPaneId) + "-";
@@ -169,6 +175,8 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
    comparisons: CustomSelectOption<KpiCardComparison>[] = [];
    trends: CustomSelectOption<KpiCardTrend>[] = [];
    grayedOut: string[] = [];
+   // the preview's answer: the table has more rows than the one that is read
+   moreRows: boolean = false;
    errors: KpiCardErrors = {};
    block: KpiCardBlock | null = null;
    cube: boolean = false;
@@ -180,11 +188,11 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
    private left: { old: LeftTable, from: KpiCardColumns | null } | null = null;
    private leftTrend: LeftTrend | null = null;
 
-   // Esc closes an open list; without this the dialog, which listens first, would close with it
+   // Esc closes an open list or the window above; without this the dialog would close with it
    private escForList: boolean = false;
    private readonly onEscDown = (event: KeyboardEvent) => {
       if(event.key === "Escape") {
-         this.escForList = this.dropdowns.isDropdownOpened();
+         this.escForList = this.dropdowns.isDropdownOpened() || this.modals.hasOpenModals();
       }
    };
    private readonly onEscUp = (event: KeyboardEvent) => {
@@ -194,7 +202,9 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
       }
    };
 
-   constructor(private loader: KpiCardColumnLoader, private dropdowns: DropdownStackService) {
+   constructor(private loader: KpiCardColumnLoader, private dropdowns: DropdownStackService,
+               private modals: NgbModal)
+   {
    }
 
    ngOnInit(): void {
@@ -343,6 +353,10 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
       return PIECE_LABELS[piece] ?? piece;
    }
 
+   get invalid(): boolean {
+      return Object.keys(this.errors).length > 0;
+   }
+
    describedBy(...parts: [any, string][]): string | null {
       return parts.filter(([shown]) => shown).map(([, id]) => this.uid + id).join(" ") || null;
    }
@@ -358,6 +372,14 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
 
    set<K extends keyof KpiCardModel>(key: K, value: KpiCardModel[K]): void {
       this.edit(() => this.card[key] = value);
+   }
+
+   // the new layout has every piece, and the former one is as Advanced left it
+   setLayout(layout: KpiCardLayout): void {
+      this.edit(() => {
+         this.card.layout = layout;
+         this.pane.restored = [];
+      });
    }
 
    setText(key: "label" | "unit" | "compareLabel", value: string): void {

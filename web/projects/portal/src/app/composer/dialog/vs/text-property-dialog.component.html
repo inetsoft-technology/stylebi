@@ -40,7 +40,8 @@
           <a ngbNavLink>_#(Card)@if (cardInvalid) {<span class="text-danger ms-1" aria-hidden="true">!</span><span class="visually-hidden"> _#(composer.vs.kpiCard.invalid.tab)</span>}</a>
           <ng-template ngbNavContent>
             <kpi-card-pane [pane]="model.cardPaneModel" [data]="model.dataOutputPaneModel" [memory]="cardMemory"
-              [runtimeId]="runtimeId" [assemblyName]="assemblyName" [variableValues]="variableValues">
+              [general]="model.textGeneralPaneModel" [runtimeId]="runtimeId" [assemblyName]="assemblyName"
+              [variableValues]="variableValues" [advancedFailed]="advancedFailed" (openAdvanced)="openAdvanced()">
             </kpi-card-pane>
           </ng-template>
         </ng-container>

@@ -116,6 +116,10 @@ export class RichTitleDialog implements OnInit, OnDestroy {
       return this.host.caps;
    }
 
+   @Input() set accent(accent: string | null) {
+      this.host.accent = accent;
+   }
+
    tones: RichTitleTone[] = [];
    textValues: RichTitleTextValue[] = [];
    // empty where icons aren't offered, and until loaded
@@ -292,7 +296,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    private previewUri(): string {
-      return this.objectUri(PREVIEW_URI);
+      return this.objectUri(this.caps.previewUri ?? PREVIEW_URI);
    }
 
    edited(): void {
@@ -319,7 +323,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
    get titleFontNote(): string | null {
       const family = this.preview?.missingTitleFont;
-      return family ? missingFontText(family, true) : null;
+      return family ? missingFontText(family, true, this.caps.texts.missingFont) : null;
    }
 
    get tooTallNote(): string {
@@ -330,7 +334,8 @@ export class RichTitleDialog implements OnInit, OnDestroy {
                                          [this.preview.setHeight, need]);
       }
 
-      return Tool.formatCatalogString("_#(js:richTitle.tooTall)", [this.preview.setHeight]);
+      return Tool.formatCatalogString(this.caps.texts.tooTall ?? "_#(js:richTitle.tooTall)",
+                                      [this.preview.setHeight]);
    }
 
    get rowsCapMessage(): string {
@@ -338,7 +343,13 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    get columnsCapMessage(): string {
-      return this.draft.columns.length >= RICH_TITLE_CAPS.columns ? capMessage("columns") : null;
+      return this.draft.columns.length >= RICH_TITLE_CAPS.columns ?
+         this.caps.texts.columnCap ?? capMessage("columns") : null;
+   }
+
+   get columnWidthTitle(): string {
+      return this.caps.texts.columnWidth ??
+         "_#(js:Auto: as wide as its widest cell, but cut at the end of the title. Fill: takes the room left over, where long text can be cut, shrunk or wrapped.)";
    }
 
    get capRunsMessage(): string {

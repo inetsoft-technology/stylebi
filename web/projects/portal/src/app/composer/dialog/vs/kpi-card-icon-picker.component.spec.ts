@@ -136,11 +136,11 @@ describe("KpiCardIconPicker", () => {
    it("should ask once for all pickers, and again after a failure", () => {
       render();
       http.expectOne(() => true).flush(null, { status: 500, statusText: "x" });
-      expect(fixture.componentInstance.icons.every(icon => icon.path === null)).toBe(true);
+      expect(fixture.componentInstance.icons.map(icon => icon.path)).toEqual(Array(40).fill(null));
       fixture.destroy();
 
       render("coin");
-      expect(button().textContent.trim()).toBe("coin");
+      expect(button().textContent.trim()).toBe("_#(js:richTitle.icon.coin)");
       http.expectOne(() => true).flush(ICONS);
       fixture.destroy();
 

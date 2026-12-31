@@ -495,19 +495,26 @@
     </div>
   </fieldset>
   <div class="kpi-card-pane__advanced">
-    <button type="button" class="btn btn-default" [id]="uid + 'advanced'" [disabled]="!pane.marked"
-      [attr.aria-describedby]="uid + 'advanced-note'" (click)="openAdvanced.emit()">_#(Advanced)...</button>
+    <button type="button" class="btn btn-default" [id]="uid + 'advanced'" [disabled]="!pane.marked || invalid"
+      [attr.aria-describedby]="describedBy([true, 'advanced-note'], [invalid, 'advanced-invalid'])" (click)="openAdvanced.emit()">_#(Advanced)...</button>
+    @if (advancedFailed) {
+      <p class="kpi-card-pane__error" role="alert">_#(composer.vs.kpiCard.advancedFailed)</p>
+    }
     <p class="kpi-card-pane__note" [id]="uid + 'advanced-note'">{{pane.marked ? '_#(js:composer.vs.kpiCard.advancedNote)' : '_#(js:composer.vs.kpiCard.unmarked)'}}</p>
+    @if (invalid) {
+      <p class="kpi-card-pane__note" [id]="uid + 'advanced-invalid'">_#(composer.vs.kpiCard.hint.advancedInvalid)</p>
+    }
   </div>
 </form>
 <div class="kpi-card-pane__side">
   <section class="kpi-card-pane__preview" [attr.aria-labelledby]="uid + 'preview'">
     <h2 class="kpi-card-pane__title" [id]="uid + 'preview'">_#(Preview)</h2>
-    <div class="kpi-card-pane__preview-place"></div>
+    <kpi-card-preview [pane]="pane" [data]="data" [general]="general" [runtimeId]="runtimeId"
+      [assemblyName]="assemblyName" (answered)="moreRows = !!$event.moreRows"></kpi-card-preview>
   </section>
   <section class="kpi-card-pane__layouts" [attr.aria-labelledby]="uid + 'layout'">
     <h2 class="kpi-card-pane__title" [id]="uid + 'layout'">_#(Layout)</h2>
-    <div class="kpi-card-pane__layouts-place"></div>
+    <kpi-card-layouts [pane]="pane" (layoutChange)="setLayout($event)"></kpi-card-layouts>
   </section>
 </div>
 </div>

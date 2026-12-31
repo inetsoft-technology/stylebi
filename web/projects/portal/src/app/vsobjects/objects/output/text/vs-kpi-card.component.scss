@@ -1,4 +1,4 @@
-/*
+/*!
  * This file is part of StyleBI.
  * Copyright (C) 2026  InetSoft Technology
  *
@@ -15,13 +15,19 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-// Stand-in with the exports of the title dialog's rich-title-icons.ts: delete it once that file is
-// here and point the icon picker's import at it.
 
-/** The icons' stored names in the server's order. */
-export const ICON_NAMES: string[] = [];
+// the user of the card places it; it clips to its own corner
+:host {
+  overflow: hidden;
+}
 
-/** What the dialog calls an icon; one it doesn't know goes by its stored name. */
-export function iconLabel(name: string | null | undefined): string {
-   return name ?? "";
+// pinned to the sides, so they follow a live resize
+.kpi-card__stripe {
+  position: absolute;
+  pointer-events: none;
+}
+
+.kpi-card__content {
+  position: absolute;
+  overflow: hidden;
 }
