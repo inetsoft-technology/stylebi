@@ -24,6 +24,7 @@ import ch.qos.logback.core.read.ListAppender;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.WorksheetService;
 import inetsoft.sree.SreeEnv;
+import inetsoft.uql.asset.AssemblyEntry;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.asset.ConfirmException;
 import inetsoft.uql.erm.AttributeRef;
@@ -38,6 +39,8 @@ import inetsoft.util.script.ScriptException;
 import inetsoft.util.stall.LockStallException;
 import inetsoft.util.swap.SwapFileReadException;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.slf4j.LoggerFactory;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -227,6 +230,7 @@ class KpiCardFailureTest extends KpiCardFixture {
             assertNull(data.value());
             assertFalse(data.error().contains("V_M"), data.error());
             assertTrue(data.error().contains("'" + table + "'"), data.error());
+            assertFalse(data.error().contains("Exception"), data.error());
          }
 
          // a preview tells only the form
@@ -234,6 +238,7 @@ class KpiCardFailureTest extends KpiCardFixture {
          AssetDataCache.getCache().clearCache();
          String error = box.readCard((TextVSAssembly) each.clone()).error();
          assertTrue(error.contains("'" + table + "'"), error);
+         assertFalse(error.contains("Exception"), error);
          assertEquals(List.of(), messages);
       }
    }
@@ -341,6 +346,93 @@ class KpiCardFailureTest extends KpiCardFixture {
       box.executeView("Card", false);
       assertValues(4032, 48, data(card));
       assertTrue(info(card).getText().contains("4032"), info(card).getText());
+   }
+
+   /** A reset goes on after a user's cancel of a card, as after that of a text. */
+   @ParameterizedTest
+   @ValueSource(strings = { "plain", "onLoad", "failedSelections" })
+   void aUsersCancelDuringAReset(String what) throws Exception {
+      List<List<String>> steps = new ArrayList<>();
+
+      for(boolean asCard : new boolean[] { false, true }) {
+         sheet();
+         TextVSAssembly first = text("Card", "orders");
+
+         if(asCard) {
+            turn(first, months());
+         }
+
+         text("Zother", "orders");
+         open();
+
+         if(what.equals("onLoad")) {
+            vs.getViewsheetInfo().setScriptEnabled(true);
+            vs.getViewsheetInfo().setOnLoad("parameter.changed = 'x'");
+         }
+
+         AssetDataCache.getCache().clearCache();
+         ViewsheetSandbox spy = Mockito.spy(box);
+         ReflectionTestUtils.setField(spy, "root", spy);
+         Runnable cancel = () -> {
+            // later than the start of the reset
+            for(long now = System.currentTimeMillis(); now == System.currentTimeMillis();) {
+               Thread.onSpinWait();
+            }
+
+            spy.cancelAllQueries();
+         };
+         ChangedAssemblyList changed = new ChangedAssemblyList() {
+            @Override
+            public boolean contains(AssemblyEntry entry) {
+               return !failed && super.contains(entry);
+            }
+
+            @Override
+            public List<AssemblyEntry> getSelectionList() {
+               if(what.equals("failedSelections") && StackWalker.getInstance().walk(frames ->
+                  frames.anyMatch(frame -> frame.getMethodName().equals("processSelections"))))
+               {
+                  failed = true;
+                  AssetDataCache.getCache().clearCache();
+                  onStatement = cancel;
+                  throw new IllegalStateException("broken");
+               }
+
+               return super.getSelectionList();
+            }
+
+            private boolean failed;
+         };
+
+         if(!what.equals("failedSelections")) {
+            onStatement = cancel;
+         }
+
+         List<String> ran = new ArrayList<>();
+         doAnswer(call -> {
+            ran.add("read " + ((AssemblyEntry) call.getArgument(0)).getName());
+            return call.callRealMethod();
+         }).when(spy).executeOutput(any());
+         doAnswer(call -> {
+            ran.add("view " + call.getArgument(0));
+            return call.callRealMethod();
+         }).when(spy).executeView(anyString(), anyBoolean(), anyBoolean());
+         spy.lockWrite();
+
+         try {
+            spy.reset(null, vs.getAssemblies(), changed, true, true, null);
+         }
+         finally {
+            spy.unlockWrite();
+            onStatement = null;
+         }
+
+         assertTrue(ran.contains("view Zother"), ran.toString());
+         steps.add(ran);
+         box.dispose();
+      }
+
+      assertEquals(steps.get(0), steps.get(1));
    }
 
    /** What another request has read meanwhile stays, and so does a closed dashboard. */

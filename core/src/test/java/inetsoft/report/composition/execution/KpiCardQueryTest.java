@@ -18,6 +18,7 @@
 package inetsoft.report.composition.execution;
 
 import inetsoft.report.composition.WorksheetService;
+import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.ConditionList;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.schema.XSchema;
@@ -900,6 +901,39 @@ class KpiCardQueryTest extends KpiCardFixture {
       }
       finally {
          WorksheetService.ASSET_EXCEPTIONS.remove();
+      }
+   }
+
+   /** Told like a missing one. The filters on it count as before. */
+   @Test
+   void aDateFieldThatTheWorksheetHides() throws Exception {
+      for(String what : new String[] { "comparing", "trend", "comparing filtered", "trend filtered" }) {
+         boolean comparing = what.startsWith("comparing");
+         sheet();
+         KpiCard settings = withTrend(months());
+         settings.setComparison(comparing ? Comparison.PREVIOUS_PERIOD : Comparison.NONE);
+         TextVSAssembly card = card("Card", "orders", settings);
+         TextVSAssembly twin = text("Twin", "orders");
+
+         // hidden after the objects were made, else the dashboard has no such column
+         TableAssembly orders = (TableAssembly) ws.getAssembly("orders");
+         ColumnSelection columns = orders.getColumnSelection(false);
+         ((ColumnRef) columns.getAttribute("Odate")).setVisible(false);
+         orders.setColumnSelection(columns, false);
+         orders.resetColumnSelection();
+
+         if(what.endsWith("filtered")) {
+            calendar("Cal", "orders", col("Odate"), "m2024-5");
+         }
+
+         open();
+         KpiCardData data = read(card);
+         assertEquals(comparing ? null : num(box.getData("Twin")), num(data.value()));
+         assertNull(data.previous());
+         assertTrue(data.trend().isEmpty());
+         assertEquals("The card cannot use the column Odate.", data.error(), what);
+         assertEquals(data.error(), box.readCard((TextVSAssembly) card.clone()).error());
+         box.dispose();
       }
    }
 

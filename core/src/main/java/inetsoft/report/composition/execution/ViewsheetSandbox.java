@@ -2196,7 +2196,16 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             // so execute them again to make sure the output reflect new parameter.
             if(!ovars.equals(getVariableTable())) {
                for(Assembly assembly : arr) {
-                  executeOutput(assembly.getAssemblyEntry());
+                  try {
+                     executeOutput(assembly.getAssemblyEntry());
+                  }
+                  catch(CancelledException ex) {
+                     if(!isCancelledCard(assembly.getAssemblyEntry(), ex)) {
+                        throw ex;
+                     }
+
+                     LOG.debug("The query of the card {} was cancelled", assembly.getName(), ex);
+                  }
                }
             }
          }
@@ -2330,8 +2339,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                executeOutput(entry);
             }
             catch(Exception ex) {
-               if(ex instanceof ChangeCancelledException && isCard(vs.getAssembly(entry))) {
-                  LOG.debug("Card skipped, read by a newer request: {}", entry.getName(), ex);
+               if(isCancelledCard(entry, ex)) {
+                  LOG.debug("The query of the card {} was cancelled", entry.getName(), ex);
                   continue;
                }
 
@@ -4305,10 +4314,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
       }
       catch(Exception ex) {
-         boolean skipped = ex instanceof ChangeCancelledException && isCard(vs.getAssembly(entry));
+         boolean skipped = isCancelledCard(entry, ex);
 
          if(skipped) {
-            LOG.debug("Card skipped, read by a newer request: {}", entry.getName(), ex);
+            LOG.debug("The query of the card {} was cancelled", entry.getName(), ex);
          }
          else if(!(ex instanceof ConfirmException || ex instanceof ScriptException)) {
             if(LOG.isDebugEnabled()) {
@@ -7809,6 +7818,14 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private static boolean isCard(Assembly assembly) {
       return assembly instanceof TextVSAssembly text &&
          ((TextVSAssemblyInfo) text.getVSAssemblyInfo()).isCard();
+   }
+
+   /**
+    * Check if a query of a KPI card was cancelled. The other assemblies go on then, as beside a
+    * text, whose cancelled query gives no data and throws nothing.
+    */
+   private boolean isCancelledCard(AssemblyEntry entry, Exception ex) {
+      return ex instanceof CancelledException && isCard(vs.getAssembly(entry));
    }
 
    /**

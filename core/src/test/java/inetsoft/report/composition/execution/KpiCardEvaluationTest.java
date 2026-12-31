@@ -44,6 +44,7 @@ import inetsoft.web.binding.service.DataRefModelFactoryService;
 import inetsoft.web.composer.vs.objects.controller.*;
 import inetsoft.web.portal.controller.database.QueryManagerService;
 import inetsoft.web.viewsheet.command.AddVSObjectCommand;
+import inetsoft.web.viewsheet.command.RefreshVSObjectCommand;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import inetsoft.web.viewsheet.model.VSTextModel;
 import inetsoft.web.viewsheet.service.*;
@@ -462,6 +463,57 @@ class KpiCardEvaluationTest {
       finally {
          ReflectionTestUtils.setField(viewer.getRuntimeViewsheet(), "box", box);
       }
+
+      box.executeView("Card", false);
+      assertEquals("New MRR\n" + lines(box.getData("Card")), info(card).getText());
+   }
+
+   /** A user's cancel that lasts until the request ends costs the objects beside the card nothing. */
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void aUsersCancelOfACardEndsNoRequest(boolean viewsToo) throws Exception {
+      TextVSAssembly card = card("Card");
+      ((TextRun) info(card).getRichTitle().getRun("label")).setValue("New MRR");
+      TextVSAssembly[] texts = { card, twin("Twin"), twin("Zwin") };
+      ViewsheetSandbox box = box();
+      box.executeView("Card", true);
+      assertEquals("New MRR\n" + lines(card.getValue()), info(card).getText());
+      box.resetDataMap("Card");
+      ChangedAssemblyList changed = new ChangedAssemblyList();
+
+      for(TextVSAssembly text : texts) {
+         changed.getDataList().add(text.getAssemblyEntry());
+
+         if(viewsToo) {
+            box.resetDataMap(text.getName());
+            ((java.util.Set<?>) ReflectionTestUtils.getField(box, "vset")).remove(text.getName());
+            changed.getViewList().add(text.getAssemblyEntry());
+         }
+      }
+
+      ViewsheetSandbox spy = Mockito.spy(box);
+      doThrow(new CancelledException("b"))
+         .when(spy).getData(eq("Card"), anyBoolean(), eq(DataMap.CARD), any());
+      ReflectionTestUtils.setField(viewer.getRuntimeViewsheet(), "box", spy);
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+
+      try {
+         coreLifecycleService.execute(
+            viewer.getRuntimeViewsheet(), "goal", "", changed, dispatcher, true);
+      }
+      finally {
+         ReflectionTestUtils.setField(viewer.getRuntimeViewsheet(), "box", box);
+      }
+
+      assertEquals(List.of("Card", "Twin", "Zwin"), names(dispatcher));
+      List<String> shown = Mockito.mockingDetails(dispatcher).getInvocations().stream()
+         .flatMap(call -> java.util.Arrays.stream(call.getArguments()))
+         .map(command -> command instanceof AddVSObjectCommand add ? add.getModel() :
+            command instanceof RefreshVSObjectCommand refresh ? refresh.getInfo() : null)
+         .filter(model -> model instanceof VSTextModel text &&
+            "Card".equals(text.getAbsoluteName()))
+         .map(model -> ((VSTextModel) model).getText()).distinct().toList();
+      assertEquals(List.of("New MRR\n\u2014"), shown);
 
       box.executeView("Card", false);
       assertEquals("New MRR\n" + lines(box.getData("Card")), info(card).getText());

@@ -201,6 +201,13 @@ class KpiCardVSAQuery extends VSAQuery {
       return card.getMode() == KpiCard.Mode.ROW;
    }
 
+   /**
+    * Check if a date field can be read. The filters on one that the worksheet hides still count.
+    */
+   private static boolean isDateOffered(KpiCardFilters filters, String date) {
+      return filters.getDateColumn() != null && filters.getColumn(date) != null;
+   }
+
    private boolean isDateUsed() {
       return !isRow() && card.getComparison() != KpiCard.Comparison.NONE &&
          card.getThisPeriod() == KpiCard.ThisPeriod.DATE && card.getDate() != null;
@@ -225,9 +232,7 @@ class KpiCardVSAQuery extends VSAQuery {
          return;
       }
 
-      ColumnRef dateColumn = filters.getDateColumn();
-
-      if((comparing || trend) && dateColumn == null) {
+      if((comparing || trend) && !isDateOffered(filters, card.getDateField())) {
          fail(new ColumnNotFoundException(Catalog.getCatalog().getString(
             "kpiCard.column.unusable", card.getDateField())));
 
@@ -573,7 +578,7 @@ class KpiCardVSAQuery extends VSAQuery {
 
       ColumnRef measure = trendFilters.getColumn(card.getTrendMeasure());
 
-      if(measure == null || trendFilters.getDateColumn() == null) {
+      if(measure == null || !isDateOffered(trendFilters, card.getTrendDateField())) {
          fail(new ColumnNotFoundException(Catalog.getCatalog().getString(
             "kpiCard.column.unusable",
             measure == null ? card.getTrendMeasure() : card.getTrendDateField())));
@@ -730,7 +735,8 @@ class KpiCardVSAQuery extends VSAQuery {
          fail(ex);
 
          if(first) {
-            error = withoutTableName(error, query.getOutput().getTableName(), before);
+            error = withoutClassName(
+               withoutTableName(error, query.getOutput().getTableName(), before));
          }
 
          return null;
@@ -753,7 +759,7 @@ class KpiCardVSAQuery extends VSAQuery {
       }
 
       failure = ex;
-      error = getMessage(ex);
+      error = withoutClassName(getMessage(ex));
 
       // a script's failure is logged where it ran
       if(draft || ex instanceof ScriptException || !box.isFirstCardFailure(vname, request)) {
@@ -778,6 +784,14 @@ class KpiCardVSAQuery extends VSAQuery {
       }
 
       return message;
+   }
+
+   /**
+    * Leave out the names of the Java exceptions that a message begins with.
+    */
+   private static String withoutClassName(String message) {
+      String text = message.replaceFirst("^(?:(?:\\w+\\.)+\\w*(?:Exception|Error):\\s*)+", "");
+      return text.isBlank() ? message : text;
    }
 
    /**

@@ -3082,14 +3082,21 @@ public class CoreLifecycleService {
          try {
             box.get().executeOutput(entry);
          }
-         catch(ChangeCancelledException e) {
+         catch(CancelledException e) {
             if(!isCard(assembly)) {
                throw e;
             }
 
-            LOG.debug("The card {} is not sent, cancelled by a newer request",
-                      entry.getAbsoluteName(), e);
-            return;
+            LOG.debug("The query of the card {} was cancelled", entry.getAbsoluteName(), e);
+
+            // a newer request sends the card
+            if(e instanceof ChangeCancelledException) {
+               return;
+            }
+
+            // sent without numbers, as a text whose query was cancelled
+            getSandbox(box.get(), entry.getAbsoluteName())
+               .executeCancelledCardView(assembly.getName());
          }
 
          Object data = oinfo.getValue();
