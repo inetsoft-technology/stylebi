@@ -24,6 +24,7 @@ import inetsoft.report.composition.execution.VSFormatTableLens;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.internal.table.TableHighlightAttr;
 import inetsoft.report.io.viewsheet.excel.PoiExcelVSUtil;
+import inetsoft.report.io.viewsheet.excel.PoiExcelVSUtil.TableCellNames;
 import inetsoft.report.lens.AttributeTableLens;
 import inetsoft.report.style.TableStyle;
 import inetsoft.uql.asset.Assembly;
@@ -44,8 +45,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.SimpleDateFormat;
 import java.util.*;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 public class PoiImportXLSService implements ImportXLSService {
    static {
@@ -74,7 +75,7 @@ public class PoiImportXLSService implements ImportXLSService {
       Workbook wb = initWorkbook(excelPath, type);
 
       try {
-         Scope scope = openScope(wb, catalog);
+         Scope scope = openScope(wb, catalog, rvs.getViewsheet());
 
          if(scope.sheet == null) {
             throw new FileNotFoundException();
@@ -108,7 +109,7 @@ public class PoiImportXLSService implements ImportXLSService {
       }
 
       try {
-         Scope scope = openScope(wb, catalog);
+         Scope scope = openScope(wb, catalog, rvs.getViewsheet());
          List<ImportXLSInspection.TableCheck> tables = new ArrayList<>();
          Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
 
@@ -116,7 +117,8 @@ public class PoiImportXLSService implements ImportXLSService {
             // getTableData consumes the backup names it matches; work on a copy
             Scope scratch = new Scope(scope.sheet, scope.bSheet, scope.sheetNames,
                                       scope.bSheetNames == null ?
-                                         null : new HashMap<>(scope.bSheetNames));
+                                         null : new HashMap<>(scope.bSheetNames),
+                                      scope.tableBaseNames);
             inspectTables(rvs.getViewsheet(), box.get(), scratch, tables);
          }
 
@@ -127,18 +129,19 @@ public class PoiImportXLSService implements ImportXLSService {
       }
    }
 
-   private Scope openScope(Workbook wb, Catalog catalog) {
+   private Scope openScope(Workbook wb, Catalog catalog, Viewsheet vs) {
       String sheetName = catalog.getString("Current View");
       Sheet sheet = wb == null ? null : wb.getSheet(sheetName);
       Sheet bSheet = wb == null ? null : wb.getSheet(sheetName + "_Backup");
 
       if(sheet == null) {
-         return new Scope(null, bSheet, null, null);
+         return new Scope(null, bSheet, null, null, null);
       }
 
       return new Scope(sheet, bSheet, PoiExcelVSUtil.getSheetNames(sheet),
                        // Bug #74352: absent when the file has no backup sheet
-                       bSheet == null ? null : PoiExcelVSUtil.getSheetNames(bSheet));
+                       bSheet == null ? null : PoiExcelVSUtil.getSheetNames(bSheet),
+                       PoiExcelVSUtil.getTableBaseNames(vs));
    }
 
    /**
@@ -165,7 +168,8 @@ public class PoiImportXLSService implements ImportXLSService {
          TableVSAssemblyInfo tinfo = (TableVSAssemblyInfo) vsAssembly.getVSAssemblyInfo();
          boolean visible = tinfo.isVisible(true);
          FormTableLens table = box.getFormTableLens(name);
-         boolean inFile = isAssemblyExist(vsAssembly, scope.sheetNames);
+         TableCellNames names = findCellNames(vsAssembly, scope);
+         boolean inFile = names != null;
          int lensColumns = table == null ? 0 : table.getColCount();
          int dataRows = 0;
          int namedRows = 0;
@@ -175,12 +179,12 @@ public class PoiImportXLSService implements ImportXLSService {
          if(visible && inFile && table != null) {
             TableStats stats = new TableStats();
             List<FormTableRow> rows =
-               getTableData(vsAssembly, scope.sheet, scope.bSheet, scope.sheetNames,
+               getTableData(vsAssembly, names, scope.sheet, scope.bSheet, scope.sheetNames,
                             scope.bSheetNames, new HashSet<>(), table, tinfo, stats);
             dataRows = rows == null ? 0 : Math.max(0, rows.size() - 1);
             namedRows = stats.namedRows;
             unbacked = stats.unbackedRows;
-            fileColumns = headerColumnCount(getValidCellName(vsAssembly), scope);
+            fileColumns = headerColumnCount(names.header(), scope);
          }
 
          out.add(new ImportXLSInspection.TableCheck(name, visible, table != null, inFile,
@@ -226,14 +230,15 @@ public class PoiImportXLSService implements ImportXLSService {
             continue;
          }
 
-         if(!isAssemblyExist(vsAssembly, scope.sheetNames)) {
+         TableCellNames names = vsAssembly instanceof TableVSAssembly ?
+            findCellNames((TableVSAssembly) vsAssembly, scope) : null;
+
+         if(vsAssembly instanceof TableVSAssembly && names == null) {
             if(!VSUtil.isInTab(vsAssembly) ||
                VSUtil.isVisibleInTab(vsAssembly, vs, rvs != null && rvs.isRuntime())) {
                out.notFound.add(name);
 
-               if(vsAssembly instanceof TableVSAssembly &&
-                  ((TableVSAssemblyInfo) vsInfo).isForm())
-               {
+               if(((TableVSAssemblyInfo) vsInfo).isForm()) {
                   out.tables.add(ImportXLSResult.TableResult.of(
                      name, ImportXLSResult.Outcome.NOT_IN_FILE));
                }
@@ -253,8 +258,8 @@ public class PoiImportXLSService implements ImportXLSService {
                   name, ImportXLSResult.Outcome.NOT_A_FORM_TABLE));
             }
             else {
-               List<FormTableRow> data = getTableData((TableVSAssembly) vsAssembly, scope.sheet,
-                                                      scope.bSheet, scope.sheetNames,
+               List<FormTableRow> data = getTableData((TableVSAssembly) vsAssembly, names,
+                                                      scope.sheet, scope.bSheet, scope.sheetNames,
                                                       scope.bSheetNames, out.notInRange, table,
                                                       tinfo, null);
 
@@ -272,8 +277,7 @@ public class PoiImportXLSService implements ImportXLSService {
 
                // reload table data by the excel data
                List<FormTableRow> deleted =
-                  getDeleteRows((TableVSAssembly) vsAssembly, scope.bSheet, scope.bSheetNames,
-                                table);
+                  getDeleteRows(names, scope.bSheet, scope.bSheetNames, table);
                table.init(data);
                table.addDeleteRows(deleted);
                out.tables.add(count(name, data, deleted));
@@ -389,59 +393,77 @@ public class PoiImportXLSService implements ImportXLSService {
    }
 
    /**
-    * Check the assembly whether exists in current excel.
+    * Find the cell names that a table has in the file.
+    * @return the names, or null if the table is not in the file.
     */
-   private boolean isAssemblyExist(VSAssembly assembly, Map<String, Name> sheetNames) {
-      if(sheetNames == null) {
-         return false;
+   private TableCellNames findCellNames(TableVSAssembly assembly, Scope scope) {
+      String name = assembly.getAbsoluteName();
+      TableCellNames names = TableCellNames.of(scope.tableBaseNames.get(name));
+      // the names that the import looked for before the export changed those Excel refuses
+      String oldName = getOldCellName(assembly);
+      TableCellNames oldNames =
+         new TableCellNames(oldName, oldName + "_Header", oldName + "_");
+
+      // an older export could fail before it wrote the backup rows of a table with changed names,
+      // and without them every row would be added again
+      boolean noBackup = ((TableVSAssemblyInfo) assembly.getVSAssemblyInfo()).isForm() &&
+         !names.rows().equals(oldNames.rows()) && hasRows(names, scope.sheetNames) &&
+         !hasBackupRows(names, scope.bSheetNames);
+
+      if(!noBackup && (scope.sheetNames.containsKey(names.title()) ||
+                       scope.sheetNames.containsKey(names.header())))
+      {
+         return names;
       }
 
-      if(assembly instanceof TableVSAssembly) {
-         String assemblyName = getValidCellName(assembly);
-         Name name = sheetNames.get(assemblyName);
+      // an old name can be that of another table now
+      Set<String> otherNames = new HashSet<>();
 
-         if(name == null && (assembly instanceof TableVSAssembly)) {
-            name = sheetNames.get(assemblyName + "_Header");
-
-            if(name == null) {
-               Set<String> set = sheetNames.keySet();
-
-               for(String keyName : set) {
-                  if(keyName.matches(assemblyName + "\\.\\d*_TR")) {
-                     return true;
-                  }
-               }
-            }
+      scope.tableBaseNames.forEach((table, baseName) -> {
+         if(!table.equals(name)) {
+            otherNames.add(TableCellNames.of(baseName).title());
+            otherNames.add(TableCellNames.of(baseName).header());
          }
+      });
 
-         if(name == null || name.isDeleted()) {
-            return false;
-         }
-      }
+      return Stream.of(oldNames.title(), oldNames.header())
+         .anyMatch(n -> scope.sheetNames.containsKey(n) && !otherNames.contains(n)) ?
+         oldNames : null;
+   }
 
-      return true;
+   private static boolean hasRows(TableCellNames names, Map<String, Name> sheetNames) {
+      // a table that was not a form has no row state
+      Pattern rowName = Pattern.compile(Pattern.quote(names.rows()) + "\\d+(?:_[1-4])?_TR");
+      return sheetNames.keySet().stream().anyMatch(n -> rowName.matcher(n).matches());
+   }
+
+   private static boolean hasBackupRows(TableCellNames names, Map<String, Name> bSheetNames) {
+      Pattern rowName = backupRowName(names);
+      return bSheetNames != null &&
+         bSheetNames.keySet().stream().anyMatch(n -> rowName.matcher(n).matches());
    }
 
    /**
     * Get related table data from the excel for target table.
     * @param assembly the specified table assembly.
+    * @param names the cell names of the table in the file.
     * @param sheet the edit excel sheet.
     * @param bSheet the backup sheet of excel.
     * @param tableLens the spcified form table.
     * @param stats if not null, receives how many of the file's rows carry a row name and how many
     *              of those have no row in the backup sheet.
     */
-   private List<FormTableRow> getTableData(TableVSAssembly assembly, Sheet sheet, Sheet bSheet,
+   private List<FormTableRow> getTableData(TableVSAssembly assembly, TableCellNames names,
+                                           Sheet sheet, Sheet bSheet,
                                            Map<String, Name> sheetNames,
                                            Map<String, Name> bSheetNames,
                                            Set<String> notInRange,
                                            FormTableLens tableLens,
                                            TableVSAssemblyInfo tinfo, TableStats stats)
    {
-      String tName = getValidCellName(assembly);
       ColumnOption[] options = PoiExcelVSUtil.getTableOption(tinfo);
-      Name tableName = sheetNames.get(tName);
-      Name tableHeaderName = sheetNames.get(tName + "_Header");
+      Name tableName = sheetNames.get(names.title());
+      Name tableHeaderName = sheetNames.get(names.header());
 
       Cell tableTitleCell = tableName == null ?
          null : PoiExcelVSUtil.getCellByName(tableName, sheet);
@@ -450,19 +472,11 @@ public class PoiImportXLSService implements ImportXLSService {
       int colCount = tableLens.getColCount();
       int firstRow = tableHeaderCell != null ? tableHeaderCell.getRowIndex() :
          tableTitleCell != null ? tableTitleCell.getRowIndex() + 1 : -1;
-      int firstCol = tableTitleCell != null ? tableTitleCell.getColumnIndex() :
-         tableHeaderCell != null ? tableHeaderCell.getColumnIndex() : -1;
+      int firstCol = tableHeaderCell != null ? tableHeaderCell.getColumnIndex() :
+         tableTitleCell != null ? tableTitleCell.getColumnIndex() : -1;
 
       if(firstRow == -1 || firstCol == -1) {
-         Name rowName = getTableFirstRowName(tName, sheetNames);
-
-         if(rowName == null) {
-            return null;
-         }
-
-         Cell rowCell = PoiExcelVSUtil.getCellByName(rowName, sheet);
-         firstRow = rowCell.getRowIndex();
-         firstCol = rowCell.getColumnIndex();
+         return null;
       }
 
       boolean end = false;
@@ -581,7 +595,7 @@ public class PoiImportXLSService implements ImportXLSService {
 
          if(stateName != null) {
             String sname = stateName.getNameName();
-            String tPrefix = tName + "_";
+            String tPrefix = names.rows();
 
             // Bug #74352: strip the table name prefix (which may contain underscores for
             // embedded assemblies) before parsing the row state.
@@ -663,15 +677,14 @@ public class PoiImportXLSService implements ImportXLSService {
 
    /**
     * Get deleted table rows.
-    * @param assembly the specified table assembly.
+    * @param names the cell names of the table in the file.
     * @param bSheet the backup sheet.
     * @param tableLens the specified table.
     */
-   private List<FormTableRow> getDeleteRows(TableVSAssembly assembly, Sheet bSheet,
+   private List<FormTableRow> getDeleteRows(TableCellNames names, Sheet bSheet,
                                             Map<String, Name> bSheetNames,
                                             FormTableLens tableLens)
    {
-      String name = getValidCellName(assembly);
       int colCount = tableLens.getColCount();
       List<FormTableRow> delRows = new ArrayList<>();
 
@@ -680,7 +693,7 @@ public class PoiImportXLSService implements ImportXLSService {
          return delRows;
       }
 
-      Pattern rowName = backupRowName(name);
+      Pattern rowName = backupRowName(names);
 
       for(Map.Entry<String, Name> entry : bSheetNames.entrySet()) {
          if(rowName.matcher(entry.getKey()).matches()) {
@@ -711,13 +724,14 @@ public class PoiImportXLSService implements ImportXLSService {
 
    /**
     * The names the export gives the rows of one table in the backup sheet: the table name, the row
-    * number, the row state (always present, 1-4: OLD is 1, never 0), and {@code _TR}, followed by the {@code _<n>} suffix
+    * number, the row state (always present, 1-4: OLD is 1, never 0), and {@code _TR}, followed by the {@code _1} suffix
     * {@code OfflineExcelVSExporter.getNextCellName} adds when the main sheet already used the name.
+    * Older exports also put the rows of the bookmarks in this sheet, with a higher number.
     * Matched in full, state included, so that a table whose name is a prefix of another's ({@code Table1}/
     * {@code Table10}) or the other table's name plus {@code _<n>} ({@code Orders}/{@code Orders_1}) does not take its rows.
     */
-   private static Pattern backupRowName(String tableName) {
-      return Pattern.compile(Pattern.quote(tableName) + "[._]\\d+[._][1-4]_TR(?:_\\d+)?");
+   private static Pattern backupRowName(TableCellNames names) {
+      return Pattern.compile(Pattern.quote(names.rows()) + "\\d+_[1-4]_TR(?:_1)?");
    }
 
    /**
@@ -725,8 +739,8 @@ public class PoiImportXLSService implements ImportXLSService {
     * one another from the header range's first cell (a merged cell counts once). -1 when the file
     * has no header range for the table.
     */
-   private int headerColumnCount(String tableName, Scope scope) {
-      Name headerName = scope.sheetNames.get(tableName + "_Header");
+   private int headerColumnCount(String header, Scope scope) {
+      Name headerName = scope.sheetNames.get(header);
       Cell first = headerName == null ? null : PoiExcelVSUtil.getCellByName(headerName, scope.sheet);
 
       if(first == null) {
@@ -752,21 +766,26 @@ public class PoiImportXLSService implements ImportXLSService {
       return count;
    }
 
-   /** The sheets of the workbook that an import reads, and their named ranges. */
+   /**
+    * The sheets of the workbook that an import reads, and their named ranges.
+    * {@code tableBaseNames} are those of {@link PoiExcelVSUtil#getTableBaseNames}.
+    */
    private static final class Scope {
       Scope(Sheet sheet, Sheet bSheet, Map<String, Name> sheetNames,
-            Map<String, Name> bSheetNames)
+            Map<String, Name> bSheetNames, Map<String, String> tableBaseNames)
       {
          this.sheet = sheet;
          this.bSheet = bSheet;
          this.sheetNames = sheetNames;
          this.bSheetNames = bSheetNames;
+         this.tableBaseNames = tableBaseNames;
       }
 
       final Sheet sheet;
       final Sheet bSheet;
       final Map<String, Name> sheetNames;
       final Map<String, Name> bSheetNames;
+      final Map<String, String> tableBaseNames;
    }
 
    /** What one import collects. */
@@ -784,16 +803,10 @@ public class PoiImportXLSService implements ImportXLSService {
    private static final int MAX_COLUMNS = 16384;
 
    /**
-    *  Poi not allowed cellName contains ".",  so "." was changed to "\"
-    *  in ExcelVSUtil.setCellName function, and "\" will be "_" by Tool.toIdentifier function,
-    *  so when import the excel, we need to convert "." to "_" for embedded assembly name to
-    *  match the cell names.
+    * Get the start of the cell names that the import looked for when only the "." of an embedded
+    * assembly was converted.
     */
-   private String getValidCellName(VSAssembly assembly) {
-      if(assembly == null) {
-         return null;
-      }
-
+   private String getOldCellName(VSAssembly assembly) {
       String assemblyName = assembly.getAbsoluteName();
 
       if(assembly.isEmbedded()) {
@@ -801,32 +814,6 @@ public class PoiImportXLSService implements ImportXLSService {
       }
 
       return assemblyName;
-   }
-
-   /**
-    * If the table has no title and header, need find out the first content row
-    * in Excel.
-    */
-   private Name getTableFirstRowName(String name, Map<String, Name> sheetNames) {
-      Name rowName = null;
-      int min = Integer.MAX_VALUE;
-      Pattern p = Pattern.compile(name + "\\.(\\d*)_TR");
-
-      for(Map.Entry<String, Name> e : sheetNames.entrySet()) {
-         String keyName = e.getKey();
-         Matcher m = p.matcher(keyName);
-
-         if(m.find()) {
-            int d = Integer.parseInt(m.group(1));
-
-            if(d < min) {
-               min = d;
-               rowName  = e.getValue();
-            }
-         }
-      }
-
-      return rowName;
    }
 
    /**
