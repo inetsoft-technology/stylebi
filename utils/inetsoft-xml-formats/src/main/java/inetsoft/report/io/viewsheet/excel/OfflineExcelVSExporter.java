@@ -339,6 +339,7 @@ public class OfflineExcelVSExporter extends PoiExcelVSExporter {
       return tableBaseNames.getOrDefault(tableName, tableName);
    }
 
+   // compares the text before toCellName(), getTableBaseNames() keeps the converted names apart
    public String getNextCellName(String name) {
       String oname = name;
 

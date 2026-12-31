@@ -1769,7 +1769,8 @@ public class PoiExcelVSUtil {
     * Get the name that Excel accepts for a text, such as a name built from an assembly name.
     */
    public static String toCellName(String text) {
-      // the replacements are part of the format of the exported files, the import matches them
+      // the replacements are part of the format of the exported files, the import matches them.
+      // POI refuses combining marks, although Excel accepts them
       String name = Tool.toIdentifier(text.replaceAll("\\s+", "____"))
          .replaceAll("[^\\p{javaLetterOrDigit}_]", "_");
       return isReservedName(name) ? "_" + name : name;

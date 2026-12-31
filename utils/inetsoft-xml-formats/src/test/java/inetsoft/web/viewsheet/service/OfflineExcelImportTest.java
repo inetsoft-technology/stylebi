@@ -116,6 +116,13 @@ class OfflineExcelImportTest {
                       form("\u9500\u552e").withList(1));
    }
 
+   // POI refuses combining marks: Thai, Hindi, a decomposed accent, Arabic, a zero-width character
+   @Test
+   void anEditIsImportedToATableWithCombiningMarks() throws Exception {
+      assertRoundTrip(form("\u0E1C\u0E39\u0E49"), form("\u092C\u093F\u0915\u094D\u0930\u0940"),
+                      form("Cafe\u0301").withList(1), form("\u0645\u064E\u0628"), form("a\u200Cb"));
+   }
+
    // names that Excel refuses, and names that it accepts only without the title
    @ParameterizedTest
    @ValueSource(booleans = { true, false })
@@ -170,7 +177,9 @@ class OfflineExcelImportTest {
       "A-B, true, A_B A_B_Header A_B_1_1_TR",
       "Q1, false, Q1_Header Q1_1_1_TR Q11_DATA", "TRUE, false, TRUE_Header TRUE_1_1_TR",
       "R, false, R_Header R_1_1_TR", "ZZZ1, true, ZZZ1 ZZZ1_Header",
-      "R1048577 x, true, R1048577____x", "C16385 x, true, C16385____x"
+      "R1048577 x, true, R1048577____x", "C16385 x, true, C16385____x",
+      "\u0E02\u0E32\u0E22, true, \u0E02\u0E32\u0E22 \u0E02\u0E32\u0E22_Header",
+      "Sales\u0663, true, Sales\u0663 Sales\u0663_Header"
    })
    void aNameThatExcelAcceptsIsKept(String name, boolean title, String expected) throws Exception {
       FormTable table = expected.contains("_DATA") ? form(name).withList(1) : form(name);
@@ -191,6 +200,8 @@ class OfflineExcelImportTest {
    @ValueSource(strings = {
       "A-B|A_B|A?B", "A_B|A-B", "orders|Orders|Orders_1|Orders_Header", "Orders_Header|Orders_1|Orders",
       "Cost $|Cost #", "Q1|_Q1|_R1|R1", "A-B|A#B", "Q1|-Q1", "A-B_Header|A#B",
+      // differ only in a mark
+      "\u0E01\u0E34|\u0E01\u0E35",
       "X2023Regional_Quarterly_Revenue_Details|X2024Regional_Quarterly_Revenue_Details"
    })
    void eachTableGetsItsOwnRows(String names) throws Exception {
