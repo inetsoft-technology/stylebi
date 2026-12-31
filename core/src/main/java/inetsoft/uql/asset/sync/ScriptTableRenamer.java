@@ -29,7 +29,8 @@ import java.util.function.UnaryOperator;
  * <code>runQuery</code> call, <code>worksheet['T']</code>, <code>viewsheet['T']</code> and the
  * plain name <code>T</code>, unless the script or the viewsheet uses that name for something else.
  * A column is only changed where it is read directly from such a reference, or from a variable
- * that is assigned once, from such a reference. Everything else keeps the old name.
+ * that is assigned once, from such a reference, before it is read. Everything else keeps the old
+ * name.
  */
 final class ScriptTableRenamer {
    /**
@@ -85,8 +86,8 @@ final class ScriptTableRenamer {
          renamer.renameColumn(ref.last(), oname, nname);
          String variable = renamer.getVariable(ref);
 
-         for(int i : renamer.getUses(variable)) {
-            renamer.renameColumn(i, oname, nname);
+         if(variable != null) {
+            renamer.renameVariableColumns(variable, ref, oname, nname);
          }
       }
 
@@ -251,8 +252,8 @@ final class ScriptTableRenamer {
 
    private boolean isViewsheetMember(String name) {
       return table.taken().contains(name) || VIEWSHEET_NAMES.contains(name) ||
-         // an assignment without a declaration may be stored in the viewsheet
-         assignments.containsKey(name) && !declared.contains(name);
+         // the variables of a script are found in the viewsheet too
+         assignments.containsKey(name) || declared.contains(name);
    }
 
    private void renameReference(Reference ref, String nname) {
@@ -318,13 +319,13 @@ final class ScriptTableRenamer {
    }
 
    /**
-    * Get the variable that holds a reference during the whole script, or null.
+    * Get the variable that is assigned a reference and nothing else in the script, or null.
     */
    private String getVariable(Reference ref) {
       int index = ref.first() - 2;
 
       if(!isPunctuation(index + 1, "=") || !isType(index, Type.NAME) || !isPlainName(index) ||
-         !isStatementStart(index) || !isStatementEnd(ref.last() + 1))
+         !isStatementEnd(ref.last() + 1))
       {
          return null;
       }
@@ -334,10 +335,86 @@ final class ScriptTableRenamer {
          !SCOPE_NAMES.contains(name) ? name : null;
    }
 
-   private boolean isStatementStart(int index) {
-      Token previous = getToken(index - 1);
-      return previous == null || tokens.get(index).newLine || declarators.contains(index) ||
-         previous.type == Type.PUNCTUATION && ";{}".contains(previous.value);
+   /**
+    * Rename a column where it is read from a variable. A variable that the script declares for
+    * itself is the reference or undefined. Another script may set any other variable too, so it
+    * only holds the reference after the assignment, in the same block.
+    */
+   private void renameVariableColumns(String variable, Reference ref, String oname, String nname) {
+      if(ownVariables.contains(variable)) {
+         getUses(variable).forEach(i -> renameColumn(i, oname, nname));
+         return;
+      }
+
+      int start = getStatement(ref.first() - 2);
+
+      if(start < 0) {
+         return;
+      }
+
+      int end = opener[start] < 0 ? tokens.size() : match[opener[start]];
+
+      for(int i : getUses(variable)) {
+         if(i > ref.last() && i < end && !isInEarlierCall(i, start)) {
+            renameColumn(i, oname, nname);
+         }
+      }
+   }
+
+   /**
+    * Get the start of the statement that assigns a variable, or -1 if the statement may be skipped
+    * while the rest of its block runs.
+    */
+   private int getStatement(int index) {
+      int start = declarators.getOrDefault(index, index);
+
+      // for(var a = 1, b = 2; ...)
+      if(start != index && isPunctuation(start - 1, "(") && isName(start - 2, "for")) {
+         start -= 2;
+      }
+
+      int block = opener[start];
+
+      if(block >= 0 && (!isPunctuation(block, "{") || isControl(block - 1, Set.of("switch")))) {
+         return -1;
+      }
+
+      Token previous = getToken(start - 1);
+      return previous == null ||
+         previous.type == Type.PUNCTUATION && ";{}".contains(previous.value) ||
+         tokens.get(start).newLine && isValueEnd(start - 1) && !isControl(start - 1, CONTROLS) ?
+         start : -1;
+   }
+
+   /**
+    * Check if a token is in a function that is declared after a statement, but may be called
+    * before it.
+    */
+   private boolean isInEarlierCall(int index, int statement) {
+      int depth = 0;
+
+      for(int i = opener[index]; i > statement; i = opener[i]) {
+         if(++depth > MAX_DEPTH) {
+            return true;
+         }
+
+         int name = isPunctuation(i, "{") && isPunctuation(i - 1, ")") ? match[i - 1] - 1 : -1;
+
+         if(isType(name, Type.NAME) &&
+            (isName(name - 1, "function") || isPunctuation(name - 1, "*")) &&
+            getUses(tokens.get(name).value).stream().limit(1).anyMatch(use -> use < statement))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   // the end of if(...) or another statement that decides if the next one runs
+   private boolean isControl(int index, Set<String> controls) {
+      return isPunctuation(index, ")") && isType(match[index] - 1, Type.NAME) &&
+         controls.contains(tokens.get(match[index] - 1).value);
    }
 
    private boolean isStatementEnd(int index) {
@@ -347,10 +424,6 @@ final class ScriptTableRenamer {
    }
 
    private List<Integer> getUses(String variable) {
-      if(variable == null) {
-         return List.of();
-      }
-
       if(uses == null) {
          uses = new HashMap<>();
 
@@ -387,8 +460,7 @@ final class ScriptTableRenamer {
    }
 
    private static boolean isIdentifierPart(int c) {
-      return c == '$' || Character.isUnicodeIdentifierPart(c) &&
-         !Character.isIdentifierIgnorable(c);
+      return c == '$' || Character.isUnicodeIdentifierPart(c);
    }
 
    /**
@@ -449,7 +521,7 @@ final class ScriptTableRenamer {
             }
          }
          else if(Character.isWhitespace(c) || Character.isSpaceChar(c) || c == '\uFEFF') {
-            newLine |= c == '\n' || c == '\r' || c == '\u2028' || c == '\u2029';
+            newLine |= c == '\n' || c == '\r';
             i++;
             continue;
          }
@@ -478,13 +550,6 @@ final class ScriptTableRenamer {
                   end = i + punctuation.length();
                   break;
                }
-            }
-
-            // a condition followed by a decimal number
-            if(script.startsWith("?.", i) && end < length &&
-               Character.isDigit(script.charAt(end)))
-            {
-               end--;
             }
          }
 
@@ -656,7 +721,8 @@ final class ScriptTableRenamer {
       if(")".equals(value)) {
          // an arrow function, or a method of an object or class
          if(isPunctuation(index + 1, "=>") || isPunctuation(index + 1, "{") && before != null &&
-            before.type == Type.NAME && !CONTROLS.contains(before.value))
+            (before.type == Type.NAME && !CONTROLS.contains(before.value) ||
+             before.type == Type.LITERAL || isPunctuation(start - 1, "]")))
          {
             markGroup(start, parameters);
          }
@@ -689,7 +755,11 @@ final class ScriptTableRenamer {
          if(start) {
             if(token.type == Type.NAME) {
                declared.add(token.value);
-               declarators.add(i);
+               declarators.put(i, index);
+
+               if(opener[index] < 0) {
+                  ownVariables.add(token.value);
+               }
             }
             else if(group) {
                markGroup(i, assigned);
@@ -772,9 +842,7 @@ final class ScriptTableRenamer {
          return false;
       }
 
-      return !isValueEnd(index - 1) || isPunctuation(index - 1, ")") &&
-         match[index - 1] > 0 && isType(match[index - 1] - 1, Type.NAME) &&
-         CONTROLS.contains(tokens.get(match[index - 1] - 1).value);
+      return !isValueEnd(index - 1) || isControl(index - 1, CONTROLS);
    }
 
    // a name that is not a property of something
@@ -851,8 +919,6 @@ final class ScriptTableRenamer {
          switch(c) {
          case '\n' -> text.append("\\n");
          case '\r' -> text.append("\\r");
-         case '\u2028' -> text.append("\\u2028");
-         case '\u2029' -> text.append("\\u2029");
          default -> {
             if(c == '\\' || c == quote || quote == '`' && value.startsWith("${", i)) {
                text.append('\\');
@@ -887,26 +953,14 @@ final class ScriptTableRenamer {
          case 'n' -> value.append('\n');
          case 'r' -> value.append('\r');
          case 't' -> value.append('\t');
-         case 'b' -> value.append('\b');
-         case 'f' -> value.append('\f');
-         case 'v' -> value.append('\u000B');
-         case '0' -> value.append('\0');
-         case '\n' -> { }
-         case 'x', 'u' -> {
-            boolean braces = c == 'u' && text.startsWith("{", i + 1);
-            int start = braces ? i + 2 : i + 1;
-            int end = braces ? text.indexOf('}', start) : start + (c == 'x' ? 2 : 4);
+         default -> {
+            // not read, so that it is never taken for another name
+            if(Character.isLetterOrDigit(c)) {
+               value.append('\\');
+            }
 
-            try {
-               value.appendCodePoint(Integer.parseInt(text.substring(start, end), 16));
-               i = braces ? end : end - 1;
-            }
-            catch(IllegalArgumentException | StringIndexOutOfBoundsException e) {
-               // not valid, so it is no name either
-               value.append('\\').append(c);
-            }
+            value.append(c);
          }
-         default -> value.append(c);
          }
       }
 
@@ -942,12 +996,16 @@ final class ScriptTableRenamer {
    private final Set<String> declared = new HashSet<>();
    private final Set<String> shadowed = new HashSet<>();
    private final Set<String> called = new HashSet<>();
-   private final Set<Integer> declarators = new HashSet<>();
+   // declared outside all blocks and functions
+   private final Set<String> ownVariables = new HashSet<>();
+   // the index of var, let or const by that of the variable
+   private final Map<Integer, Integer> declarators = new HashMap<>();
    private Map<String, List<Integer>> uses;
    private int[] match;
    private int[] opener;
    private boolean ambiguous;
 
+   private static final int MAX_DEPTH = 100;
    private static final String RUN_QUERY = "runQuery";
    private static final String WORKSHEET = "worksheet";
    private static final String VIEWSHEET = "viewsheet";

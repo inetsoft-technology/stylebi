@@ -81,6 +81,8 @@ class ScriptTableRenamerTest {
       worksheet.Sales.length               | worksheet.Revenue.length
       viewsheet['Sales'].length            | viewsheet['Revenue'].length
       Sales.length                         | Revenue.length
+      Sales.length + 1.5e3 + .5            | Revenue.length + 1.5e3 + .5
+      a?.5:Sales.length                    | a?.5:Revenue.length
       f(Sales)                             | f(Revenue)
       f(a, Sales, b)                       | f(a, Revenue, b)
       [a, Sales]                           | [a, Revenue]
@@ -134,6 +136,8 @@ class ScriptTableRenamerTest {
          "var f = (Sales) => Sales[1]['amount']",
          "var f = (a, {b: Sales}) => { return Sales[1]['amount']; }",
          "var o = {f(Sales) { return Sales[1]['amount']; }}",
+         "var o = {'f'(Sales) { return Sales[1]['amount']; }}",
+         "var o = {[f](Sales) { return Sales[1]['amount']; }}",
          "function Sales() { return []; } Sales[1]['amount']",
          "function* Sales() { } Sales[1]['amount']",
          "class Sales { } Sales[1]['amount']",
@@ -159,7 +163,15 @@ class ScriptTableRenamerTest {
          "Sales: for(;;) { break Sales; } Sales[1]['amount']",
          "with(a) { Sales[1]['amount'] }",
          "viewsheet['Sales'] = 1; viewsheet['Sales'][1]['amount']",
+         "var Sales = runQuery('X:Other'); viewsheet['Sales'][1]['amount']",
          "viewsheet.Sales = 1; Sales[1]['amount']",
+         "function Sales() { } viewsheet['Sales'][1]['amount']",
+         "var worksheet = a; worksheet['Sales'][1]['amount']",
+         "function f(worksheet) { return worksheet['Sales'][1]['amount']; }",
+         "var viewsheet = a; viewsheet['Sales'][1]['amount'] + viewsheet.Sales[1].amount",
+         "for(viewsheet of a) { viewsheet['Sales'][1]['amount'] }",
+         "x => { } /Sales/; Sales[1]['amount']",
+         "f\\u0061['Sales']", "worksheet['S\\u0061les'].length", "worksheet['\\Sales'].length",
          // the scanner reads these expressions as divisions
          "return /Sales/.test(a) + Sales[1]['amount']",
          "if(a) /Sales/.test(Sales[1]['amount'])",
@@ -217,9 +229,54 @@ class ScriptTableRenamerTest {
       assertEquals("worksheet['Chart1'].length",
                    ScriptTableRenamer.renameTable("viewsheet['Sales'].length", table, "Chart1"));
       assertEquals("viewsheet['data'].length", renameTable("Sales.length", "Sales", "data"));
-      assertEquals("var b = 1; viewsheet['b'].length",
+      // the viewsheet returns the variable
+      assertEquals("var b = 1; worksheet['b'].length",
                    renameTable("var b = 1; Sales.length", "Sales", "b"));
       assertEquals("viewsheet['class'].length", renameTable("Sales.length", "Sales", "class"));
+      assertEquals("var viewsheet = a; worksheet['b c'].length",
+                   renameTable("var viewsheet = a; Sales.length", "Sales", "b c"));
+      assertEquals("var viewsheet = a, worksheet = b; Sales.length",
+                   renameTable("var viewsheet = a, worksheet = b; Sales.length", "Sales", "b c"));
+   }
+
+   /**
+    * The letters of a number or of the flags of a regular expression are no names.
+    */
+   @Test
+   void tableNamedLikeAPartOfALiteral() {
+      assertEquals("0x1F + 1e3 + 10n + tn.length", renameTable("0x1F + 1e3 + 10n + n.length", "n", "tn"));
+      assertEquals("0x1F + tF.length", renameTable("0x1F + x1F.length", "x1F", "tF"));
+      assertEquals("a.replace(/b/g, '') + t.length",
+                   renameTable("a.replace(/b/g, '') + g.length", "g", "t"));
+   }
+
+   /**
+    * The variable is known to hold the table where it is read.
+    */
+   @ParameterizedTest
+   @ValueSource(strings = {
+      "q = runQuery('W:Sales')\nq[1]['amount']",
+      "q = runQuery('W:Sales') // a\nq[1]['amount']",
+      "q = runQuery('W:Sales') /* a\n */ q[1]['amount']",
+      "a = 1\nq = runQuery('W:Sales')\nq[1]['amount']",
+      "f()\nq = runQuery('W:Sales')\nq[1]['amount']",
+      "if(a) { b(); }\nq = runQuery('W:Sales'); q[1]['amount']",
+      "if(a) { q = runQuery('W:Sales'); b = q[1]['amount']; }",
+      "if(a) { return; } q = runQuery('W:Sales'); q[1]['amount']",
+      "try { q = runQuery('W:Sales'); q[1]['amount'] } catch(e) { }",
+      "for(var i = 1; i < 9; i++) { var q = runQuery('W:Sales'); b += q[i]['amount']; }",
+      "for(var q = runQuery('W:Sales'), i = 1; i < q.length; i++) { b += q[i]['amount']; }",
+      "function f() { var q = runQuery('W:Sales'); return q[1]['amount']; }",
+      "var q = runQuery('W:Sales'); if(a) { for(;;) { b.map(x => q[x]['amount']); } }",
+      "var q; if(a) { q = runQuery('W:Sales'); } if(q) { q[1]['amount'] }",
+      "function f() { return q[1]['amount']; } var q = runQuery('W:Sales'); f()",
+      "q = runQuery('W:Sales'); function f(i) { return q[i]['amount']; } f(1)",
+      "var q = runQuery('W:Sales'); function f(i) { return q[i]['amount']; } f(1)",
+      "function f() { var q = runQuery('W:Sales'); return q[1]['amount']; } f()",
+   })
+   void variableHoldsTheTable(String script) {
+      assertEquals(script.replace("'amount'", "'money'"),
+                   renameColumn(script, "Sales", "amount", "money"));
    }
 
    @ParameterizedTest
@@ -329,6 +386,45 @@ class ScriptTableRenamerTest {
       "var q = runQuery('W:Sales')\n[1]; q[1]['amount']",
       "var q = a || runQuery('W:Sales'); q[1]['amount']",
       "var q = runQuery('W:Sales') || a; q[1]['amount']",
+      // otherwise the variable is what another script set it to
+      "if(a) { q = runQuery('W:Sales'); } q[1]['amount']",
+      "if(a)\n   q = runQuery('W:Sales');\nq[1]['amount']",
+      "if(a) b = 1\nelse\n   q = runQuery('W:Sales')\nq[1]['amount']",
+      "for(;a;) { q = runQuery('W:Sales'); } q[1]['amount']",
+      "for(var i = 0; i < a; i++) q = runQuery('W:Sales');\nq[1]['amount']",
+      "while(a)\n   q = runQuery('W:Sales');\nq[1]['amount']",
+      "do\n   q = runQuery('W:Sales')\nwhile(q[1]['amount'])",
+      "for(x of a) { q = runQuery('W:Sales'); }\nq[1]['amount']",
+      "switch(a) { case 1: q = runQuery('W:Sales'); }\nq[1]['amount']",
+      "switch(a) { case 1:\n b(); q = runQuery('W:Sales'); break; default: q[1]['amount']; }",
+      "try { a(); q = runQuery('W:Sales'); } catch(e) { } q[1]['amount']",
+      "try { a(); q = runQuery('W:Sales'); } catch(e) { q[1]['amount']; }",
+      "try { a(); q = runQuery('W:Sales'); } finally { q[1]['amount']; }",
+      "a && (q = runQuery('W:Sales')); q[1]['amount']",
+      "a || (q = runQuery('W:Sales')); q[1]['amount']",
+      "a ? q = runQuery('W:Sales') : 0; q[1]['amount']",
+      "a ? 0 :\n   q = runQuery('W:Sales');\nq[1]['amount']",
+      "q ??= runQuery('W:Sales'); q[1]['amount']",
+      "function f() { q = runQuery('W:Sales'); } q[1]['amount']",
+      "function f() { var q = runQuery('W:Sales'); } q[1]['amount']",
+      "a.forEach(x => { q = runQuery('W:Sales'); }); q[1]['amount']",
+      "a.forEach(x =>\n   q = runQuery('W:Sales'));\nq[1]['amount']",
+      "var f = function() { if(a) { return; } q = runQuery('W:Sales'); }; f(); q[1]['amount']",
+      "if(a) { var q = runQuery('W:Sales'); } q[1]['amount']",
+      "if(a) for(var q = runQuery('W:Sales'); b; ) { } q[1]['amount']",
+      "{ let q = runQuery('W:Sales'); } q[1]['amount']",
+      // read before the assignment
+      "a = q[1]['amount']; q = runQuery('W:Sales')",
+      "for(;a;) { q[1]['amount']; q = runQuery('W:Sales'); }",
+      "f(); q = runQuery('W:Sales'); function f() { return q[1]['amount']; }",
+      "a.map(f); q = runQuery('W:Sales'); function f() { if(b) { return q[1]['amount']; } }",
+      // a line break doesn't end these statements
+      "var q = runQuery('W:Sales')\n.x; q[1]['amount']",
+      "var q = runQuery('W:Sales')\nin a; q[1]['amount']",
+      "var q = runQuery('W:Sales') q[1]['amount']",
+      // the query is something else
+      "var runQuery = f; runQuery('W:Sales')[1]['amount']",
+      "function runQuery(a) { return b; } q = runQuery('W:Sales'); q[1]['amount']",
       "data = runQuery('W:Sales'); data[1]['amount']",
       "o.q = runQuery('W:Sales'); q[1]['amount']",
    })

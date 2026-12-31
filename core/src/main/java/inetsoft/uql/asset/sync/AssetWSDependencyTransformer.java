@@ -498,13 +498,13 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
 
    /**
     * Get the names that the scripts of a viewsheet use for something else than a worksheet table:
-    * its assemblies, and what onInit and onLoad assign.
+    * its assemblies, and what the scripts assign.
     */
    @Override
    protected Set<String> getScriptNames(Element sheet) {
       Set<String> names = getValues(sheet, ASSEMBLY_NAMES);
 
-      for(String script : getValues(sheet, INIT_SCRIPT + " | " + LOAD_SCRIPT)) {
+      for(String script : getValues(sheet, SCRIPTS)) {
          names.addAll(ScriptTableRenamer.getAssignedNames(script));
       }
 
@@ -538,6 +538,8 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
    private static final String LOAD_SCRIPT = "./viewsheetInfo/viewsheetInfo/loadScript";
    private static final String ASSEMBLY_SCRIPTS =
       "./assemblies/oneAssembly/assembly/assemblyInfo/script";
+   private static final String SCRIPTS =
+      INIT_SCRIPT + " | " + LOAD_SCRIPT + " | " + ASSEMBLY_SCRIPTS;
    private static final String STATE_SCRIPTS =
       "./assemblies/oneAssembly/assembly/state_calctable/assemblyInfo/script | " +
       "./assemblies/oneAssembly/assembly/oneAssembly/assembly/assemblyInfo/script";

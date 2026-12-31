@@ -93,6 +93,8 @@ class FreehandScriptRenameTest extends RenameTestSupport {
                       "var q = runQuery('W:Sales'); r = q[1]['money'] + ({amount: 4}).amount"),
          Arguments.of(COLUMN, "// don't touch Sales[1]['amount']\nr = Sales[1]['amount'] + 'Sales.amount'",
                       "// don't touch Sales[1]['amount']\nr = Sales[1]['money'] + 'Sales.amount'"),
+         Arguments.of(COLUMN, "var q; if(!q) { q = runQuery('W:Sales'); } r = q[1]['amount']",
+                      "var q; if(!q) { q = runQuery('W:Sales'); } r = q[1]['money']"),
          Arguments.of("Sales>Revenue>Revenue.amount>money",
                       "var q = runQuery('W:Sales'); r = q[1]['amount'] + Sales[1]['amount']",
                       "var q = runQuery('W:Revenue'); r = q[1]['money'] + Revenue[1]['money']"),
@@ -139,6 +141,7 @@ class FreehandScriptRenameTest extends RenameTestSupport {
          SPACE + "|Sales|var o = {Sales: 5}; r = o.Sales",
          SPACE + "|Sales|var a = 1,\n    Sales = [1, 2, 3];\nr = Sales.length",
          SPACE + "|Sales|const f = Sales => Sales.length; r = f([1])",
+         COLUMN + "|Sales|var Sales = runQuery('W:Other'); r = viewsheet['Sales'][1]['amount']",
          "Other>data 2|Sales|r = data.length > 0",
       };
    }
@@ -187,6 +190,42 @@ class FreehandScriptRenameTest extends RenameTestSupport {
             "Sales = runQuery('ws:global:" + vs.getBaseEntry().getPath() + ":Other')");
          }
       });
+   }
+
+   /**
+    * A variable of onInit that the script sets again only under a condition.
+    */
+   @ParameterizedTest
+   @ValueSource(strings = {
+      "if(parameter.month) { src = runQuery('W:Sales'); }\nr = src[1]['amount']",
+      "if(!src)\n   src = runQuery('W:Sales');\nr = src[1]['amount']",
+      "function f() { var src = runQuery('W:Sales'); }\nr = src[1]['amount']"
+   })
+   void variableSetInOnInit(String script) throws Exception {
+      checkScript("Sales", COLUMN, script, script, vs -> vs.getViewsheetInfo().setOnInit(
+         "src = runQuery('ws:global:" + vs.getBaseEntry().getPath() + ":Other')"));
+   }
+
+   /**
+    * The script of another assembly sets a variable with the name of the table.
+    */
+   @Test
+   void nameTakenByTheScriptOfAnotherAssembly() throws Exception {
+      checkScript("Other", COLUMN, "r = Sales[1]['amount']", "r = Sales[1]['amount']", vs -> {
+         GaugeVSAssembly gauge = new GaugeVSAssembly(vs, "Gauge1");
+         gauge.getVSAssemblyInfo().setScript(
+            "Sales = runQuery('ws:global:" + vs.getBaseEntry().getPath() + ":Other')");
+         vs.addAssembly(gauge);
+      });
+   }
+
+   /**
+    * The new name is a variable of the script, which the viewsheet returns before the table.
+    */
+   @Test
+   void newNameIsAVariable() throws Exception {
+      checkScript("Sales", TABLE, "var Revenue = [7]; r = Sales.length + Revenue[0]",
+                  "var Revenue = [7]; r = worksheet['Revenue'].length + Revenue[0]", null);
    }
 
    @Test
