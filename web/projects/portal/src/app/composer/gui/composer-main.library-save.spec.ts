@@ -17,8 +17,9 @@
  */
 
 /** Saving a script or table style writes to that asset, whichever tab has the focus. */
-import { of } from "rxjs";
+import { of, Subject, throwError } from "rxjs";
 import { vi } from "vitest";
+import { ComponentTool } from "../../common/util/component-tool";
 import { ComposerMainComponent } from "./composer-main.component";
 
 const proto = ComposerMainComponent.prototype as any;
@@ -79,3 +80,50 @@ describe("A save from a tab that no longer has the focus (save on close)", () =>
       expect(focused.asset).toEqual(libraryPage().asset);
    });
 });
+
+describe("A save on close that fails", () => {
+   const failure = () => throwError(() => new Error("offline"));
+
+   afterEach(() => vi.restoreAllMocks());
+
+   it.each([
+      ["saveTableStyleAs", { name: "Copy", folder: null }],
+      ["saveScriptAs", { name: "Copy" }]
+   ])("should keep the new asset's tab open and unsaved (%s)", async (method, answer) => {
+      const shown = vi.spyOn(ComponentTool, "showHttpError").mockImplementation(() => null);
+      const asset: any = { label: "Untitled-1", newAsset: true, isModified: true,
+         id: "16^524288^__NULL__^Table Style/Untitled-1^host-org",
+         currentIndex: 0, undoRedoList: [{}] };
+      const page: any = { openedTabs: [], closeLibTab: vi.fn(),
+         modalService: { open: () => ({ result: Promise.resolve(answer) }) },
+         http: { post: failure } };
+      proto[method].call(page, asset, true);
+      await vi.waitFor(() => expect(shown).toHaveBeenCalled());
+
+      expect(page.closeLibTab).not.toHaveBeenCalled();
+      expect([asset.newAsset, asset.isModified, asset.label]).toEqual([true, true, "Untitled-1"]);
+   });
+
+   it("should keep a saved table style's tab open", () => {
+      const shown = vi.spyOn(ComponentTool, "showHttpError").mockImplementation(() => null);
+      const library: any = { isModified: true, currentIndex: 0, undoRedoList: [{}] };
+      const page: any = { closeLibTab: vi.fn(), http: { post: failure } };
+      proto.postTableStyle.call(page, library, 0, true);
+
+      expect(shown).toHaveBeenCalled();
+      expect(page.closeLibTab).not.toHaveBeenCalled();
+      expect(library.isModified).toBe(true);
+   });
+
+   it("should close a saved table style's tab only once it is stored", () => {
+      const library: any = { isModified: true, currentIndex: 0, undoRedoList: [{}] };
+      const answer = new Subject<any>();
+      const page: any = { closeLibTab: vi.fn(), http: { post: () => answer } };
+      proto.postTableStyle.call(page, library, 0, true);
+      expect(page.closeLibTab).not.toHaveBeenCalled();
+
+      answer.next({ lastModified: 2 });
+      expect(page.closeLibTab).toHaveBeenCalledWith(library);
+   });
+});
+
