@@ -155,8 +155,10 @@ Use a CA only for one StyleBI cluster. Every certificate that the CA has signed 
 **No line break at the end of the password.** A password in `caKeyPassword` (`INETSOFTCONFIG_CLUSTER_CAKEYPASSWORD`) is used as it is. A line break at its end is a part of the password, and the node does not start because the password is wrong. This happens easily if you store the password in a Kubernetes secret, Azure Key Vault, AWS Secrets Manager or Google Secret Manager from a file, because `echo` and most editors add a line break. Create the file like this:
 
 ```
-printf '%s' '<password>' > ca.password
+IFS= read -rs CA_PASSWORD && (umask 077; printf '%s' "$CA_PASSWORD" > ca.password); unset CA_PASSWORD
 ```
+
+The command waits until you have typed the password and pressed Enter. It does not show the password, and the password does not get into the history of the shell. It needs Bash, for example Git Bash on Windows. Delete the file when the secret has been created.
 
 A password in a file that `caKeyPasswordFile` (`INETSOFTCONFIG_CLUSTER_CAKEYPASSWORDFILE`) refers to is not affected: line breaks at the end of the file are ignored.
 
@@ -196,6 +198,8 @@ To check it, open "Monitoring" > "Summary" in Enterprise Manager: the row "Clust
    ```shell
    docker compose run --rm --no-deps -v "$PWD/my-ca:/my-ca:ro" storage_perms sh -c "cp /my-ca/cluster-ca.* /tmp/inetsoft_ca/ && chown 1000:1000 /tmp/inetsoft_ca/cluster-ca.* && chmod 600 /tmp/inetsoft_ca/cluster-ca.*"
    ```
+
+   Delete the directory `my-ca` afterwards. If you keep a backup, store the key and its password in different, protected places.
 
 4. Start the containers. The `cluster_ca` service finds the three files and keeps them:
 
