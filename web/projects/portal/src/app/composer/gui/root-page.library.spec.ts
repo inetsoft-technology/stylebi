@@ -271,7 +271,7 @@ describe("the Name-only column set (T11, B4, J3)", () => {
 });
 
 describe("Save As of a table style (the path header reads styleName)", () => {
-   async function saveAs(folder: string): Promise<any> {
+   async function saveAs(folder: string, otherTabs: any[] = []): Promise<any> {
       const library: any = { type: "tableStyle", label: "Clean", styleName: "Blue~Clean",
          newAsset: false, id: "16^524288^__NULL__^Table Styles/Blue/Clean^host-org",
          currentIndex: 0, undoRedoList: [{}] };
@@ -279,7 +279,7 @@ describe("Save As of a table style (the path header reads styleName)", () => {
       const showNotifications = vi.fn();
       const page: any = {
          stylePaneComponent: { showNotifications },
-         openedTabs: [], focusedTab: { asset: library },
+         openedTabs: otherTabs, focusedTab: { asset: library },
          modalService: { open: () => ({ result: Promise.resolve({ name: "Copy", folder }) }) },
          http: { post: () => of({ styleId: "s", lastModified: 1 }) },
          closeLibTab: vi.fn()
@@ -296,5 +296,10 @@ describe("Save As of a table style (the path header reads styleName)", () => {
 
    it("should drop the old folder for a style saved at the top", async () => {
       expect((await saveAs(null)).styleName).toBe("Copy");
+   });
+
+   it("should save while a page tab, whose id is no asset id, is open", async () => {
+      const libraryPage = { type: "datasources", asset: { id: "root-page:library", label: "Library" } };
+      expect((await saveAs(null, [libraryPage])).label).toBe("Copy");
    });
 });
