@@ -40,6 +40,9 @@ import { DatasourceEditorService } from "../../services/datasource-editor.servic
 import { DatasourcesManagerService } from "../../services/datasources-manager.service";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { AssetEntry, createAssetEntry } from "../../../../../../shared/data/asset-entry";
+import { dashboardInfoKey } from "../../data/datasource-editor-request";
+import { dashboardLocation } from "../datasources-manager/dashboard-strategy";
+import { locationOf } from "../datasources-manager/worksheet-strategy";
 import { AssetType } from "../../../../../../shared/data/asset-type";
 import { DatasourceModelsService, ModelKind } from "../../services/datasource-models.service";
 import { decorateDataModels, isClientModel, isClientNode } from "./data-model-group";
@@ -327,6 +330,55 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       return this.isLibraryRoot(entry) ? rootPageId("library") : null;
    }
 
+   /** A dashboard leaf. */
+   private isDashboardEntry(entry: AssetEntry): boolean {
+      return !!entry && entry.type === AssetType.VIEWSHEET && !!entry.path;
+   }
+
+   /** The root page and folder that a worksheet or dashboard folder row stands for. */
+   private folderPageOf(entry: AssetEntry): { kind: "worksheet" | "dashboard", path: string } {
+      if(!entry || this.wizComposer || entry.scope !== AssetConstants.USER_SCOPE &&
+         (entry.scope !== AssetConstants.GLOBAL_SCOPE || entry.path === "/"))
+      {
+         return null;
+      }
+
+      if(entry.type === AssetType.FOLDER) {
+         return { kind: "worksheet", path: locationOf(entry.scope, entry.path) };
+      }
+
+      return entry.type === AssetType.REPOSITORY_FOLDER ?
+         { kind: "dashboard", path: dashboardLocation(entry.scope, entry.path) } : null;
+   }
+
+   /** The Data Sources tab that the first click of a double-click has just opened. */
+   private peek: { id: string, time: number } = null;
+
+   private notePeek(entry: AssetEntry): void {
+      const open = this.opendTabs?.some(tab => tab.type === "datasources");
+      const same = this.peek?.id === entry.identifier && Date.now() - this.peek.time < 1000;
+
+      if(!open) {
+         this.peek = { id: entry.identifier, time: Date.now() };
+      }
+      else if(!same) {
+         this.peek = null;
+      }
+   }
+
+   /** An editor opens by double-click: the tab its first click opened is not kept. */
+   private closePeek(entry: AssetEntry): void {
+      if(this.peek?.id === entry.identifier && Date.now() - this.peek.time < 1000) {
+         const tab = this.opendTabs?.find(t => t.type === "datasources");
+
+         if(tab) {
+            this.onTabClose.emit(tab);
+         }
+      }
+
+      this.peek = null;
+   }
+
    /** A table or view of a database. */
    private isDatabaseTable(entry: AssetEntry): boolean {
       return !!entry && entry.type === AssetType.PHYSICAL_TABLE &&
@@ -357,7 +409,8 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       const entry: AssetEntry = nodes[0].data;
 
       if(!this.isDataSourceEntry(entry) && !this.isModelEntry(entry) && !isClientModel(entry) &&
-         !this.isWorksheetEntry(entry) && !this.isWorksheetRoot(entry) &&
+         !this.isWorksheetEntry(entry) && !this.isDashboardEntry(entry) &&
+         !this.isWorksheetRoot(entry) &&
          !this.isDashboardRoot(entry) && !this.isLibraryRoot(entry) &&
          !this.librarySectionOf(entry))
       {
@@ -389,6 +442,11 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
             this.openWorksheet(entry);
          }
       }
+      else if(this.isDashboardEntry(entry)) {
+         if(enter) {
+            this.openSheetFromAsset([entry]);
+         }
+      }
       else if(this.isWorksheetRoot(entry)) {
          // a click opens (or focuses) the page and does not expand; the chevron never selects
          this.onOpenRootPage.emit("worksheet");
@@ -415,6 +473,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          this.openDataSourceEditor(entry);
       }
       else if(!worksheet) {
+         this.notePeek(entry);
          this.datasourcesManager.show({ path: this.parentFolder(entry.path), select: entry.path });
       }
    }
@@ -432,14 +491,22 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          return;
       }
 
+      const folder = this.folderPageOf(entry);
+
       if(this.isModelEntry(entry) || this.isWorksheetEntry(entry) ||
-         this.isDatabaseTable(entry))
+         this.isDashboardEntry(entry) || this.isDatabaseTable(entry))
       {
          this.showInfo(entry);
+      }
+      else if(folder) {
+         // on the click, not the selection: a drag selects too and must open nothing
+         this.datasourcesManager.showRootFolder(folder.kind, folder.path);
+         this.onOpenRootPage.emit(folder.kind);
       }
       else if(isClientModel(entry)) {
          // a view or VPM has no Info tab: show its database, as a click on the database does
          const database = entry.properties["prefix"];
+         this.notePeek(entry);
          this.datasourcesManager.show({ path: this.parentFolder(database), select: database });
       }
    }
@@ -449,7 +516,12 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
     * it. A worksheet or data model is opened for editing by a double click or Enter.
     */
    private showInfo(entry: AssetEntry): void {
-      if(this.isDatabaseTable(entry)) {
+      if(this.isDashboardEntry(entry)) {
+         this.datasourceEditorService.open({ kind: "assetInfo", assetType: "dashboard",
+            path: entry.path, scope: entry.scope,
+            name: entry.alias || entry.path.substring(entry.path.lastIndexOf("/") + 1) });
+      }
+      else if(this.isDatabaseTable(entry)) {
          this.datasourceEditorService.open({ kind: "assetInfo", assetType: "physicalTable",
             path: entry.path, database: entry.properties["prefix"],
             name: entry.path.substring(entry.path.lastIndexOf("/") + 1), entry });
@@ -485,6 +557,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          const model = models.find(m => m.kind === kind && m.name === name);
 
          if(model?.editable) {
+            this.closePeek(entry);
             // the editor replaces the Info tab of the same model; a model that cannot be opened
             // leaves the Info tab alone
             this.datasourceEditorService.closeInfoFor(database + "/" + name);
@@ -494,6 +567,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    }
 
    private openDataSourceEditor(entry: AssetEntry): void {
+      this.closePeek(entry);
       const type = entry.properties?.["datasource.type"];
       const kind = type === "jdbc" ? "database" : type === "xmla" ? "xmla" : "datasource";
       this.datasourceEditorService.open({ kind, path: entry.path,
@@ -559,7 +633,8 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
          if(this.enterPending && !this.enterHandled && !this.rootKeyHandled && nodes?.length === 1 &&
             (this.isDataSourceEntry(nodes[0].data) || this.isModelEntry(nodes[0].data) ||
-             this.isWorksheetEntry(nodes[0].data) || isClientModel(nodes[0].data)) &&
+             this.isWorksheetEntry(nodes[0].data) || isClientModel(nodes[0].data) ||
+             this.isDashboardEntry(nodes[0].data)) &&
             !this.deployed)
          {
             this.showDataSource(nodes[0].data, true);
@@ -719,6 +794,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
             });
          }
          else if(entry.type === AssetType.VIEWSHEET) {
+            this.datasourceEditorService.closeInfoFor(dashboardInfoKey(entry.scope, entry.path));
             this.addRecentlyViewed(entry);
             this.onOpenSheet.emit({type: "viewsheet", assetId: entry.identifier, meta: meta});
          }

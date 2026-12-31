@@ -18,6 +18,7 @@
 import { Injectable } from "@angular/core";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { AssetEntry, createAssetEntry } from "../../../../../../shared/data/asset-entry";
+import { dashboardInfoKey } from "../../data/datasource-editor-request";
 import { AssetType } from "../../../../../../shared/data/asset-type";
 import { FormValidators } from "../../../../../../shared/util/form-validators";
 import { ComponentTool } from "../../../common/util/component-tool";
@@ -271,6 +272,10 @@ export class AssetOperationsService {
                this.editors.closeInfoFor(entry.path);
             }
 
+            if(entry.type === AssetType.VIEWSHEET) {
+               this.editors.closeInfoFor(dashboardInfoKey(entry.scope, entry.path));
+            }
+
             this.dispatchRemoveAssetEvent(entry, false, ctx, settled);
          });
       });
@@ -392,6 +397,10 @@ export class AssetOperationsService {
             else {
                if(entry.type === AssetType.WORKSHEET) {
                   this.editors.closeInfoFor(entry.path);
+               }
+
+               if(entry.type === AssetType.VIEWSHEET) {
+                  this.editors.closeInfoFor(dashboardInfoKey(entry.scope, entry.path));
                }
 
                hooks.done?.();

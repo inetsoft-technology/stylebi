@@ -282,7 +282,23 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       }
       else {
          const pending = this.rootPage ? null : this.service.takePending();
-         this.go(pending ?? { path: "" });
+         let shown = false;
+
+         if(this.rootPage) {
+            // a folder asked for before the page existed arrives at once, in place of the root
+            this.service.rootFolder?.pipe(takeUntilDestroyed(this.destroyRef))
+               .subscribe(request => {
+                  if(request && request.kind === this.strategy.profile?.kind) {
+                     shown = true;
+                     this.go({ path: request.path });
+                     this.service.showRootFolder(request.kind, null);
+                  }
+               });
+         }
+
+         if(!shown) {
+            this.go(pending ?? { path: "" });
+         }
       }
 
       if(typeof ResizeObserver !== "undefined") {

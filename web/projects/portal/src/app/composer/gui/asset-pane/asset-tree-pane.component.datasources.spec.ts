@@ -346,10 +346,9 @@ describe("AssetTreePane - Data Source root", () => {
          expect(open).not.toHaveBeenCalled();
       });
 
-      it("should not show info for a click on a folder or a viewsheet", () => {
+      it("should not show info for a click on a data source folder", () => {
          comp.focusedSheet = { type: "viewsheet" } as any;
          comp.onNodeClicked(node(AssetType.DATA_SOURCE_FOLDER, "Examples"));
-         comp.onNodeClicked(node(AssetType.VIEWSHEET, "dash"));
 
          expect(open).not.toHaveBeenCalled();
       });

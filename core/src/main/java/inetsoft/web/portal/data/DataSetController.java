@@ -301,6 +301,17 @@ public class DataSetController {
          scope.orElse(AssetRepository.GLOBAL_SCOPE), principal);
    }
 
+   @GetMapping("api/portal/data/dashboard/description")
+   public DashboardDescription getDashboardDescription(
+      @RequestParam("path") String path,
+      @RequestParam(value = "scope") Optional<Integer> scope,
+      Principal principal)
+      throws Exception
+   {
+      return dataSetService.getDashboardDescription(path,
+         scope.orElse(AssetRepository.GLOBAL_SCOPE), principal);
+   }
+
    /**
     * Moves a folder to a different parent folder.
     *
