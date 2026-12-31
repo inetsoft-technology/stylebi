@@ -250,9 +250,11 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
    private readonly dataModelGroups = new Map<string, TreeNodeModel>();
    private vpmAvailable: Observable<boolean>;
 
-   readonly decorateDataModelNodes = (node: TreeNodeModel, children: TreeNodeModel[]) =>
+   readonly decorateDataModelNodes = (node: TreeNodeModel, children: TreeNodeModel[],
+                             loadAll: boolean) =>
       this.modelGroups ?
-         decorateDataModels(node, children, db => this.listModels(db), this.dataModelGroups) :
+         decorateDataModels(node, children, db => this.listModels(db), this.dataModelGroups,
+                            loadAll) :
          of(children);
 
    /** The models of a database; VPMs only where the Data Sources manager offers them. */

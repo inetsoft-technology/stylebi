@@ -62,6 +62,26 @@ describe("decorateDataModels (#85941)", () => {
          decorateDataModels(database(), tables, () => of([]), new Map()))).toBe(tables);
    });
 
+   it("should group the views and VPMs of a database that has no other children", async () => {
+      const result = await firstValueFrom(
+         decorateDataModels(database(), [], () => of(MODELS), new Map()));
+
+      expect(result[0].children.map(c => c.label)).toEqual(["Order View", "Vpm1"]);
+   });
+
+   it("should list an empty nested database only once it was loaded", async () => {
+      const run = async (extra: Partial<TreeNodeModel>, loadAll: boolean) => {
+         const db = { ...database(), children: [], ...extra };
+         await firstValueFrom(decorateDataModels(node(AssetType.DATA_SOURCE_FOLDER, "Examples"),
+            [db], () => of(MODELS), new Map(), loadAll));
+         return db.children.length;
+      };
+
+      expect(await run({}, false)).toBe(0);
+      expect(await run({ expanded: true }, false)).toBe(1);
+      expect(await run({}, true)).toBe(1);
+   });
+
    it("should keep the server's logical models grouped when the list fails", async () => {
       const result = await firstValueFrom(decorateDataModels(
          database(), children(), () => throwError(() => new Error("403")), new Map()));

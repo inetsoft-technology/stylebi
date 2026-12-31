@@ -426,6 +426,15 @@
   }
 }
 
+// Dark shell: the primary-soft token is a brown fill there, so the row takes the neutral
+// selected fill, as the chart type popup's selected card does.
+:host-context(.shell-dark) .dsm-grid--sources .dsm-row--selected {
+  &,
+  &:hover {
+    background: var(--inet-shell-selected-bg-color);
+  }
+}
+
 .dsm-cell {
   box-sizing: border-box;
   padding: 0 4px;
