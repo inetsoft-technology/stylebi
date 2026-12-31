@@ -65,8 +65,8 @@ describe("ClusterMonitoringPageComponent cluster TLS", () => {
       fixture.detectChanges();
    }
 
-   function warning(): Element {
-      return fixture.nativeElement.querySelector("em-cluster-tls-warning");
+   function note(): Element {
+      return fixture.nativeElement.querySelector(".cluster-tls-note");
    }
 
    function tlsCells(): string[] {
@@ -74,32 +74,35 @@ describe("ClusterMonitoringPageComponent cluster TLS", () => {
          .map((cell) => cell.textContent.trim());
    }
 
-   it("shows the state of each node and warns when a node runs without TLS", () => {
+   it("shows the state of each node and a plain note when a node runs without TLS", () => {
       show({ server: "node1", status: "Running", tls: "enabled" },
            { server: "node2", status: "Running", tls: "disabled" });
 
       expect(tlsCells()).toEqual(["_#(js:Enabled)", "_#(js:Disabled)"]);
-      expect(warning().textContent).toContain("_#(em.cluster.tls.disabledWarning)");
+      expect(note().textContent.trim())
+         .toBe("_#(Cluster TLS): _#(Disabled) (_#(em.cluster.tls.disabledNote))");
+      // TLS was turned off on purpose, so it must not look like an error
+      expect(fixture.nativeElement.querySelector("[role=alert], mat-icon")).toBeNull();
    });
 
-   it("does not warn when TLS is enabled", () => {
+   it("shows no note when TLS is enabled", () => {
       show({ server: "node1", status: "Running", tls: "enabled" });
 
       expect(tlsCells()).toEqual(["_#(js:Enabled)"]);
-      expect(warning()).toBeNull();
+      expect(note()).toBeNull();
    });
 
-   it("does not warn for a single node", () => {
+   it("shows no note for a single node", () => {
       show({ server: "node1", status: "Running", tls: "notApplicable" });
 
       expect(tlsCells()).toEqual(["_#(js:em.cluster.tls.notApplicable)"]);
-      expect(warning()).toBeNull();
+      expect(note()).toBeNull();
    });
 
    it("leaves the state empty for a node that has not reported it", () => {
       show({ server: "node1", status: "Stopped", tls: null });
 
       expect(tlsCells()).toEqual([""]);
-      expect(warning()).toBeNull();
+      expect(note()).toBeNull();
    });
 });

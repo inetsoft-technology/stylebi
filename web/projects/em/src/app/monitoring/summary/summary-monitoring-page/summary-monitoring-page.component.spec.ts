@@ -27,7 +27,6 @@ import { AuthorizationService } from "../../../authorization/authorization.servi
 import { PageHeaderService } from "../../../page-header/page-header.service";
 import { ClusterTlsStatus } from "../../cluster/cluster-monitoring-model/cluster-tls-status";
 import { ClusterNodesService } from "../../cluster/cluster-nodes.service";
-import { ClusterTlsWarningComponent } from "../../cluster/cluster-tls-warning/cluster-tls-warning.component";
 import { MonitoringDataService } from "../../monitoring-data.service";
 import { SummaryMonitoringPageComponent } from "./summary-monitoring-page.component";
 import { ServerModel } from "../summary-monitoring-view/server-model";
@@ -105,7 +104,7 @@ describe("SummaryMonitoringPageComponent cluster TLS", () => {
             }
          ]
       }).overrideComponent(SummaryMonitoringPageComponent, {
-         set: { imports: [ClusterTlsWarningComponent], schemas: [NO_ERRORS_SCHEMA] }
+         set: { imports: [], schemas: [NO_ERRORS_SCHEMA] }
       });
 
       const fixture = TestBed.createComponent(SummaryMonitoringPageComponent);
@@ -113,21 +112,22 @@ describe("SummaryMonitoringPageComponent cluster TLS", () => {
       return fixture.nativeElement;
    }
 
-   it.each<[ClusterTlsStatus, string, boolean]>([
-      ["enabled", "_#(js:Enabled)", false],
-      ["disabled", "_#(js:Disabled)", true],
-      ["notApplicable", "_#(js:em.cluster.tls.notApplicable)", false]
-   ])("shows the state %s", (status, label, warned) => {
+   it.each<[ClusterTlsStatus, string]>([
+      ["enabled", "_#(js:Enabled)"],
+      ["disabled", "_#(js:Disabled) (_#(em.cluster.tls.disabledNote))"],
+      ["notApplicable", "_#(js:em.cluster.tls.notApplicable)"]
+   ])("shows the state %s", (status, text) => {
       const element = render(status);
 
-      expect(element.querySelector(".cluster-tls").textContent).toBe(label);
-      expect(!!element.querySelector("em-cluster-tls-warning")).toBe(warned);
+      expect(element.querySelector(".cluster-tls").textContent.trim()).toBe(text);
+      // TLS was turned off on purpose, so it must not look like an error
+      expect(element.querySelector("[role=alert]")).toBeNull();
    });
 
    it("shows nothing when the state is not known", () => {
       const element = render(null);
 
       expect(element.querySelector(".cluster-tls")).toBeNull();
-      expect(element.querySelector("em-cluster-tls-warning")).toBeNull();
+      expect(element.querySelector(".cluster-tls-note")).toBeNull();
    });
 });

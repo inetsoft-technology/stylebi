@@ -37,7 +37,6 @@ import { ReportClusterNodeModel } from "../cluster-monitoring-model/report-clust
 import { MatIcon } from "@angular/material/icon";
 import { MatButton } from "@angular/material/button";
 import { ClusterMonitoringViewComponent } from "../cluster-monitoring-view/cluster-monitoring-view.component";
-import { ClusterTlsWarningComponent } from "../cluster-tls-warning/cluster-tls-warning.component";
 import { MatCard, MatCardTitle } from "@angular/material/card";
 import { AsyncPipe } from "@angular/common";
 
@@ -64,7 +63,7 @@ import { AsyncPipe } from "@angular/common";
     selector: "em-cluster-monitoring-page",
     templateUrl: "./cluster-monitoring-page.component.html",
     styleUrls: ["./cluster-monitoring-page.component.scss"],
-    imports: [MatCard, ClusterMonitoringViewComponent, ClusterTlsWarningComponent, MatButton, MatCardTitle, MatIcon, AsyncPipe]
+    imports: [MatCard, ClusterMonitoringViewComponent, MatButton, MatCardTitle, MatIcon, AsyncPipe]
 })
 export class ClusterMonitoringPageComponent implements OnInit, OnDestroy {
 
