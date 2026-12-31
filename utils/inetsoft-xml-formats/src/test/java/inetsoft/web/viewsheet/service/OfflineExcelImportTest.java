@@ -281,7 +281,7 @@ class OfflineExcelImportTest {
    }
 
    @ParameterizedTest
-   @ValueSource(ints = { 24, 25, 50 })
+   @ValueSource(ints = { 23, 24, 25, 50, 51, 52, 76, 77 })
    void aFormTableInAnyColumnIsImported(int columns) throws Exception {
       Viewsheet vs = viewsheet(form("Left").withColumns(columns), form("Right").withList(1));
       moveRightOf(vs, "Right", columns);
@@ -290,6 +290,33 @@ class OfflineExcelImportTest {
 
       assertExcelOpens(file);
       assertEdited(importFile(edit(file), box), box, "Right", 1);
+   }
+
+   // an export cuts a table at 200 columns, so several are needed
+   @ParameterizedTest
+   @CsvSource({ "97, ZZ", "98, AAA", "99, AAB" })
+   void aFormTablePastColumnZYIsImported(int columns, String letters) throws Exception {
+      FormTable[] tables = { notForm("Left").withColumns(200), notForm("Left2").withColumns(200),
+                             notForm("Left3").withColumns(200), notForm("Left4").withColumns(columns),
+                             form("Right").withList(1) };
+      Viewsheet vs = viewsheet(tables);
+      int x = 0;
+
+      for(FormTable table : tables) {
+         ((VSAssembly) vs.getAssembly(table.name())).setPixelOffset(new Point(x, 40));
+         x += table.columns() * 100 + 50;
+      }
+
+      ViewsheetSandbox box = open(vs);
+      Path file = export(box);
+      assertExcelOpens(file);
+
+      try(XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(file))) {
+         assertEquals(letters, CellReference.convertNumToColString(
+            reference(book, "Right_Header").getCol()));
+      }
+
+      assertEdited(importFile(edit(file), box), box, "Right", 4);
    }
 
    // each list has a column of its own in the data sheet

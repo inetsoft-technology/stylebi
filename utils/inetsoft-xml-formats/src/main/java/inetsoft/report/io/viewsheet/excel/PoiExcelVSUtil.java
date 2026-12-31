@@ -2074,20 +2074,8 @@ public class PoiExcelVSUtil {
 
       int startIdx = cellRef.indexOf('$') + 1;
       int endIdx = cellRef.indexOf('$', startIdx);
-      String colRef = cellRef.substring(startIdx, endIdx);
-      String rowRef = cellRef.substring(endIdx + 1);
-      int colIdx = -1;
-      int rowIdx = -1;
-
-      if(colRef.length() == 1) {
-         colIdx = (int) colRef.charAt(0) % 65;
-         rowIdx = Integer.parseInt(rowRef) - 1;
-      }
-      else if(colRef.length() == 2) {
-         colIdx = ((int) colRef.charAt(0) / 65) * 26 +
-            ((int) colRef.charAt(1) % 65);
-         rowIdx = Integer.parseInt(rowRef) - 1;
-      }
+      int colIdx = CellReference.convertColStringToIndex(cellRef.substring(startIdx, endIdx));
+      int rowIdx = Integer.parseInt(cellRef.substring(endIdx + 1)) - 1;
 
       return new int[]{rowIdx, colIdx};
    }
