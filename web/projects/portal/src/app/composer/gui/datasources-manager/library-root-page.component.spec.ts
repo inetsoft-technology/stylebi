@@ -333,6 +333,15 @@ describe("LibraryRootPageComponent", () => {
          expect(component.path).toBe("Table Styles");
       });
 
+      it("B12 should return to the first tab's top when the sidebar asks for the root", () => {
+         manager.showLibrarySection("Table Styles/Blue/Sub");
+         create();
+         serve();
+         manager.showLibrarySection("");
+         serve();
+         expect(component.path).toBe("Table Styles");
+      });
+
       it("B8 should ask for the tabs again with Refresh after they failed to load", () => {
          server = listing();
          fixture = TestBed.createComponent(LibraryRootPageComponent);
