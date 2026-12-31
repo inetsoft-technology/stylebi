@@ -1757,13 +1757,14 @@ public class CoreLifecycleService {
                refreshCard(box, assembly, outputInfo);
             }
             catch(CancelledException e) {
-               // a missing value would be wrong, a newer request sends the card
-               if(isCard(assembly)) {
+               // a newer request sends the card
+               if(isCard(assembly) && e instanceof ChangeCancelledException) {
                   LOG.debug("The card {} is not sent, its query was cancelled", name, e);
                   return;
                }
 
                LOG.warn("Failed to get data", e);
+               clearCancelledCard(box, assembly, outputInfo);
             }
             catch(ScriptException e) {
                // ScriptException should be logged at appropriate level when created
@@ -1849,6 +1850,23 @@ public class CoreLifecycleService {
    private static boolean isCard(VSAssembly assembly) {
       return assembly != null && assembly.getVSAssemblyInfo() instanceof TextVSAssemblyInfo info &&
          info.isCard();
+   }
+
+   /**
+    * Show a KPI card without numbers, as a text whose query was cancelled.
+    */
+   private static void clearCancelledCard(ViewsheetSandbox box, VSAssembly assembly,
+                                          OutputVSAssemblyInfo copy) throws Exception
+   {
+      if(isCard(assembly) && copy instanceof TextVSAssemblyInfo shown) {
+         box.executeCancelledCardView(assembly.getName());
+         shown.copyCardState((TextVSAssemblyInfo) assembly.getVSAssemblyInfo());
+
+         // unless another request has read them meanwhile
+         if(shown.getCardData() == null) {
+            shown.setValue(null);
+         }
+      }
    }
 
    /**

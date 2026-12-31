@@ -26,11 +26,15 @@ import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.kpicard.DateSpan;
+import inetsoft.uql.viewsheet.vslayout.*;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.awt.Dimension;
+import java.awt.Point;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -187,6 +191,77 @@ class KpiCardFiltersTest extends KpiCardFixture {
          }
          else {
             // it limits the data, and says nothing about the card's period
+            assertEquals(Kind.NONE, filters.getDates().kind(), how);
+            assertNull(may(filters), how);
+         }
+
+         box.dispose();
+      }
+   }
+
+   /** A layout and the print mode hide a filter that the viewer has on the desktop. */
+   @Test
+   void selectionThatOnlyALayoutOrThePrintHides() throws Exception {
+      // how, left out or kept
+      Map<String, Boolean> cases = new LinkedHashMap<>();
+      cases.put("layout", true);
+      cases.put("layout, in a group", true);
+      cases.put("layout, in another tab", true);
+      cases.put("layout, in an embedded dashboard", true);
+      cases.put("layout, hidden by the author", false);
+      cases.put("layout, in a group hidden by the author", false);
+      cases.put("print", true);
+      cases.put("print, in a group", true);
+      cases.put("print, in an embedded dashboard", true);
+      cases.put("print, hidden by the author", false);
+
+      for(Map.Entry<String, Boolean> entry : cases.entrySet()) {
+         String how = entry.getKey();
+         boolean print = how.startsWith("print");
+         sheet();
+         text("Text1", "orders");
+         VSAssembly place = calendar("Cal", "orders", col("Odate"), "m2024-5");
+         String onPrint = print ? "" + VSAssembly.HIDE_ON_PRINT : "show";
+
+         if(how.contains("group") || how.contains("tab")) {
+            calendar("Other", "orders", col("Odate"));
+            AbstractContainerVSAssembly group = how.contains("tab") ?
+               new TabVSAssembly(vs, "G") : new GroupContainerVSAssembly(vs, "G");
+            vs.addAssembly(group);
+            group.setAssemblies(new String[] { "Other", "Cal" });
+            place = group;
+
+            if(group instanceof TabVSAssembly tab) {
+               tab.setSelectedValue("Other");
+            }
+         }
+
+         // the dashboard that the filter is in stands for the embedded one
+         place = how.contains("embedded") ? vs : place;
+         place.getVSAssemblyInfo().setVisibleValue(how.contains("by the author") ? "hide" : onPrint);
+
+         if(how.contains("embedded") && !print) {
+            vs.getVSAssemblyInfo().setLayoutVisible(VSAssembly.ALWAYS_HIDE);
+         }
+         else if(!print) {
+            ViewsheetLayout layout = new ViewsheetLayout();
+            layout.setVSAssemblyLayouts(new ArrayList<>(List.of(
+               new VSAssemblyLayout("Text1", new Point(0, 0), new Dimension(200, 100)))));
+            vs = layout.apply(vs);
+         }
+
+         vs.setPrintMode(print);
+         open();
+         assertFalse(((VSAssembly) vs.getAssembly("Cal")).isVisible(), "premise: " + how);
+         KpiCardFilters filters = filters();
+         assertEquals(126976, num(query(filters.getStrict()).read().getValue()), how);
+         assertEquals(entry.getValue(), filters.isFilteredByViewer(), how);
+
+         if(entry.getValue()) {
+            assertEquals(span("2024-06-01 2024-06-30"), filters.getDates().span(), how);
+            assertEquals(4032, may(filters), how);
+         }
+         else {
             assertEquals(Kind.NONE, filters.getDates().kind(), how);
             assertNull(may(filters), how);
          }

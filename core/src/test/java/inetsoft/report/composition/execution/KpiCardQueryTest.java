@@ -17,6 +17,7 @@
  */
 package inetsoft.report.composition.execution;
 
+import inetsoft.report.composition.WorksheetService;
 import inetsoft.uql.ConditionList;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.schema.XSchema;
@@ -871,6 +872,36 @@ class KpiCardQueryTest extends KpiCardFixture {
    }
 
    // ------------------------------------------------------------------ the date field
+
+   /** Told like a missing date field: to the form, not to the viewer. */
+   @Test
+   void aValueColumnThatIsMissing() throws Exception {
+      sheet();
+      TextVSAssembly card = card("Card", "orders", withTrend(months()));
+      open();
+      List<Exception> messages = new ArrayList<>();
+      WorksheetService.ASSET_EXCEPTIONS.set(messages);
+
+      try {
+         for(String column : new String[] { "Lost", "='Lost'" }) {
+            card.getScalarBindingInfo().setColumnValue(column);
+            reset();
+            KpiCardData data = read(card);
+            assertValues(null, null, data);
+            assertEquals("The card cannot use the column Lost.", data.error(), column);
+            assertEquals(data.error(), box.readCard((TextVSAssembly) card.clone()).error());
+         }
+
+         // none is chosen yet
+         card.getScalarBindingInfo().setColumnValue(null);
+         reset();
+         assertNull(read(card).error());
+         assertEquals(List.of(), messages);
+      }
+      finally {
+         WorksheetService.ASSET_EXCEPTIONS.remove();
+      }
+   }
 
    @Test
    void aDateFieldThatIsMissing() throws Exception {

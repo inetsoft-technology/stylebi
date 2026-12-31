@@ -1104,8 +1104,8 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    }
 
    /**
-    * Get the pieces to draw. On a tinted card the muted tone is darkened, or lightened, until it
-    * can be read on the tint; a colour the author chose stays.
+    * Get the pieces to draw. On a tinted card the muted, the good and the bad tone are darkened,
+    * or lightened, until they can be read on the tint; a colour the author chose stays.
     */
    @Override
    public RichTitle getDrawnRichTitle(boolean dark) {
@@ -1115,11 +1115,15 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
          return rich;
       }
 
-      Color ink = Tone.MUTED.ink(dark);
-      Color readable = KpiCardBox.readable(ink, getDrawnFill(dark));
+      Color fill = getDrawnFill(dark);
 
-      if(!readable.equals(ink)) {
-         KpiCardPieces.replaceMuted(rich, RunColor.fixed(readable));
+      for(Tone tone : new Tone[] { Tone.MUTED, Tone.GOOD, Tone.BAD }) {
+         Color ink = tone.ink(dark);
+         Color readable = KpiCardBox.readable(ink, fill);
+
+         if(!readable.equals(ink)) {
+            KpiCardPieces.replaceTone(rich, tone, RunColor.fixed(readable));
+         }
       }
 
       return rich;

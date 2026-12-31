@@ -22,6 +22,7 @@ import inetsoft.report.composition.WorksheetService;
 import inetsoft.uql.ConditionList;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.ConditionUtil;
+import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
@@ -30,6 +31,7 @@ import inetsoft.uql.viewsheet.internal.kpicard.*;
 import inetsoft.uql.viewsheet.internal.richtitle.ProgressRun;
 import inetsoft.util.*;
 import inetsoft.util.script.ScriptException;
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,18 +52,22 @@ class KpiCardVSAQuery extends VSAQuery {
     * runs scripts, so the caller holds the write lock of the sandbox.
     */
    KpiCardVSAQuery(ViewsheetSandbox box, TextVSAssembly text) throws Exception {
-      this(box, text, false);
+      this(box, text, false, null);
    }
 
    /**
     * @param draft true for a card that isn't in the viewsheet: its binding is resolved here, and
     *              nothing of the open dashboard changes or is told about it.
+    * @param unbound why the binding could not be resolved, null if it was.
     */
-   KpiCardVSAQuery(ViewsheetSandbox box, TextVSAssembly text, boolean draft) throws Exception {
+   KpiCardVSAQuery(ViewsheetSandbox box, TextVSAssembly text, boolean draft, Exception unbound)
+      throws Exception
+   {
       super(box, text.getName());
       this.info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
       this.draft = draft;
       this.queryName = draft ? vname + DRAFT : vname;
+      this.request = WorksheetService.ASSET_EXCEPTIONS.get();
       KpiCard settings = info.getKpiCard();
 
       // turned into a plain text meanwhile
@@ -72,6 +78,10 @@ class KpiCardVSAQuery extends VSAQuery {
       }
 
       card = settings.clone();
+
+      if(unbound != null) {
+         fail(unbound);
+      }
 
       if(card.isTargetTyped()) {
          target = ProgressRun.number(evaluate(text, settings.getTarget()));
@@ -138,11 +148,15 @@ class KpiCardVSAQuery extends VSAQuery {
          if(table != null && filters == null) {
             valueFailed = true;
          }
-         else if(isRow()) {
-            readRow();
-         }
          else {
-            calculate();
+            checkColumn();
+
+            if(isRow()) {
+               readRow();
+            }
+            else {
+               calculate();
+            }
          }
       }
       finally {
@@ -161,6 +175,26 @@ class KpiCardVSAQuery extends VSAQuery {
 
       addNumbers();
       return data.moreRows(moreRows).limited(limited).error(error).build();
+   }
+
+   /**
+    * Tell why there is no value if its column is gone.
+    */
+   private void checkColumn() throws Exception {
+      ScalarBindingInfo binding = output.getScalarBindingInfo();
+
+      if(table == null || !filters.isRead() || binding.getColumn() != null) {
+         return;
+      }
+
+      String column = binding.getColumnValue();
+      column = VSUtil.isDynamicValue(column) ? binding.getRuntimeColumnValue() : column;
+
+      // none chosen yet
+      if(column != null && !column.isEmpty() && !"null".equals(column)) {
+         fail(new ColumnNotFoundException(
+            Catalog.getCatalog().getString("kpiCard.column.unusable", column)));
+      }
    }
 
    private boolean isRow() {
@@ -452,8 +486,7 @@ class KpiCardVSAQuery extends VSAQuery {
    private void readRow() throws Exception {
       if(table != null) {
          TextVSAssembly row = (TextVSAssembly) output.clone();
-         ScalarBindingInfo binding = (ScalarBindingInfo) output.getScalarBindingInfo().clone();
-         binding.setAggregateValue(AggregateFormula.NONE.getFormulaName());
+         ScalarBindingInfo binding = withoutAggregate(output.getScalarBindingInfo());
          row.setScalarBindingInfo(binding);
          KpiTableQuery query = run(createQuery(
             row, getStrict()).limitRows(2));
@@ -479,6 +512,20 @@ class KpiCardVSAQuery extends VSAQuery {
       }
    }
 
+   // not a clone, which shares its values with the binding of the card
+   private static ScalarBindingInfo withoutAggregate(ScalarBindingInfo binding) {
+      DataRef column = binding.getColumn();
+      ScalarBindingInfo copy = new ScalarBindingInfo();
+      copy.setType(binding.getType());
+      copy.setTableName(binding.getTableName());
+      copy.setColumnValue(column == null ? binding.getColumnValue() : column.getName());
+      copy.setColumn(column);
+      copy.setColumnType(binding.getColumnType());
+      copy.setAggregateValue(AggregateFormula.NONE.getFormulaName());
+      copy.setScale(binding.getScale());
+      return copy;
+   }
+
    private void readFields(TableLens lens, int scale) throws Exception {
       int row = lens == null ? 0 : lens.getHeaderRowCount();
 
@@ -494,15 +541,16 @@ class KpiCardVSAQuery extends VSAQuery {
 
       data.fields(fields);
       moreRows = lens.moreRows(row + 1);
-      previous = KpiCardMath.number(getMapped(fields, card.getPreviousColumn()));
-
-      if(previous != null && scale > 1) {
-         previous = previous.doubleValue() / scale;
-      }
+      previous = scale(KpiCardMath.number(getMapped(fields, card.getPreviousColumn())), scale);
 
       if(card.getTargetColumn() != null) {
-         target = KpiCardMath.number(getMapped(fields, card.getTargetColumn()));
+         target = scale(KpiCardMath.number(getMapped(fields, card.getTargetColumn())), scale);
       }
+   }
+
+   // a mapped column is shown in the unit of the value
+   private static Number scale(Number number, int scale) {
+      return number == null || scale <= 1 ? number : (Number) (number.doubleValue() / scale);
    }
 
    private Object getMapped(Map<String, Object> fields, String column) throws Exception {
@@ -640,7 +688,7 @@ class KpiCardVSAQuery extends VSAQuery {
       KpiTableQuery query = new KpiTableQuery(box, output, selections);
 
       // a cube
-      if(!filters.isRead() && Objects.equals(output.getTableName(), table)) {
+      if(filters != null && !filters.isRead() && Objects.equals(output.getTableName(), table)) {
          query.ofSharedTable();
       }
 
@@ -672,12 +720,19 @@ class KpiCardVSAQuery extends VSAQuery {
       query.trackAs(queryName);
       query.setMetadata(isMetadata());
       lastRead = query;
+      List<UserMessage> before = Tool.peekUserMessages();
 
       try {
          query.read();
       }
       catch(Exception ex) {
+         boolean first = failure == null;
          fail(ex);
+
+         if(first) {
+            error = withoutTableName(error, query.getOutput().getTableName(), before);
+         }
+
          return null;
       }
 
@@ -701,7 +756,7 @@ class KpiCardVSAQuery extends VSAQuery {
       error = getMessage(ex);
 
       // a script's failure is logged where it ran
-      if(draft || ex instanceof ScriptException) {
+      if(draft || ex instanceof ScriptException || !box.isFirstCardFailure(vname, request)) {
          LOG.debug("Failed to read the data of the card {}", vname, ex);
       }
       else {
@@ -723,6 +778,31 @@ class KpiCardVSAQuery extends VSAQuery {
       }
 
       return message;
+   }
+
+   /**
+    * Get the text of the database in place of a message that names the internal copy of a table.
+    * The query leaves it in the messages of the user.
+    * @param before the messages before the read.
+    */
+   private String withoutTableName(String message, String table, List<UserMessage> before) {
+      if(table == null || !message.contains(box.getBoundTableName(table, vname))) {
+         return message;
+      }
+
+      String failed = Catalog.getCatalog().getString("common.table.getDataFailed");
+      List<UserMessage> told = Tool.peekUserMessages().stream()
+         .filter(each -> each.getMessage() != null && each.getMessage().contains(failed + ": "))
+         .toList();
+      List<UserMessage> added = told.stream()
+         .filter(each -> before.stream().noneMatch(old -> old == each)).toList();
+      // a message that is pending already isn't added again
+      told = added.isEmpty() ? told : added;
+
+      // the messages of one read are joined
+      String text = told.size() != 1 ? "" : StringUtils.substringBefore(
+         StringUtils.substringAfter(told.get(0).getMessage(), failed + ": "), failed + ": ");
+      return text.isBlank() ? failed : text.strip();
    }
 
    // ------------------------------------------------------------------ results
@@ -881,6 +961,7 @@ class KpiCardVSAQuery extends VSAQuery {
    private final KpiCard card;
    private final boolean draft;
    private final String queryName;
+   private final List<Exception> request;
    private final DayOfWeek weekStart = KpiFilterDates.getWeekStart();
    private final KpiCardData.Builder data = KpiCardData.builder();
    private String table;

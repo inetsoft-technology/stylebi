@@ -76,7 +76,7 @@ class ViewsheetSandboxExportViewFieldsTest {
       "scriptChangedFormSet", "selectionTS", "tmap", "touchTS", "vset");
 
    private static final List<String> FRESH = List.of(
-      "activeTempAssemblies", "bmap", "dataFreshness", "delayedVisibilityAssemblies", "disposed",
+      "activeTempAssemblies", "bmap", "cardFailures", "dataFreshness", "delayedVisibilityAssemblies", "disposed",
       "exportDepth", "exportFailedAssemblies", "exportFormat", "exportLoadFailure",
       "exportScriptError", "exportSource", "flyoverCancelled",
       "flyoverLocks", "flyoverRequests", "flyoverRunning", "graphLocks", "images", "metarep",

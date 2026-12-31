@@ -77,7 +77,11 @@ class KpiTableQuery extends OutputVSAQuery {
       OutputVSAssembly copy = (OutputVSAssembly) output.clone();
       ScalarBindingInfo old = output.getScalarBindingInfo();
       ScalarBindingInfo binding = new ScalarBindingInfo();
-      binding.setType(old.getType());
+
+      if(old != null) {
+         binding.setType(old.getType());
+      }
+
       binding.setTableName(table);
       binding.setColumnValue(column.getName());
       binding.setColumn(column);
@@ -85,9 +89,30 @@ class KpiTableQuery extends OutputVSAQuery {
       binding.changeColumnType(formula, column.getDataType());
       copy.setScalarBindingInfo(binding);
 
-      if(!Objects.equals(table, old.getTableName())) {
+      if(old == null || !Objects.equals(table, old.getTableName())) {
          copy.setPreConditionList(null);
          copy.setTipConditionList(null);
+      }
+
+      return copy;
+   }
+
+   /**
+    * Get a binding with values of its own, which a clone shares with the binding it is made of.
+    */
+   static ScalarBindingInfo copy(ScalarBindingInfo binding) {
+      ScalarBindingInfo copy = new ScalarBindingInfo();
+      copy.setType(binding.getType());
+      copy.setTableName(binding.getTableName());
+      copy.setColumn(binding.getColumn());
+      copy.setColumnType(binding.getColumnType());
+      copy.setScale(binding.getScale());
+      List<DynamicValue> values = copy.getDynamicValues();
+
+      for(int i = 0; i < values.size(); i++) {
+         DynamicValue value = binding.getDynamicValues().get(i);
+         values.get(i).setDValue(value.getDValue());
+         values.get(i).setRValue(value.getRValue());
       }
 
       return copy;

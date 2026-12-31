@@ -391,6 +391,14 @@ public class VSAssemblyInfo extends AssemblyInfo implements FloatableVSAssemblyI
          return ((Integer) layoutVal) == VSAssembly.ALWAYS_SHOW;
       }
 
+      return isVisibleWithoutLayout(print);
+   }
+
+   /**
+    * Check if the assembly is visible by its own settings, whatever a device or print layout shows.
+    * @param print <tt>true</tt> if is print mode, <tt>false</tt> otherwise.
+    */
+   public boolean isVisibleWithoutLayout(boolean print) {
       // if the value is boolean, it must have been set by script or variable
       if(visibleValue.getRValue() instanceof Boolean) {
          return (Boolean) visibleValue.getRValue();

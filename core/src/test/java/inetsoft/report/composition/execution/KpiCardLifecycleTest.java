@@ -467,6 +467,128 @@ class KpiCardLifecycleTest extends KpiCardFixture {
       return buffer.toString();
    }
 
+   /** What is wrong with the binding of a draft is told as any other failure. */
+   @Test
+   void aDraftWhoseBindingFails() throws Exception {
+      sheet();
+      TextVSAssembly card = card("Card", "orders", months());
+      open();
+      List<Exception> messages = new ArrayList<>();
+      WorksheetService.ASSET_EXCEPTIONS.set(messages);
+
+      try {
+         TextVSAssembly draft = (TextVSAssembly) card.clone();
+         draft.setScalarBindingInfo(binding("gone", "Amount", "Sum"));
+         // the table is the first failure
+         info(draft).getKpiCard().setTargetValue("=nosuch.thing");
+         KpiCardData data = box.readCard(draft);
+         assertNull(data.value());
+         assertTrue(data.error().contains("\"gone\""), data.error());
+
+         draft = (TextVSAssembly) card.clone();
+         draft.setScalarBindingInfo(binding("orders", "=nosuch.thing", "Sum"));
+         data = box.readCard(draft);
+         assertTrue(data.error().contains("nosuch"), data.error());
+         assertEquals(List.of(), messages);
+      }
+      finally {
+         WorksheetService.ASSET_EXCEPTIONS.remove();
+      }
+
+      // not a failure of the draft
+      ViewsheetSandbox spy = Mockito.spy(box);
+      TextVSAssembly draft = (TextVSAssembly) card.clone();
+      doThrow(new CancelledException("a")).when(spy).executeDynamicValues(same(draft), any());
+      assertThrows(CancelledException.class, () -> spy.readCard(draft));
+      assertValues(126976, 4032, read(card));
+   }
+
+   /** The conditions of a draft count under any name. */
+   @Test
+   void aDraftOfAnotherName() throws Exception {
+      sheet();
+      card("Card", "orders", months());
+      calendar("Cal", "orders", col("Odate"), "m2024-5");
+      open();
+
+      // of the card, of nothing, and of an object without conditions
+      for(String name : new String[] { "Card", "New", "Cal" }) {
+         TextVSAssembly draft = new TextVSAssembly(vs, name);
+         draft.setScalarBindingInfo(binding("orders", "Amount", "Sum"));
+         turn(draft, months());
+         draft.setPreConditionList(is(col("Region"), "East"));
+         assertValues(53248, 576, box.readCard(draft));
+      }
+   }
+
+   /** A clone shares the values of its binding with the open card. */
+   @Test
+   void theBindingOfADraftIsItsOwn() throws Exception {
+      sheet();
+      TextVSAssembly card = card("Card", "orders", months());
+      card.getScalarBindingInfo().setAggregateValue("=card.value == 7 ? 'Max' : 'Sum'");
+      open();
+      assertEquals(126976, num(read(card).value()));
+      assertEquals("Sum", card.getScalarBindingInfo().getRuntimeAggregateValue());
+      TextVSAssembly draft = (TextVSAssembly) card.clone();
+      info(draft).setCardData(data(card).toBuilder().value(7).build());
+      assertEquals(65536, num(box.readCard(draft).value()));
+      assertEquals("Max", draft.getScalarBindingInfo().getRuntimeAggregateValue());
+      assertEquals("Sum", card.getScalarBindingInfo().getRuntimeAggregateValue());
+   }
+
+   /** The expressions of a draft find what those of the open card find. */
+   @Test
+   void theExpressionsOfADraft() throws Exception {
+      sheet();
+      TextVSAssembly card = card("Card", "orders", months());
+      text("Twin", "orders");
+      card("Card2", "orders", months());
+      input("goal", XSchema.DOUBLE, 5.0);
+      open();
+      Map<String, Object> found = new LinkedHashMap<>();
+      Map<String, Object> read = new LinkedHashMap<>();
+
+      for(String expression : List.of(
+         "Twin.value", "viewsheet['Twin'].value", "goal.value", "parameter.goal", "card.value",
+         "value", "this.value", "Card2.card.previous", "Card.value",
+         "viewsheet['Card'].card.change", "Card.card.previous", "'l' + field['Region']",
+         "CALC.abs(-2)"))
+      {
+         DynamicValue value = new DynamicValue("=" + expression);
+         box.executeDynamicValue(value, "Card", null);
+         found.put(expression, String.valueOf(value.getRValue()));
+         TextVSAssembly draft = (TextVSAssembly) card.clone();
+         value = new DynamicValue("=" + expression);
+         box.executeDynamicValues(draft, List.of(value));
+         read.put(expression, String.valueOf(value.getRValue()));
+      }
+
+      assertEquals(found, read);
+      assertFalse(found.containsValue("null"), found.toString());
+
+      // its own value, not that of the open card
+      TextVSAssembly other = (TextVSAssembly) card.clone();
+      other.setScalarBindingInfo(binding("orders", "Amount", "Max"));
+      info(other).setCardData(box.readCard(other));
+
+      for(String expression : List.of("value", "this.value", "card.value")) {
+         DynamicValue value = new DynamicValue("=" + expression);
+         box.executeDynamicValues(other, List.of(value));
+         assertEquals(65536, num(value.getRValue()), expression);
+      }
+
+      info(other).setCardData(null);
+      DynamicValue none = new DynamicValue("=value == null ? 'none' : value");
+      box.executeDynamicValues(other, List.of(none));
+      assertEquals("none", none.getRValue());
+      TextVSAssembly draft = (TextVSAssembly) card.clone();
+      info(draft).getKpiCard().setTargetValue("=goal.value * 2");
+      KpiCardData data = box.readCard(draft);
+      assertNull(data.error());
+      assertEquals(10, num(data.target()));
+   }
+
    /** An equal draft runs no statement again, and a draft cancels no query of the open card. */
    @Test
    void aDraftHasQueriesOfItsOwn() throws Exception {

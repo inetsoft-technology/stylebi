@@ -17,6 +17,7 @@
  */
 package inetsoft.report.composition.execution;
 
+import inetsoft.report.composition.WorksheetService;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
@@ -171,6 +172,17 @@ class KpiCardRowTest extends KpiCardFixture {
       assertNull(data.error());
       assertEquals(7, data.fields().size());
 
+      // the value itself
+      card.getScalarBindingInfo().setColumnValue("Lost");
+      reset();
+      data = read(card);
+      assertValues(null, null, data);
+      assertEquals("The card cannot use the column Lost.", data.error());
+      assertEquals(data.error(), box.readCard((TextVSAssembly) card.clone()).error());
+      card.getScalarBindingInfo().setColumnValue("Value Now");
+      reset();
+      assertNull(read(card).error());
+
       // a text next to it
       settings.setPreviousColumn("Kpi Name");
       data = read(card);
@@ -277,6 +289,111 @@ class KpiCardRowTest extends KpiCardFixture {
       settings.setTrendAggregate("Average");
       settings.setTrendUnit(KpiCard.Period.QUARTER);
       assertEquals(8973, points(read(card)).get(11));
+   }
+
+   /** The author can choose the table of the trend first. */
+   @Test
+   void aTrendWithoutARow() throws Exception {
+      for(String what : new String[] { "empty binding", "no binding" }) {
+         sheet();
+         KpiCard settings = withTrend(row());
+         settings.setTrendTable("orders");
+         settings.setTrendDateField("Odate");
+         settings.setTrendMeasure("Amount");
+         TextVSAssembly card = rowCard("Value Now", settings);
+         card.setScalarBindingInfo(what.equals("no binding") ? null : new ScalarBindingInfo());
+         List<Exception> messages = new ArrayList<>();
+         WorksheetService.ASSET_EXCEPTIONS.set(messages);
+
+         try {
+            open();
+            KpiCardData data = read(card);
+            assertEquals(List.of(), messages, what);
+            assertNull(data.value(), what);
+            assertNull(data.error(), what);
+            assertEquals(126976, points(data).get(11), what);
+            assertEquals(data, box.readCard((TextVSAssembly) card.clone()), what);
+         }
+         finally {
+            WorksheetService.ASSET_EXCEPTIONS.remove();
+         }
+
+         box.dispose();
+      }
+   }
+
+   /** Value, earlier value and target of one row are in one unit, a typed target is as typed. */
+   @Test
+   void aScaledRow() throws Exception {
+      sheet();
+      kpis(MRR);
+      KpiCard settings = row();
+      TextVSAssembly card = rowCard("Value Now", settings);
+      card.getScalarBindingInfo().setScale(1000);
+      open();
+      KpiCardData data = read(card);
+      assertEquals(41.2, ((Number) data.value()).doubleValue(), 1e-9);
+      assertEquals(38.8, data.previous().doubleValue(), 1e-9);
+      assertEquals(50, data.target().doubleValue(), 1e-9);
+      assertEquals(0.824, data.targetPercent().doubleValue(), 1e-9);
+      assertEquals("82% of target 50", data.targetLabel());
+      assertEquals(41200, num(data.fields().get("Value Now")), "the row as it is");
+
+      settings.setTargetColumn("Value Now");
+      assertEquals(1, read(card).targetPercent().doubleValue(), 1e-9);
+
+      settings.setTargetColumn(null);
+      settings.setTargetValue("20.6");
+      assertEquals(2, read(card).targetPercent().doubleValue(), 1e-9);
+   }
+
+   /** The aggregate isn't used for a row, and is there again for calculated values. */
+   @Test
+   void theAggregateIsKept() throws Exception {
+      sheet();
+      KpiCard settings = new KpiCard();
+      settings.setMode(Mode.ROW);
+      TextVSAssembly card = card("Card", "orders", settings);
+      card.getScalarBindingInfo().setScale(2);
+      open();
+      assertEquals(0.5, ((Number) read(card).value()).doubleValue(), "the scale counts");
+      assertEquals("Sum", card.getScalarBindingInfo().getAggregateValue());
+      box.readCard((TextVSAssembly) card.clone());
+      assertEquals("Sum", card.getScalarBindingInfo().getAggregateValue());
+      settings.setMode(Mode.CALCULATE);
+      assertEquals(524287 / 2, num(read(card).value()));
+   }
+
+   /** A column that the worksheet hides is none for the trend, a calculated one is. */
+   @Test
+   void aHiddenColumnHasNoTrend() throws Exception {
+      for(String column : new String[] { "Amount", "Twice" }) {
+         sheet();
+         kpis(MRR);
+         calc("orders", "Twice", true, XSchema.INTEGER, "field['Amount'] * 2");
+         TableAssembly orders = (TableAssembly) ws.getAssembly("orders");
+         ColumnSelection columns = orders.getColumnSelection(false);
+         ((ColumnRef) columns.getAttribute("Region")).setVisible(false);
+         orders.setColumnSelection(columns, false);
+         orders.resetColumnSelection();
+         assertNull(orders.getColumnSelection(true).getAttribute("Region"), "premise");
+         KpiCard settings = withTrend(row());
+         settings.setTrendTable("orders");
+         settings.setTrendDateField("Odate");
+         settings.setTrendMeasure(column);
+         TextVSAssembly card = rowCard("Value Now", settings);
+         open();
+         KpiCardData data = read(card);
+         assertEquals(column.equals("Twice") ? 2 * 126976 : 126976, points(data).get(11));
+         assertNull(data.error());
+
+         settings.setTrendMeasure("Region");
+         settings.setTrendAggregate("Count");
+         data = read(card);
+         assertTrue(data.trend().isEmpty());
+         assertEquals("The card cannot use the column Region.", data.error());
+         box.dispose();
+      }
    }
 
    /** The trend fails alone. */

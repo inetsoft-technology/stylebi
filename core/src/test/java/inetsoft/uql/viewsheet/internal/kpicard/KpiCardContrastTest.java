@@ -41,7 +41,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * The muted words of a card can be read on its tint: 4.5 to 1 on the colour that is drawn.
+ * The muted, good and bad words of a card can be read on its tint: 4.5 to 1 on the colour that is
+ * drawn.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = BaseTestConfiguration.class,
@@ -66,6 +67,56 @@ class KpiCardContrastTest {
             assertTrue(contrast >= 4.5, id + " on " + accent + ": " + contrast);
          }
       }
+   }
+
+   /** The change with its arrow, and the difference to the target. */
+   @ParameterizedTest
+   @CsvSource({ "false, 0", "false, 1", "true, 0", "true, 1" })
+   void goodAndBadAreReadableOnEveryTint(boolean dark, int rule) {
+      List<Color> accents = new ArrayList<>(
+         List.of(VSChartPaletteDefaults.activePalette(VizContext.of(mark(dark)))));
+      accents.add(null);
+      Color tone = (rule == 0 ? Tone.GOOD : Tone.BAD).ink(dark);
+      int changed = 0;
+
+      for(Color accent : accents) {
+         TextVSAssemblyInfo info = ruled(dark, accent, rule);
+         String saved = KpiCardFixtures.write(info.getRichTitle());
+         Color fill = drawn(info, PAGES.get(dark));
+         Color change = color(info, dark, "change");
+
+         for(Color ink : List.of(change, color(info, dark, "target"), arrow(info, dark))) {
+            assertEquals(change, ink, "one colour on " + accent);
+            assertTrue(contrast(ink, fill) >= 4.5, ink + " on " + accent + ": " +
+               contrast(ink, fill));
+         }
+
+         changed += change.equals(tone) ? 0 : 1;
+         assertEquals(contrast(tone, fill) >= 4.6, change.equals(tone), "changed only if needed");
+         assertEquals(saved, KpiCardFixtures.write(info.getRichTitle()), "nothing is stored");
+      }
+
+      assertTrue(changed > 0, "premise: some tint needs it");
+      TextVSAssemblyInfo plain = ruled(dark, null, rule);
+      plain.getKpiCard().setTinted(false);
+      assertEquals(tone, color(plain, dark, "change"), "without a tint");
+      assertEquals(tone, arrow(plain, dark));
+   }
+
+   /** What the author set beside the rules stays, and so does a piece with a fill. */
+   @Test
+   void ownColoursOfTheRulesAndFillsStay() {
+      TextVSAssemblyInfo info = ruled(true, null, 1);
+      Color own = new Color(0x777777);
+      info.getRichTitle().getRun("change").getMatch().setRunForeground(RunColor.fixed(own));
+      CellBox box = new CellBox();
+      box.setBackground(RunColor.fixed(Color.BLACK));
+      info.getRichTitle().getCells().stream()
+         .filter(cell -> cell.getRuns().contains(info.getRichTitle().getRun("target")))
+         .forEach(cell -> cell.setBox(box));
+      assertEquals(own, color(info, true, "change"));
+      assertNotEquals(Tone.BAD.ink(true), arrow(info, true));
+      assertEquals(Tone.BAD.ink(true), color(info, true, "target"));
    }
 
    @Test
@@ -95,9 +146,9 @@ class KpiCardContrastTest {
       String saved = KpiCardFixtures.write(info.getRichTitle());
       Color own = new Color(0x777777);
       info.getRichTitle().getRun("label").setForeground(RunColor.fixed(own));
-      info.getRichTitle().getRun("unit").setForeground(RunColor.tone(Tone.BAD));
+      info.getRichTitle().getRun("unit").setForeground(RunColor.tone(Tone.WARNING));
       assertEquals(own, color(info, true, "label"));
-      assertEquals(Tone.BAD.ink(true), color(info, true, "unit"));
+      assertEquals(Tone.WARNING.ink(true), color(info, true, "unit"));
 
       info.getRichTitle().getRun("label").setForeground(RunColor.tone(Tone.MUTED));
       info.getRichTitle().getRun("unit").setForeground(RunColor.tone(Tone.MUTED));
@@ -188,6 +239,34 @@ class KpiCardContrastTest {
       info.initDefaultFormat();
       KpiCardFixtures.run(info, KpiCardFixtures.data().build());
       return info;
+   }
+
+   // with a change and a difference to the target that match the first or second seeded rule
+   private static TextVSAssemblyInfo ruled(boolean dark, Color accent, int rule) {
+      KpiCard card = new KpiCard();
+      card.setComparison(KpiCard.Comparison.PREVIOUS_PERIOD);
+      card.setPolarity(Polarity.HIGHER_BETTER);
+      card.setTargetValue("50000");
+      card.setTargetDisplay(KpiCard.TargetDisplay.DIFFERENCE);
+      card.setTinted(true);
+      card.setAccent(accent);
+      TextVSAssemblyInfo info = KpiCardFixtures.info(card, mark(dark));
+      info.initDefaultFormat();
+      KpiCardFixtures.run(info, KpiCardFixtures.data().build());
+
+      for(String id : List.of("direction", "change", "target")) {
+         TitleRun run = info.getRichTitle().getRun(id);
+         run.setMatchName(
+            ((RunHighlightGroup) run.getHighlightGroup()).getRules().get(rule).getName());
+      }
+
+      return info;
+   }
+
+   private static Color arrow(TextVSAssemblyInfo info, boolean dark) {
+      return info.resolveCardTitle(dark, false).getCells().stream()
+         .flatMap(cell -> cell.getLines().stream()).flatMap(line -> line.getRuns().stream())
+         .filter(run -> run.getShape() != null).findFirst().orElseThrow().getAwtColor();
    }
 
    private static VizMark mark(boolean dark) {

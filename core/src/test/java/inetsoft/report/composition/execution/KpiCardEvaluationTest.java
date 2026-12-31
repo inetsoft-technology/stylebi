@@ -398,7 +398,7 @@ class KpiCardEvaluationTest {
       }
    }
 
-   /** A card whose read was cancelled isn't sent as missing, and the rest of the request goes on. */
+   /** A card that newer work reads isn't sent, and the rest of the request goes on. */
    @Test
    void aCancelledCardIsNotSent() throws Exception {
       TextVSAssembly card = card("Card");
@@ -408,18 +408,15 @@ class KpiCardEvaluationTest {
       ReflectionTestUtils.setField(viewer.getRuntimeViewsheet(), "box", spy);
 
       try {
-         for(CancelledException cancel : List.of(
-            new ChangeCancelledException(new CancelledException("a")), new CancelledException("b")))
-         {
-            info(card).setCardData(null);
-            doThrow(cancel).when(spy).getData(eq("Card"), anyBoolean(), eq(DataMap.CARD), any());
-            assertEquals(List.of("Twin"), sent(card, text), cancel.toString());
-            assertNull(info(card).getCardData());
+         info(card).setCardData(null);
+         doThrow(new ChangeCancelledException(new CancelledException("a")))
+            .when(spy).getData(eq("Card"), anyBoolean(), eq(DataMap.CARD), any());
+         assertEquals(List.of("Twin"), sent(card, text));
+         assertNull(info(card).getCardData());
 
-            // the numbers it has are no missing ones
-            info(card).setCardData(KpiCardData.builder().value(7).build());
-            assertEquals(List.of("Card", "Twin"), sent(card, text), cancel.toString());
-         }
+         // the numbers it has are no missing ones
+         info(card).setCardData(KpiCardData.builder().value(7).build());
+         assertEquals(List.of("Card", "Twin"), sent(card, text));
 
          // as the refresh of a changed object does it, which reads the data itself
          info(card).setCardData(null);
@@ -436,6 +433,38 @@ class KpiCardEvaluationTest {
       finally {
          ReflectionTestUtils.setField(viewer.getRuntimeViewsheet(), "box", box);
       }
+   }
+
+   /** Any other cancel leaves no old number in the browser, as with a text. */
+   @Test
+   void aCardOfAUsersCancelIsSentWithoutNumbers() throws Exception {
+      TextVSAssembly card = card("Card");
+      ((TextRun) info(card).getRichTitle().getRun("label")).setValue("New MRR");
+      ViewsheetSandbox box = box();
+      box.executeView("Card", true);
+      assertEquals("New MRR\n" + lines(card.getValue()), info(card).getText());
+      box.resetDataMap("Card");
+      ViewsheetSandbox spy = Mockito.spy(box);
+      doThrow(new CancelledException("b"))
+         .when(spy).getData(eq("Card"), anyBoolean(), eq(DataMap.CARD), any());
+      ReflectionTestUtils.setField(viewer.getRuntimeViewsheet(), "box", spy);
+
+      try {
+         CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+         coreLifecycleService.addDeleteVSObject(viewer.getRuntimeViewsheet(), card, dispatcher);
+         ArgumentCaptor<AddVSObjectCommand> command =
+            ArgumentCaptor.forClass(AddVSObjectCommand.class);
+         verify(dispatcher).sendCommand(command.capture());
+         assertEquals("New MRR\n\u2014", ((VSTextModel) command.getValue().getModel()).getText());
+         // the cancelled query isn't run again
+         verify(spy, times(1)).getData(eq("Card"), anyBoolean(), eq(DataMap.CARD), any());
+      }
+      finally {
+         ReflectionTestUtils.setField(viewer.getRuntimeViewsheet(), "box", box);
+      }
+
+      box.executeView("Card", false);
+      assertEquals("New MRR\n" + lines(box.getData("Card")), info(card).getText());
    }
 
    private List<String> sent(TextVSAssembly... texts) throws Exception {

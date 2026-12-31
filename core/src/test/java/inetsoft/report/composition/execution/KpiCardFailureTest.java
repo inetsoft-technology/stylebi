@@ -172,6 +172,72 @@ class KpiCardFailureTest extends KpiCardFixture {
       assertValues(126976, 4032, data(second));
    }
 
+   /** A refresh reads a card twice: once before the selections count, once for its model. */
+   @Test
+   void oneWarningARefresh() throws Exception {
+      TextVSAssembly card = open("dates");
+      logs.list.clear();
+      onStatement = () -> {
+         throw new IllegalStateException("broken");
+      };
+
+      for(int refresh = 1; refresh <= 2; refresh++) {
+         WorksheetService.ASSET_EXCEPTIONS.set(new ArrayList<>());
+         read(card);
+         read(card);
+         assertNull(data(card).value());
+         assertEquals(refresh, warnings(), logs.list.toString());
+      }
+
+      // outside of a request each one counts
+      WorksheetService.ASSET_EXCEPTIONS.remove();
+      read(card);
+      read(card);
+      assertEquals(4, warnings());
+   }
+
+   /** The form shows what the database says, not the name of an internal table. */
+   @Test
+   void theErrorIsThatOfTheDatabase() throws Exception {
+      createTable("dropped", ORDERS);
+      createTable("dropped2", ORDERS);
+      sheet("dropped");
+      sql(ws, "dropped2");
+      TextVSAssembly card = card("Card", "dropped", withTrend(months()));
+      TextVSAssembly other = card("Other", "dropped2", new KpiCard());
+      TextVSAssembly row = turn(text("Row", "dropped", "Amount", "None"), new KpiCard());
+      info(row).getKpiCard().setMode(KpiCard.Mode.ROW);
+
+      try(Connection c = derby().getConnection(); Statement s = c.createStatement()) {
+         s.executeUpdate("drop table dropped");
+         s.executeUpdate("drop table dropped2");
+      }
+
+      open();
+      List<Exception> messages = new ArrayList<>();
+      WorksheetService.ASSET_EXCEPTIONS.set(messages);
+
+      // also when the same message is pending
+      for(TextVSAssembly each : List.of(card, other, row)) {
+         CoreTool.clearUserMessage();
+         String table = each == other ? "DROPPED2" : "DROPPED";
+
+         for(int i = 0; i < 2; i++) {
+            KpiCardData data = read(each);
+            assertNull(data.value());
+            assertFalse(data.error().contains("V_M"), data.error());
+            assertTrue(data.error().contains("'" + table + "'"), data.error());
+         }
+
+         // a preview tells only the form
+         messages.clear();
+         AssetDataCache.getCache().clearCache();
+         String error = box.readCard((TextVSAssembly) each.clone()).error();
+         assertTrue(error.contains("'" + table + "'"), error);
+         assertEquals(List.of(), messages);
+      }
+   }
+
    // ------------------------------------------------------------------ cancel
 
    /** Newer work cancels a read: the card reads again, and nothing is taken for missing. */
@@ -193,7 +259,7 @@ class KpiCardFailureTest extends KpiCardFixture {
       }
    }
 
-   /** A cancel that stays: without numbers it goes up, else the numbers before stay. */
+   /** A cancel that stays goes up. Only if newer work reads the card do the numbers before stay. */
    @Test
    void aReadThatStaysCancelled() throws Exception {
       for(int n = 1; n <= 4; n++) {
@@ -213,8 +279,16 @@ class KpiCardFailureTest extends KpiCardFixture {
                }
             };
             before(n, cancel);
-            assertSame(before, read(card), "read " + n);
-            assertEquals(53248, num(card.getValue()));
+
+            if(change) {
+               assertSame(before, read(card), "read " + n);
+               assertEquals(53248, num(card.getValue()));
+            }
+            else {
+               assertThrows(CancelledException.class, () -> read(card));
+               assertNull(data(card), "read " + n);
+               assertNull(info(card).getCardValue("value"));
+            }
 
             // no numbers yet
             info(card).setCardData(null);
@@ -228,6 +302,69 @@ class KpiCardFailureTest extends KpiCardFixture {
             assertValues(53248, 576, read(card));
             box.dispose();
          }
+      }
+   }
+
+   /** The numbers of the filter before don't stay under the new one. */
+   @Test
+   void aUsersCancelAfterAChange() throws Exception {
+      sheet();
+      TextVSAssembly card = card("Card", "orders", months());
+      TextVSAssembly twin = text("Twin", "orders");
+      TextVSAssembly other = text("Zother", "orders");
+      info(other).setScriptEnabled(true);
+      info(other).setScript("value = 'seen'");
+      CalendarVSAssembly calendar = calendar("Cal", "orders", col("Odate"), "m2024-5");
+      open();
+      assertValues(126976, 4032, read(card));
+      box.executeView("Card", true);
+      assertTrue(info(card).getText().contains("126976"), info(card).getText());
+      AssetDataCache.getCache().clearCache();
+      onStatement = () -> {
+         box.getQueryManager("Card").cancel();
+         box.getQueryManager("Twin").cancel();
+      };
+      pickDates(calendar, "m2024-4");
+      assertNull(data(card));
+      assertNull(info(card).getCardValue("value"));
+      assertNotEquals(126976, info(twin).getValue());
+
+      // its view shows it, and goes on to the script
+      info(card).setScriptEnabled(true);
+      info(card).setScript("background = 'yellow'");
+      box.executeView("Card", true);
+      assertEquals("\u2014", info(card).getText());
+      assertNotNull(info(card).getFormat().getBackground());
+      onStatement = null;
+
+      // not marked as done
+      box.executeView("Card", false);
+      assertValues(4032, 48, data(card));
+      assertTrue(info(card).getText().contains("4032"), info(card).getText());
+   }
+
+   /** What another request has read meanwhile stays, and so does a closed dashboard. */
+   @Test
+   void aCancelledReadKeepsWhatAnotherOneRead() throws Exception {
+      for(boolean closed : new boolean[] { false, true }) {
+         TextVSAssembly card = open("dates");
+         KpiCardData before = read(card);
+         ViewsheetSandbox spy = Mockito.spy(box);
+         doAnswer(call -> {
+            if(closed) {
+               spy.dispose();
+            }
+
+            throw new CancelledException("a");
+         }).when(spy).getData(eq("Card"), anyBoolean(), eq(DataMap.CARD), any());
+
+         if(closed) {
+            box.resetDataMap("Card");
+         }
+
+         assertThrows(CancelledException.class, () -> spy.executeOutput(card.getAssemblyEntry()));
+         assertSame(before, data(card));
+         box.dispose();
       }
    }
 

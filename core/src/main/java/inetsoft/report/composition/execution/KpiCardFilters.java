@@ -52,6 +52,7 @@ class KpiCardFilters {
       // the members of a cube are no dates
       if(!read) {
          columns = new ColumnSelection();
+         offered = columns;
          dateColumn = null;
          levels = columns;
          dateLevel = null;
@@ -63,6 +64,7 @@ class KpiCardFilters {
       TableAssembly copy = (TableAssembly) new WorksheetWrapper(ws).getAssembly(table);
       VSAQuery.appendCalcField(copy, table, true, box.getViewsheet());
       columns = copy.getColumnSelection(false);
+      offered = copy.getColumnSelection(true);
       DataRef ref = date == null ? null : KpiFilterDates.findColumn(columns, date);
       dateColumn = ref instanceof ColumnRef column && (XSchema.DATE.equals(ref.getDataType()) ||
          XSchema.TIME_INSTANT.equals(ref.getDataType())) ? column : null;
@@ -79,7 +81,7 @@ class KpiCardFilters {
             ownDates.add(restorePicks(selection));
          }
 
-         if(!selection.isVisible()) {
+         if(!isShown(selection)) {
             author.add(selection);
          }
          else if(hasConditions(selection)) {
@@ -136,6 +138,24 @@ class KpiCardFilters {
       }
    }
 
+   /**
+    * Check if the author lets the viewer see an assembly. A layout that leaves it out and the
+    * print mode don't count, the viewer has it on the desktop.
+    */
+   private static boolean isShown(VSAssembly assembly) {
+      Viewsheet vs = assembly.getViewsheet();
+
+      // an object of an embedded dashboard that isn't offered to the outer one
+      if(vs != null && vs.isEmbedded() && !assembly.isPrimary() ||
+         !assembly.getVSAssemblyInfo().isVisibleWithoutLayout(false))
+      {
+         return false;
+      }
+
+      VSAssembly container = assembly.getContainer();
+      return (container == null || isShown(container)) && (vs == null || isShown(vs));
+   }
+
    private static boolean hasConditions(SelectionVSAssembly selection) {
       ConditionList conditions = selection.getConditionList();
       return conditions != null && !conditions.isEmpty();
@@ -156,10 +176,10 @@ class KpiCardFilters {
    }
 
    /**
-    * Get a column of the table, null if there is none.
+    * Get a column that the table offers, null if there is none or the worksheet hides it.
     */
    ColumnRef getColumn(String name) {
-      return KpiFilterDates.findColumn(columns, name) instanceof ColumnRef column ? column : null;
+      return KpiFilterDates.findColumn(offered, name) instanceof ColumnRef column ? column : null;
    }
 
    boolean isCube() {
@@ -181,7 +201,7 @@ class KpiCardFilters {
       DataRef[] refs = selection.getDataRefs();
 
       if(dateColumn == null || !hasConditions(selection) ||
-         !selection.isVisible() || refs == null || refs.length == 0 ||
+         !isShown(selection) || refs == null || refs.length == 0 ||
          selection instanceof SelectionTreeVSAssembly tree && tree.isIDMode())
       {
          return false;
@@ -322,6 +342,7 @@ class KpiCardFilters {
    private final boolean cube;
    private final boolean read;
    private final ColumnSelection columns;
+   private final ColumnSelection offered;
    private final ColumnRef dateColumn;
    // the columns with the date levels that the tables below define
    private final ColumnSelection levels;
