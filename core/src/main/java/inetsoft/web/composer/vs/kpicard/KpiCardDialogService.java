@@ -89,8 +89,8 @@ public class KpiCardDialogService {
          KpiCardData data = info.getCardData();
          KpiCardPreviewModel model =
             new KpiCardPreviewModel(info.getCardSize(), new VSTextModel(draft.card(), rvs));
-         model.setError(draft.unbound() != null ? draft.unbound() : data.error() != null ?
-                           dataFailure(draft, principal) : firstFailure(draft, principal));
+         model.setError(data.error() != null ? dataFailure(draft, principal) :
+                           firstFailure(draft, principal));
          model.setMoreRows(data.moreRows());
          model.setLimited(data.limited());
          model.setBackdrop(backdrop(rvs.getViewsheet()));
@@ -178,52 +178,32 @@ public class KpiCardDialogService {
       }
 
       ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
-      String unbound = box == null ? null : read(box, card, principal);
       Map<DynamicValue, String> failures = new IdentityHashMap<>();
 
       if(box != null) {
+         read(box, card);
          run(box, card, failures);
          box.matchRichTitle(card, info.getRichTitle());
       }
 
       KpiCardService.afterEdit(card, before);
-      return new Draft(box, card, info, failures, unbound);
+      return new Draft(box, card, info, failures);
    }
 
-   // a binding that can't be used leaves the numbers out; returns its message
-   private static String read(ViewsheetSandbox box, TextVSAssembly card, Principal principal)
-      throws Exception
-   {
+   // a failure is in the data that is read
+   private static void read(ViewsheetSandbox box, TextVSAssembly card) throws Exception {
       TextVSAssemblyInfo info = (TextVSAssemblyInfo) card.getVSAssemblyInfo();
+      info.setCardData(box.readCard(card));
 
-      try {
+      // these can use the numbers of the card, which were still those of the open one
+      if(info.getKpiCard().getDataValues().stream()
+         .anyMatch(value -> VSUtil.isScriptValue(value.getDValue())))
+      {
          info.setCardData(box.readCard(card));
-
-         // these can use the numbers of the card, which were still those of the open one
-         if(info.getKpiCard().getDataValues().stream()
-            .anyMatch(value -> VSUtil.isScriptValue(value.getDValue())))
-         {
-            info.setCardData(box.readCard(card));
-         }
-
-         return null;
-      }
-      catch(Exception ex) {
-         rethrowTransient(ex);
-         LOG.debug("Failed to read the data of the edited card {}", card.getAbsoluteName(), ex);
-         String message = bindingFailure(box, card, principal);
-
-         if(message == null) {
-            message = RichTitleEvaluation.scriptMessage(ex);
-         }
-
-         message = message == null ? ex.toString() : message;
-         info.setCardData(KpiCardData.builder().error(message).build());
-         return message;
       }
    }
 
-   // the message of the value or the aggregate with its name, or null if both can be evaluated
+   // the message of the value or the aggregate with its name, or null if neither is what failed
    private static String bindingFailure(ViewsheetSandbox box, TextVSAssembly card,
                                         Principal principal) throws Exception
    {
@@ -242,9 +222,10 @@ public class KpiCardDialogService {
          }
          catch(Exception ex) {
             rethrowTransient(ex);
-            String message = RichTitleEvaluation.scriptMessage(ex);
-            return message == null ? null :
-               Catalog.getCatalog(principal).getString(field.getKey()) + ": " + message;
+
+            if(isFailure(card, ex)) {
+               return named(Catalog.getCatalog(principal).getString(field.getKey()), card, ex);
+            }
          }
       }
 
@@ -292,6 +273,12 @@ public class KpiCardDialogService {
 
    // the message of the read, with the name of the field if its expression failed
    private static String dataFailure(Draft draft, Principal principal) throws Exception {
+      String unbound = bindingFailure(draft.box(), draft.card(), principal);
+
+      if(unbound != null) {
+         return unbound;
+      }
+
       KpiCard card = draft.info().getKpiCard();
       String message = draft.info().getCardData().error();
       boolean dated = card.getComparison() != KpiCard.Comparison.NONE &&
@@ -309,14 +296,32 @@ public class KpiCardDialogService {
          }
          catch(Exception ex) {
             rethrowTransient(ex);
-            Catalog catalog = Catalog.getCatalog(principal);
-            String own = RichTitleEvaluation.scriptMessage(ex);
-            return catalog.getString(target ? PIECE + KpiCardNames.TARGET_RUN : "Date") + ": " +
-               (own == null ? message : own);
+
+            // a target can fail only because there are no numbers
+            if(isFailure(draft.card(), ex)) {
+               return named(Catalog.getCatalog(principal).getString(
+                  target ? PIECE + KpiCardNames.TARGET_RUN : "Date"), draft.card(), ex);
+            }
          }
       }
 
       return message;
+   }
+
+   private static String named(String field, TextVSAssembly card, Exception ex) {
+      String message = RichTitleEvaluation.scriptMessage(ex);
+      return field + ": " + (message == null ? errorOf(card) : message);
+   }
+
+   // whether this is what the data of the card tells, perhaps without the name of a class
+   private static boolean isFailure(TextVSAssembly card, Exception ex) {
+      return ExceptionUtils.getThrowableList(ex).stream()
+         .anyMatch(cause -> cause.getMessage() != null &&
+            cause.getMessage().endsWith(errorOf(card)));
+   }
+
+   private static String errorOf(TextVSAssembly card) {
+      return ((TextVSAssemblyInfo) card.getVSAssemblyInfo()).getCardData().error();
    }
 
    // the message of the first piece that failed, with its name
@@ -347,7 +352,7 @@ public class KpiCardDialogService {
    }
 
    private record Draft(ViewsheetSandbox box, TextVSAssembly card, TextVSAssemblyInfo info,
-                        Map<DynamicValue, String> failures, String unbound)
+                        Map<DynamicValue, String> failures)
    {
    }
 

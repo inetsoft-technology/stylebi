@@ -275,9 +275,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
          request.legendSymbols = JSON.parse(JSON.stringify(this.legendSymbols));
       }
 
-      const headers = new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" });
-
-      return this.http.post<RichTitlePreviewModel>(this.previewUri(), request, { headers })
+      return this.sendPreview(request, true)
          .pipe(
             // no model, e.g. the object is no longer marked, fails like an error
             map(model => ({
@@ -287,6 +285,19 @@ export class RichTitleDialog implements OnInit, OnDestroy {
                model: null as RichTitlePreviewModel, error: RichTitleDialog.errorText(err)
             }))
          );
+   }
+
+   private sendPreview(request: RichTitlePreviewRequest,
+                       again: boolean): Observable<RichTitlePreviewModel | null>
+   {
+      const headers = new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" });
+
+      return this.http.post<RichTitlePreviewModel>(
+         this.previewUri(), request, { headers, observe: "response" }).pipe(
+         // a card's read that someone else cancelled is worth a second try
+         switchMap(response => response.status === 204 && again && this.caps.previewUri ?
+            timer(PREVIEW_DELAY).pipe(switchMap(() => this.sendPreview(request, false))) :
+            of(response.body)));
    }
 
    private static errorText(err: any): string {

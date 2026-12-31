@@ -176,6 +176,30 @@ describe("RichTitleDialog of a card", () => {
       }
    });
 
+   it("should ask once more after a cancelled read of the card's data", () => {
+      create();
+      const last = dialog.preview;
+      const cancelled = () => {
+         vi.advanceTimersByTime(400);
+         const sent = http.match(r => r.url.includes("preview/")).filter(r => !r.cancelled);
+         sent.forEach(r => r.flush(null, { status: 204, statusText: "No Content" }));
+         return sent.map(r => r.request.body);
+      };
+      dialog.edited();
+      const [first] = cancelled();
+      expect(dialog.previewError).toBeNull();
+      expect(cancelled()).toEqual([first]);
+      expect(cancelled()).toEqual([]);
+      expect([dialog.preview, dialog.previewError]).toEqual([last, "_#(js:The preview is not available.)"]);
+
+      // the second try is answered
+      dialog.edited();
+      cancelled();
+      settle();
+      expect(dialog.previewError).toBeNull();
+      expect(dialog.preview).not.toBe(last);
+   });
+
    it("should have a heading of its own", () => {
       const heading = () => comp.debugElement.query(By.css("modal-header")).componentInstance.title;
       create();
