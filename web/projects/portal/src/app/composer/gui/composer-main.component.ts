@@ -2624,7 +2624,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             library.lastModified = result.lastModified;
          }
 
-         this.stylePaneComponent.showNotifications();
+         this.stylePaneComponent?.showNotifications();
          library.undoRedoList[index].origianlIndex = index;
          library.undoRedoList[0].origianlIndex = index != 0 ? -1 : 0;
          library.isModified = false;
@@ -2657,9 +2657,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             };
 
             this.http.post<{styleId: string, lastModified: number}>(URI_SAVE_AS_TABLESTYLE, request).subscribe((saved) => {
-               this.focusedTab.asset.isModified = false;
-               this.focusedTab.asset.label = result.name;
-               this.focusedTab.asset.id = TableStyleUtil.styleIdentifier(result.folder, result.name, entry.organization);
+               // the style being saved, not the focused tab: a save on close has already left it
+               library.isModified = false;
+               library.label = result.name;
+               library.id = TableStyleUtil.styleIdentifier(result.folder, result.name, entry.organization);
                library.newAsset = false;
                // the server's "folder~name" form: the header's path and the next Save read it
                library.styleName = result.folder ? result.folder + "~" + result.name : result.name;
@@ -2667,7 +2668,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                library.lastModified = saved.lastModified;
                library.undoRedoList[index].origianlIndex = index;
                library.undoRedoList[0].origianlIndex = index != 0 ? -1 : 0;
-               setTimeout(() => { this.stylePaneComponent.showNotifications(); }, 0);
+               setTimeout(() => { this.stylePaneComponent?.showNotifications(); }, 0);
             });
 
             if(isClose) {
@@ -2721,8 +2722,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                         this.modalService, "_#(js:Error)", data.toString());
                   }
                   else {
-                     this.focusedTab.asset.isModified = false;
-                     this.scriptEditPaneComponent.showNotifications();
+                     script.isModified = false;
+                     this.scriptEditPaneComponent?.showNotifications();
 
                      if(close) {
                         this.closeLibTab(script);
@@ -2746,7 +2747,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.modalService.open(this.saveScriptDialog, { backdrop: "static" }).result
          .then((result) => {
             for(let tab of this.openedTabs) {
-               if(tab.type == "script" && result.name == tab.asset.label && result.name != this.focusedTab.asset.label) {
+               if(tab.type == "script" && result.name == tab.asset.label && result.name != script.label) {
                   ComponentTool.showConfirmDialog(this.modalService,
                      "_#(js:Warning)", "_#(js:common.overwriteForbidden)",
                      CONFIRM_MESSAGE.optionsOnlyOk).then(() => false);
@@ -2765,9 +2766,9 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
             this.http.post(URI_SAVE_AS_SCRIPT, scriptRequestModel).subscribe((scriptId) => {
                script.isModified = false;
-               this.focusedTab.asset.id = scriptId.toString();
-               this.focusedTab.asset.label = result.name;
-               setTimeout(() => { this.scriptEditPaneComponent.showNotifications(); }, 0);
+               script.id = scriptId.toString();
+               script.label = result.name;
+               setTimeout(() => { this.scriptEditPaneComponent?.showNotifications(); }, 0);
             }, (error) => {
                ComponentTool.showHttpError("_#(js:Error)", error, this.modalService);
             });
