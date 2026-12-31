@@ -140,6 +140,10 @@ public class TextVSAScriptable extends OutputVSAScriptable {
       }
       else if(!isCardMember(name)) {
          super.putMember(name, value);
+
+         if("value".equals(name) && isCard()) {
+            showValue(JavaScriptEngine.unwrap(value));
+         }
       }
       else if(ALT_TEXT.equals(name)) {
          setTitleAltText(JavaScriptEngine.unwrap(value));
@@ -235,6 +239,21 @@ public class TextVSAScriptable extends OutputVSAScriptable {
          info.getRichTitle().overrideRun(
             KpiCardNames.VALUE_RUN, TitleProperty.FORMAT, text == null ? RichTitle.INHERIT :
             new XFormatInfo(TableFormat.MESSAGE_FORMAT, "{0}"));
+      }
+   }
+
+   /**
+    * Show the value that a script gives the card in the value piece, in the piece's format. Null
+    * goes back to the value of the data.
+    */
+   private void showValue(Object value) {
+      RichTitle title = getInfo().getRichTitle();
+
+      if(title != null) {
+         title.overrideRun(KpiCardNames.VALUE_RUN, TitleProperty.VALUE,
+                           value == null ? RichTitle.INHERIT : value);
+         // of a text written before
+         title.overrideRun(KpiCardNames.VALUE_RUN, TitleProperty.FORMAT, RichTitle.INHERIT);
       }
    }
 

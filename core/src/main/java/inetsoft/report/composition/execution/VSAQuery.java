@@ -82,7 +82,10 @@ public abstract class VSAQuery {
    {
       boolean detail = (type & DataMap.DETAIL) != 0;
 
-      if(assembly instanceof OutputVSAssembly) {
+      if(assembly instanceof TextVSAssembly text && type == DataMap.CARD) {
+         return new KpiCardVSAQuery(box, text);
+      }
+      else if(assembly instanceof OutputVSAssembly) {
          return new OutputVSAQuery(box, assembly.getName());
       }
       else if(assembly instanceof InputVSAssembly) {
@@ -1203,7 +1206,7 @@ public abstract class VSAQuery {
       boolean tryIgnoring = false;
          // "true".equals(SreeEnv.getProperty("asset.ignore.filtering"));
       // cancel the pending query if any
-      QueryManager qmgr = box.getQueryManager(vname);
+      QueryManager qmgr = getQueryManager();
 
       if(Q_CANCEL.get() != Boolean.FALSE) {
          qmgr.cancelForQuery();
@@ -1276,6 +1279,13 @@ public abstract class VSAQuery {
       finally {
          XUtil.VS_ASSEMBLY.set(null);
       }
+   }
+
+   /**
+    * Get the manager that tracks and cancels the queries of this object.
+    */
+   protected QueryManager getQueryManager() {
+      return box.getQueryManager(vname);
    }
 
    /**

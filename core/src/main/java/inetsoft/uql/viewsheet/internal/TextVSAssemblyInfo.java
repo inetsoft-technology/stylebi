@@ -491,49 +491,10 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       // here only: the other list runs with the view too
       if(isCard()) {
          list.addAll(kpiCard.getDataValues());
-         list.addAll(RichTitleAssemblyInfo.super.getTitleDynamicValues());
+         list.addAll(getTitleDynamicValues());
       }
 
       return list;
-   }
-
-   /**
-    * Get the values to run for the pieces, after the target and the date they read. Each one that
-    * fails costs only what reads it.
-    */
-   @Override
-   public List<DynamicValue> getTitleDynamicValues() {
-      if(!isCard()) {
-         return RichTitleAssemblyInfo.super.getTitleDynamicValues();
-      }
-
-      List<DynamicValue> list = new ArrayList<>();
-      List<DynamicValue> data = kpiCard.getDataValues();
-
-      if(data.stream().anyMatch(VSUtil::isDynamic)) {
-         list.add(new ClearedValues(data));
-         list.addAll(data);
-      }
-
-      list.addAll(RichTitleAssemblyInfo.super.getTitleDynamicValues());
-      return list;
-   }
-
-   /**
-    * Runs before some values and drops what they gave last time, as one that fails now would keep
-    * it.
-    */
-   private static final class ClearedValues extends DynamicValue {
-      ClearedValues(List<DynamicValue> values) {
-         this.values = values;
-      }
-
-      @Override
-      public void setRValue(Object value) {
-         values.stream().filter(VSUtil::isDynamic).forEach(each -> each.setRValue(null));
-      }
-
-      private final transient List<DynamicValue> values;
    }
 
    /**
@@ -614,16 +575,13 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       Map<DynamicValue, String> texts = getScripts(richTitle.getDynamicValues());
       Map<ExpressionValue, String> thresholds = new IdentityHashMap<>();
 
-      // a threshold runs without viewsheet['name'], so it gets a new name as it is
-      if(KpiCardNames.isOwnObject(oname)) {
-         for(TitleRun run : richTitle.getRuns()) {
-            putThresholds(run.getHighlightGroup(), thresholds);
-         }
+      for(TitleRun run : richTitle.getRuns()) {
+         putThresholds(run.getHighlightGroup(), thresholds);
+      }
 
-         for(TitleCell cell : richTitle.getCells()) {
-            putThresholds(cell.getBox() == null ? null : cell.getBox().getHighlightGroup(),
-                          thresholds);
-         }
+      for(TitleCell cell : richTitle.getCells()) {
+         putThresholds(cell.getBox() == null ? null : cell.getBox().getHighlightGroup(),
+                       thresholds);
       }
 
       richTitle.renameDepended(oname, nname, vs);
@@ -1146,8 +1104,8 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    }
 
    /**
-    * Get the pieces to draw. On a tinted card the muted tone is darkened, or lightened, until it
-    * can be read on the tint; a colour the author chose stays.
+    * Get the pieces to draw. On a tinted card the muted, the good and the bad tone are darkened,
+    * or lightened, until they can be read on the tint; a colour the author chose stays.
     */
    @Override
    public RichTitle getDrawnRichTitle(boolean dark) {
@@ -1157,11 +1115,15 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
          return rich;
       }
 
-      Color ink = Tone.MUTED.ink(dark);
-      Color readable = KpiCardBox.readable(ink, getDrawnFill(dark));
+      Color fill = getDrawnFill(dark);
 
-      if(!readable.equals(ink)) {
-         KpiCardPieces.replaceMuted(rich, RunColor.fixed(readable));
+      for(Tone tone : new Tone[] { Tone.MUTED, Tone.GOOD, Tone.BAD }) {
+         Color ink = tone.ink(dark);
+         Color readable = KpiCardBox.readable(ink, fill);
+
+         if(!readable.equals(ink)) {
+            KpiCardPieces.replaceTone(rich, tone, RunColor.fixed(readable));
+         }
       }
 
       return rich;
@@ -1329,6 +1291,15 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
 
    public void setCardData(KpiCardData data) {
       cardData = data;
+   }
+
+   /**
+    * Take the values of a card's last run and the pieces that show them, for a copy made before.
+    */
+   public void copyCardState(TextVSAssemblyInfo card) {
+      cardData = card.cardData;
+      richTitle = card.richTitle == null ? null : card.richTitle.clone();
+      setDefaultFormat(card.getDefaultFormat());
    }
 
    /**

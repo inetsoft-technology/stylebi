@@ -3524,6 +3524,10 @@ public class VSInputService {
       catch(ConfirmException ex) {
          // ignored, as in the chart's own refresh
       }
+      catch(ChangeCancelledException ex) {
+         LOG.debug("{} is not updated, cancelled by a newer request",
+                   assembly.getAbsoluteName(), ex);
+      }
       catch(ScriptException ex) {
          VSEventUtil.tolerateScriptError(ex);
       }

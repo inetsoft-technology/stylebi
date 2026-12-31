@@ -75,6 +75,45 @@ class KpiCardTextTest {
       assertEquals("New MRR\n\u2014", info.getText(), "missing pieces leave no line");
    }
 
+   /** "Read a row" has an earlier value and no text for it, unless the author wrote one. */
+   @Test
+   void aMissingComparisonTextLeavesNoDash() {
+      for(ChangeDisplay display : ChangeDisplay.values()) {
+         KpiCard card = new KpiCard();
+         card.setMode(KpiCard.Mode.ROW);
+         card.setPreviousColumn("Prev");
+         card.setChangeDisplay(display);
+         TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+         run(info, data().compareLabel(null).build());
+         String all = info.getText() + info.getSpokenTitle() +
+            drawn(info);
+         assertFalse(all.contains("\u2014"), all);
+         assertTrue(info.getText().contains(display == ChangeDisplay.DIFFERENCE ? "2400" : "6.2"),
+                    info.getText());
+
+         card.setCompareLabel("vs plan");
+         info.setRichTitle(KpiCardLayouts.build(card));
+         run(info, data().compareLabel(null).build());
+         assertTrue(info.getText().endsWith("vs plan"), info.getText());
+
+         // a text of the author's that fails is missing
+         TextRun label = (TextRun) info.getRichTitle().getRun("compareLabel");
+         label.setValue("=nosuch.thing");
+         assertTrue(info.getText().endsWith("\u2014"), info.getText());
+
+         // a script's text
+         label.setValue("=card.compareLabel");
+         info.getRichTitle().overrideRun("compareLabel", TitleProperty.VALUE, "by script");
+         assertTrue(info.getText().endsWith("by script"), info.getText());
+      }
+   }
+
+   private static String drawn(TextVSAssemblyInfo info) {
+      return info.resolveCardTitle(false, true).getCells().stream()
+         .flatMap(cell -> cell.getLines().stream()).flatMap(line -> line.getRuns().stream())
+         .map(run -> String.valueOf(run.getText())).toList().toString();
+   }
+
    @ParameterizedTest
    @CsvSource(delimiter = '|', value = {
       "$#,##0 | 122944 | +$122,944",

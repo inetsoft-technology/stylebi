@@ -354,7 +354,7 @@ class KpiCardModeTest {
                    ((TextRun) info.getRichTitle().getRun("value")).getValue().getDValue());
    }
 
-   // everything that runs where the bare name is the card's object, which a threshold doesn't
+   // everything that runs where the bare name is the card's object, also a rule's threshold
    @ParameterizedTest
    @CsvSource({ "goal, card", "goal, field", "field, card", "card, field" })
    void anInputThatGetsTheNameOfAnObjectOfTheCardIsNamedInFull(String oname, String nname) {
@@ -375,8 +375,8 @@ class KpiCardModeTest {
       TextRun value = (TextRun) info.getRichTitle().getRun("value");
       value.setValue("=card.value + " + old + ".value");
       info.getRichTitle().getCells().get(0).setBox(new CellBox());
-      info.getRichTitle().getCells().get(0).getBox().setHighlightGroup(over(oname + ".value"));
-      value.setHighlightGroup(over(oname + ".value"));
+      info.getRichTitle().getCells().get(0).getBox().setHighlightGroup(over("card.target + " + old + ".value"));
+      value.setHighlightGroup(over("card.target + " + old + ".value"));
       info.setVisibleValue("=" + old + ".value > 1");
       info.setTextValue("=" + old + ".value > 2");
       info.getFormat().getUserDefinedFormat().setBackgroundValue("=" + old + ".label");
@@ -389,8 +389,8 @@ class KpiCardModeTest {
          () -> assertEquals("$(" + nname + ")", card.getDateValue()),
          () -> assertEquals("=" + now + ".value", card.getLabel()),
          () -> assertEquals("=card.value + " + now + ".value", value.getValue().getDValue()),
-         () -> assertEquals((own ? oname : nname) + ".value", threshold(info)),
-         () -> assertEquals((own ? oname : nname) + ".value", threshold(
+         () -> assertEquals("card.target + " + now + ".value", threshold(info)),
+         () -> assertEquals("card.target + " + now + ".value", threshold(
             info.getRichTitle().getCells().get(0).getBox().getHighlightGroup())),
          () -> assertEquals("=" + now + ".value > 1", info.getVisibleValue()),
          () -> assertEquals("=" + now + ".value > 2", info.getTextValue()),

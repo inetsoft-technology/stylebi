@@ -48,6 +48,8 @@ import inetsoft.uql.util.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCardData;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCardNames;
 import inetsoft.uql.viewsheet.internal.richtitle.DataTime;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleMatch;
@@ -77,6 +79,7 @@ import inetsoft.web.viewsheet.command.SetDataFreshnessCommand;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Array;
 import java.security.Principal;
 import java.util.*;
@@ -87,6 +90,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -1379,6 +1383,28 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          return null;
       }
 
+      VSAssembly vobj = !vs.containsAssembly(vassembly) ? null : vs.getAssembly(vassembly);
+      DynamicBindableVSAssembly dassembly = vobj instanceof DynamicBindableVSAssembly bindable ?
+         bindable : null;
+
+      return getBoundTable(assembly, vassembly, suffix, comparison,
+                           dassembly == null ? null : dassembly.getTableName(),
+                           dassembly == null ? null : dassembly.getPreConditionList());
+   }
+
+   /**
+    * Get the bound table assembly with other conditions than the viewsheet assembly's own.
+    * @param ctable the table that the conditions are on.
+    * @param conds the author's conditions, null for none.
+    */
+   TableAssembly getBoundTable(TableAssembly assembly, String vassembly, String suffix,
+                               DateComparisonInfo comparison, String ctable, ConditionList conds)
+      throws Exception
+   {
+      if(assembly == null) {
+         return null;
+      }
+
       String tname = assembly.getName();
       String nname = getBoundTableName(tname, vassembly) + suffix;
       boolean vs_flag = tname.startsWith(Assembly.TABLE_VS);
@@ -1406,27 +1432,24 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       // The pre conditions and the date comparison of the assembly go on the per-assembly copy.
       // Writing them on the shared worksheet table made the first assembly that reached the
       // table decide the conditions of every later assembly bound to it (83276).
-      if(vobj instanceof DynamicBindableVSAssembly) {
-         DynamicBindableVSAssembly dassembly = (DynamicBindableVSAssembly) vobj;
-         ConditionList conds = dassembly.getPreConditionList();
+      if(conds != null && !conds.isEmpty()) {
+         ColumnSelection cols = ntable.getColumnSelection(false);
+         addConditionCalcToColumn(ntable, ctable, conds);
+         conds = VSUtil.normalizeConditionList(cols, conds);
+         conds.replaceVariables(getInputValues());
+         ConditionListWrapper pwrapper = ntable.getPreRuntimeConditionList();
 
-         if(conds != null && !conds.isEmpty()) {
-            ColumnSelection cols = ntable.getColumnSelection(false);
-            addConditionCalcToColumn(ntable, dassembly.getTableName(), conds);
-            conds = VSUtil.normalizeConditionList(cols, conds);
-            conds.replaceVariables(getInputValues());
-            ConditionListWrapper pwrapper = ntable.getPreRuntimeConditionList();
-
-            if(pwrapper != null && !pwrapper.isEmpty()) {
-               List<ConditionList> list = new ArrayList<>();
-               list.add(pwrapper.getConditionList());
-               list.add(conds);
-               conds = ConditionUtil.mergeConditionList(list, JunctionOperator.AND);
-            }
-
-            ntable.setPreRuntimeConditionList(conds);
+         if(pwrapper != null && !pwrapper.isEmpty()) {
+            List<ConditionList> list = new ArrayList<>();
+            list.add(pwrapper.getConditionList());
+            list.add(conds);
+            conds = ConditionUtil.mergeConditionList(list, JunctionOperator.AND);
          }
 
+         ntable.setPreRuntimeConditionList(conds);
+      }
+
+      if(vobj instanceof DynamicBindableVSAssembly) {
          appendDateComparisonConditions(vassembly, ntable, comparison);
       }
 
@@ -1802,7 +1825,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * @param vassembly the specified viewsheet assembly.
     * @return the next table name.
     */
-   private String getBoundTableName(String base, String vassembly) {
+   String getBoundTableName(String base, String vassembly) {
       if(base.startsWith(Assembly.TABLE_VS)) {
          base = base.substring(Assembly.TABLE_VS.length());
       }
@@ -2173,7 +2196,16 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             // so execute them again to make sure the output reflect new parameter.
             if(!ovars.equals(getVariableTable())) {
                for(Assembly assembly : arr) {
-                  executeOutput(assembly.getAssemblyEntry());
+                  try {
+                     executeOutput(assembly.getAssemblyEntry());
+                  }
+                  catch(CancelledException ex) {
+                     if(!isCancelledCard(assembly.getAssemblyEntry(), ex)) {
+                        throw ex;
+                     }
+
+                     LOG.debug("The query of the card {} was cancelled", assembly.getName(), ex);
+                  }
                }
             }
          }
@@ -2307,6 +2339,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                executeOutput(entry);
             }
             catch(Exception ex) {
+               if(isCancelledCard(entry, ex)) {
+                  LOG.debug("The query of the card {} was cancelled", entry.getName(), ex);
+                  continue;
+               }
+
                if(!(ex instanceof ConfirmException)) {
                   if(isCancelled(ts)) {
                      LOG.debug("Viewsheet cancelled: {}, {}", vname, entry.getName(), ex);
@@ -4277,7 +4314,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
       }
       catch(Exception ex) {
-         if(!(ex instanceof ConfirmException || ex instanceof ScriptException)) {
+         boolean skipped = isCancelledCard(entry, ex);
+
+         if(skipped) {
+            LOG.debug("The query of the card {} was cancelled", entry.getName(), ex);
+         }
+         else if(!(ex instanceof ConfirmException || ex instanceof ScriptException)) {
             if(LOG.isDebugEnabled()) {
                LOG.warn("Failed to update input data for assembly: {}, {}", vname, entry.getName(), ex);
             }
@@ -4294,7 +4336,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             cex.setName(entry.getAbsoluteName());
          }
 
-         if(exs != null) {
+         if(exs != null && !skipped) {
             exs.add(ex);
          }
       }
@@ -6051,7 +6093,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
       else {
          conds = getMergedConditionList(dependedSelections,
-                                        !(tassembly instanceof CubeTableAssembly));
+                                        !(tassembly instanceof CubeTableAssembly),
+                                        UnaryOperator.identity());
       }
 
       MVSession session = getAssetQuerySandbox().getMVSession();
@@ -6269,19 +6312,28 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    /**
     * @param memoryRange true to evaluate the string range of a composite range slider in
     *                    memory (non-cube tables), see {@link #markMemoryOnly}.
+    * @param selection gets the selection to use for one, null to leave it out. It is called after
+    *                  the update of the selection.
     */
-   private ConditionList getMergedConditionList(List<SelectionVSAssembly> selectionAssemblies,
-                                                boolean memoryRange)
+   ConditionList getMergedConditionList(List<SelectionVSAssembly> selectionAssemblies,
+                                        boolean memoryRange,
+                                        UnaryOperator<SelectionVSAssembly> selection)
       throws Exception
    {
       final List<ConditionList> conditionLists = new ArrayList<>();
 
       for(SelectionVSAssembly sassembly : selectionAssemblies) {
          updateAssembly(sassembly, true);
-         ConditionList conds = sassembly.getConditionList();
+         SelectionVSAssembly used = selection.apply(sassembly);
+
+         if(used == null) {
+            continue;
+         }
+
+         ConditionList conds = used.getConditionList();
 
          if(memoryRange) {
-            conds = markMemoryOnly(sassembly, conds);
+            conds = markMemoryOnly(used, conds);
          }
 
          conditionLists.add(conds);
@@ -6655,6 +6707,20 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * @param initing <tt>true</tt> if initing the viewsheet.
     */
    public void executeView(String name, boolean force, boolean initing) throws Exception {
+      executeView(name, force, initing, true);
+   }
+
+   /**
+    * Execute the view of a KPI card whose read was cancelled, so that its pieces show missing
+    * numbers. It doesn't read the data again.
+    */
+   public void executeCancelledCardView(String name) throws Exception {
+      executeView(name, true, false, false);
+   }
+
+   private void executeView(String name, boolean force, boolean initing, boolean readCard)
+      throws Exception
+   {
       int index = name.lastIndexOf('.');
 
       if(index >= 0) {
@@ -6665,7 +6731,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
 
          name = name.substring(index + 1);
-         box.executeView(name, false, initing);
+         box.executeView(name, false, initing, readCard);
          return;
       }
 
@@ -6679,9 +6745,26 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          return;
       }
 
-      // left unmarked, so that the newer request that loads the value runs the view
-      if(isCard(assembly) && !readCardValue(assembly)) {
+      // a script of the card's data reads the card, its view has to wait for the data
+      if(isCard(assembly) && isReadingCard(assembly)) {
          return;
+      }
+
+      // left unmarked, so that the newer request that reads the data runs the view
+      if(readCard && isCard(assembly)) {
+         try {
+            if(!readCardData(name)) {
+               return;
+            }
+         }
+         catch(CancelledException ex) {
+            if(disposed) {
+               throw ex;
+            }
+
+            // the pieces show missing numbers, and the other views go on as beside a text
+            LOG.debug("The data of the card {} was cancelled", name, ex);
+         }
       }
 
       try {
@@ -6698,7 +6781,14 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          // be cleared and the previous value will be kept. we explicitly clear the
          // dynamic values in this narrow case. (43202, 43235)
          if(info.getScript() != null && !info.getScript().isEmpty() && info.isScriptEnabled()) {
-            info.getViewDynamicValues(true).stream()
+            List<DynamicValue> cleared = info.getViewDynamicValues(true);
+
+            // they ran with the data, not with the view
+            if(isCard(assembly)) {
+               cleared = exclude(cleared, getCardDataValues(assembly));
+            }
+
+            cleared.stream()
                // only clear dynamic values so values set in assembly script won't get lost(43202).
                .filter(v -> VSUtil.isDynamic(v))
                .forEach(v -> v.setRValue(null));
@@ -6896,45 +6986,17 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          recordViewFailure(e);
       }
       finally {
-         vset.add(name);
-      }
-   }
-
-   private static boolean isCard(VSAssembly assembly) {
-      return assembly.getVSAssemblyInfo() instanceof TextVSAssemblyInfo info && info.isCard();
-   }
-
-   /**
-    * Read the value of a KPI card. Its pieces show it when the view runs, and nothing may have
-    * read it since the last reset, e.g. when the card was reset through a selection list.
-    * @return false if a newer request loads the value instead.
-    */
-   private boolean readCardValue(VSAssembly card) throws Exception {
-      AssemblyEntry entry = card.getAssemblyEntry();
-
-      try {
-         executeOutput(entry);
-      }
-      catch(ChangeCancelledException ex) {
-         LOG.debug("The view of {} waits for a newer request", card.getName(), ex);
-         return false;
-      }
-      catch(Exception ex) {
-         // e.g. a cancel or lost data, which fails every read alike
-         if(dmap.get(card.getName(), DataMap.NORMAL) == null) {
-            throw ex;
+         // after a cancelled read the view of the newer numbers is to come
+         if(!isCard(assembly) || dmap.get(name, DataMap.CARD) != null) {
+            vset.add(name);
          }
-
-         // a failed query is kept as no data
-         LOG.warn("Failed to execute output query: {}", card.getName(), ex);
-         recordViewFailure(ex);
-         executeOutput(entry);
+         else {
+            vset.remove(name);
+         }
       }
-
-      return true;
    }
 
-   private static void recordViewFailure(Exception failure) {
+   private static void recordViewFailure(ScriptException failure) {
       List<Exception> exs = WorksheetService.ASSET_EXCEPTIONS.get();
 
       if(exs != null) {
@@ -7594,6 +7656,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          return null;
       }
 
+      if(type == DataMap.NORMAL && isCard(assembly)) {
+         return getCardValue(name, (TextVSAssembly) assembly, initial, cutFlag);
+      }
+
       Object obj = dmap.get(name, type);
 
       // a table whose formula a script timeout stopped is computed again, like a cancelled
@@ -7747,6 +7813,148 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       return NULL.equals(obj) || obj instanceof DataFailure ? null : obj;
+   }
+
+   private static boolean isCard(Assembly assembly) {
+      return assembly instanceof TextVSAssembly text &&
+         ((TextVSAssemblyInfo) text.getVSAssemblyInfo()).isCard();
+   }
+
+   /**
+    * Check if a query of a KPI card was cancelled. The other assemblies go on then, as beside a
+    * text, whose cancelled query gives no data and throws nothing.
+    */
+   private boolean isCancelledCard(AssemblyEntry entry, Exception ex) {
+      return ex instanceof CancelledException && isCard(vs.getAssembly(entry));
+   }
+
+   /**
+    * Get the value of a KPI card, and hand all the card's data to it. The numbers before stay if
+    * newer work cancels the read, and go if anything else does.
+    */
+   private Object getCardValue(String name, TextVSAssembly card, boolean initial,
+                               boolean[] cutFlag) throws Exception
+   {
+      TextVSAssemblyInfo info = (TextVSAssemblyInfo) card.getVSAssemblyInfo();
+      Set<String> reading = readingCards.get();
+
+      // the target or a condition of the card reads the card
+      if(!reading.add(card.getAbsoluteName())) {
+         return info.getCardData() == null ? null : info.getCardData().value();
+      }
+
+      try {
+         KpiCardData data = (KpiCardData) getData(name, initial, DataMap.CARD, cutFlag);
+
+         data = data == null ? null : KpiCardVSAQuery.updateTargetLabel(info, data);
+
+         // an equal one is no newer data, which would run the pieces again
+         if(data != null && !data.equals(info.getCardData())) {
+            info.setCardData(data);
+         }
+
+         return data == null ? null : data.value();
+      }
+      catch(ChangeCancelledException ex) {
+         // the newer request brings the new ones
+         if(info.getCardData() == null) {
+            throw ex;
+         }
+
+         LOG.debug("The card {} keeps its data, its query was cancelled", name, ex);
+         return info.getCardData().value();
+      }
+      catch(CancelledException ex) {
+         // unless another request has read them meanwhile
+         if(!disposed && dmap.get(name, DataMap.CARD) == null) {
+            info.setCardData(null);
+            card.setValue(null);
+         }
+
+         throw ex;
+      }
+      finally {
+         reading.remove(card.getAbsoluteName());
+
+         if(reading.isEmpty()) {
+            readingCards.remove();
+         }
+      }
+   }
+
+   /**
+    * Check if a failure of a card is the first one of a request, which can read a card twice.
+    * @param request the list that collects the failures of the request, null outside of one.
+    */
+   boolean isFirstCardFailure(String name, List<Exception> request) {
+      WeakReference<List<Exception>> last = request == null ? cardFailures.remove(name) :
+         cardFailures.put(name, new WeakReference<>(request));
+      return request == null || last == null || last.get() != request;
+   }
+
+   private static boolean isReadingCard(VSAssembly assembly) {
+      boolean reading = readingCards.get().contains(assembly.getAbsoluteName());
+
+      if(!reading && readingCards.get().isEmpty()) {
+         readingCards.remove();
+      }
+
+      return reading;
+   }
+
+   /**
+    * Read all the data of a KPI card that is not in the viewsheet, e.g. one being edited. Its
+    * settings, binding and conditions count, not those of the text of the same name. Nothing is
+    * kept, and the open dashboard doesn't change. The format and the drill of the value go to the
+    * draft, which also gets a binding of its own.
+    *
+    * @return the data. Its error says what could not be read, also if the table is gone.
+    * @throws CancelledException if the read was cancelled by the next one of the same name or by any
+    * change of the open dashboard. No other read follows then, so the caller has to ask again.
+    */
+   public KpiCardData readCard(TextVSAssembly draft) throws Exception {
+      boolean inExec = JavaScriptEngine.getExecScriptable() != null;
+      KpiCardVSAQuery query;
+
+      if(!inExec) {
+         lockWrite();
+      }
+
+      try {
+         Exception unbound = null;
+
+         if(draft.getScalarBindingInfo() != null) {
+            // a clone of the open card shares the values of its binding
+            ScalarBindingInfo binding = KpiTableQuery.copy(draft.getScalarBindingInfo());
+            draft.setScalarBindingInfo(binding);
+
+            try {
+               executeDynamicValues(draft, binding.getDynamicValues());
+               binding.update(vs);
+            }
+            catch(Exception ex) {
+               // the query throws it again if it says nothing about the binding
+               unbound = ex;
+            }
+         }
+
+         query = new KpiCardVSAQuery(this, draft, true, unbound);
+      }
+      finally {
+         if(!inExec) {
+            unlockWrite();
+         }
+      }
+
+      query.setMetadata("true".equals(getVariableTable().get("calc_metadata")));
+
+      try {
+         thisLock.unlockAll();
+         return (KpiCardData) query.getData();
+      }
+      finally {
+         thisLock.restoreLocks();
+      }
    }
 
    /**
@@ -9095,6 +9303,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * @param assembly the assembly.
     */
    public void executeViewDynamicValues(String name, VSAssembly assembly) throws Exception {
+      if(isCard(assembly)) {
+         // the pieces show the data, which nothing may have read since the last reset
+         readCardData(name);
+      }
+
       ScriptException titleFailure = runViewDynamicValues(name, assembly);
 
       if(titleFailure != null) {
@@ -9112,6 +9325,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       List<DynamicValue> values = assembly.getViewDynamicValues(true);
       RichTitleAssemblyInfo host = RichTitleAssemblyInfo.of(assembly);
 
+      if(isCard(assembly)) {
+         // they ran with the data
+         values = exclude(values, getCardDataValues(assembly));
+      }
+
       if(host == null || host.isTitleEvaluatedWithData() || host.getRichTitle() == null) {
          executeViewDynamicValues(name, assembly, values);
          return null;
@@ -9122,6 +9340,24 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       ScriptException titleFailure = runTitleValues(name, titleValues);
       matchRichTitle(assembly, getRichTitle(assembly));
       return titleFailure;
+   }
+
+   private static List<DynamicValue> getCardDataValues(VSAssembly card) {
+      return ((TextVSAssemblyInfo) card.getVSAssemblyInfo()).getKpiCard().getDataValues();
+   }
+
+   /**
+    * @return false if the card has no data yet and a newer request reads it.
+    */
+   private boolean readCardData(String name) throws Exception {
+      try {
+         getData(name);
+         return true;
+      }
+      catch(ChangeCancelledException ex) {
+         LOG.debug("The data of the card {} is read by a newer request", name, ex);
+         return false;
+      }
    }
 
    private void executeViewDynamicValues(String name, VSAssembly assembly,
@@ -9191,7 +9427,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       AssetQuerySandbox qbox = null;
 
       try {
-         qbox = getConditionAssetQuerySandbox(assembly.getViewsheet());
+         qbox = isCard(assembly) ? getCardRuleSandbox((TextVSAssembly) assembly) :
+            getConditionAssetQuerySandbox(assembly.getViewsheet());
          RichTitleMatch.match(runtime, getAllVariables(), qbox);
          rt.takeRuntimeState(runtime);
       }
@@ -9390,6 +9627,63 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       finally {
          execDValues.set(null);
       }
+   }
+
+   /**
+    * Execute dynamic values as those of an assembly that isn't in the viewsheet, e.g. a card being
+    * edited, whose scripts see the values of that assembly.
+    */
+   public void executeDynamicValues(TextVSAssembly draft, List<DynamicValue> values)
+      throws Exception
+   {
+      for(DynamicValue value : values) {
+         if(value != null) {
+            executeCardValue(value, draft, true);
+         }
+      }
+   }
+
+   /**
+    * Execute a value that the data of a KPI card depends on.
+    * @param draft true if the card isn't in the viewsheet.
+    */
+   void executeCardValue(DynamicValue value, TextVSAssembly card, boolean draft) throws Exception {
+      Boolean executing = execDValues.get();
+      execDValues.set(Boolean.TRUE);
+
+      try {
+         if(draft) {
+            executeDynamicValue(value, createScriptable(card), card.getName(), null);
+         }
+         else {
+            executeDynamicValue(value, card.getName(), null);
+         }
+      }
+      finally {
+         // the values of another assembly may be running
+         execDValues.set(executing);
+      }
+   }
+
+   private VSAScriptable createScriptable(TextVSAssembly card) {
+      TextVSAScriptable scriptable = new TextVSAScriptable(this) {
+         @Override
+         protected VSAssembly getVSAssembly(String assembly) {
+            return card;
+         }
+
+         // not that of the open card
+         @Override
+         public Object getMember(String name) {
+            KpiCardData data = ((TextVSAssemblyInfo) card.getVSAssemblyInfo()).getCardData();
+            return "value".equals(name) ? data == null ? null : data.value() :
+               super.getMember(name);
+         }
+      };
+      scriptable.setAssembly(card.getName());
+      // the other objects and the parameters
+      scriptable.setParentScope(getScope().getVSAScriptable(ViewsheetScope.VIEWSHEET_SCRIPTABLE));
+      return scriptable;
    }
 
    /**
@@ -11238,13 +11532,43 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * Get the condition/highlight condition execute query sandbox.
     */
    public AssetQuerySandbox getConditionAssetQuerySandbox(Viewsheet vs) {
+      return initConditionSandbox(new AssetQuerySandbox(new Worksheet()), vs);
+   }
+
+   /**
+    * Get the sandbox for the thresholds of a KPI card's rules, which read the card's own objects.
+    */
+   private AssetQuerySandbox getCardRuleSandbox(TextVSAssembly card) {
+      return initConditionSandbox(new AssetQuerySandbox(new Worksheet()) {
+         @Override
+         public AssetQueryScope createAssetQueryScope() {
+            AssetQueryScope scope = super.createAssetQueryScope();
+            VSAScriptable own = vs.getAssembly(card.getName()) == card ?
+               ViewsheetSandbox.this.getScope().getVSAScriptable(card.getName()) :
+               createScriptable(card);
+
+            if(own != null) {
+               scope.putMember(KpiCardNames.CARD, own.getMember(KpiCardNames.CARD));
+               scope.putMember(KpiCardNames.FIELD, own.getMember(KpiCardNames.FIELD));
+            }
+
+            // names an input that is called like one of the two
+            if(!scope.hasMember("viewsheet")) {
+               scope.putMember("viewsheet", ViewsheetSandbox.this.getScope());
+            }
+
+            return scope;
+         }
+      }, card.getViewsheet());
+   }
+
+   private AssetQuerySandbox initConditionSandbox(AssetQuerySandbox box, Viewsheet vs) {
       ViewsheetSandbox vbox = this;
 
       if(vs.isEmbedded()) {
          vbox = getSandbox(vs.getAbsoluteName());
       }
 
-      AssetQuerySandbox box = new AssetQuerySandbox(new Worksheet());
       box.setViewsheetSandbox(this);
 
       try {
@@ -11965,6 +12289,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private static final ThreadLocal<Set<String>> fetchingData = new ThreadLocal<>();
    // the charts whose compared periods this thread is querying, null for none
    private static final ThreadLocal<Set<String>> readingPeriods = new ThreadLocal<>();
+   // the last request in which a KPI card failed
+   private final Map<String, WeakReference<List<Exception>>> cardFailures =
+      new ConcurrentHashMap<>();
+   // the KPI cards whose data this thread is reading
+   private static final ThreadLocal<Set<String>> readingCards =
+      ThreadLocal.withInitial(HashSet::new);
    // failures of the update before an assembly's query, by identity, see isUpdateFailure()
    private static final Cache<Throwable, Boolean> updateFailures =
       Caffeine.newBuilder().weakKeys().build();

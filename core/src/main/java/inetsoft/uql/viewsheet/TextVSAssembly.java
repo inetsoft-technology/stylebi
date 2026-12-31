@@ -18,6 +18,7 @@
 package inetsoft.uql.viewsheet;
 
 import inetsoft.uql.asset.*;
+import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
@@ -151,6 +152,68 @@ public class TextVSAssembly extends OutputVSAssembly {
       }
 
       return set.toArray(new AssemblyRef[0]);
+   }
+
+   /**
+    * Get the assemblies depended on by its data, for a card also those of its target and date.
+    */
+   @Override
+   public void getDependeds(Set<AssemblyRef> set) {
+      super.getDependeds(set);
+
+      if(getTextInfo().isCard()) {
+         Set<AssemblyRef> refs = new HashSet<>();
+         VSUtil.getDynamicValueDependeds(
+            getTextInfo().getKpiCard().getDataValues(), refs, getViewsheet(), this);
+
+         for(AssemblyRef ref : refs) {
+            // an expression reads what an input holds, as a variable does
+            set.add(getViewsheet().getAssembly(ref.getEntry()) instanceof InputVSAssembly ?
+               new AssemblyRef(AssemblyRef.OUTPUT_DATA, ref.getEntry()) : ref);
+         }
+      }
+   }
+
+   /**
+    * Get the columns that the data is read from, for a card also those of its settings.
+    */
+   @Override
+   public DataRef[] getBindingRefs() {
+      DataRef[] refs = super.getBindingRefs();
+      KpiCard card = getTextInfo().getKpiCard();
+
+      if(card == null) {
+         return refs;
+      }
+
+      List<DataRef> all = new ArrayList<>(Arrays.asList(refs));
+      boolean row = card.getMode() == KpiCard.Mode.ROW;
+      addColumns(all, getTableName(), row ?
+         new String[] { card.getPreviousColumn(), card.getTargetColumn() } :
+         new String[] { card.getDateField() });
+
+      if(card.isTrendTableUsed()) {
+         addColumns(all, card.getTrendTable(), card.getTrendDateField(), card.getTrendMeasure());
+      }
+
+      return all.toArray(new DataRef[0]);
+   }
+
+   private void addColumns(List<DataRef> refs, String table, String... names) {
+      Worksheet ws = getWorksheet();
+
+      if(ws == null || table == null || !(ws.getAssembly(table) instanceof TableAssembly assembly)) {
+         return;
+      }
+
+      for(String name : names) {
+         DataRef ref = name == null ? null : assembly.getColumnSelection(true).getAttribute(name);
+         ref = ref != null || name == null ? ref : getViewsheet().getCalcField(table, name);
+
+         if(ref != null && !refs.contains(ref)) {
+            refs.add(ref);
+         }
+      }
    }
 
    @Override

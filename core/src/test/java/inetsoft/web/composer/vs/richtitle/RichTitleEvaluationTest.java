@@ -38,6 +38,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -55,7 +56,7 @@ class RichTitleEvaluationTest {
                                                     new VSCompositeFormat());
 
       assertEquals("=x", value);
-      verify(box, never()).executeDynamicValues(any(), any());
+      verify(box, never()).executeDynamicValues(anyString(), any());
    }
 
    @Test
@@ -78,7 +79,7 @@ class RichTitleEvaluationTest {
          List<DynamicValue> values = call.getArgument(1);
          values.stream().filter(v -> "=2".equals(v.getDValue())).forEach(v -> v.setRValue(2));
          return null;
-      }).when(box).executeDynamicValues(any(), any());
+      }).when(box).executeDynamicValues(anyString(), any());
       doCallRealMethod().when(box).matchRichTitle(any(), any());
       TextRun run = new TextRun("r", "x");
       run.setDriver("=2");

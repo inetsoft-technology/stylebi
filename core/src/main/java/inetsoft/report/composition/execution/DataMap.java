@@ -66,6 +66,10 @@ public class DataMap {
     * same filters as the normal result.
     */
    public static final int PERIOD = 256 | BRUSH | ZOOM;
+   /**
+    * All the data of a KPI card.
+    */
+   public static final int CARD = 512;
 
    /**
     * Put a result into the map.
@@ -193,6 +197,6 @@ public class DataMap {
    private final Map<String, Object> map = new Hashtable<>();
 
    private static final int[] types = {
-      DETAIL, BRUSH, ZOOM, NORMAL, VSTABLE, NO_FILTER, BINDING, PERIOD
+      DETAIL, BRUSH, ZOOM, NORMAL, VSTABLE, NO_FILTER, BINDING, PERIOD, CARD
    };
 }

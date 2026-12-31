@@ -1754,6 +1754,17 @@ public class CoreLifecycleService {
 
             try {
                data = box.getData(assembly.getName());
+               refreshCard(box, assembly, outputInfo);
+            }
+            catch(CancelledException e) {
+               // a newer request sends the card
+               if(isCard(assembly) && e instanceof ChangeCancelledException) {
+                  LOG.debug("The card {} is not sent, its query was cancelled", name, e);
+                  return;
+               }
+
+               LOG.warn("Failed to get data", e);
+               clearCancelledCard(box, assembly, outputInfo);
             }
             catch(ScriptException e) {
                // ScriptException should be logged at appropriate level when created
@@ -1832,6 +1843,44 @@ public class CoreLifecycleService {
          }
          else {
             dispatcher.sendCommand(command);
+         }
+      }
+   }
+
+   private static boolean isCard(VSAssembly assembly) {
+      return assembly != null && assembly.getVSAssemblyInfo() instanceof TextVSAssemblyInfo info &&
+         info.isCard();
+   }
+
+   /**
+    * Show a KPI card without numbers, as a text whose query was cancelled.
+    */
+   private static void clearCancelledCard(ViewsheetSandbox box, VSAssembly assembly,
+                                          OutputVSAssemblyInfo copy) throws Exception
+   {
+      if(isCard(assembly) && copy instanceof TextVSAssemblyInfo shown) {
+         box.executeCancelledCardView(assembly.getName());
+         shown.copyCardState((TextVSAssemblyInfo) assembly.getVSAssemblyInfo());
+
+         // unless another request has read them meanwhile
+         if(shown.getCardData() == null) {
+            shown.setValue(null);
+         }
+      }
+   }
+
+   /**
+    * Run the pieces of a KPI card again if its data is newer than what its copy shows.
+    */
+   private static void refreshCard(ViewsheetSandbox box, VSAssembly assembly,
+                                   OutputVSAssemblyInfo copy) throws Exception
+   {
+      if(isCard(assembly) && copy instanceof TextVSAssemblyInfo shown) {
+         TextVSAssemblyInfo card = (TextVSAssemblyInfo) assembly.getVSAssemblyInfo();
+
+         if(card.getCardData() != shown.getCardData()) {
+            box.executeView(assembly.getName(), true);
+            shown.copyCardState(card);
          }
       }
    }
@@ -3029,7 +3078,27 @@ public class CoreLifecycleService {
          // set link uri to output assembly info
          OutputVSAssemblyInfo oinfo = (OutputVSAssemblyInfo) assembly.getInfo();
          oinfo.setLinkURI(uri);
-         box.get().executeOutput(entry);
+
+         try {
+            box.get().executeOutput(entry);
+         }
+         catch(CancelledException e) {
+            if(!isCard(assembly)) {
+               throw e;
+            }
+
+            LOG.debug("The query of the card {} was cancelled", entry.getAbsoluteName(), e);
+
+            // a newer request sends the card
+            if(e instanceof ChangeCancelledException) {
+               return;
+            }
+
+            // sent without numbers, as a text whose query was cancelled
+            getSandbox(box.get(), entry.getAbsoluteName())
+               .executeCancelledCardView(assembly.getName());
+         }
+
          Object data = oinfo.getValue();
 
          if(data != null) {

@@ -74,6 +74,15 @@ public final class KpiCardPieces {
          }
       }
 
+      // no comparison and no text of the author's, or the comparison has no number
+      if(title.getRun(COMPARE_LABEL_RUN) instanceof TextRun label &&
+         cardValue(COMPARE_LABEL).equals(label.getValue().getDValue()) &&
+         TitleRun.isEmptyValue(label.getValue().getRuntimeValue(true)))
+      {
+         label.setHideWhenEmpty(true);
+         label.setDriver(null);
+      }
+
       KpiCardDifference.show(title, format, tr);
 
       for(TitleRun run : title.getRuns()) {
@@ -92,11 +101,11 @@ public final class KpiCardPieces {
    }
 
    /**
-    * Gives the texts and symbols in the muted tone, which includes an info symbol without a
-    * colour, another colour. Those in a box with its own background stay.
+    * Gives the texts and symbols in a tone another colour. An info symbol without a colour is in
+    * the muted tone. Those in a box with its own background stay.
     * @param title a runtime copy of the pieces, changed in place.
     */
-   public static void replaceMuted(RichTitle title, RunColor color) {
+   public static void replaceTone(RichTitle title, Tone tone, RunColor color) {
       for(TitleCell cell : title.getCells()) {
          CellBox box = cell.getBox();
          RunHighlight boxRule = box == null ? null : box.getMatch();
@@ -107,35 +116,36 @@ public final class KpiCardPieces {
             continue;
          }
 
-         if(box != null && isMuted(box.getForeground())) {
+         if(box != null && isTone(box.getForeground(), tone)) {
             box.setForeground(color);
          }
 
-         if(boxRule != null && isMuted(boxRule.getRunForeground())) {
+         if(boxRule != null && isTone(boxRule.getRunForeground(), tone)) {
             boxRule.setRunForeground(color);
          }
 
          for(TitleRun run : cell.getRuns()) {
-            boolean info = run instanceof SymbolRun symbol && symbol.getShape() == SymbolShape.INFO;
+            boolean info = tone == Tone.MUTED && run instanceof SymbolRun symbol &&
+               symbol.getShape() == SymbolShape.INFO;
 
             // a badge has its own fill, and a bar is not text
             if(run instanceof BadgeRun || !(run instanceof TextRun || run instanceof SymbolRun)) {
                continue;
             }
 
-            if(isMuted(run.getForeground()) || info && run.getForeground() == null) {
+            if(isTone(run.getForeground(), tone) || info && run.getForeground() == null) {
                run.setForeground(color);
             }
 
-            if(run.getMatch() != null && isMuted(run.getMatch().getRunForeground())) {
+            if(run.getMatch() != null && isTone(run.getMatch().getRunForeground(), tone)) {
                run.getMatch().setRunForeground(color);
             }
          }
       }
    }
 
-   private static boolean isMuted(RunColor color) {
-      return color != null && color.getTone() == Tone.MUTED;
+   private static boolean isTone(RunColor color, Tone tone) {
+      return color != null && color.getTone() == tone;
    }
 
    /**

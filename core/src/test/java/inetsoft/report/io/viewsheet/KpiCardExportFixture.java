@@ -56,7 +56,7 @@ public final class KpiCardExportFixture {
       card.setLabel(LABEL);
       info.setKpiCard(card);
       info.setRichTitle(KpiCardLayouts.build(card));
-      info.setCardData(KpiCardData.builder().value(41200d).build());
+      chart.cardData(NAME, KpiCardData.builder().value(41200d).build());
       chart.view(NAME);
       return text;
    }
