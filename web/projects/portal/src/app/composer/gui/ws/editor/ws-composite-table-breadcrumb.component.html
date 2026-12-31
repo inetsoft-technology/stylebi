@@ -16,6 +16,15 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <div class="composite-breadcrumb-container">
+  @if (vizShell) {
+    <span class="composite-breadcrumb-label">
+      @if (concatenation) {
+        _#(Editing concatenation):
+      } @else {
+        _#(Editing join):
+      }
+    </span>
+  }
   @for (_breadcrumb of breadcrumbs; track $index; let _last = $last) {
     <button class="composite-breadcrumb btn hover-bg-primary" [attr.title]="_breadcrumb.compositeTable.name"
       [class.selected]="_breadcrumb === selectedBreadcrumb"

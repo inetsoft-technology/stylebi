@@ -23,6 +23,7 @@ import {
    Output
 } from "@angular/core";
 
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Worksheet } from "../../../data/ws/worksheet";
 import { WSCompositeBreadcrumb } from "../../../data/ws/ws-composite-breadcrumb";
 import { HelpLinkDirective } from "../../../../widget/help-link/help-link.directive";
@@ -43,6 +44,15 @@ export class WSCompositeTableBreadcrumbComponent {
       new EventEmitter<WSCompositeBreadcrumb>();
    @Output() onClose: EventEmitter<void> = new EventEmitter<void>();
    @Output() onCancel: EventEmitter<void> = new EventEmitter<void>();
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // merge and relational joins are both "join"
+   get concatenation(): boolean {
+      return this.selectedBreadcrumb?.compositeTable?.tableClassType === "ConcatenatedTableAssembly";
+   }
 
    selectBreadcrumb(breadcrumb: WSCompositeBreadcrumb) {
       this.onSelectBreadcrumb.emit(breadcrumb);

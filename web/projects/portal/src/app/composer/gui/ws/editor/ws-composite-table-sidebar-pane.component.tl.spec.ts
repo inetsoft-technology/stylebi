@@ -484,3 +484,18 @@ describe("WSCompositeTableSidebarPane — ngOnDestroy", () => {
       expect(() => fixture.destroy()).not.toThrow();
    });
 });
+
+describe("WSCompositeTableSidebarPane captions", () => {
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("names the list of tables that can be added in the modern look", async () => {
+      document.body.classList.add("viz-shell");
+      const root = (await renderComponent()).nativeElement;
+
+      expect(root.querySelector(".dlg-caption").textContent.trim()).toBe("_#(Tables you can add)");
+   });
+
+   it("has no caption in the classic look", async () => {
+      expect((await renderComponent()).nativeElement.querySelector(".dlg-caption")).toBeNull();
+   });
+});

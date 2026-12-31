@@ -63,3 +63,59 @@
     margin-left: 10px;
   }
 }
+
+// modern look: a context sub-header under the Composer toolbar. Order: help, Cancel, Done
+:host-context(.viz-shell) {
+  .composite-breadcrumb-container {
+    padding-left: 12px;
+  }
+
+  .composite-breadcrumb-label {
+    margin-right: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .composite-breadcrumb {
+    font-size: 13px;
+
+    &:not(:hover) {
+      background-color: transparent;
+    }
+
+    // the global selected text color goes with the selected fill, which is not drawn here
+    &.selected {
+      color: var(--inet-text-color);
+      font-weight: 600;
+    }
+  }
+
+  .composite-close-container {
+    flex-direction: row;
+    justify-content: flex-end;
+    align-items: center;
+
+    button {
+      margin-left: 8px;
+    }
+
+    button:not(.help-button) {
+      min-width: 72px;
+      padding: 0 14px;
+    }
+
+    .help-button {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+    }
+
+    // at rest only, so the shared hover and pressed fills still apply; a custom theme keeps its own
+    .btn-default:not(:hover, :active):where(:not(:root.custom-theme *)) {
+      background-color: var(--inet-shell-surface-default);
+      border-color: color-mix(in srgb, var(--inet-text-color) 30%, transparent);
+      color: var(--inet-text-color);
+    }
+  }
+}

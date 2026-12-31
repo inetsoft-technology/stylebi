@@ -54,3 +54,16 @@ ws-concatenation-editor-pane {
   font-size: 13px;
   line-height: 19px;
 }
+
+:host-context(.viz-shell) {
+  // a custom theme keeps its own toolbar color
+  .ws-composite-table-breadcrumb-container:where(:not(:root.custom-theme *)) {
+    background-color: color-mix(in srgb, var(--inet-primary-color) 14%, var(--inet-shell-surface-default));
+    border-bottom: 1px solid var(--inet-shell-border-default);
+    box-shadow: inset 3px 0 0 var(--inet-primary-color);
+  }
+
+  ws-composite-table-breadcrumb {
+    padding: 6px 12px 6px 0;
+  }
+}
