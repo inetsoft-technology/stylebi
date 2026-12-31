@@ -31,8 +31,7 @@ import java.util.function.Function;
 import static inetsoft.uql.viewsheet.internal.kpicard.KpiCardNames.*;
 
 /**
- * Builds the pieces of a KPI card from its settings, and changes them one by one. Icon and trend
- * are asked for by the settings and left out while there is no run for them.
+ * Builds the pieces of a KPI card from its settings, and changes them one by one.
  */
 public final class KpiCardLayouts {
    private KpiCardLayouts() {
@@ -202,6 +201,14 @@ public final class KpiCardLayouts {
          change(was, now, r -> ((TextRun) r).getValue().getDValue(), text::setValue);
          change(was, now, r -> ((TextRun) r).getFormat(), text::setFormat);
          change(was, now, r -> ((TextRun) r).isSigned(), text::setSigned);
+      }
+      else if(now instanceof IconRun && run instanceof IconRun icon) {
+         change(was, now, r -> ((IconRun) r).getIconName(), icon::setIconName);
+         change(was, now, r -> ((IconRun) r).isCircle(), icon::setCircle);
+      }
+      else if(now instanceof TrendRun && run instanceof TrendRun trend) {
+         change(was, now, r -> ((TrendRun) r).getType(), trend::setType);
+         change(was, now, r -> ((TrendRun) r).isEndDot(), trend::setEndDot);
       }
 
       Polarity polarity = polarity(before, id);
@@ -374,7 +381,7 @@ public final class KpiCardLayouts {
    }
 
    /**
-    * Takes the texts an author changed in the pieces into the settings.
+    * Takes what an author changed in the pieces into the settings: texts, the icon and the trend.
     */
    public static void readBack(KpiCard card, RichTitle title) {
       if(title.getRun(LABEL_RUN) instanceof TextRun label) {
@@ -388,6 +395,16 @@ public final class KpiCardLayouts {
       if(title.getRun(COMPARE_LABEL_RUN) instanceof TextRun compare) {
          String text = compare.getValue().getDValue();
          card.setCompareLabel(cardValue(COMPARE_LABEL).equals(text) ? null : text);
+      }
+
+      if(title.getRun(ICON_RUN) instanceof IconRun icon) {
+         card.setIcon(icon.getIconName());
+         card.setIconCircle(icon.isCircle());
+      }
+
+      if(title.getRun(TREND_RUN) instanceof TrendRun trend) {
+         card.setTrend(Trend.valueOf(trend.getType().name()));
+         card.setTrendEndDot(trend.isEndDot());
       }
    }
 
@@ -407,6 +424,11 @@ public final class KpiCardLayouts {
       boolean percent = card.getChangeDisplay() == ChangeDisplay.PERCENT;
 
       switch(id) {
+      case ICON_RUN:
+         IconRun icon = new IconRun(id, card.getIcon());
+         icon.setFont(font(Font.PLAIN, TEXT_SIZE));
+         icon.setCircle(card.isIconCircle());
+         return icon;
       case LABEL_RUN:
          return text(id, card.getLabel(), Tone.MUTED, null);
       case VALUE_RUN:
@@ -439,6 +461,8 @@ public final class KpiCardLayouts {
       case COMPARE_LABEL_RUN:
          return spaced(text(id, card.getCompareLabel() == null ? cardValue(COMPARE_LABEL) :
                                card.getCompareLabel(), Tone.MUTED, changeDriver(card)));
+      case TREND_RUN:
+         return trend(card);
       case TARGET_RUN:
          return target(card);
       case TARGET_LABEL_RUN:
@@ -450,6 +474,18 @@ public final class KpiCardLayouts {
       default:
          return null;
       }
+   }
+
+   // the colour is the accent, so none is set here
+   private static TitleRun trend(KpiCard card) {
+      if(card.getTrend() == Trend.NONE) {
+         return null;
+      }
+
+      TrendRun run = new TrendRun(TREND_RUN, TrendRun.Type.valueOf(card.getTrend().name()));
+      run.setFont(font(Font.PLAIN, TEXT_SIZE));
+      run.setEndDot(card.isTrendEndDot());
+      return run;
    }
 
    // the bar hides itself without a value or a positive target

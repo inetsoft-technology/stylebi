@@ -62,6 +62,51 @@ class KpiCardLayoutsTest {
                    title.getRows().size());
    }
 
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', value = {
+      "TREND_BESIDE | AUTO START FILL END | 0,0x2:icon,label 1,0:value,unit 2,0:direction,change,compareLabel 1,1:trend 3,0x2:target,targetLabel",
+      "TREND_BELOW | FILL START | 0,0:icon,label 1,0:value,unit 2,0:direction,change,compareLabel 3,0:target,targetLabel 4,0:trend",
+      "CHANGE_BESIDE | AUTO START FILL END | 0,0x2:icon,label 1,0:value,unit 1,1:direction,change,compareLabel 2,0x2:target,targetLabel 3,0x2:trend",
+      "CENTRED | FILL CENTER | 0,0:icon,label 1,0:value,unit 2,0:direction,change,compareLabel 3,0:target,targetLabel 4,0:trend" })
+   void eachLayoutPlacesItsIconAndTrend(Layout layout, String columns, String cells)
+      throws Exception
+   {
+      KpiCard card = pictured(layout);
+      RichTitle title = KpiCardLayouts.build(card);
+      assertEquals(columns, title.getColumns().stream()
+         .map(c -> c.getWidth() + " " + c.getAlign()).collect(Collectors.joining(" ")));
+      assertEquals(cells, cells(title));
+      assertEquals(title.getCells().stream().mapToInt(TitleCell::getRow).max().orElse(0) + 1,
+                   title.getRows().size());
+
+      TitleCell trend = title.getCells().stream()
+         .filter(cell -> "trend".equals(ids(cell))).findFirst().orElseThrow();
+      boolean beside = layout == Layout.TREND_BESIDE;
+      assertEquals(beside ? 2 : 1, trend.getRowSpan());
+      assertEquals(beside, trend.getVAlign() == TitleCell.VAlign.CENTER);
+
+      // drawn at its defaults and in the accent
+      TrendRun run = (TrendRun) title.getRun("trend");
+      assertEquals(TrendRun.Type.AREA, run.getType());
+      assertTrue(run.isFill() && run.isEndDot());
+      assertEquals(TrendRun.DEFAULT_HEIGHT, run.getHeight());
+      assertNull(run.getForeground());
+      IconRun icon = (IconRun) title.getRun("icon");
+      assertEquals(IconShape.STAR, icon.getIcon());
+      assertEquals(IconRun.DEFAULT_SIZE, icon.getSize());
+      assertFalse(icon.isCircle());
+      assertNull(icon.getForeground());
+
+      RichTitle loaded = new RichTitle();
+      loaded.parseXML(element(write(title)));
+      assertFalse(KpiCardLayouts.isEdited(loaded, card), "a saved title is still untouched");
+
+      // no comparison: the trend stands beside the value only
+      card.setComparison(Comparison.NONE);
+      assertTrue(KpiCardLayouts.build(card).getCells().stream()
+         .allMatch(cell -> cell.getRowSpan() == 1));
+   }
+
    private static String cells(RichTitle title) {
       return title.getCells().stream().map(
          c -> c.getRow() + "," + c.getCol() + (c.getColSpan() > 1 ? "x" + c.getColSpan() : "") +
@@ -88,16 +133,12 @@ class KpiCardLayoutsTest {
       assertTrue(cells(KpiCardLayouts.build(card)).contains("direction,change,compareLabel"));
       assertTrue(cells(KpiCardLayouts.build(card)).contains("target,targetLabel"));
 
-      // no run for these yet
-      card.setIcon("star");
-      card.setTrend(Trend.LINE);
-      assertTrue(KpiCardLayouts.pieces(card).containsAll(List.of("icon", "trend")));
       RichTitle title = KpiCardLayouts.build(card);
       assertFalse(KpiCardLayouts.hasPiece(title, "icon") ||
                      KpiCardLayouts.hasPiece(title, "trend"));
       assertTrue(title.getCells().stream().noneMatch(cell -> cell.getRuns().isEmpty()));
       KpiCardLayouts.addPiece(title, card, "trend");
-      assertEquals(KpiCardLayouts.build(card), title);
+      assertEquals(KpiCardLayouts.build(card), title, "no trend is asked for");
 
       RichTitle loaded = new RichTitle();
       loaded.parseXML(element(write(title)));
@@ -286,6 +327,109 @@ class KpiCardLayoutsTest {
       KpiCardLayouts.update(title, none, after);
       assertEquals("0,0:label,r1 1,0:value,unit 2,0:direction,change,percent,compareLabel " +
                       "3,0:target,targetLabel", cells(title));
+   }
+
+   @ParameterizedTest
+   @EnumSource(Layout.class)
+   void theFormReachesTheIconAndTheTrendOfAnEditedCard(Layout layout) {
+      KpiCard before = pictured(layout);
+      RichTitle title = KpiCardLayouts.build(before);
+      IconRun icon = (IconRun) title.getRun("icon");
+      icon.setSize(24);
+      icon.setForeground(RunColor.fixed(Color.PINK));
+      TrendRun trend = (TrendRun) title.getRun("trend");
+      trend.setWidth(80);
+      trend.setHeight(20);
+
+      KpiCard after = before.clone();
+      after.setIcon("bell");
+      after.setIconCircle(true);
+      after.setTrend(Trend.BARS);
+      after.setTrendEndDot(false);
+      KpiCardLayouts.update(title, before, after);
+      assertSame(icon, title.getRun("icon"));
+      assertEquals("bell", icon.getIconName());
+      assertTrue(icon.isCircle());
+      assertEquals(24, icon.getSize());
+      assertEquals(RunColor.fixed(Color.PINK), icon.getForeground());
+      assertSame(trend, title.getRun("trend"));
+      assertEquals(TrendRun.Type.BARS, trend.getType());
+      assertFalse(trend.isEndDot());
+      assertEquals("80x20", trend.getWidth() + "x" + trend.getHeight());
+
+      // one the author changed stays until its own setting changes
+      trend.setType(TrendRun.Type.LINE);
+      KpiCard labeled = after.clone();
+      labeled.setIcon("flag");
+      KpiCardLayouts.update(title, after, labeled);
+      assertEquals("flag", icon.getIconName());
+      assertEquals(TrendRun.Type.LINE, trend.getType());
+
+      String full = cells(title);
+      KpiCard none = labeled.clone();
+      none.setIcon(null);
+      none.setTrend(Trend.NONE);
+      KpiCardLayouts.update(title, labeled, none);
+      assertFalse(KpiCardLayouts.hasPiece(title, "icon") ||
+                     KpiCardLayouts.hasPiece(title, "trend"));
+      KpiCardLayouts.update(title, none, labeled);
+      assertEquals(full, cells(title), "back in their places");
+   }
+
+   @Test
+   void anUntouchedCardFollowsTheIconAndTheTrend() {
+      KpiCard before = pictured(Layout.TREND_BESIDE);
+      RichTitle title = KpiCardLayouts.build(before);
+      KpiCard after = before.clone();
+      after.setTrend(Trend.NONE);
+      after.setIcon("no-such-icon");
+      KpiCardLayouts.update(title, before, after);
+      assertEquals(KpiCardLayouts.build(after), title);
+      assertEquals(1, title.getColumns().size());
+      assertEquals("no-such-icon", ((IconRun) title.getRun("icon")).getIconName());
+   }
+
+   @Test
+   void advancedIconAndTrendGoBackIntoTheSettings() {
+      KpiCard card = pictured(Layout.TREND_BELOW);
+      RichTitle title = KpiCardLayouts.build(card);
+      KpiCardLayouts.readBack(card, title);
+      assertEquals(pictured(Layout.TREND_BELOW), card, "nothing was changed");
+
+      IconRun icon = (IconRun) title.getRun("icon");
+      icon.setIconName("heart");
+      icon.setCircle(true);
+      TrendRun trend = (TrendRun) title.getRun("trend");
+      trend.setEndDot(false);
+
+      for(Trend type : List.of(Trend.LINE, Trend.AREA, Trend.BARS)) {
+         trend.setType(TrendRun.Type.valueOf(type.name()));
+         KpiCardLayouts.readBack(card, title);
+         assertEquals(type, card.getTrend());
+      }
+
+      assertEquals("heart", card.getIcon());
+      assertTrue(card.isIconCircle());
+      assertFalse(card.isTrendEndDot());
+      assertFalse(KpiCardLayouts.isEdited(title, card), "both agree");
+
+      // a deleted piece says nothing about its setting
+      KpiCardLayouts.removePiece(title, "icon");
+      KpiCardLayouts.removePiece(title, "trend");
+      KpiCardLayouts.readBack(card, title);
+      assertEquals("heart", card.getIcon());
+      assertEquals(Trend.BARS, card.getTrend());
+
+      // an icon taken away in Advanced can be chosen again
+      KpiCard before = pictured(Layout.TREND_BELOW);
+      title = KpiCardLayouts.build(before);
+      ((IconRun) title.getRun("icon")).setIconName("");
+      KpiCardLayouts.readBack(before, title);
+      assertNull(before.getIcon());
+      KpiCard after = before.clone();
+      after.setIcon("bell");
+      KpiCardLayouts.update(title, before, after);
+      assertEquals("bell", ((IconRun) title.getRun("icon")).getIconName());
    }
 
    private static String value(RichTitle title, String id) {

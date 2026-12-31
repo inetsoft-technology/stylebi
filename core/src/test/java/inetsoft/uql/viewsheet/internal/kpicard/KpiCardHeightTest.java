@@ -48,8 +48,13 @@ class KpiCardHeightTest {
    @ParameterizedTest
    @EnumSource(Layout.class)
    void theHeightHoldsEveryPieceAndDependsOnNoData(Layout layout) {
+      theHeightHolds(compared(layout));
+      theHeightHolds(pictured(layout));
+   }
+
+   private static void theHeightHolds(KpiCard card) {
       for(VizMark mark : new VizMark[] { VizMark.MODERN_LIGHT, VizMark.MODERN_DARK }) {
-         TextVSAssemblyInfo info = info(compared(layout), mark);
+         TextVSAssemblyInfo info = info(card, mark);
          info.seedCardChrome();
          int height = info.getCardContentHeight(220);
          run(info, data().build());
@@ -69,6 +74,24 @@ class KpiCardHeightTest {
          assertEquals(shown.getCells().get(0).getY(), less.getCells().get(0).getY());
          assertEquals(new Dimension(220, height), info.getPixelSize());
       }
+   }
+
+   @Test
+   void theHeightHoldsAnIconAndATrend() {
+      KpiCard card = compared(Layout.TREND_BELOW);
+      int height = info(card, VizMark.MODERN_LIGHT).getCardContentHeight(220);
+      card.setTrend(Trend.LINE);
+      TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+      int trend = info.getCardContentHeight(220);
+      // its row and the gap above it
+      assertTrue(trend >= height + TrendRun.DEFAULT_HEIGHT, height + " " + trend);
+      info.setCardData(KpiCardData.EMPTY);
+      assertEquals(trend, info.getCardContentHeight(220), "without points too");
+      card.setIcon("star");
+      card.setIconCircle(true);
+      assertTrue(info(card, VizMark.MODERN_LIGHT).getCardContentHeight(220) > trend);
+      card.setIcon("no-such-icon");
+      assertEquals(trend, info(card, VizMark.MODERN_LIGHT).getCardContentHeight(220));
    }
 
    @Test

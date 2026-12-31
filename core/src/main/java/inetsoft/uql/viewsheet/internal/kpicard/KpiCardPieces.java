@@ -56,7 +56,7 @@ public final class KpiCardPieces {
          }
       }
 
-      if(title.getRun(VALUE_RUN) instanceof TextRun value && !showsAsText(value, format)) {
+      if(title.getRun(VALUE_RUN) instanceof TextRun value && !showsAsText(value, format, tr)) {
          value.setFormat(new XFormatInfo());
       }
 
@@ -153,8 +153,9 @@ public final class KpiCardPieces {
     * @return the translator with the parameters inside its texts replaced and no line breaks.
     */
    public static RunTranslator withParameters(RunTranslator tr, VariableTable vars) {
-      return child -> onOneLine(vars == null ? tr.translate(child) :
+      RunTranslator texts = child -> onOneLine(vars == null ? tr.translate(child) :
          new ParameterTool().parseParameters(vars, tr.translate(child)));
+      return texts.in(tr.getLocale());
    }
 
    // a piece is drawn on one line, so its breaks would put the lines on each other
@@ -183,14 +184,14 @@ public final class KpiCardPieces {
    }
 
    // false when a normal text ignores the object's format, as a date's on a number
-   private static boolean showsAsText(TextRun run, VSCompositeFormat format) {
+   private static boolean showsAsText(TextRun run, VSCompositeFormat format, RunTranslator tr) {
       Object value = run.getValue().getRuntimeValue(true);
 
       if(run.getFormat() != null || !(value instanceof Number)) {
          return true;
       }
 
-      Format shown = RichTitleText.runFormat(run, format);
+      Format shown = RichTitleText.runFormat(run, format, tr);
       return shown == null ||
          XUtil.format(shown, value).equals(XUtil.format(shown, value, true));
    }
