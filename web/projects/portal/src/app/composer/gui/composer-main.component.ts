@@ -1514,8 +1514,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
       else {
          if(library.type === "tableStyle") {
-            this.saveTableStyle(<TableStyleModel>library);
-            this.closeLibTab(library);
+            this.saveTableStyle(<TableStyleModel>library, true);
          }
          else if(library.type === "script") {
             this.saveScript(<ScriptModel>library, true);
@@ -2611,7 +2610,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       });
    }
 
-   saveTableStyle(library: TableStyleModel) {
+   saveTableStyle(library: TableStyleModel, close: boolean = false) {
       let index = library.currentIndex;
       const entry = createAssetEntry(library.id);
       const params: HttpParams = new HttpParams()
@@ -2628,12 +2627,14 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                }
             }
             else {
-               this.postTableStyle(library, index);
+               this.postTableStyle(library, index, close);
             }
+         }, (error) => {
+            ComponentTool.showHttpError("_#(js:Error)", error, this.modalService);
          });
    }
 
-   private postTableStyle(library: TableStyleModel, index: number): void {
+   private postTableStyle(library: TableStyleModel, index: number, close: boolean): void {
       this.http.post<TableStyleSaveResult>(URI_SAVE_TABLESTYLE, library).subscribe((result) => {
          if(result?.conflict) {
             // the stored style changed after this editor opened it (Bug #81335)
@@ -2642,7 +2643,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                .then((choice) => {
                   if(choice === "yes") {
                      library.overwrite = true;
-                     this.postTableStyle(library, index);
+                     this.postTableStyle(library, index, close);
                   }
                });
 
@@ -2659,6 +2660,12 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          library.undoRedoList[index].origianlIndex = index;
          library.undoRedoList[0].origianlIndex = index != 0 ? -1 : 0;
          library.isModified = false;
+
+         if(close) {
+            this.closeLibTab(library);
+         }
+      }, (error) => {
+         ComponentTool.showHttpError("_#(js:Error)", error, this.modalService);
       });
    }
 
@@ -2688,6 +2695,12 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             };
 
             this.http.post<{styleId: string, lastModified: number}>(URI_SAVE_AS_TABLESTYLE, request).subscribe((saved) => {
+               // only now: a failed save must leave the tab and its edits. Before the new id,
+               // which closeLibTab would otherwise match against another tab
+               if(isClose) {
+                  this.closeLibTab(library);
+               }
+
                // the style being saved, not the focused tab: a save on close has already left it
                library.isModified = false;
                library.label = result.name;
@@ -2700,11 +2713,9 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                library.undoRedoList[index].origianlIndex = index;
                library.undoRedoList[0].origianlIndex = index != 0 ? -1 : 0;
                setTimeout(() => { this.stylePaneComponent?.showNotifications(); }, 0);
+            }, (error) => {
+               ComponentTool.showHttpError("_#(js:Error)", error, this.modalService);
             });
-
-            if(isClose) {
-               this.closeLibTab(library);
-            }
          });
    }
 
@@ -2760,6 +2771,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                         this.closeLibTab(script);
                      }
                   }
+               }, (error) => {
+                  ComponentTool.showHttpError("_#(js:Error)", error, this.modalService);
                });
             }
          });
@@ -2787,15 +2800,17 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             }
 
             const scriptRequestModel = {
-               scriptModel: script,
+               scriptModel: {...script, newAsset: false},
                saveModel: result,
             };
 
-            if(script.newAsset) {
-               script.newAsset = false;
-            }
-
             this.http.post(URI_SAVE_AS_SCRIPT, scriptRequestModel).subscribe((scriptId) => {
+               // only now: a failed save must leave the tab, its edits and its unsaved state
+               if(close) {
+                  this.closeLibTab(script);
+               }
+
+               script.newAsset = false;
                script.isModified = false;
                script.id = scriptId.toString();
                script.label = result.name;
@@ -2803,10 +2818,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             }, (error) => {
                ComponentTool.showHttpError("_#(js:Error)", error, this.modalService);
             });
-
-            if(close) {
-               this.closeLibTab(script);
-            }
          }).catch(() => {});
 
    }
