@@ -31,7 +31,7 @@ import java.util.Locale;
 /**
  * The compact form of a number: three significant digits and a K, M or B unit.
  */
-final class CompactNumber {
+public final class CompactNumber {
    private static final char[] UNITS = { 'K', 'M', 'B' };
    private static final BigDecimal THOUSAND = BigDecimal.valueOf(1000);
 
@@ -41,7 +41,7 @@ final class CompactNumber {
    /**
     * @return the compact text of a value under a format, or null when it has none.
     */
-   static String format(Object value, Format format) {
+   public static String format(Object value, Format format) {
       if(!supports(format)) {
          return null;
       }

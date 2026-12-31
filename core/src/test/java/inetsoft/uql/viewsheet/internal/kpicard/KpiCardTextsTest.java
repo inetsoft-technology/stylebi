@@ -19,6 +19,7 @@ package inetsoft.uql.viewsheet.internal.kpicard;
 
 import inetsoft.uql.viewsheet.internal.kpicard.KpiPeriods.Label;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.Period;
+import inetsoft.uql.viewsheet.internal.richtitle.ShortTexts;
 import inetsoft.util.Catalog;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -129,6 +130,58 @@ class KpiCardTextsTest {
       assertEquals("\u76ee\u6807 $50,000 \u7684 82%",
                    KpiCardTexts.targetPercent(
                       catalog(ZH, Locale.CHINA), 50000, 0.824, format, Locale.CHINA));
+   }
+
+   /** Each language's own words, with no stray space or preposition where the target was. */
+   @Test
+   void stepsOfTheTarget() throws Exception {
+      Format format = new DecimalFormat("$#,##0", new DecimalFormatSymbols(Locale.US));
+      Object[][] cases = {
+         { CORE, Locale.US, "82% of target $50K", "82% of target", "vs target $50K", "vs target" },
+         { EN, Locale.US, "82% of target $50K", "82% of target", "vs target $50K", "vs target" },
+         { FR, Locale.FRANCE, "82_% de l'objectif $50K", "82_% de l'objectif",
+           "par rapport \u00e0 l'objectif $50K", "par rapport \u00e0 l'objectif" },
+         { JA, Locale.JAPAN, "\u76ee\u6a19$50K\u306e82%", "\u76ee\u6a19\u306e82%",
+           "\u76ee\u6a19$50K\u3068\u306e\u6bd4\u8f03", "\u76ee\u6a19\u3068\u306e\u6bd4\u8f03" },
+         { ZH, Locale.CHINA, "\u76ee\u6807 $50K \u7684 82%", "\u76ee\u6807\u7684 82%",
+           "\u4e0e\u76ee\u6807 $50K \u76f8\u6bd4", "\u4e0e\u76ee\u6807\u76f8\u6bd4" } };
+
+      for(Object[] test : cases) {
+         Locale locale = (Locale) test[1];
+         Catalog catalog = catalog((String) test[0], locale);
+         ShortTexts percent =
+            KpiCardTexts.targetPercentTexts(catalog, 50000, 0.824, format, locale);
+         String part = NumberFormat.getPercentInstance(locale).format(0.824);
+         assertEquals(KpiCardTexts.targetPercent(catalog, 50000, 0.824, format, locale),
+                      percent.text());
+         assertEquals(List.of(((String) test[2]).replace("82_%", part),
+                              ((String) test[3]).replace("82_%", part), part + "\u2026"),
+                      percent.steps());
+         assertFalse(percent.cut());
+
+         ShortTexts difference = KpiCardTexts.targetDifferenceTexts(catalog, 50000, format);
+         assertEquals(KpiCardTexts.targetDifference(catalog, 50000, format), difference.text());
+         assertEquals(List.of(test[4], test[5]), difference.steps());
+         assertTrue(difference.cut());
+      }
+
+      Catalog en = catalog(CORE, Locale.US);
+      assertEquals(List.of("vs target"),
+                   KpiCardTexts.targetDifferenceTexts(en, 999, format).steps(), "no short form");
+      assertNull(KpiCardTexts.targetDifferenceTexts(en, null, format));
+      assertNull(KpiCardTexts.targetPercentTexts(en, 0, null, format, Locale.US));
+   }
+
+   @Test
+   void aLineEndsOnlyBetweenTheWords() throws Exception {
+      Format format = new DecimalFormat("USD #,##0 net", new DecimalFormatSymbols(Locale.US));
+      assertEquals(List.of(3, 6, 13), KpiCardTexts.targetPercentTexts(
+         catalog(CORE, Locale.US), 50000, 0.824, format, Locale.US).breaks());
+      // the target stands first
+      assertEquals(List.of(2, 17, 19), KpiCardTexts.targetPercentTexts(
+         catalog(ZH, Locale.CHINA), 50000, 0.824, format, Locale.CHINA).breaks());
+      assertEquals(List.of(), KpiCardTexts.targetPercentTexts(
+         catalog(JA, Locale.JAPAN), 50000, 0.824, format, Locale.JAPAN).breaks());
    }
 
    @Test

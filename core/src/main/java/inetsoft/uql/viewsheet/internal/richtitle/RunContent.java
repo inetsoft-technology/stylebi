@@ -32,6 +32,16 @@ public final class RunContent {
       this(RunKind.TEXT, text, font, color, null, null, null, 0, false, null, null);
    }
 
+   /**
+    * Text of a label.
+    * @param shortTexts how the label gives way, or null to be cut anywhere.
+    */
+   static RunContent label(String text, Font font, Color color, ShortTexts shortTexts) {
+      RunContent content = new RunContent(text, font, color);
+      content.shortTexts = shortTexts;
+      return content;
+   }
+
    private RunContent(RunKind kind, String text, Font font, Color color, Color fill,
                       SymbolShape shape, String compact, float floor, boolean valueRun,
                       String tooltip, String label)
@@ -189,6 +199,13 @@ public final class RunContent {
       return more;
    }
 
+   /**
+    * @return how a label gives way, or null to be cut anywhere.
+    */
+   ShortTexts getShortTexts() {
+      return shortTexts;
+   }
+
    public boolean isValueRun() {
       return valueRun;
    }
@@ -275,13 +292,13 @@ public final class RunContent {
          Objects.equals(tooltip, c.tooltip) && Objects.equals(label, c.label) &&
          Objects.equals(keys, c.keys) && Objects.equals(more, c.more) &&
          Objects.equals(bar, c.bar) && Objects.equals(icon, c.icon) &&
-         Objects.equals(trend, c.trend);
+         Objects.equals(trend, c.trend) && Objects.equals(shortTexts, c.shortTexts);
    }
 
    @Override
    public int hashCode() {
       return Objects.hash(kind, text, compact, font, color, fill, shape, floor, valueRun, tooltip,
-                          label, keys, more, bar, icon, trend);
+                          label, keys, more, bar, icon, trend, shortTexts);
    }
 
    private final RunKind kind;
@@ -300,4 +317,5 @@ public final class RunContent {
    private ProgressBar bar;
    private IconGlyph icon;
    private TrendSpec trend;
+   private ShortTexts shortTexts;
 }

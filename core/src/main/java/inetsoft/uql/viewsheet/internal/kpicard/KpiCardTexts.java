@@ -18,6 +18,9 @@
 package inetsoft.uql.viewsheet.internal.kpicard;
 
 import inetsoft.uql.util.XUtil;
+import inetsoft.uql.viewsheet.internal.richtitle.CompactNumber;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLayout;
+import inetsoft.uql.viewsheet.internal.richtitle.ShortTexts;
 import inetsoft.util.Catalog;
 
 import java.text.Format;
@@ -26,7 +29,7 @@ import java.time.LocalDate;
 import java.time.chrono.IsoChronology;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
-import java.util.Locale;
+import java.util.*;
 
 /**
  * The texts a KPI card writes by itself, in the viewer's language.
@@ -69,7 +72,7 @@ public final class KpiCardTexts {
     */
    public static String targetDifference(Catalog catalog, Number target, Format format) {
       return target == null ? null :
-         catalog.getString("kpiCard.target.difference", XUtil.format(format, target, true));
+         catalog.getString(DIFFERENCE, XUtil.format(format, target, true));
    }
 
    /**
@@ -83,9 +86,88 @@ public final class KpiCardTexts {
                                       Format format, Locale locale)
    {
       return target == null || percent == null ? null :
-         catalog.getString("kpiCard.target.percent",
+         catalog.getString(PERCENT,
                            NumberFormat.getPercentInstance(locale).format(percent),
                            XUtil.format(format, target, true));
+   }
+
+   /**
+    * Get the text of {@link #targetDifference} and how it gives way: the target in its short
+    * form, then no target.
+    */
+   public static ShortTexts targetDifferenceTexts(Catalog catalog, Number target, Format format) {
+      String text = targetDifference(catalog, target, format);
+
+      if(text == null) {
+         return null;
+      }
+
+      List<String> steps = new ArrayList<>();
+      String compact = CompactNumber.format(target, format);
+
+      if(compact != null) {
+         steps.add(catalog.getString(DIFFERENCE, compact));
+      }
+
+      steps.add(catalog.getString(DIFFERENCE + WITHOUT_TARGET));
+      return new ShortTexts(text, steps, true,
+                            breaks(catalog, DIFFERENCE, XUtil.format(format, target, true)));
+   }
+
+   /**
+    * Get the text of {@link #targetPercent} and how it gives way: the target in its short form,
+    * then no target, then the percentage alone.
+    */
+   public static ShortTexts targetPercentTexts(Catalog catalog, Number target, Number percent,
+                                               Format format, Locale locale)
+   {
+      String text = targetPercent(catalog, target, percent, format, locale);
+
+      if(text == null) {
+         return null;
+      }
+
+      List<String> steps = new ArrayList<>();
+      String part = NumberFormat.getPercentInstance(locale).format(percent);
+      String compact = CompactNumber.format(target, format);
+
+      if(compact != null) {
+         steps.add(catalog.getString(PERCENT, part, compact));
+      }
+
+      steps.add(catalog.getString(PERCENT + WITHOUT_TARGET, part));
+      steps.add(part + RichTitleLayout.ELLIPSIS);
+      return new ShortTexts(text, steps, false,
+                            breaks(catalog, PERCENT, part, XUtil.format(format, target, true)));
+   }
+
+   // the indexes of the spaces between the words, none of those inside the numbers
+   private static List<Integer> breaks(Catalog catalog, String key, String... numbers) {
+      Object[] marks = new Object[numbers.length];
+
+      for(int i = 0; i < marks.length; i++) {
+         marks[i] = String.valueOf((char) (FIRST_MARK + i));
+      }
+
+      List<Integer> breaks = new ArrayList<>();
+      int index = 0;
+
+      for(char c : catalog.getString(key, marks).toCharArray()) {
+         int number = c - FIRST_MARK;
+
+         if(number >= 0 && number < numbers.length) {
+            index += numbers[number].length();
+            continue;
+         }
+
+         if(c == ' ') {
+            breaks.add(index);
+         }
+
+         index++;
+      }
+
+      return breaks;
    }
 
    /**
@@ -122,6 +204,11 @@ public final class KpiCardTexts {
    }
 
    private static final String COMPARE = "kpiCard.compare.";
+   private static final String DIFFERENCE = "kpiCard.target.difference";
+   private static final String PERCENT = "kpiCard.target.percent";
+   private static final String WITHOUT_TARGET = ".short";
+   // a private use character, which no text has
+   private static final char FIRST_MARK = '\uE000';
    private static final KpiCard.Period[] WHOLE_UNITS = {
       KpiCard.Period.MONTH, KpiCard.Period.QUARTER, KpiCard.Period.YEAR };
    private static final String[] PATTERNS = { "yMMMM", "yQQQ", "y" };

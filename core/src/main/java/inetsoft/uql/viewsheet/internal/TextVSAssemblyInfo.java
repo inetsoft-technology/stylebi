@@ -1088,6 +1088,15 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
 
       RichTitle copy = rich.clone();
       KpiCardPieces.complete(copy, getRichTitleFormat(), getRunTranslator(), textParameters);
+
+      if(cardData != null && cardData.targetTexts() != null) {
+         for(TitleRun run : copy.getRuns()) {
+            if(run instanceof TextRun text) {
+               text.setShortTexts(cardData.targetTexts());
+            }
+         }
+      }
+
       Font font = getFormat() == null ? null : getFormat().getFont();
 
       if(font == null || StyleFont.isDefaultFont(font)) {

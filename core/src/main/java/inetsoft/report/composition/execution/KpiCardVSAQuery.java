@@ -30,6 +30,7 @@ import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.uql.viewsheet.internal.kpicard.*;
 import inetsoft.uql.viewsheet.internal.richtitle.ProgressRun;
+import inetsoft.uql.viewsheet.internal.richtitle.ShortTexts;
 import inetsoft.util.*;
 import inetsoft.util.script.ScriptException;
 import org.apache.commons.lang3.StringUtils;
@@ -845,10 +846,11 @@ class KpiCardVSAQuery extends VSAQuery {
          return;
       }
 
+      ShortTexts texts = getTargetTexts(getOutputInfo(), target, targetChange, targetPercent);
       data.previous(previous).change(change)
          .percentChange(KpiCardMath.percentChange(value, previous))
          .targetChange(targetChange).targetPercent(targetPercent)
-         .targetLabel(getTargetLabel(getOutputInfo(), target, targetChange, targetPercent))
+         .targetLabel(texts == null ? null : texts.text()).targetTexts(texts)
          .period(KpiCardTexts.period(catalog, period))
          .compareLabel(change == null ? null : KpiCardTexts.compareLabel(
             catalog, label, card.getComparisonUnit(), card.getCount()));
@@ -859,14 +861,20 @@ class KpiCardVSAQuery extends VSAQuery {
     * Neither reads the data again.
     */
    static KpiCardData updateTargetLabel(TextVSAssemblyInfo info, KpiCardData data) {
-      String label = info.getKpiCard() == null ? data.targetLabel() : getTargetLabel(
+      if(info.getKpiCard() == null) {
+         return data;
+      }
+
+      ShortTexts texts = getTargetTexts(
          info, data.target(), data.targetChange(), data.targetPercent());
-      return Objects.equals(label, data.targetLabel()) ? data :
-         data.toBuilder().targetLabel(label).build();
+      String label = texts == null ? null : texts.text();
+      return Objects.equals(label, data.targetLabel()) &&
+         Objects.equals(texts, data.targetTexts()) ? data :
+         data.toBuilder().targetLabel(label).targetTexts(texts).build();
    }
 
-   private static String getTargetLabel(TextVSAssemblyInfo info, Number target, Number change,
-                                        Number percent)
+   private static ShortTexts getTargetTexts(TextVSAssemblyInfo info, Number target,
+                                            Number change, Number percent)
    {
       Catalog catalog = Catalog.getCatalog();
       Locale locale = info.getRichTitleLocale();
@@ -877,8 +885,8 @@ class KpiCardVSAQuery extends VSAQuery {
       format = format instanceof NumberFormat ? format : null;
 
       return info.getKpiCard().getTargetDisplay() == KpiCard.TargetDisplay.PROGRESS ?
-         KpiCardTexts.targetPercent(catalog, target, percent, format, locale) :
-         change == null ? null : KpiCardTexts.targetDifference(catalog, target, format);
+         KpiCardTexts.targetPercentTexts(catalog, target, percent, format, locale) :
+         change == null ? null : KpiCardTexts.targetDifferenceTexts(catalog, target, format);
    }
 
    private TextVSAssemblyInfo getOutputInfo() {
@@ -916,9 +924,10 @@ class KpiCardVSAQuery extends VSAQuery {
 
       if(card.isTargetTyped()) {
          target = target == null ? sample.target() : target;
+         ShortTexts texts = getTargetTexts(
+            getOutputInfo(), target, sample.targetChange(), sample.targetPercent());
          data.targetChange(sample.targetChange()).targetPercent(sample.targetPercent())
-            .targetLabel(getTargetLabel(
-               getOutputInfo(), target, sample.targetChange(), sample.targetPercent()));
+            .targetLabel(texts == null ? null : texts.text()).targetTexts(texts);
       }
 
       if(trend) {

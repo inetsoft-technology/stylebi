@@ -17,6 +17,8 @@
  */
 package inetsoft.uql.viewsheet.internal.kpicard;
 
+import inetsoft.uql.viewsheet.internal.richtitle.ShortTexts;
+
 import java.util.*;
 
 /**
@@ -32,6 +34,7 @@ import java.util.*;
  * @param period        the text of the current period.
  * @param compareLabel  the text beside the change.
  * @param targetLabel   the text beside the target.
+ * @param targetTexts   how that text gives way without room, or null.
  * @param fields        the columns of the row by name, in the row's order.
  * @param trend         the points, oldest first and evenly spaced; null is a gap, an empty list
  *                      no trend. Only the newest 366 are kept.
@@ -41,8 +44,9 @@ import java.util.*;
  */
 public record KpiCardData(Object value, Number previous, Number change, Number percentChange,
                           Number target, Number targetChange, Number targetPercent, String period,
-                          String compareLabel, String targetLabel, Map<String, Object> fields,
-                          List<Double> trend, boolean moreRows, boolean limited, String error)
+                          String compareLabel, String targetLabel, ShortTexts targetTexts,
+                          Map<String, Object> fields, List<Double> trend, boolean moreRows,
+                          boolean limited, String error)
 {
    public KpiCardData {
       fields = fields == null ? Map.of() :
@@ -84,8 +88,8 @@ public record KpiCardData(Object value, Number previous, Number change, Number p
       return new Builder().value(value).previous(previous).change(change)
          .percentChange(percentChange).target(target).targetChange(targetChange)
          .targetPercent(targetPercent).period(period).compareLabel(compareLabel)
-         .targetLabel(targetLabel).fields(fields).trend(trend).moreRows(moreRows)
-         .limited(limited).error(error);
+         .targetLabel(targetLabel).targetTexts(targetTexts).fields(fields).trend(trend)
+         .moreRows(moreRows).limited(limited).error(error);
    }
 
    /**
@@ -166,6 +170,11 @@ public record KpiCardData(Object value, Number previous, Number change, Number p
          return this;
       }
 
+      public Builder targetTexts(ShortTexts targetTexts) {
+         this.targetTexts = targetTexts;
+         return this;
+      }
+
       public Builder fields(Map<String, Object> fields) {
          this.fields = fields;
          return this;
@@ -193,8 +202,8 @@ public record KpiCardData(Object value, Number previous, Number change, Number p
 
       public KpiCardData build() {
          return new KpiCardData(value, previous, change, percentChange, target, targetChange,
-                                targetPercent, period, compareLabel, targetLabel, fields, trend,
-                                moreRows, limited, error);
+                                targetPercent, period, compareLabel, targetLabel, targetTexts,
+                                fields, trend, moreRows, limited, error);
       }
 
       private Object value;
@@ -207,6 +216,7 @@ public record KpiCardData(Object value, Number previous, Number change, Number p
       private String period;
       private String compareLabel;
       private String targetLabel;
+      private ShortTexts targetTexts;
       private Map<String, Object> fields;
       private List<Double> trend;
       private boolean moreRows;
