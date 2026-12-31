@@ -615,7 +615,10 @@ class VSBookmarkRenamer {
             return false;
          }
 
-         if(!embedded || !info.isWorksheet() || tableRenames.isEmpty()) {
+         // the embedded viewsheets are renamed before the bookmarks of their host
+         if(!embedded || transformer.isBookmarksOnly() || !info.isWorksheet() ||
+            tableRenames.isEmpty())
+         {
             return transformer.isSameVSSource(assembly, info, false);
          }
 

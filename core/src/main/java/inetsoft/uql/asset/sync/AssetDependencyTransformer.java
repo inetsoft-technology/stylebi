@@ -468,6 +468,13 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          name.substring(left + 1, name.length() - 1) : null;
    }
 
+   /**
+    * Check if only the bookmarks are renamed, after all assets of the task.
+    */
+   boolean isBookmarksOnly() {
+      return bookmarksOnly;
+   }
+
    protected RenameDependencyInfo renameAutoDrills(Element doc, List<RenameInfo> rinfos) {
       return null;
    }

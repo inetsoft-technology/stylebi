@@ -23,19 +23,23 @@ import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.viewsheet.TableVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -101,6 +105,41 @@ class HostBookmarkRenameTest extends RenameTestSupport {
       expected.putAll(states("VS1.", "Other", "qty"));
       expected.putAll(states("VS2.", "Sales", "amount"));
       assertBookmark(expected, host, ALICE);
+   }
+
+   // a plain table does not name its source in a bookmark, and its table becomes Sales
+   @ParameterizedTest
+   @CsvSource({ "false, money, qty", "true, money, qty", "false, qty, amount", "true, qty, amount",
+                "false, qty, qty_old", "true, qty, qty_old" })
+   void swappedTablesWithPlainTable(boolean threaded, String amount, String qty) throws Exception {
+      AssetEntry ws = worksheet("ws1", "Sales", "Other");
+      Viewsheet vs = new Viewsheet(ws);
+      TableVSAssembly table = new TableVSAssembly(vs, "Table");
+      table.setSourceInfo(table("Other"));
+      ColumnSelection columns = new ColumnSelection();
+      List.of("region", "amount", "qty").forEach(
+         name -> columns.addAttribute(new ColumnRef(new AttributeRef(null, name))));
+      table.setColumnSelection(columns);
+      vs.addAssembly(table);
+      AssetEntry embedded = viewsheet("a", vs);
+      AssetEntry host = host("b", null, embedded);
+      AssetEntry top = host("c", null, host);
+      addBookmark(host, ALICE);
+      addBookmark(top, ALICE);
+
+      assertTrue(DependencyTransformer.renameDep(
+         createRenames(ws, "Sales", "temp", "Other", "Sales", "temp", "Other",
+                       "Sales.amount", amount, "Sales.qty", qty), threaded));
+
+      List<String> expected = List.of("region", amount, qty);
+      assertEquals(expected, getColumns(load(embedded), "Table"));
+      Viewsheet state = (Viewsheet) restore(host, ALICE).getAssembly("VS1");
+      assertEquals(expected, getColumns(state, "VS1.Table"));
+      state = (Viewsheet) ((Viewsheet) restore(top, ALICE).getAssembly("VS1"))
+         .getAssembly("VS1.VS1");
+      assertEquals(expected, getColumns(state, "VS1.VS1.Table"));
+      assertNoTemporaryName(getBookmarkXml(host, ALICE));
+      assertNoTemporaryName(getBookmarkXml(top, ALICE));
    }
 
    // a host in the task gets the renames of the embedded dashboard with its own
@@ -198,6 +237,44 @@ class HostBookmarkRenameTest extends RenameTestSupport {
       assertEquals(bookmark, getBookmarkXml(host, ALICE));
    }
 
+   // the bookmark is right again once the failed dashboard is renamed too
+   @Test
+   void failedDashboardBesideRenamedOne() throws Exception {
+      AssetEntry ws = worksheet("ws1", "Sales");
+      AssetEntry failed = viewsheet("a1", dashboard(ws, "Sales"));
+      AssetEntry renamed = viewsheet("a2", dashboard(ws, "Sales"));
+      AssetEntry host = host("b", null, failed, renamed);
+      addBookmark(host, ALICE);
+      AssetRepository spy = spy(repository);
+      doThrow(new IllegalStateException("test")).doCallRealMethod().when(spy).getStorage(failed);
+      RenameDependencyInfo dinfo = task(List.of(
+         tableRename(ws, "Sales", "Revenue"), columnRename(ws, "Revenue", "amount", "money")),
+         failed, renamed);
+
+      assertFalse(renameWith(spy, dinfo, false));
+      assertTrue(DependencyTransformer.renameDep(dinfo, false));
+
+      Map<String, String> expected = states("VS1.", "Revenue", "money");
+      expected.putAll(states("VS2.", "Revenue", "money"));
+      assertBookmark(expected, host, ALICE);
+   }
+
+   @Test
+   void unreadableDependenciesAreReported() throws Exception {
+      AssetEntry ws = worksheet("ws1", "Sales");
+      AssetEntry embedded = viewsheet("a", dashboard(ws, "Sales"));
+      DependencyStorageService service = mock(DependencyStorageService.class);
+      when(service.getWithOrg(any(), any())).thenThrow(new IllegalStateException("test"));
+
+      try(MockedStatic<DependencyStorageService> mocked =
+             mockStatic(DependencyStorageService.class))
+      {
+         mocked.when(DependencyStorageService::getInstance).thenReturn(service);
+         assertFalse(DependencyTransformer.renameDep(
+            task(List.of(tableRename(ws, "Sales", "Revenue")), embedded), false));
+      }
+   }
+
    @ParameterizedTest
    @ValueSource(booleans = { false, true })
    void failedHostIsReported(boolean threaded) throws Exception {
@@ -251,6 +328,12 @@ class HostBookmarkRenameTest extends RenameTestSupport {
       finally {
          AssetUtil.setAssetRepository(false, old);
       }
+   }
+
+   private static List<String> getColumns(Viewsheet vs, String name) {
+      ColumnSelection columns = ((TableVSAssembly) vs.getAssembly(name)).getColumnSelection();
+      return IntStream.range(0, columns.getAttributeCount())
+         .mapToObj(i -> columns.getAttribute(i).getAttribute()).toList();
    }
 
    // without a calculated field, whose copy in a host is not renamed

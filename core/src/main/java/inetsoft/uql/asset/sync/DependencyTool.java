@@ -88,6 +88,7 @@ public class DependencyTool {
       }
       catch(Exception e) {
          LOG.warn("Failed to get dependencies for {}", entryId, e);
+         DependencyTransformer.assetFailed();
       }
 
       return Collections.emptyList();
