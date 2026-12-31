@@ -43,9 +43,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * The response cache of the REST connector, which is on only while "rest.cache.timeout.millis" is
- * set. It keeps the answer of a request under a key made of the URL, the parameters, the data
- * source's HTTP parameters and the body. The tests ask what the key leaves out: a request with other
- * credentials, or with another method, must not be served the answer to somebody else's request.
+ * set. It keeps the answer of a request under RestRequest.key(), which includes the URL, the
+ * parameters, the request method, the body and the credentials. The tests send real queries and guard
+ * that a request with another URL, other credentials or another method is not served the answer to
+ * somebody else's request.
  * Every test uses its own URL, because the cache is shared by the whole JVM, and a new one in every
  * run, because the files of the cache survive between runs.
  */
@@ -101,7 +102,8 @@ class ResponseCacheReplayTest {
    void aRequestWithOtherCredentialsIsNotAnsweredWithTheCachedResponseOfSomeoneElse()
       throws Exception
    {
-      // the Authorization header is added by the HttpHandler, after the key was made
+      // the Authorization header is not part of the request, so the key takes the credentials from
+      // the data source
       ScriptedHttpHandler http = new ScriptedHttpHandler().on("creds.test", "[{\"id\":1}]");
 
       run(basicQuery(url("creds.test"), "/items", "alice"), http);
