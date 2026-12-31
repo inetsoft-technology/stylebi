@@ -115,6 +115,7 @@ public final class RichTitleLayout {
          refused.add(trend.cell());
       }
 
+      laid.title().setTrendRefused(!refused.isEmpty());
       return laid.title();
    }
 

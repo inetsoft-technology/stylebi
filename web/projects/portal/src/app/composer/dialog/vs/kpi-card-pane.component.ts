@@ -35,6 +35,7 @@ import {
    KPI_CARD_LIMITS, KpiCardChangeDisplay, KpiCardComparison, KpiCardLayout, KpiCardMode, KpiCardModel,
    KpiCardPaneModel, KpiCardPeriod, KpiCardPolarity, KpiCardStripe, KpiCardTargetDisplay, KpiCardThisPeriod, KpiCardTrend
 } from "../../data/vs/kpi-card-model";
+import { KpiCardPreviewModel } from "../../data/vs/kpi-card-preview-model";
 import { TextGeneralPaneModel } from "../../data/vs/text-general-pane-model";
 import {
    cardErrors, comparisonOn, hasOwnRules, hasOwnText, isCubeTable, isRow, isShown, KpiCardBlock, KpiCardErrors,
@@ -179,6 +180,8 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
    grayedOut: string[] = [];
    // the preview's answer: the table has more rows than the one that is read
    moreRows: boolean = false;
+   // the preview's answer: what the card has too little of to draw its trend
+   trendRoom: KpiCardPreviewModel["trendRoom"] | null = null;
    errors: KpiCardErrors = {};
    block: KpiCardBlock | null = null;
    cube: boolean = false;
@@ -324,6 +327,11 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
       return !this.row && !!this.block && this.card.trend === "NONE";
    }
 
+   // with a wrong field the preview is still the one before
+   get trendRoomHint(): boolean {
+      return !!this.trendRoom && !this.invalid;
+   }
+
    get trendFromIncomplete(): boolean {
       return this.row && this.card.trend !== "NONE" &&
          !(this.card.trendTable && this.card.trendDateField && this.card.trendMeasure);
@@ -417,9 +425,20 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
       }
    }
 
+   takeAnswer(preview: KpiCardPreviewModel): void {
+      this.moreRows = !!preview.moreRows;
+      this.trendRoom = preview.trendRoom ?? null;
+   }
+
+   // it was about another table
+   private forgetAnswer(): void {
+      this.moreRows = false;
+      this.trendRoom = null;
+   }
+
    setMode(mode: KpiCardMode): void {
       const table = this.data.table;
-      this.moreRows = false;
+      this.forgetAnswer();
       this.edit(() => changeMode(this.card, this.data, this.memory, mode, this.cube, this.calcField));
 
       if(this.data.table !== table || this.memory.left[mode]) {
@@ -432,7 +451,7 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
          return;
       }
 
-      this.moreRows = false;
+      this.forgetAnswer();
       this.edit(() => leaveTable(this.card, this.data, this.memory, table, this.columns));
       this.loadColumns();
    }

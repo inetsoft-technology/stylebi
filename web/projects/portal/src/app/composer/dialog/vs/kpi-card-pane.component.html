@@ -352,7 +352,8 @@
         <div class="form-floating">
           <custom-select [id]="uid + 'trend'" [options]="trends" [ngModel]="card.trend"
             [disabled]="trendDisabled"
-            [ariaDescribedby]="describedBy([blockHint, 'trend-block'], [card.trend !== 'NONE', 'trend-hint'])"
+            [ariaDescribedby]="describedBy([blockHint, 'trend-block'], [card.trend !== 'NONE' && trendRoomHint, 'trend-room'],
+              [card.trend !== 'NONE', 'trend-hint'])"
             (selectionChange)="set('trend', $event)"></custom-select>
           <label [id]="uid + 'trend-label'" [attr.for]="uid + 'trend'">_#(composer.vs.kpiCard.trend)</label>
         </div>
@@ -386,6 +387,12 @@
     }
     <ng-container *ngTemplateOutlet="deleted; context: {$implicit: missingAt('trend')}"></ng-container>
     @if (card.trend !== 'NONE') {
+      @if (trendRoomHint) {
+        <p class="kpi-card-pane__note" [id]="uid + 'trend-room'">
+          @if (trendRoom === 'WIDTH') {_#(composer.vs.kpiCard.hint.trendWidth)}
+          @else {_#(composer.vs.kpiCard.hint.trendHeight)}
+        </p>
+      }
       @if (row) {
         <div class="shell-form-row--field row">
           <div class="col">
@@ -517,7 +524,7 @@
   <section class="kpi-card-pane__preview" [attr.aria-labelledby]="uid + 'preview'">
     <h2 class="kpi-card-pane__title" [id]="uid + 'preview'">_#(Preview)</h2>
     <kpi-card-preview [pane]="pane" [data]="data" [general]="general" [runtimeId]="runtimeId"
-      [assemblyName]="assemblyName" [paused]="awaitsColumns" (answered)="moreRows = !!$event.moreRows"></kpi-card-preview>
+      [assemblyName]="assemblyName" [paused]="awaitsColumns" (answered)="takeAnswer($event)"></kpi-card-preview>
   </section>
   <section class="kpi-card-pane__layouts" [attr.aria-labelledby]="uid + 'layout'">
     <h2 class="kpi-card-pane__title" [id]="uid + 'layout'">_#(Layout)</h2>

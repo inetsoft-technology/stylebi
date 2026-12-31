@@ -264,6 +264,36 @@ class KpiCardServiceTest {
       assertEquals(text, info().getTextValue(), "an untouched label brings the text back");
    }
 
+   // the label would run what the text only shows
+   @ParameterizedTest
+   @CsvSource({
+      "<b>=x</b>, false", "&#61;x, false", "'=\nx', false", "'\n=x', false",
+      "<b>$(p)</b>, true", "'$(p)\n', true"
+   })
+   void aTextThatShowsAnExpressionOrAParameterStaysAText(String text, boolean parameter)
+      throws Exception
+   {
+      add(text, false, VizMark.MODERN_LIGHT);
+      String before = xml();
+      List<ViewsheetCommand> sent = turn(true);
+      assertFalse(info().isCard());
+      assertEquals(before, xml());
+      // the menu offers what isn't stored as an expression
+      assertEquals(parameter ? List.of(PARAMETER_REFUSAL) : VSUtil.isScriptValue(text) ?
+         List.of() : List.of(SCRIPT_REFUSAL), errors(sent));
+
+      vs().removeAssembly(NAME);
+      add(text, false, null);
+      assertEquals(List.of(), errors(turn(true)), "a classic text");
+
+      vs().removeAssembly(NAME);
+      add(text, true, VizMark.MODERN_LIGHT);
+      sent = turn(true);
+      assertFalse(errors(sent).contains(SCRIPT_REFUSAL));
+      assertEquals(!VSUtil.isScriptValue(text), info().isCard(),
+                   "a bound one gets the column as its label");
+   }
+
    @Test
    void markupWithoutWordsIsNoLabel() throws Exception {
       add("<br>", false, VizMark.MODERN_LIGHT);
@@ -515,7 +545,7 @@ class KpiCardServiceTest {
       TextVSAssembly text = (TextVSAssembly) vs().getAssembly(name);
       TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
       assertTrue(info.isCard());
-      assertEquals(new Dimension(220, 100), info.getPixelSize());
+      assertEquals(new Dimension(280, 100), info.getPixelSize());
       assertEquals(new Point(100, 80), info.getPixelOffset());
       assertEquals(new Insets(12, 12, 12, 12), info.getPadding());
       assertFalse(info.isUserSize());
@@ -770,6 +800,8 @@ class KpiCardServiceTest {
    private DataSourceRegistry dataSourceRegistry;
 
    private static final String NAME = "Text9";
+   private static final String SCRIPT_REFUSAL =
+      "A text that shows an expression can't be turned into a KPI card.";
    private static final String PARAMETER_REFUSAL =
       "A text that shows a parameter can't be turned into a KPI card.";
 }

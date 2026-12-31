@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.viewsheet.internal.richtitle;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.io.Serializable;
@@ -118,6 +119,18 @@ public final class ResolvedRichTitle implements Serializable {
       this.lead = lead;
    }
 
+   /**
+    * @return true when a trend that has points isn't drawn, because its row has no room for it.
+    */
+   @JsonIgnore
+   public boolean isTrendRefused() {
+      return trendRefused;
+   }
+
+   void setTrendRefused(boolean trendRefused) {
+      this.trendRefused = trendRefused;
+   }
+
    private final int width;
    private final int[] columnWidths;
    private final int[] rowHeights;
@@ -127,4 +140,5 @@ public final class ResolvedRichTitle implements Serializable {
    private int offsetY;
    private boolean shortened;
    private int lead;
+   private boolean trendRefused;
 }

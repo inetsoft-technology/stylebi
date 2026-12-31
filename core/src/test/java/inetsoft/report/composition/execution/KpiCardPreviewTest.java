@@ -43,6 +43,7 @@ import inetsoft.util.Catalog;
 import inetsoft.util.ThreadContext;
 import inetsoft.web.composer.model.vs.DataOutputPaneModel;
 import inetsoft.web.composer.vs.kpicard.*;
+import inetsoft.web.composer.vs.kpicard.KpiCardPreviewModel.TrendRoom;
 import inetsoft.web.composer.vs.richtitle.*;
 import inetsoft.web.portal.controller.database.QueryManagerService;
 import inetsoft.web.viewsheet.model.VSTextModel;
@@ -469,6 +470,81 @@ class KpiCardPreviewTest extends KpiCardFixture {
       assertEquals(written(whole), written(model));
       assertEquals(3, written(model).size(), written(model).toString());
       assertFalse(kinds(model).contains("trend"));
+   }
+
+   /** The form tells what the card has too little of, and nothing where the trend is drawn. */
+   @Test
+   void aTrendWithoutRoomIsTold() throws Exception {
+      sheet();
+      TextVSAssembly card = card("Card", "orders", new KpiCard());
+      calendar("Cal", "orders", col("Odate"), "m2024-4");
+      // as the toolbox makes one
+      card.setPixelSize(new Dimension(280, 100));
+      open();
+      KpiCard edited = withTrend(months());
+      Set<TrendRoom> told = new HashSet<>();
+
+      for(int width = 400; width >= 100; width -= 20) {
+         KpiCardPreviewModel model = sized(card, edited, width, 100, true);
+         assertEquals(kinds(model).contains("trend") ? null : TrendRoom.WIDTH,
+                      model.getTrendRoom(), "width " + width);
+         told.add(model.getTrendRoom());
+      }
+
+      assertEquals(new HashSet<>(Arrays.asList(null, TrendRoom.WIDTH)), told);
+      int narrow = 200;
+      assertEquals(TrendRoom.WIDTH, sized(card, edited, narrow, 100, true).getTrendRoom());
+      edited.setLayout(Layout.TREND_BELOW);
+      assertNull(sized(card, edited, narrow, 100, true).getTrendRoom(), "another layout");
+      int whole = 0;
+
+      for(int height = 200; height >= 20; height--) {
+         KpiCardPreviewModel model = sized(card, edited, narrow, height, false);
+         int bottom = bottomOfTrend(model);
+         assertEquals(bottom <= height ? null : TrendRoom.HEIGHT, model.getTrendRoom(),
+                      "height " + height);
+         whole += bottom <= height ? 1 : 0;
+      }
+
+      assertTrue(whole > 0 && whole < 180, "premise: " + whole);
+
+      // none of these is about the room
+      edited.setTrend(Trend.NONE);
+      assertNull(sized(card, edited, narrow, 40, false).getTrendRoom());
+      edited.setLayout(Layout.TREND_BESIDE);
+      withTrend(edited).setDateField(null);
+      assertNull(sized(card, edited, narrow, 100, true).getTrendRoom(), "no date");
+      KpiCard deleted = withTrend(months());
+      KpiCardPreviewRequest request = request(deleted, "orders", "Amount", "Sum");
+      RichTitle title = KpiCardLayouts.build(deleted);
+      KpiCardLayouts.removePiece(title, "trend");
+      request = KpiCardPreviewRequest.builder().from(request).width(narrow)
+         .pane(KpiCardPaneModel.builder().from(request.pane())
+                  .title(RichTitleDrafts.fromRichTitle(title)).build()).build();
+      assertNull(preview(card, request).getTrendRoom(), "deleted in Advanced");
+   }
+
+   // the card has neither a border nor a padding
+   private static int bottomOfTrend(KpiCardPreviewModel model) {
+      for(ResolvedCell cell : model.getTitle().getCells()) {
+         for(ResolvedLine line : cell.getLines()) {
+            for(ResolvedRun run : line.getRuns()) {
+               if("trend".equals(run.getKind())) {
+                  return cell.getY() + line.getTop() + run.getTop() + run.getHeight();
+               }
+            }
+         }
+      }
+
+      throw new AssertionError("no trend");
+   }
+
+   private KpiCardPreviewModel sized(TextVSAssembly card, KpiCard settings, int width,
+                                     int height, boolean follow) throws Exception
+   {
+      return preview(card, KpiCardPreviewRequest.builder()
+         .from(request(settings, "orders", "Amount", "Sum")).width(width).height(height)
+         .followContent(follow).build());
    }
 
    /** The rest of the card is drawn, so that it can still be worked on. */
