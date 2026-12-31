@@ -146,6 +146,20 @@ public class TextRun extends TitleRun {
    }
 
    /**
+    * @return how the run gives way while it shows their text, or null to be cut anywhere.
+    */
+   ShortTexts getShortTexts() {
+      return shortTexts;
+   }
+
+   /**
+    * Sets how the run gives way while it shows their text; only used on a runtime copy.
+    */
+   public void setShortTexts(ShortTexts shortTexts) {
+      this.shortTexts = shortTexts;
+   }
+
+   /**
     * Writes the attribute of the plus sign, only when set.
     */
    protected void writeSigned(PrintWriter writer) {
@@ -314,4 +328,6 @@ public class TextRun extends TitleRun {
    private XFormatInfo format;
    private String nullText;
    private String source;
+   // never saved
+   private ShortTexts shortTexts;
 }

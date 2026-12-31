@@ -838,6 +838,7 @@ public final class RichTitleLayout {
          seg.spaceBefore = RichTitleText.isPlainText(run) && ((TextRun) run).isSpaceBefore();
          seg.fullText = seg.text;
          seg.compact = rc.getCompactText();
+         seg.shortTexts = rc.getShortTexts();
          seg.floor = rc.getFloor();
          seg.ownFont = seg.font;
          seg.tooltip = rc.getTooltip();
@@ -1412,6 +1413,7 @@ public final class RichTitleLayout {
          Seg seg = copy();
          seg.text = piece;
          seg.fullText = piece;
+         seg.shortTexts = shortTexts == null ? null : ShortTexts.whole(piece);
          seg.measureText(m);
          return seg;
       }
@@ -1514,6 +1516,8 @@ public final class RichTitleLayout {
       String fullText;
       // null for none
       String compact;
+      // how a label gives way, null to be cut anywhere
+      ShortTexts shortTexts;
       float floor;
       // the font before fitting
       Font ownFont;
