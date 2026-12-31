@@ -42,6 +42,8 @@ class CloudRunnerMasterPasswordConfigTest {
       config.setCloudRunner(cloudRunner);
 
       String text = config.toString();
+      // toString() only logs a failure to serialize, so check that the beans were written
+      assertTrue(text.contains("kubernetes"), text);
 
       for(String name : List.of("masterPasswordSecret", "masterPasswordKeyVaultUrl",
                                 "masterPasswordIdentityId"))
