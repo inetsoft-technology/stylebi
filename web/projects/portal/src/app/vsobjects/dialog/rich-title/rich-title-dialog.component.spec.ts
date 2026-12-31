@@ -543,7 +543,7 @@ describe("RichTitleDialog", () => {
       dialog.selectColumn(1);
       comp.detectChanges();
       const width: HTMLSelectElement = comp.nativeElement.querySelector("#rich-title-column-width");
-      expect([width.title, width.labels[0].title]).toEqual(["_#(js:Auto: as wide as its widest cell. Fill: takes the room left over, where long text can be cut, shrunk or wrapped.)", "_#(js:Auto: as wide as its widest cell. Fill: takes the room left over, where long text can be cut, shrunk or wrapped.)"]);
+      expect([width.title, width.labels[0].title]).toEqual(["_#(js:Auto: as wide as its widest cell, but cut at the end of the title. Fill: takes the room left over, where long text can be cut, shrunk or wrapped.)", "_#(js:Auto: as wide as its widest cell, but cut at the end of the title. Fill: takes the room left over, where long text can be cut, shrunk or wrapped.)"]);
       dialog.setColumnWidth(1, "FILL");
       dialog.setColumnAlign(1, "CENTER");
       expect(dialog.draft.columns[1]).toEqual({ width: "FILL", align: "CENTER" });

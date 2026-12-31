@@ -453,28 +453,23 @@ describe("RichTitleRunPane", () => {
       expect(changed).toBe(before + 4);
    });
 
-   it("shrinkWhenNarrowNeedsAFillColumn", () => {
+   it("shrinkWhenNarrowWorksInAnyColumn", () => {
       const box = (): HTMLInputElement => comp.nativeElement.querySelector("#rich-title-value-run");
-      const why = (): HTMLElement => comp.nativeElement.querySelector("#rich-title-value-run-why");
       create();
-      expect(box().disabled).toBe(false);
-      expect(why()).toBeNull();
-      expect(box().hasAttribute("aria-describedby")).toBe(false);
-      create(d => { d.cells[1].runs[0].valueRun = true; });
-      pane.cell = draft.cells[1];
-      pane.run = draft.cells[1].runs[0];
-      comp.detectChanges();
-      expect(box().disabled).toBe(true);
-      expect(box().checked).toBe(true);
-      expect(pane.run.valueRun).toBe(true);
-      expect(why().textContent.trim()).toBe("_#(js:Only works in a Fill column.)");
-      expect(why().closest(".form-check")).toBe(box().closest(".form-check"));
-      // the disabled box names its reason
-      expect(box().getAttribute("aria-describedby")).toBe(why().id);
-      pane.cell = draft.cells[0];
-      pane.run = draft.cells[0].runs[0];
-      comp.detectChanges();
-      expect(box().hasAttribute("aria-describedby")).toBe(false);
+
+      // a Fill column's cell, then an Auto column's
+      for(const cell of [draft.cells[0], draft.cells[1]]) {
+         pane.cell = cell;
+         pane.run = cell.runs[0];
+         comp.detectChanges();
+         expect(box().disabled).toBe(false);
+         expect(box().checked).toBe(false);
+         expect(box().closest(".form-check").querySelector(".rich-title-why")).toBeNull();
+         box().click();
+         comp.detectChanges();
+         expect(cell.runs[0].valueRun).toBe(true);
+         expect(box().checked).toBe(true);
+      }
    });
 
    it("a symbol shows its fields in order", () => {
@@ -1040,7 +1035,7 @@ describe("RichTitleRunPane", () => {
       create(d => d.cells[0].runs[0].driver = "[x]");
       expect(comboHover("rich-title-driver")).toEqual(twice("_#(js:The number that highlight rules, Hide and Auto symbols check, so the run can react to a value it doesn't show.)"));
       expect(hover("rich-title-null-text")).toEqual(twice("_#(js:Shown in place of a missing value. Leave blank to show a dash.)"));
-      expect(hover("rich-title-value-run")).toEqual(twice("_#(js:For a key number. In a narrow Fill column, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M.)"));
+      expect(hover("rich-title-value-run")).toEqual(twice("_#(js:For a key number. When there is too little room, text after this run is cut first. Then the run shrinks, but not below the title font size, and a number of 1,000 or more takes a short form such as 4.82M. In an Auto column, a value that still doesn't fit is replaced by an ellipsis.)"));
       expect(hover("rich-title-hide-empty")).toEqual(twice("_#(js:Missing means empty, NaN or infinite; a series is missing when it isn't in the chart. A line or cell left empty takes no space.)"));
       expect(hover("rich-title-break")).toEqual(twice("_#(js:Puts this run and the runs after it on the next line of the same cell.)"));
       const inherit: HTMLButtonElement =

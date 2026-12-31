@@ -88,6 +88,8 @@ Anti-goals (the work fails even if it otherwise works when):
    - Verified in `RichTitleLayout`: an Auto column is as wide as its content, so
      `RichTitleFit.fit` returns early (`line.width <= avail`) and a value run never
      shrinks there.
+   - Since changed: an Auto cell now ends at the title's end (D5 in the phase 1 design),
+     so the checkbox works in any column and has no reason line. This also replaces 4.6.
 6. The selected highlight rule's Colour and Font nest under the rule list. They are
    settings of the selected rule.
 7. Show state word moves into the Highlight pane, because its words are the rule names.
@@ -240,6 +242,7 @@ new rule. `showsLeadingDriver` is unchanged.
   checkbox is disabled and keeps its stored state.
 - An inline line under it reads "Only works in a Fill column."
 - Its tooltip is unchanged.
+- Since changed: see the note at decision 5.
 
 ### 4.7 Row pane
 

@@ -199,7 +199,8 @@ modern legend item gap for the chart's density (`VSChartChromeDefaults.legendIte
      than its stand-in gives way to "+N more" before such a cell drops, and a key narrower than its stand-in can push
      out a cell that would have fitted beside it (both accepted with H1);
   2. then every key in the row gives way, entry by entry, down to its floor; a key in an auto or end column is the one
-     exception to D5's "auto and end columns never shrink";
+     exception to D5's "auto and end columns never shrink" (since changed: an auto or end cell now ends at the title's
+     end, see D5 in the phase 1 design);
   3. then today's order resumes unchanged (the fill column's last label is cut; rules C and E; value runs shrink, go
      compact; marks drop).
   Inside a cell's line, a key sharing the line with text runs gives way in step 2, before any label is cut or any value

@@ -433,15 +433,20 @@ class RichTitleLayoutTest {
    }
 
    @Test
-   void autoColumnsNeverShrinkWhenTheLaneIsTooNarrow() {
+   void anAutoCellEndsAtTheLanesEnd() {
       col(TitleColumn.Width.FILL, TitleColumn.Align.START);
       col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
       row(0, TitleRow.VAlign.BASELINE);
       text(0, 0, "Revenue", F10);
       text(0, 1, "Q3 2026", F10);
       ResolvedRichTitle rt = layout(30);
+      // the column keeps its width, its cell ends with the lane
       assertArrayEquals(new int[] { 0, 35 }, rt.getColumnWidths());
       assertEquals(16, at(rt, 0, 1).getX());
+      assertEquals(14, at(rt, 0, 1).getWidth());
+      assertEquals("Q" + RichTitleLayout.ELLIPSIS,
+                   at(rt, 0, 1).getLines().get(0).getRuns().get(0).getText());
+      assertTrue(rt.isShortened());
       assertTrue(at(rt, 0, 0).getLines().get(0).getRuns().isEmpty());
 
       for(ResolvedCell c : rt.getCells()) {
