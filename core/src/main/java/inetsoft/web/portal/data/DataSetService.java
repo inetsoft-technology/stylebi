@@ -584,7 +584,7 @@ public class DataSetService {
 
    /**
     * What the Composer's Info tab shows of a dashboard. Requires read permission on the
-    * dashboard; a base worksheet the user cannot read is left out.
+    * dashboard; base data the user cannot read is left out.
     */
    public DashboardDescription getDashboardDescription(String path, int scope, Principal principal)
       throws Exception
@@ -605,14 +605,13 @@ public class DataSetService {
          AssetContent.NO_DATA, false);
       AssetEntry base = viewsheet == null ? null : viewsheet.getBaseEntry();
 
-      if(base != null && base.isWorksheet() &&
-         !checkAssetPermission(principal, base, ResourceAction.READ))
-      {
+      if(base != null && !checkAssetPermission(principal, base, ResourceAction.READ)) {
          base = null;
       }
 
       return new DashboardDescription(
-         entry.getProperty("description"),
+         // a dashboard keeps its description in its own info, not on the entry as a worksheet does
+         viewsheet == null ? null : viewsheet.getViewsheetInfo().getDescription(),
          entry.getCreatedUsername(),
          entry.getCreatedDate() == null ? "" :
             gregorianDateFormat().format(entry.getCreatedDate()),

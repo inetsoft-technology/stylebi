@@ -547,7 +547,6 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
    /** Open the model, view or VPM in an editor tab; a logical model needs its physical view. */
    private openModelEditor(entry: AssetEntry): void {
-      this.closePeek(entry);
       const database = entry.properties["prefix"];
       const name = entry.properties["source"];
 
@@ -558,6 +557,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          const model = models.find(m => m.kind === kind && m.name === name);
 
          if(model?.editable) {
+            this.closePeek(entry);
             // the editor replaces the Info tab of the same model; a model that cannot be opened
             // leaves the Info tab alone
             this.datasourceEditorService.closeInfoFor(database + "/" + name);
