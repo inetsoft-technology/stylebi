@@ -27,6 +27,7 @@ import inetsoft.util.Tool;
 import inetsoft.web.portal.model.SignupResponseModel;
 import inetsoft.web.portal.service.UserSignupService;
 import inetsoft.web.viewsheet.service.LinkUri;
+import inetsoft.web.viewsheet.service.LinkUriArgumentResolver;
 import jakarta.servlet.http.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -62,15 +63,22 @@ public class SignupController {
       return securityEngine.isSelfSignupEnabled();
    }
 
+   private static ModelAndView redirectToLogin(HttpServletRequest request) {
+      return new ModelAndView(
+         new RedirectView(LinkUriArgumentResolver.getPublicContextPath(request) + "/login.html"));
+   }
+
    /**
     * Shows the login page.
     *
     * @return the login page model and view.
     */
    @GetMapping("/signup.html")
-   public ModelAndView showSignUpPage(HttpServletResponse response, @LinkUri String linkUri) {
+   public ModelAndView showSignUpPage(
+      HttpServletRequest request, HttpServletResponse response, @LinkUri String linkUri)
+   {
       if(!isSelfSignupEnabled()) {
-         return new ModelAndView(new RedirectView("login.html"));
+         return redirectToLogin(request);
       }
 
       ModelAndView model = new ModelAndView("signup");
@@ -107,7 +115,7 @@ public class SignupController {
       HttpServletRequest request, HttpServletResponse response, @LinkUri String linkUri)
    {
       if(!isSelfSignupEnabled()) {
-         return new ModelAndView(new RedirectView("login.html"));
+         return redirectToLogin(request);
       }
 
       HttpSession session = request.getSession(false);
@@ -117,7 +125,7 @@ public class SignupController {
       if(!(emailObj instanceof String) || !Tool.matchEmail((String) emailObj) ||
          !(codeObj instanceof String) || !userSignupService.isValidEmailCode((String) codeObj))
       {
-         return showSignUpPage(response, linkUri);
+         return showSignUpPage(request, response, linkUri);
       }
 
       ModelAndView model = new ModelAndView("signupDetail");
