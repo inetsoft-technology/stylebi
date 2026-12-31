@@ -249,6 +249,9 @@ class KpiCardExcelPictureTest {
    }
 
    private TextVSAssembly card(VizMark mark, boolean tinted) throws Exception {
+      // without a comparison the card shows the sum of all rows
+      sheet.table(KpiCardExportFixture.SALES,
+                  KpiCardExportFixture.rows(new Object[] { "2024-06-30", 41200 }));
       return sheet.full("Card1", new Rectangle(40, 60, 220, 100), mark, card -> {
          card.setComparison(inetsoft.uql.viewsheet.internal.kpicard.KpiCard.Comparison.NONE);
          card.setTargetValue(null);

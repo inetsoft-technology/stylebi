@@ -171,7 +171,7 @@ class KpiCardPptTest {
       String text = String.join("|", texts(group).stream().map(XSLFTextShape::getText).toList());
 
       for(String piece : List.of("New MRR", "$41,200", "6.2%", "vs previous month",
-                                 "82% of 50,000"))
+                                 "82% of target $50,000"))
       {
          assertEquals(1, text.split(Pattern.quote(piece), -1).length - 1, piece + " in " + text);
       }

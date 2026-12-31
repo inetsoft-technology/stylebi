@@ -111,7 +111,7 @@ class KpiCardPrintTest {
       assertTrue(after == null || after.getMaxY() > 270, "the next object isn't cut: " + after);
 
       for(String piece : List.of("New MRR", "$41,200", "6.2%", "vs previous month",
-                                 "82% of 50,000", "after"))
+                                 "82% of target $50,000", "after"))
       {
          assertEquals(1, count(pdf.text(), piece), piece);
       }
@@ -220,7 +220,7 @@ class KpiCardPrintTest {
       assertTrue(frame.getY() >= 0 && frame.getMaxY() <= 792, "whole: " + frame);
       assertTrue(frames.get(0).clip().getHeight() >= 180, "not cut: " + frames.get(0).clip());
       assertEquals(1, count(pdf.text(), "New MRR"));
-      assertEquals(1, count(pdf.text(), "82% of 50,000"));
+      assertEquals(1, count(pdf.text(), "82% of target $50,000"));
    }
 
    // the objects of a column share a section, which can be higher than the page

@@ -268,6 +268,7 @@ public class PDFVSExporter extends AbstractVSExporter {
       catch(Exception ex) {
          // fail on a table that failed to load, as the canvas path does (#78518)
          TableLoadException.rethrow(ex);
+         rethrowCardStop(ex);
 
          // say so on the document, as for a failed component script (#82120)
          if(ex instanceof ScriptException) {

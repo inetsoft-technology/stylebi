@@ -24,6 +24,7 @@ import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.filter.HighlightGroup;
 import inetsoft.report.filter.TextHighlight;
 import inetsoft.report.io.viewsheet.AbstractVSExporter;
+import inetsoft.report.io.viewsheet.KpiCardExportFixture;
 import inetsoft.analytic.composition.VSPortalHelper;
 import inetsoft.report.script.viewsheet.TitleRunScriptFixture;
 import inetsoft.test.*;
@@ -47,6 +48,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.Rectangle;
 import java.lang.reflect.Constructor;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -123,6 +125,20 @@ class ViewsheetActionCardAlertTest {
       assertEquals(sent, isSent());
    }
 
+   // June has 41,200 of the 109,995 that a text shows
+   @ParameterizedTest
+   @CsvSource({ "41000, true", "42000, false" })
+   void anAlertSeesTheNumberOfTheCard(double limit, boolean sent) throws Exception {
+      TextVSAssembly card = new KpiCardExportFixture(chart).full(
+         NAME, new Rectangle(0, 0, 220, 100), VizMark.MODERN_LIGHT, settings -> {});
+      alert(card, XSchema.DOUBLE, XCondition.GREATER_THAN, limit);
+      chart.vs().removeAssembly(TitleRunScriptFixture.CHART);
+
+      assertEquals(sent, isSent());
+      ((TextVSAssemblyInfo) card.getVSAssemblyInfo()).setKpiCard(null);
+      assertTrue(isSent(), "control: the text's sum is over both limits");
+   }
+
    // what the viewer and the task's dialog prompt for
    private List<String> asked() {
       AssetQuerySandbox box = chart.box().getAssetQuerySandbox();
@@ -141,6 +157,13 @@ class ViewsheetActionCardAlertTest {
       info.setPixelSize(new Dimension(220, 100));
       info.setTextValue(value);
       info.setScalarBindingInfo(binding);
+      alert(text, type, operation, limit);
+      chart.vs().addAssembly(text);
+      chart.vs().removeAssembly(TitleRunScriptFixture.CHART);
+      return text;
+   }
+
+   private static void alert(TextVSAssembly text, String type, int operation, Object limit) {
       Condition condition = new Condition(type);
       condition.setOperation(operation);
       condition.addValue(limit);
@@ -152,10 +175,7 @@ class ViewsheetActionCardAlertTest {
       highlight.setConditionGroup(list);
       HighlightGroup group = new HighlightGroup();
       group.addHighlight("Hot", highlight);
-      info.setHighlightGroup(group);
-      chart.vs().addAssembly(text);
-      chart.vs().removeAssembly(TitleRunScriptFixture.CHART);
-      return text;
+      ((TextVSAssemblyInfo) text.getVSAssemblyInfo()).setHighlightGroup(group);
    }
 
    // drawn as a card, so without the highlight

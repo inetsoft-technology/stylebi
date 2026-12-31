@@ -219,7 +219,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                                         box.getSandbox(assembly.getName()));
             }
             else {
-               box.executeViewDynamicValues(assembly.getName(), assembly);
+               executeViewDynamicValues(assembly, box);
             }
          }
          catch(ScriptException ex) {
@@ -235,6 +235,37 @@ public abstract class AbstractVSExporter implements VSExporter {
 
       if(failure != null) {
          throw failure;
+      }
+   }
+
+   private void executeViewDynamicValues(VSAssembly assembly, ViewsheetSandbox box)
+      throws Exception
+   {
+      try {
+         box.executeViewDynamicValues(assembly.getName(), assembly);
+      }
+      catch(Exception ex) {
+         if(assembly.getInfo() instanceof TextVSAssemblyInfo text && text.isCard()) {
+            try {
+               KpiCardDrawing.rethrowStop(ex);
+            }
+            catch(RuntimeException stop) {
+               cardStop = stop;
+               throw stop;
+            }
+         }
+
+         throw ex;
+      }
+   }
+
+   /**
+    * Rethrow what a KPI card threw to end the export while its data was read, e.g. a cancel. Going
+    * on would leave out the values of the objects after the card.
+    */
+   protected final void rethrowCardStop(Exception ex) {
+      if(cardStop != null && ex == cardStop) {
+         throw cardStop;
       }
    }
 
@@ -1698,6 +1729,7 @@ public abstract class AbstractVSExporter implements VSExporter {
          }
          catch(Exception ex) {
             TableLoadException.rethrow(ex);
+            rethrowCardStop(ex);
             LOG.error("Failed to execute dynamic values", ex);
          }
 
@@ -5778,6 +5810,8 @@ public abstract class AbstractVSExporter implements VSExporter {
    private final Set<String> darkOptOutTitles = new HashSet<>();
    // dark assemblies with a dark card in the current sheet, when the page has no fill
    private final Set<String> darkCards = new HashSet<>();
+   // what a card threw to end the export while its data was read
+   private RuntimeException cardStop;
    // the info footnote drawn under the chart being written, or null
    ResolvedFootnote chartFootnote;
    // the height the footer takes off the plot of the chart being written, or 0

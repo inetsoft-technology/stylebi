@@ -25,6 +25,7 @@ import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.util.Units;
 import org.apache.poi.xssf.usermodel.*;
@@ -207,7 +208,9 @@ class KpiCardExcelTest {
    }
 
    private TextVSAssembly card() throws Exception {
-      return sheet.full("Card1", CARD, VizMark.MODERN_LIGHT, card -> {});
+      // a trend of months would name the value again as its end
+      return sheet.full("Card1", CARD, VizMark.MODERN_LIGHT,
+                        card -> card.setTrendUnit(KpiCard.Period.QUARTER));
    }
 
    private static List<XSSFShape> shapes(XSSFWorkbook book) {

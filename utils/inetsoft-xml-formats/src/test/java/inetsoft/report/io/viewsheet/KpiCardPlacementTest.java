@@ -97,7 +97,7 @@ class KpiCardPlacementTest {
 
    @Test
    void eachSheetHasTheValuesOfItsTime() throws Exception {
-      TextVSAssembly card = card(chart.vs(), new Point(40, 60));
+      card(chart.vs(), new Point(40, 60));
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       AbstractVSExporter exporter = new HTMLVSExporter(out);
       exporter.setSandbox(chart.box());
@@ -105,8 +105,8 @@ class KpiCardPlacementTest {
       exporter.setRuntimeViewsheet(chart.rvs());
       exporter.setMatchLayout(true);
       exporter.export(chart.box(), "North", 0, null);
-      ((TextVSAssemblyInfo) card.getVSAssemblyInfo()).setCardData(
-         KpiCardExportFixture.DATA.toBuilder().value(1234567d).build());
+      sheet.table(KpiCardExportFixture.SALES,
+                  KpiCardExportFixture.rows(new Object[] { "2024-06-30", 1234567 }));
       chart.view("Card1");
       exporter.export(chart.box(), "East", 1, null);
       exporter.write();

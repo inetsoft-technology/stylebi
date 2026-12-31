@@ -23,6 +23,11 @@ import inetsoft.report.painter.BarPresenter;
 import inetsoft.report.script.viewsheet.TitleRunScriptFixture;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.portal.PortalThemesManager;
+import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.asset.*;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.util.XEmbeddedTable;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.kpicard.*;
@@ -32,11 +37,13 @@ import inetsoft.uql.viewsheet.vslayout.*;
 import java.awt.*;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -89,11 +96,27 @@ public final class KpiCardExportFixture {
 
    /**
     * Adds a card with every piece: icon, label, value, change, comparison, target with its bar, and
-    * trend.
+    * trend. It reads the table {@link #SALES}, whose rows are {@link #ROWS} if there is none yet.
     * @param settings changes its settings before its pieces are built.
     */
    public TextVSAssembly full(String name, Rectangle bounds, VizMark mark,
                               Consumer<KpiCard> settings) throws Exception
+   {
+      if(chart.box().getWorksheet().getAssembly(SALES) == null) {
+         table(SALES, rows(ROWS));
+      }
+
+      TextVSAssembly text = full(name, SALES, bounds, mark, settings);
+      chart.view(name);
+      assertNull(((TextVSAssemblyInfo) text.getVSAssemblyInfo()).getCardData().error());
+      return text;
+   }
+
+   /**
+    * Adds the {@link #full} card of a table without reading it.
+    */
+   public TextVSAssembly full(String name, String table, Rectangle bounds, VizMark mark,
+                              Consumer<KpiCard> settings)
    {
       TextVSAssembly text = new TextVSAssembly(chart.vs(), name);
       TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
@@ -101,11 +124,13 @@ public final class KpiCardExportFixture {
       text.initDefaultFormat();
       info.setPixelOffset(bounds.getLocation());
       info.setPixelSize(bounds.getSize());
+      info.setScalarBindingInfo(sum(table));
       VSFormat format = info.getFormat().getUserDefinedFormat();
       format.setFormatValue("DecimalFormat");
       format.setFormatExtentValue("$#,##0");
       KpiCard card = new KpiCard();
       card.setLabel(LABEL);
+      card.setDateField(DAY);
       card.setComparison(KpiCard.Comparison.PREVIOUS_PERIOD);
       card.setTargetValue("50000");
       card.setTrend(KpiCard.Trend.AREA);
@@ -115,10 +140,80 @@ public final class KpiCardExportFixture {
       info.setKpiCard(card);
       info.setRichTitle(KpiCardLayouts.build(card));
       info.seedCardChrome();
-      info.setCardData(DATA);
       chart.vs().addAssembly(text);
-      chart.view(name);
       return text;
+   }
+
+   /**
+    * Adds a table with a day and an amount to the worksheet, or replaces it. Its cards and texts
+    * read it with their next view.
+    */
+   public void table(String name, XEmbeddedTable data) {
+      EmbeddedTableAssembly table = new EmbeddedTableAssembly(chart.box().getWorksheet(), name);
+      table.setEmbeddedData(data);
+      ColumnSelection columns = new ColumnSelection();
+      columns.addAttribute(column(DAY, XSchema.TIME_INSTANT));
+      columns.addAttribute(column(AMOUNT, XSchema.DOUBLE));
+      table.setColumnSelection(columns, false);
+      table.setColumnSelection(columns.clone(), true);
+      chart.box().getWorksheet().addAssembly(table);
+      Arrays.stream(chart.vs().getAssemblies())
+         .forEach(assembly -> chart.box().resetDataMap(assembly.getName()));
+   }
+
+   /**
+    * @param rows a day like "2024-06-30" and an amount each.
+    */
+   public static XEmbeddedTable rows(Object[]... rows) {
+      return new XEmbeddedTable(TYPES, cells(rows));
+   }
+
+   /**
+    * Gets rows that can't be read, as if the database failed.
+    * @param read runs at each look at a row, and throws.
+    */
+   public static XEmbeddedTable failing(Runnable read, Object[]... rows) {
+      return new XEmbeddedTable(TYPES, cells(rows)) {
+         @Override
+         public Object getObject(int row, int column) {
+            if(row > 0) {
+               read.run();
+            }
+
+            return super.getObject(row, column);
+         }
+      };
+   }
+
+   private static Object[][] cells(Object[][] rows) {
+      List<Object[]> cells = new ArrayList<>();
+      cells.add(new Object[] { DAY, AMOUNT });
+
+      for(Object[] row : rows) {
+         cells.add(new Object[] {
+            Timestamp.valueOf(row[0] + " 10:00:00"), ((Number) row[1]).doubleValue() });
+      }
+
+      return cells.toArray(new Object[0][]);
+   }
+
+   public static ColumnRef column(String name, String type) {
+      ColumnRef column = new ColumnRef(new AttributeRef(null, name));
+      column.setDataType(type);
+      return column;
+   }
+
+   /**
+    * Gets the binding to the sum of a table's amounts.
+    */
+   public static ScalarBindingInfo sum(String table) {
+      ScalarBindingInfo binding = new ScalarBindingInfo();
+      binding.setTableName(table);
+      binding.setColumnValue(AMOUNT);
+      binding.setColumn(column(AMOUNT, XSchema.DOUBLE));
+      binding.setAggregateValue("Sum");
+      binding.changeColumnType("Sum", XSchema.DOUBLE);
+      return binding;
    }
 
    public void remove() {
@@ -264,9 +359,13 @@ public final class KpiCardExportFixture {
    public static final String NAME = "Card1";
    public static final String LABEL = "New MRR";
    public static final String VALUE = "$41,200.00";
-   public static final KpiCardData DATA = KpiCardData.builder()
-      .value(41200d).previous(38795d).change(2405d).percentChange(0.062).target(50000d)
-      .targetChange(-8800d).targetPercent(0.824).compareLabel("vs previous month")
-      .targetLabel("82% of 50,000").trend(Arrays.asList(10d, 20d, null, 0d, 40d)).build();
+   public static final String SALES = "CardSales";
+   public static final String DAY = "Day";
+   public static final String AMOUNT = "Amount";
+   // $41,200 in June 2024, 6.2 % more than in May and 82 % of 50,000, and no row in March
+   public static final Object[][] ROWS = {
+      { "2024-01-10", 10000 }, { "2024-02-10", 20000 }, { "2024-04-10", 0 },
+      { "2024-05-31", 38795 }, { "2024-06-10", 30000 }, { "2024-06-30", 11200 } };
+   private static final String[] TYPES = { XSchema.TIME_INSTANT, XSchema.DOUBLE };
    private final TitleRunScriptFixture chart;
 }
