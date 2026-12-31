@@ -99,9 +99,9 @@ public class GetImageController {
 
       response.setHeader("Content-Disposition", "attachment; filename=" + StringUtils.normalizeSpace(aid) + suffix);
 
-      AssemblyImageService.ImageRenderResult result = imageServiceProxy.downloadAssemblyImage(Tool.byteDecode(vid),
-                                                                                              aid, width, height, width,
-                                                                                              height, svg, principal);
+      AssemblyImageService.ImageRenderResult result = imageServiceProxy.downloadAssemblyImageForUser(Tool.byteDecode(vid),
+                                                                                                     aid, width, height, width,
+                                                                                                     height, svg, principal);
 
       imageService.processImageRenderResult(result, request, response);
    }

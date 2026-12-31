@@ -279,7 +279,7 @@ public class ExportController {
          String assemblyName = path.substring(index + 1);
          String agent = request.getHeader("User-Agent");
 
-         AssemblyImageService.SheetExportResult result = serviceProxy.exportViewsheetTable(runtimeId, assemblyName, agent, principal);
+         AssemblyImageService.SheetExportResult result = serviceProxy.exportViewsheetTableForUser(runtimeId, assemblyName, agent, principal);
 
          if(result == null) {
             response.sendError(HttpServletResponse.SC_NOT_FOUND, "Export failed.");
