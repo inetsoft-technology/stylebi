@@ -8,12 +8,12 @@ x-shared-config: &sharedenv
   INETSOFT_ADMIN_PASSWORD: "${INETSOFT_ADMIN_PASSWORD}"
   # the directory used for local plugin storage
   INETSOFTCONFIG_PLUGINDIRECTORY: "/var/lib/inetsoft/plugins"
-  # The server and scheduler form a cluster, which requires TLS unless it is turned off on
-  # purpose. This example creates a certificate authority (CA), see the cluster_ca service, but
-  # keeps TLS off: nothing authenticates a node that joins the cluster. Do not expose the cluster
-  # ports. For production, turn TLS on: remove this and configure the cluster CA settings, see
-  # advanced-configuration.md.
-  INETSOFTCONFIG_CLUSTER_TLSDISABLED: "true"
+  # The server and scheduler form a cluster, which uses TLS with an image from version 2.1 on. The
+  # cluster_ca service creates the certificate authority (CA) on the first start. To use your own CA,
+  # see the section "Cluster TLS" in advanced-configuration.md.
+  INETSOFTCONFIG_CLUSTER_CACERTIFICATEFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.crt"
+  INETSOFTCONFIG_CLUSTER_CAKEYFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.key"
+  INETSOFTCONFIG_CLUSTER_CAKEYPASSWORDFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.password"
   # use the MapDB key-value engine
   INETSOFTCONFIG_KEYVALUE_TYPE: "mapdb"
   # the path to the directory containing the MapDB database files
@@ -55,10 +55,12 @@ services:
     restart: no
     volumes:
       - "inetsoft_ca:/var/lib/inetsoft/cluster-ca"
-    # The cluster does not use the CA while TLS is turned off, so an image without the script is fine
+    # An image before 2.1 has no script and does not know the setting of the password file, so it runs
+    # the cluster without TLS as before. This cannot turn TLS off for an image from 2.1 on: it has the
+    # script, and a server does not start if its CA files are missing.
     entrypoint: [ "/bin/bash", "-c" ]
     command:
-      - "if [ ! -f /usr/local/inetsoft/bin/create-cluster-ca.sh ]; then exit 0; fi; exec /usr/local/inetsoft/bin/create-cluster-ca.sh /var/lib/inetsoft/cluster-ca"
+      - "if [ ! -f /usr/local/inetsoft/bin/create-cluster-ca.sh ]; then echo 'This image is older than 2.1 and has no create-cluster-ca.sh: the cluster runs without TLS'; exit 0; fi; exec /usr/local/inetsoft/bin/create-cluster-ca.sh /var/lib/inetsoft/cluster-ca"
     depends_on:
       storage_perms:
         condition: service_completed_successfully

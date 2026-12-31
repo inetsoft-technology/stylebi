@@ -20,7 +20,7 @@ The `/var/lib/inetsoft/config/inetsoft.yaml` file contains the static configurat
 
 > There are more configuration settings than are documented here, but they are only used for Enterprise features.
 
-An example configuration file can be found at [community-examples/inetsoft.yaml](./inetsoft.yaml) in this repository. This contains the configuration equivalent to the environment variables in the [sample Docker compose file](./docker-compose.yaml).
+An example configuration file can be found at [community-examples/inetsoft.yaml](./inetsoft.yaml) in this repository. This contains the configuration equivalent to the environment variables in the [sample Docker compose file](./docker-compose.yaml), except that it turns cluster TLS off, because it does not create a certificate authority. To use TLS, see [Cluster TLS](#cluster-tls).
 
 #### Top Level Properties
 
@@ -92,7 +92,7 @@ A node that is not in single node mode (`singleNode` is `false`, the default) do
 
 Each node signs its own certificate with the CA and keeps it in `node.jks` and `trust.jks` in its home directory. On every start, a node replaces these files if the certificate has expired, if the files are damaged, or if they do not belong to the configured CA and password, so they never have to be deleted by hand. Certificates of further CAs that you add to `trust.jks` are kept as long as the file also holds the configured CA certificate; their subjects are logged on every start.
 
-The [example Docker Compose file](./docker-compose.yaml) and the templates for AWS, Azure and Google create a CA, but they still turn TLS off. The StyleBI Kubernetes operator creates a CA and uses TLS, unless the resource turns it off. The example resources for the operator turn it off.
+The [example Docker Compose file](./docker-compose.yaml) creates a CA and uses TLS, if the StyleBI image is version 2.1 or later. With an older image, its cluster runs without TLS. The templates for AWS, Azure and Google create a CA, but they still turn TLS off. The StyleBI Kubernetes operator creates a CA and uses TLS, unless the resource turns it off. The example resources for the operator turn it off.
 
 ##### Creating a CA
 
@@ -129,13 +129,15 @@ To run it without Docker Compose, use an empty directory that the user ID 1000 c
 docker run --rm -v "$PWD/cluster-ca:/ca" --entrypoint /usr/local/inetsoft/bin/create-cluster-ca.sh <image> /ca
 ```
 
-The `cluster_ca` service of the example Docker Compose file runs the script and stores the files in the `inetsoft_ca` volume, which the storage, server, and scheduler containers mount at `/var/lib/inetsoft/cluster-ca`. To use TLS there, replace `INETSOFTCONFIG_CLUSTER_TLSDISABLED` in the shared configuration with these variables, and then restart all containers with `docker compose down` and `docker compose up -d`:
+The `cluster_ca` service of the example Docker Compose file runs the script and stores the files in the `inetsoft_ca` volume, which the storage, server, and scheduler containers mount at `/var/lib/inetsoft/cluster-ca`. The shared configuration refers to them with these variables:
 
 ```yaml
 INETSOFTCONFIG_CLUSTER_CACERTIFICATEFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.crt"
 INETSOFTCONFIG_CLUSTER_CAKEYFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.key"
 INETSOFTCONFIG_CLUSTER_CAKEYPASSWORDFILE: "/var/lib/inetsoft/cluster-ca/cluster-ca.password"
 ```
+
+To turn on TLS in an existing deployment, add the service and the variables to its compose file, remove `INETSOFTCONFIG_CLUSTER_TLSDISABLED` from it and from your own override files, and then run `docker compose pull`, `docker compose down` and `docker compose up -d`. `up` alone does not update an image that you already have.
 
 ##### Using Your Own CA
 
