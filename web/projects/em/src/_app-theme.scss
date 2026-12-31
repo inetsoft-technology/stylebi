@@ -38,7 +38,7 @@
 @import './app/settings/content/repository/import-export/import-asset-dialog/import-asset-dialog-theme';
 @import './app/settings/content/repository/repository-tree-view/repository-tree-view-theme';
 @import './app/settings/general/license-key-settings-view/license-key-settings-view-theme';
-@import './app/monitoring/cluster/cluster-tls-warning/cluster-tls-warning-theme';
+@import './app/monitoring/cluster/cluster-tls-note-theme';
 @import './app/settings/presentation/presentation-share-settings-view/presentation-share-settings-view-theme';
 @import './app/settings/schedule/schedule-cycle-editor-page/schedule-cycle-editor-theme';
 @import './app/settings/schedule/schedule-configuration-view/schedule-classpath-dialog/schedule-classpath-dialog-theme';
@@ -249,7 +249,7 @@
   @include custom-sso-form-theme($theme);
   @include flat-tree-view-theme($theme);
   @include license-key-settings-view-theme($theme);
-  @include cluster-tls-warning-theme($theme);
+  @include cluster-tls-note-theme($theme);
   @include page-header-theme($theme);
   @include multi-file-chooser-theme($theme);
   @include staged-file-chooser-theme($theme);

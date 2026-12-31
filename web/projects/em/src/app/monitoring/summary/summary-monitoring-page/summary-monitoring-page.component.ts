@@ -43,7 +43,6 @@ import {
    getClusterTlsLabel
 } from "../../cluster/cluster-monitoring-model/cluster-tls-status";
 import { ClusterNodesService } from "../../cluster/cluster-nodes.service";
-import { ClusterTlsWarningComponent } from "../../cluster/cluster-tls-warning/cluster-tls-warning.component";
 import { MonitorLevel } from "../../monitor-level.service";
 import { MonitoringDataService } from "../../monitoring-data.service";
 import { JvmModel } from "../summary-monitoring-view/jvm-model";
@@ -102,7 +101,7 @@ export interface ChartInfo {
     selector: "em-summary-monitoring-page",
     templateUrl: "./summary-monitoring-page.component.html",
     styleUrls: ["./summary-monitoring-page.component.scss"],
-    imports: [ClusterSelectorComponent, ClusterTlsWarningComponent, MatButton, MatGridList, MatGridTile, SummaryMonitoringChartViewComponent, SummaryMonitoringTableViewComponent, MatCard, KeyValuePipe]
+    imports: [ClusterSelectorComponent, MatButton, MatGridList, MatGridTile, SummaryMonitoringChartViewComponent, SummaryMonitoringTableViewComponent, MatCard, KeyValuePipe]
 })
 export class SummaryMonitoringPageComponent implements OnInit, OnDestroy, AfterContentChecked {
    @ViewChild("summaryPageContainer", { static: true }) pageContainer;
