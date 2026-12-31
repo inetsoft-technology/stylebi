@@ -21,8 +21,11 @@ import inetsoft.report.Hyperlink.Ref;
 import inetsoft.report.StyleConstants;
 import inetsoft.report.StyleFont;
 import inetsoft.report.internal.table.TableFormat;
+import inetsoft.uql.Condition;
+import inetsoft.uql.ConditionList;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.XFormatInfo;
+import inetsoft.uql.asset.ExpressionValue;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
@@ -41,8 +44,8 @@ import java.io.PrintWriter;
 import java.text.DateFormat;
 import java.text.Format;
 import java.text.NumberFormat;
+import java.util.*;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * TextVSAssemblyInfo stores basic text assembly information.
@@ -488,10 +491,49 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       // here only: the other list runs with the view too
       if(isCard()) {
          list.addAll(kpiCard.getDataValues());
-         list.addAll(getTitleDynamicValues());
+         list.addAll(RichTitleAssemblyInfo.super.getTitleDynamicValues());
       }
 
       return list;
+   }
+
+   /**
+    * Get the values to run for the pieces, after the target and the date they read. Each one that
+    * fails costs only what reads it.
+    */
+   @Override
+   public List<DynamicValue> getTitleDynamicValues() {
+      if(!isCard()) {
+         return RichTitleAssemblyInfo.super.getTitleDynamicValues();
+      }
+
+      List<DynamicValue> list = new ArrayList<>();
+      List<DynamicValue> data = kpiCard.getDataValues();
+
+      if(data.stream().anyMatch(VSUtil::isDynamic)) {
+         list.add(new ClearedValues(data));
+         list.addAll(data);
+      }
+
+      list.addAll(RichTitleAssemblyInfo.super.getTitleDynamicValues());
+      return list;
+   }
+
+   /**
+    * Runs before some values and drops what they gave last time, as one that fails now would keep
+    * it.
+    */
+   private static final class ClearedValues extends DynamicValue {
+      ClearedValues(List<DynamicValue> values) {
+         this.values = values;
+      }
+
+      @Override
+      public void setRValue(Object value) {
+         values.stream().filter(VSUtil::isDynamic).forEach(each -> each.setRValue(null));
+      }
+
+      private final transient List<DynamicValue> values;
    }
 
    /**
@@ -523,7 +565,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
 
       // in a card's script the name means the card's own object
       if(isCard() && KpiCardNames.isOwnObject(oname)) {
-         setScript(script);
+         setScript(KpiCardNames.renameNamesake(oname, nname, script, vs));
       }
 
       VSUtil.renameDynamicValueDepended(oname, nname, textValue, vs);
@@ -547,10 +589,45 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
          return;
       }
 
-      // an expression means the card's own object, a variable the input of that name
-      for(DynamicValue value : richTitle.getDynamicValues()) {
-         if(VSUtil.isVariableValue(value.getDValue())) {
-            VSUtil.renameDynamicValueDepended(oname, nname, value, vs);
+      // a variable is the input of that name, the bare name in an expression the card's object
+      Map<DynamicValue, String> texts = new IdentityHashMap<>();
+      Map<ExpressionValue, String> thresholds = new IdentityHashMap<>();
+      richTitle.getDynamicValues().stream().filter(value -> VSUtil.isScriptValue(value.getDValue()))
+         .forEach(value -> texts.put(value, value.getDValue().substring(1)));
+
+      for(TitleRun run : richTitle.getRuns()) {
+         putThresholds(run.getHighlightGroup(), thresholds);
+      }
+
+      for(TitleCell cell : richTitle.getCells()) {
+         putThresholds(cell.getBox() == null ? null : cell.getBox().getHighlightGroup(),
+                       thresholds);
+      }
+
+      richTitle.renameDepended(oname, nname, vs);
+      texts.forEach((value, text) -> value.setDValue(
+         "=" + KpiCardNames.renameNamesake(oname, nname, text, vs)));
+      thresholds.forEach((value, text) -> value.setExpression(
+         KpiCardNames.renameNamesake(oname, nname, text, vs)));
+   }
+
+   // the expressions the rules compare with, and their texts
+   private static void putThresholds(RunHighlightGroup group, Map<ExpressionValue, String> texts) {
+      if(group == null) {
+         return;
+      }
+
+      for(RunHighlight rule : group.getRules()) {
+         ConditionList list = rule.getConditionGroup();
+
+         for(int i = 0; list != null && i < list.getSize(); i += 2) {
+            if(list.getXCondition(i) instanceof Condition condition) {
+               for(Object value : condition.getValues()) {
+                  if(value instanceof ExpressionValue expression) {
+                     texts.put(expression, expression.getExpression());
+                  }
+               }
+            }
          }
       }
    }
@@ -1091,6 +1168,10 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
                            styled.getUnderlineStyle(), styled.getStrikelineStyle());
    }
 
+   /**
+    * Match the highlights for drawing. A card keeps the text's and draws none; a scheduled alert
+    * asks {@link #isHighlighted}, which still answers for them.
+    */
    @Override
    public void updateHighlight(VariableTable vars, Object querySandbox) {
       if(isCard()) {
@@ -1099,12 +1180,6 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       else {
          super.updateHighlight(vars, querySandbox);
       }
-   }
-
-   // a card keeps the text's highlights and applies none
-   @Override
-   public boolean isHighlighted(VariableTable vars, Object querySandbox) {
-      return !isCard() && super.isHighlighted(vars, querySandbox);
    }
 
    @Override

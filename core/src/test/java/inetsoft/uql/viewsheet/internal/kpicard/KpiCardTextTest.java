@@ -313,6 +313,51 @@ class KpiCardTextTest {
    }
 
    @Test
+   void aLineBreakInAnyTextIsASpace() {
+      KpiCard card = compared(Layout.TREND_BELOW);
+      card.setLabel("New\nMRR");
+      card.setUnit("km\r\nh");
+      card.setChangeDisplay(ChangeDisplay.DIFFERENCE);
+      card.setCompareLabel("vs\u2028plan\n");
+      TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+      info.getRichTitle().getCells().get(0).getRuns().add(new TextRun("r1", "my\n\nown"));
+      String xml = write(info);
+      run(info, data().value("North\nSouth").targetLabel("of\nit").build());
+
+      assertEquals("New MRR", shown(info, "label"));
+      assertEquals("my own", shown(info, "r1"));
+      assertEquals("North South", shown(info, "value"));
+      assertEquals("km h", shown(info, "unit"));
+      assertEquals("+2400 km h", shown(info, "change"));
+      assertEquals("vs plan", shown(info, "compareLabel"));
+      assertEquals("of it", shown(info, "targetLabel"));
+      assertDrawnOnOneLine(info);
+      assertEquals(xml, write(info), "nothing is stored");
+
+      // a break in the format
+      info.getFormat().getUserDefinedFormat().setFormatValue(TableFormat.MESSAGE_FORMAT);
+      info.getFormat().getUserDefinedFormat().setFormatExtentValue("Total:\n{0}");
+      run(info, data().build());
+      assertEquals("Total: 41,200", shown(info, "value"));
+      info.setText("a\nb");
+      assertEquals("Total: a b", shown(info, "value"));
+      assertDrawnOnOneLine(info);
+   }
+
+   @Test
+   void aTranslationIsOnOneLineToo() {
+      assertEquals("a b", KpiCardPieces.withParameters(child -> "a\nb", null).translate("x"));
+      assertNull(KpiCardPieces.withParameters(RunTranslator.NONE, null).translate("x"));
+   }
+
+   private static void assertDrawnOnOneLine(TextVSAssemblyInfo info) {
+      assertTrue(info.resolveCardTitle(false, false).getCells().stream()
+         .flatMap(cell -> cell.getLines().stream()).flatMap(line -> line.getRuns().stream())
+         .map(ResolvedRun::getText).filter(java.util.Objects::nonNull)
+         .noneMatch(text -> text.matches("(?s).*\\R.*")));
+   }
+
+   @Test
    void anAuthorsPercentFormatStaysAPercentage() {
       KpiCard card = compared(Layout.TREND_BELOW);
       card.setUnit(null);
@@ -400,6 +445,16 @@ class KpiCardTextTest {
       assertNull(VSUtil.createPainter(flat));
       assertSame(vs, flat.getViewsheet());
       assertEquals(xml, write(info), "the card stays");
+
+      // the highlights stay for alerts, and are not drawn
+      info.setHighlightGroup(new inetsoft.report.filter.HighlightGroup());
+      flat = text.toFlatText();
+      assertNotNull(((TextVSAssemblyInfo) flat.getVSAssemblyInfo()).getHighlightGroup());
+      info.setScalarBindingInfo(null);
+      info.setValue(null);
+      info.setTextValue("old");
+      assertEquals("old", text.toFlatText().getValue(), "what a highlight tests");
+      assertEquals("Sales\n41200", text.toFlatText().getText());
 
       card.setLabel(null);
       info.setRichTitle(new RichTitle());

@@ -47,6 +47,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -284,6 +285,49 @@ class KpiCardEvaluationTest {
       assertTrue(info(card).getSpokenTitle().startsWith("Sales for West, "));
       assertEquals("Sales for West", info(card).resolveCardTitle(false, false).getCells().get(0)
          .getLines().get(0).getRuns().get(0).getText());
+   }
+
+   @ParameterizedTest
+   @CsvSource({ "=nosuch.thing, ", "=1 +, ", "$(missing), ", ", =nosuch.day", ", =1 +" })
+   void aFailingTargetOrDateCostsOnlyWhatReadsIt(String target, String date) throws Exception {
+      TextVSAssembly card = card("Card");
+      TextVSAssemblyInfo info = info(card);
+      info.getKpiCard().setTargetValue(target);
+      info.getKpiCard().setDateValue(date);
+      card.setScript("background = 'yellow';");
+      info.setScriptEnabled(true);
+
+      box().executeOutput(card.getAssemblyEntry());
+      box().executeView("Card", true);
+
+      assertInstanceOf(Number.class, card.getValue(), "premise");
+      assertEquals("New MRR\n" + shown(card.getValue()), info.getText());
+      assertEquals(java.awt.Color.YELLOW, info.getFormat().getBackground(), "the script ran");
+      assertNull(info.getCardValue("target"));
+   }
+
+   @Test
+   void aTargetThatFailsNowKeepsNoOldNumber() throws Exception {
+      TextInputVSAssembly goal = (TextInputVSAssembly) viewsheet().getAssembly("goal");
+      TextVSAssembly card = card("Card");
+      KpiCard settings = info(card).getKpiCard();
+      settings.setTargetValue("=goal.value > 5 ? nosuch.thing : 50");
+      settings.setDateValue("=goal.value > 5 ? nosuch.day : '2026-01-01'");
+      box().executeOutput(card.getAssemblyEntry());
+      box().executeView("Card", true);
+      assertEquals(50d, info(card).getCardValue("target"), "premise");
+      assertEquals("2026-01-01", settings.getDate().getRValue(), "premise");
+
+      goal.setSelectedObject(9.0);
+      box().executeView("Card", true);
+
+      assertNull(info(card).getCardValue("target"));
+      assertNull(settings.getDate().getRValue());
+      assertEquals("New MRR\n" + shown(card.getValue()), info(card).getText());
+
+      goal.setSelectedObject(3.0);
+      box().executeView("Card", true);
+      assertEquals(50d, info(card).getCardValue("target"));
    }
 
    @Test

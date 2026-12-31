@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -278,8 +279,7 @@ class KpiCardCopyTest {
       assertEquals("a", card.getTrendDateField());
       assertTrue(card.renameTrendColumn("m", "n"));
       assertEquals("n", card.getTrendMeasure());
-      assertTrue(card.renameTable("a", "t"));
-      assertEquals("t", card.getTrendTable());
+      assertEquals("a", card.getTrendTable());
    }
 
    @Test
@@ -302,6 +302,36 @@ class KpiCardCopyTest {
       card.renameDepended("card", "y", vs);
       assertEquals("=x.value * card.value", card.getTargetValue(), "the card inside it");
       assertEquals("$(y)", card.getLabel(), "an input called card");
+   }
+
+   // the bare name is the card's own object, the rest the input of the same name
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', quoteCharacter = '~', value = {
+      "field['x'] + 1                     | field['x'] + 1",
+      "this.field['x']                    | this.field['x']",
+      "var a = field;                     | var a = field;",
+      "viewsheet['field'].visible = false | viewsheet['Quota'].visible = false",
+      "viewsheet.field.visible = false    | viewsheet.Quota.visible = false",
+      "parameter.field + field.y          | parameter.Quota + field.y",
+      "$(field) + myfield + fields        | $(Quota) + myfield + fields",
+      "'field' + viewsheet . field.value  | 'field' + viewsheet . Quota.value" })
+   void onlyTheNamesakeIsRenamed(String script, String expected) {
+      Viewsheet vs = new Viewsheet();
+      vs.addAssembly(new TextInputVSAssembly(vs, "field"));
+      assertEquals(expected, KpiCardNames.renameNamesake("field", "Quota", script, vs));
+      assertEquals(expected.replace("field", "card"), KpiCardNames.renameNamesake(
+         "card", "Quota", script.replace("field", "card"), cards()));
+
+      KpiCard card = new KpiCard();
+      card.setTargetValue("=" + script);
+      card.renameDepended("field", "Quota", vs);
+      assertEquals("=" + expected, card.getTargetValue());
+   }
+
+   private static Viewsheet cards() {
+      Viewsheet vs = new Viewsheet();
+      vs.addAssembly(new TextInputVSAssembly(vs, "card"));
+      return vs;
    }
 
    @Test

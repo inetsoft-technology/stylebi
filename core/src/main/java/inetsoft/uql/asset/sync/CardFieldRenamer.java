@@ -18,9 +18,7 @@
 package inetsoft.uql.asset.sync;
 
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCardNames;
-import inetsoft.util.script.ScriptCodeScanner;
 
-import java.util.*;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -40,53 +38,8 @@ final class CardFieldRenamer {
     * @param rename the rename of everything else.
     */
    static String rename(String script, String oname, String nname, UnaryOperator<String> rename) {
-      if(script == null || !script.contains(KpiCardNames.FIELD)) {
-         return rename.apply(script);
-      }
-
-      boolean[] code = new boolean[script.length()];
-      ScriptCodeScanner.scan(script, code, new int[script.length()], null);
-      char mark = FIRST_MARK;
-
-      while(script.indexOf(mark) >= 0) {
-         mark++;
-      }
-
-      Matcher matcher = FIELD.matcher(script);
-      StringBuilder masked = new StringBuilder();
-      Deque<String> reads = new ArrayDeque<>();
-      int done = 0;
-
-      while(matcher.find()) {
-         if(code[matcher.start()]) {
-            masked.append(script, done, matcher.start()).append(mark);
-            reads.add(renameRead(matcher, oname, nname));
-            done = matcher.end();
-         }
-      }
-
-      if(reads.isEmpty()) {
-         return rename.apply(script);
-      }
-
-      String renamed = rename.apply(masked.append(script.substring(done)).toString());
-
-      if(renamed == null) {
-         return null;
-      }
-
-      StringBuilder restored = new StringBuilder();
-
-      for(char c : renamed.toCharArray()) {
-         if(c == mark && !reads.isEmpty()) {
-            restored.append(reads.remove());
-         }
-         else {
-            restored.append(c);
-         }
-      }
-
-      return restored.toString();
+      return KpiCardNames.renameAround(
+         script, FIELD, read -> renameRead(read, oname, nname), rename);
    }
 
    private static String renameRead(Matcher read, String oname, String nname) {
@@ -109,8 +62,6 @@ final class CardFieldRenamer {
             read.group().substring(read.end(3) - read.start());
    }
 
-   // a character Unicode keeps for internal use
-   private static final char FIRST_MARK = '\uFDD0';
    private static final String NAME =
       "\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*+";
    // field.name or field['name']

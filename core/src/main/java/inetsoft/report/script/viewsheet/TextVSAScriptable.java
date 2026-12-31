@@ -120,6 +120,16 @@ public class TextVSAScriptable extends OutputVSAScriptable {
    @Override
    public void putMember(String name, Object value) {
       if(!isCardMember(name)) {
+         Object text = "text".equals(name) ? JavaScriptEngine.unwrap(value) : null;
+
+         // a script's own variable of that name is hidden by the card's object
+         if(text instanceof KpiCardScriptable || text instanceof KpiCardFieldScriptable) {
+            LOG.warn("The script writes the object {} of a KPI card into the text of {}. " +
+                     "Use one of its values, or another name for a variable of the script.",
+                     text instanceof KpiCardScriptable ? KpiCardNames.CARD : KpiCardNames.FIELD,
+                     getAssembly());
+         }
+
          // a number is written as 5, not as 5.0
          super.putMember(name, "text".equals(name) && value instanceof Number && isCard() ?
             RichTitleValues.text(value) : value);

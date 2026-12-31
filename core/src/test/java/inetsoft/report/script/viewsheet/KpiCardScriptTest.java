@@ -300,6 +300,30 @@ class KpiCardScriptTest {
       assertEquals(text().getText(), eval("text"));
    }
 
+   @ParameterizedTest
+   @ValueSource(strings = { "field", "card" })
+   void anObjectOfTheCardWrittenAsATextIsWarnedOf(String name) throws Exception {
+      turnBound("$41,200.00");
+      run("var " + name + " = 5; text = " + name + ";");
+      assertEquals(1, warnings().size(), warnings().toString());
+      assertTrue(warnings().get(0).contains("object " + name + " "), warnings().toString());
+
+      run("text = 'x'");
+      assertEquals(1, warnings().size(), "a text is fine");
+   }
+
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', value = {
+      "text = 'a\\nb'       | a b",
+      "text = text + '!'   | New MRR $41,200.00!" })
+   void aWrittenTextIsOnOneLine(String script, String expected) throws Exception {
+      turnBound("$41,200.00");
+      run(script);
+      assertEquals("New MRR\n" + expected, text().getText());
+      assertEquals(expected, inetsoft.uql.viewsheet.internal.richtitle.RichTitleText.runText(
+         (TextRun) info().getRuntimeRichTitle().getRun("value"), null));
+   }
+
    @Test
    void anEmptyTextLeavesTheLabel() throws Exception {
       turnBound("$41,200.00");
@@ -451,6 +475,7 @@ class KpiCardScriptTest {
    private final TitleRunScriptFixture chart = new TitleRunScriptFixture(composer);
    private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
    private static final Class<?>[] LOGGERS = {
+      TableDataVSAScriptable.class,
       RichTitleHost.class, KpiCardScriptable.class, KpiCardFieldScriptable.class,
       VSAScriptable.class };
    private static final String TEXT = "Text1";

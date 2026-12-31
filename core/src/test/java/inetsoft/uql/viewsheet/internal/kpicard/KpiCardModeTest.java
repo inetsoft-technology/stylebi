@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -74,7 +75,7 @@ class KpiCardModeTest {
       info.updateHighlight(new VariableTable(), null);
       assertNull(info.getHighlightForeground());
       assertNull(info.getHighlightBackground());
-      assertFalse(info.isHighlighted(new VariableTable(), null));
+      assertTrue(info.isHighlighted(new VariableTable(), null), "for an alert");
       assertTrue(write(info).contains("<highlightGroup>"), "kept");
       assertNotEquals(before, write(info));
       assertEquals("Amount", readInfo(write(info)).getScalarBindingInfo().getColumnValue());
@@ -324,6 +325,55 @@ class KpiCardModeTest {
       back(info);
       info.renameDepended("card", "Quota", vs);
       assertTrue(info.getScript().contains("Quota.value"), "a normal text's");
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "card", "field" })
+   void aRuleFollowsTheInputCalledAsAnObjectOfTheCard(String name) {
+      TextVSAssembly text = text(VizMark.MODERN_LIGHT);
+      TextVSAssemblyInfo info = info(text);
+      Viewsheet vs = new Viewsheet();
+      vs.addAssembly(new TextInputVSAssembly(vs, name));
+      turn(info, new KpiCard());
+      RunHighlight rule = new RunHighlight();
+      rule.setName("r");
+      rule.setConditionGroup(condition(name));
+      RunHighlightGroup group = new RunHighlightGroup();
+      group.addHighlight("r", rule);
+      info.getRichTitle().getRun("value").setHighlightGroup(group);
+      info.setScript("viewsheet['" + name + "'].visible = " + name + ".x > 1;");
+
+      info.renameDepended(name, "Quota", vs);
+
+      assertAll(
+         () -> assertEquals(Set.of("Quota"), names(text.getAllVariables())),
+         () -> assertEquals("viewsheet['Quota'].visible = " + name + ".x > 1;",
+                            info.getScript()));
+      assertEquals("=card.value",
+                   ((TextRun) info.getRichTitle().getRun("value")).getValue().getDValue());
+   }
+
+   @Test
+   void aColumnReachesTheTrendOfTheSameTable() {
+      TextVSAssembly text = text(VizMark.MODERN_LIGHT);
+      TextVSAssemblyInfo info = info(text);
+      ScalarBindingInfo binding = new ScalarBindingInfo();
+      binding.setTableName("Query1");
+      binding.setColumnValue("Amount");
+      info.setScalarBindingInfo(binding);
+      KpiCard card = new KpiCard();
+      card.setMode(Mode.ROW);
+      card.setPreviousColumn("Calc");
+      card.setTrendMeasure("Calc");
+      card.setTrendTable("Other");
+      turn(info, card);
+      text.renameBindingCol("Calc", "Calc2");
+      assertEquals("Calc2", card.getPreviousColumn());
+      assertEquals("Calc", card.getTrendMeasure(), "another table's");
+      card.setTrendTable("Query1");
+      card.setPreviousColumn("Calc");
+      text.renameBindingCol("Calc", "Calc2");
+      assertEquals("Calc2", card.getTrendMeasure());
    }
 
    private static ConditionList condition(String variable) {

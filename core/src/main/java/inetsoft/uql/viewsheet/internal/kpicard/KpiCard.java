@@ -503,7 +503,11 @@ public class KpiCard implements XMLSerializable, Cloneable, Serializable {
    }
 
    private static void rename(String oname, String nname, DynamicValue value, Viewsheet vs) {
-      if(!VSUtil.isScriptValue(value.getDValue()) || !KpiCardNames.isOwnObject(oname)) {
+      if(VSUtil.isScriptValue(value.getDValue()) && KpiCardNames.isOwnObject(oname)) {
+         value.setDValue("=" + KpiCardNames.renameNamesake(
+            oname, nname, value.getDValue().substring(1), vs));
+      }
+      else {
          VSUtil.renameDynamicValueDepended(oname, nname, value, vs);
       }
    }
@@ -526,14 +530,6 @@ public class KpiCard implements XMLSerializable, Cloneable, Serializable {
    public boolean renameTrendColumn(String oname, String nname) {
       return rename(oname, nname, this::getTrendDateField, this::setTrendDateField) |
          rename(oname, nname, this::getTrendMeasure, this::setTrendMeasure);
-   }
-
-   /**
-    * Renames the trend's table.
-    * @return true if a setting changed.
-    */
-   public boolean renameTable(String oname, String nname) {
-      return rename(oname, nname, this::getTrendTable, this::setTrendTable);
    }
 
    private static boolean rename(String oname, String nname, Supplier<String> getter,

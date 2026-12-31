@@ -17,9 +17,12 @@
  */
 package inetsoft.uql.viewsheet.internal.kpicard;
 
+import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.ComponentScriptRenamer;
 import inetsoft.util.script.ScriptCodeScanner;
 
 import java.util.*;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -59,7 +62,34 @@ public final class KpiCardNames {
     * @param script the expression, with or without its leading equals sign.
     */
    public static String keepNames(String script, UnaryOperator<String> rename) {
-      if(script == null || !script.contains(CARD)) {
+      return renameAround(script, CARD_NAME, Matcher::group, rename);
+   }
+
+   /**
+    * Renames an assembly or an input that has the name of an object of the card, in an expression
+    * or a script of the card. The bare name is the card's own object and stays; what names the
+    * other one, such as {@code viewsheet['field']} or {@code $(field)}, follows.
+    * @param oname {@link #CARD} or {@link #FIELD}.
+    * @param script the script, without a leading equals sign.
+    */
+   public static String renameNamesake(String oname, String nname, String script, Viewsheet vs) {
+      return renameAround(script, CARD.equals(oname) ? OWN_CARD : OWN_FIELD, Matcher::group,
+                          text -> ComponentScriptRenamer.rename(oname, nname, text, vs));
+   }
+
+   /**
+    * Runs a rename over a script and leaves out some of its code.
+    * @param kept   what to leave out, where it isn't in a string or a comment.
+    * @param put    what to write in the place of each match.
+    * @param rename the rename of everything else.
+    * @return the script, or null when the rename gives null.
+    */
+   public static String renameAround(String script, Pattern kept, Function<Matcher, String> put,
+                                     UnaryOperator<String> rename)
+   {
+      Matcher matcher = script == null ? null : kept.matcher(script);
+
+      if(matcher == null || !matcher.find()) {
          return rename.apply(script);
       }
 
@@ -71,20 +101,20 @@ public final class KpiCardNames {
          mark++;
       }
 
-      Matcher matcher = CARD_NAME.matcher(script);
       StringBuilder masked = new StringBuilder();
-      Deque<String> names = new ArrayDeque<>();
+      Deque<String> parts = new ArrayDeque<>();
       int done = 0;
 
-      while(matcher.find()) {
+      do {
          if(code[matcher.start()]) {
             masked.append(script, done, matcher.start()).append(mark);
-            names.add(matcher.group());
+            parts.add(put.apply(matcher));
             done = matcher.end();
          }
       }
+      while(matcher.find());
 
-      if(names.isEmpty()) {
+      if(parts.isEmpty()) {
          return rename.apply(script);
       }
 
@@ -97,8 +127,8 @@ public final class KpiCardNames {
       StringBuilder restored = new StringBuilder();
 
       for(char c : renamed.toCharArray()) {
-         if(c == mark && !names.isEmpty()) {
-            restored.append(names.remove());
+         if(c == mark && !parts.isEmpty()) {
+            restored.append(parts.remove());
          }
          else {
             restored.append(c);
@@ -160,4 +190,13 @@ public final class KpiCardNames {
       "(?<![\\p{javaJavaIdentifierPart}.])(?:this\\s*\\.\\s*)?" + CARD + "\\s*(?:" +
       "(?:\\?\\.|\\.)\\s*\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*+|" +
       "(?:\\?\\.)?\\s*\\[\\s*(?:'[^'\\\\\\r\\n]*'|\"[^\"\\\\\\r\\n]*\")\\s*])");
+   private static final Pattern OWN_CARD = ownObject(CARD);
+   private static final Pattern OWN_FIELD = ownObject(FIELD);
+
+   // the bare name, not a member of another object and not a variable
+   private static Pattern ownObject(String name) {
+      return Pattern.compile(
+         "(?<![\\p{javaJavaIdentifierPart}])(?<!\\.\\s{0,9})(?<!\\$\\()(?:this\\s*\\.\\s*)?" +
+         name + "(?!\\p{javaJavaIdentifierPart})");
+   }
 }

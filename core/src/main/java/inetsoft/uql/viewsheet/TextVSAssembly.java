@@ -187,7 +187,14 @@ public class TextVSAssembly extends OutputVSAssembly {
       super.renameBindingCol(oname, nname);
 
       if(getTextInfo().isCard()) {
-         getTextInfo().getKpiCard().renameColumn(oname, nname);
+         KpiCard card = getTextInfo().getKpiCard();
+         card.renameColumn(oname, nname);
+
+         if(card.getTrendTable() != null &&
+            card.getTrendTable().equals(getScalarBindingInfo().getTableName()))
+         {
+            card.renameTrendColumn(oname, nname);
+         }
       }
    }
 
@@ -217,11 +224,12 @@ public class TextVSAssembly extends OutputVSAssembly {
       String text = getText();
       TextVSAssembly flat = (TextVSAssembly) clone();
       TextVSAssemblyInfo info = flat.getTextInfo();
-      BindingInfo binding = info.getBindingInfo();
-      Object value = binding == null || binding.isEmpty() ? null : info.getValue();
+      // an alert tests it against the text's highlights
+      Object value = info.getValue();
+      // while it is a card, so that no highlight is drawn; the stored ones stay for alerts
+      info.updateHighlight(null, null);
       info.setKpiCard(null);
       info.setRichTitle(null);
-      info.setHighlightGroup(null);
       info.setAutoSizeValue(false);
       info.setShadowValue(false);
       info.setUrlValue(false);

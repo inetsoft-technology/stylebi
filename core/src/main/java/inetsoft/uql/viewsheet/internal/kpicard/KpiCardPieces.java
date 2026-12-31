@@ -27,6 +27,8 @@ import inetsoft.uql.viewsheet.internal.richtitle.*;
 
 import java.text.Format;
 import java.util.List;
+import java.util.Objects;
+import java.util.regex.Pattern;
 
 import static inetsoft.uql.viewsheet.internal.kpicard.KpiCardNames.*;
 
@@ -74,6 +76,12 @@ public final class KpiCardPieces {
 
       KpiCardDifference.show(title, format, tr);
 
+      for(TitleRun run : title.getRuns()) {
+         if(run instanceof TextRun text) {
+            removeLineBreaks(text, format, tr);
+         }
+      }
+
       // the text beside the bar says the percentage
       if(title.getRun(TARGET_RUN) instanceof ProgressRun bar &&
          title.getRun(TARGET_LABEL_RUN) instanceof TextRun label && !label.isHidden() &&
@@ -84,11 +92,29 @@ public final class KpiCardPieces {
    }
 
    /**
-    * @return the translator with the parameters inside its texts replaced.
+    * @param vars the values of the parameters, or null to leave those as written.
+    * @return the translator with the parameters inside its texts replaced and no line breaks.
     */
    public static RunTranslator withParameters(RunTranslator tr, VariableTable vars) {
-      return vars == null ? tr :
-         child -> new ParameterTool().parseParameters(vars, tr.translate(child));
+      return child -> onOneLine(vars == null ? tr.translate(child) :
+         new ParameterTool().parseParameters(vars, tr.translate(child)));
+   }
+
+   // a piece is drawn on one line, so its breaks would put the lines on each other
+   private static void removeLineBreaks(TextRun run, VSCompositeFormat format, RunTranslator tr) {
+      String text = RichTitleText.runText(run, format, tr);
+      String line = onOneLine(text);
+
+      if(!Objects.equals(text, line)) {
+         run.getValue().setRValue(line);
+         // the text is formatted already
+         run.setFormat(new XFormatInfo());
+      }
+   }
+
+   private static String onOneLine(String text) {
+      return text == null || !LINE_BREAKS.matcher(text).find() ? text :
+         LINE_BREAKS.matcher(text).replaceAll(" ").strip();
    }
 
    private static void parseParameters(DynamicValue value, VariableTable vars) {
@@ -112,6 +138,7 @@ public final class KpiCardPieces {
          XUtil.format(shown, value).equals(XUtil.format(shown, value, true));
    }
 
+   private static final Pattern LINE_BREAKS = Pattern.compile("\\R+");
    // the pieces that are words
    private static final List<String> TEXTS =
       List.of(LABEL_RUN, UNIT_RUN, COMPARE_LABEL_RUN, TARGET_LABEL_RUN);
