@@ -9,9 +9,10 @@ x-shared-config: &sharedenv
   # the directory used for local plugin storage
   INETSOFTCONFIG_PLUGINDIRECTORY: "/var/lib/inetsoft/plugins"
   # The server and scheduler form a cluster, which requires TLS unless it is turned off on
-  # purpose. This example has no certificate authority, so it turns TLS off: nothing
-  # authenticates a node that joins the cluster. Do not expose the cluster ports. For production,
-  # remove this and configure the cluster CA settings, see advanced-configuration.md.
+  # purpose. This example creates a certificate authority (CA), see the cluster_ca service, but
+  # keeps TLS off: nothing authenticates a node that joins the cluster. Do not expose the cluster
+  # ports. For production, turn TLS on: remove this and configure the cluster CA settings, see
+  # advanced-configuration.md.
   INETSOFTCONFIG_CLUSTER_TLSDISABLED: "true"
   # use the MapDB key-value engine
   INETSOFTCONFIG_KEYVALUE_TYPE: "mapdb"
@@ -45,7 +46,22 @@ services:
       - "inetsoft_kv:/tmp/inetsoft_kv"
       - "inetsoft_blob:/tmp/inetsoft_blob"
       - "inetsoft_files:/tmp/inetsoft_files"
-    command: [ "/bin/sh", "-c", "chown -R 1000:1000 /tmp/inetsoft_kv /tmp/inetsoft_blob /tmp/inetsoft_files"]
+      - "inetsoft_ca:/tmp/inetsoft_ca"
+    command: [ "/bin/sh", "-c", "chown -R 1000:1000 /tmp/inetsoft_kv /tmp/inetsoft_blob /tmp/inetsoft_files /tmp/inetsoft_ca"]
+  cluster_ca:
+    # this container creates the certificate authority (CA) of the cluster on the first start and
+    # keeps it on later starts
+    image: "${STYLEBI_DOCKER_IMAGE:-ghcr.io/inetsoft-technology/stylebi-community:latest}"
+    restart: no
+    volumes:
+      - "inetsoft_ca:/var/lib/inetsoft/cluster-ca"
+    # The cluster does not use the CA while TLS is turned off, so an image without the script is fine
+    entrypoint: [ "/bin/bash", "-c" ]
+    command:
+      - "if [ ! -f /usr/local/inetsoft/bin/create-cluster-ca.sh ]; then exit 0; fi; exec /usr/local/inetsoft/bin/create-cluster-ca.sh /var/lib/inetsoft/cluster-ca"
+    depends_on:
+      storage_perms:
+        condition: service_completed_successfully
   storage:
     # this container initializes the storage before the first start
     image: "${STYLEBI_DOCKER_IMAGE:-ghcr.io/inetsoft-technology/stylebi-community:latest}"
@@ -54,6 +70,7 @@ services:
       - "inetsoft_kv:/var/lib/inetsoft/kv"
       - "inetsoft_blob:/var/lib/inetsoft/blob"
       - "inetsoft_files:/var/lib/inetsoft/files"
+      - "inetsoft_ca:/var/lib/inetsoft/cluster-ca:ro"
     environment:
       # initialize storage with these properties
       # set the cluster mode flag, required when using Docker (server.type property)
@@ -69,6 +86,8 @@ services:
     depends_on:
       storage_perms:
         condition: service_completed_successfully
+      cluster_ca:
+        condition: service_completed_successfully
   server:
     image: "${STYLEBI_DOCKER_IMAGE:-ghcr.io/inetsoft-technology/stylebi-community:latest}"
     restart: unless-stopped
@@ -78,6 +97,7 @@ services:
       - "inetsoft_kv:/var/lib/inetsoft/kv"
       - "inetsoft_blob:/var/lib/inetsoft/blob"
       - "inetsoft_files:/var/lib/inetsoft/files"
+      - "inetsoft_ca:/var/lib/inetsoft/cluster-ca:ro"
     environment:
       # Java command line options, overridden to set min and max heap memory
       JAVA_MEMORY_OPTS: "-Xms2g -Xmx2g"
@@ -105,6 +125,7 @@ services:
       - "inetsoft_kv:/var/lib/inetsoft/kv"
       - "inetsoft_blob:/var/lib/inetsoft/blob"
       - "inetsoft_files:/var/lib/inetsoft/files"
+      - "inetsoft_ca:/var/lib/inetsoft/cluster-ca:ro"
     environment:
       # Java command line options, overridden to set min and max heap memory
       JAVA_MEMORY_OPTS: "-Xms1g -Xmx1g"
@@ -115,3 +136,4 @@ volumes:
   inetsoft_kv:
   inetsoft_blob:
   inetsoft_files:
+  inetsoft_ca:
