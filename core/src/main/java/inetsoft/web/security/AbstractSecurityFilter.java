@@ -571,11 +571,6 @@ public abstract class AbstractSecurityFilter
    }
 
    /**
-    * Determines if security is enabled.
-    *
-    * @return <tt>true</tt> if security is enabled; <tt>false</tt> otherwise.
-    */
-   /**
     * Determines if the directory reports a user as disabled. A user that can't be checked is not
     * reported as disabled.
     */
@@ -591,6 +586,11 @@ public abstract class AbstractSecurityFilter
       }
    }
 
+   /**
+    * Determines if security is enabled.
+    *
+    * @return <tt>true</tt> if security is enabled; <tt>false</tt> otherwise.
+    */
    protected boolean isSecurityEnabled() {
       boolean result = false;
 

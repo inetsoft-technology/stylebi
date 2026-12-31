@@ -71,7 +71,17 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
    @Override
    public void close() throws Exception {
       removeListeners();
-      executor.shutdown();
+
+      synchronized(this) {
+         // shutdown() alone would keep the delayed reload, and the thread, until it is due. A load
+         // that is already running is not interrupted.
+         if(scheduledReload != null) {
+            scheduledReload.cancel(false);
+         }
+
+         executor.shutdown();
+      }
+
       debouncer.close();
    }
 

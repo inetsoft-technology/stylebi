@@ -29,6 +29,8 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import javax.naming.ldap.LdapContext;
 import java.lang.reflect.Field;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.awaitility.Awaitility.await;
@@ -202,6 +204,17 @@ class LdapDisabledUserTest {
       result.setMinRetryDelay(50L);
       result.setActiveProvider(() -> active);
       return result;
+   }
+
+   @Test
+   void closingDropsThePendingReload() throws Exception {
+      Field field = LdapAuthenticationCache.class.getDeclaredField("executor");
+      field.setAccessible(true);
+      ExecutorService executor = (ExecutorService) field.get(cache);
+
+      cache.close();
+
+      assertTrue(executor.awaitTermination(5L, TimeUnit.SECONDS));
    }
 
    @Test
