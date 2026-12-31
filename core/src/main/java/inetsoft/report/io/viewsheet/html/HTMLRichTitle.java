@@ -101,7 +101,15 @@ final class HTMLRichTitle {
                  "-webkit-print-color-adjust:exact;print-color-adjust:exact;z-index:")
          .append(zIndex).append(";");
       appendBox(buf, bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight());
+      appendLink(buf, ref);
+      buf.append("'>");
+   }
 
+   /**
+    * Ends an open style attribute with the pointer of a link and opens its click handler, which
+    * the caller closes. Adds nothing without a web link.
+    */
+   static void appendLink(StringBuilder buf, Hyperlink.Ref ref) {
       if(ref != null && ref.getLinkType() == Hyperlink.WEB_LINK) {
          // a drag that selects text does not open the link
          String script = "if(!window.getSelection().toString())window.open(\"" +
@@ -110,8 +118,6 @@ final class HTMLRichTitle {
          buf.append("cursor:pointer' onclick='")
             .append(HTMLEscape.attribute(script).replace("&quot;", "\""));
       }
-
-      buf.append("'>");
    }
 
    // the content of a double-quoted script string
@@ -291,8 +297,8 @@ final class HTMLRichTitle {
          .append("</text></svg>");
    }
 
-   private static void appendBox(StringBuilder buf, double x, double y, double width,
-                                 double height)
+   static void appendBox(StringBuilder buf, double x, double y, double width,
+                         double height)
    {
       buf.append("left:").append(px(x)).append(";top:").append(px(y))
          .append(";width:").append(px(width)).append(";height:").append(px(height)).append(";");
@@ -306,7 +312,7 @@ final class HTMLRichTitle {
       buf.append("border-radius:").append(px(radius)).append(";");
    }
 
-   private static String px(double value) {
+   static String px(double value) {
       return number(value) + "px";
    }
 

@@ -567,6 +567,17 @@ public class SVGVSExporter extends AbstractVSExporter {
    }
 
    @Override
+   protected boolean drawsCards() {
+      return true;
+   }
+
+   @Override
+   protected void drawCard(KpiCardDrawing card) {
+      drawTitle(card.frame(), card.box(), new Insets(0, 0, 0, 0));
+      drawCardTitle(card);
+   }
+
+   @Override
    protected void writeTitleImage(RichTitleAssemblyInfo info, TextVSAssembly box,
                                   BufferedImage img, Insets insets, String alt,
                                   boolean footnote)

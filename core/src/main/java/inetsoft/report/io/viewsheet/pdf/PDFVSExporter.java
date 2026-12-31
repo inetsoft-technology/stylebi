@@ -1009,6 +1009,18 @@ public class PDFVSExporter extends AbstractVSExporter {
                 new Insets(0, 0, 0, 0), alt);
    }
 
+   @Override
+   protected boolean drawsCards() {
+      return true;
+   }
+
+   // the frame says nothing, so it is an artifact
+   @Override
+   protected void drawCard(KpiCardDrawing card) {
+      drawTitle(card.frame(), card.box(), new Insets(0, 0, 0, 0), null);
+      drawCardTitle(card);
+   }
+
    /**
     * Draw a title over its box as text and shapes. A tagged PDF makes a title with alternative
     * text a figure, any other title an artifact.

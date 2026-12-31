@@ -18,11 +18,15 @@
 package inetsoft.web.viewsheet.service;
 
 import inetsoft.report.io.viewsheet.AbstractVSExporter;
+import inetsoft.report.io.viewsheet.KpiCardDrawing;
+import inetsoft.uql.VariableTable;
 import inetsoft.uql.viewsheet.FileFormatInfo;
+import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSObjectChromeDefaults;
 
 import java.awt.Color;
+import java.awt.Insets;
 
 /**
  * Class used to export Excel files.
@@ -71,6 +75,25 @@ public abstract class ExcelVSExporter extends AbstractVSExporter {
    @Override
    protected Color cardTintSubstitute(VSAssemblyInfo info) {
       return VSObjectChromeDefaults.excelCardFill(info);
+   }
+
+   /**
+    * A cell shows nothing behind a picture, so the card brings an opaque fill.
+    */
+   @Override
+   protected KpiCardDrawing getCardDrawing(TextVSAssembly card, VariableTable vars) {
+      return KpiCardDrawing.opaque(card, vars);
+   }
+
+   @Override
+   protected boolean drawsCards() {
+      return true;
+   }
+
+   @Override
+   protected void drawCard(KpiCardDrawing card) {
+      writeTitleImage(card.info(), card.box(), card.toImage(RICH_TITLE_IMAGE_SCALE),
+                      new Insets(0, 0, 0, 0), card.alt(), false);
    }
 
    private boolean exportAllTabbedTables;

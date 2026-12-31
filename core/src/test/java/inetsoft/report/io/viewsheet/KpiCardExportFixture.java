@@ -21,14 +21,20 @@ import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.internal.table.PresenterRef;
 import inetsoft.report.painter.BarPresenter;
 import inetsoft.report.script.viewsheet.TitleRunScriptFixture;
+import inetsoft.sree.SreeEnv;
+import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.kpicard.*;
 import inetsoft.uql.viewsheet.vslayout.*;
 
 import java.awt.*;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -62,12 +68,55 @@ public final class KpiCardExportFixture {
    }
 
    /**
+    * Adds the {@link #card} without the modern mark, which is written as text.
+    */
+   public TextVSAssembly unmarkedCard() throws Exception {
+      TextVSAssembly card = card();
+      card.getVSAssemblyInfo().setVizMark(null);
+      return card;
+   }
+
+   /**
     * Adds the normal text that has the card's text, in its place and format.
     */
    public TextVSAssembly twin() throws Exception {
       TextVSAssembly text = text();
       text.setTextValue(LABEL + "\n" + VALUE);
       chart.view(NAME);
+      return text;
+   }
+
+   /**
+    * Adds a card with every piece: icon, label, value, change, comparison, target with its bar, and
+    * trend.
+    * @param settings changes its settings before its pieces are built.
+    */
+   public TextVSAssembly full(String name, Rectangle bounds, VizMark mark,
+                              Consumer<KpiCard> settings) throws Exception
+   {
+      TextVSAssembly text = new TextVSAssembly(chart.vs(), name);
+      TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
+      info.setVizMark(mark);
+      text.initDefaultFormat();
+      info.setPixelOffset(bounds.getLocation());
+      info.setPixelSize(bounds.getSize());
+      VSFormat format = info.getFormat().getUserDefinedFormat();
+      format.setFormatValue("DecimalFormat");
+      format.setFormatExtentValue("$#,##0");
+      KpiCard card = new KpiCard();
+      card.setLabel(LABEL);
+      card.setComparison(KpiCard.Comparison.PREVIOUS_PERIOD);
+      card.setTargetValue("50000");
+      card.setTrend(KpiCard.Trend.AREA);
+      card.setIcon("mail");
+      card.setIconCircle(true);
+      settings.accept(card);
+      info.setKpiCard(card);
+      info.setRichTitle(KpiCardLayouts.build(card));
+      info.seedCardChrome();
+      info.setCardData(DATA);
+      chart.vs().addAssembly(text);
+      chart.view(name);
       return text;
    }
 
@@ -99,6 +148,45 @@ public final class KpiCardExportFixture {
       exporter.export(box, "Current View", 0, null);
    }
 
+   /**
+    * Exports the dashboard to a format of {@link FileFormatInfo}.
+    */
+   public byte[] export(int type) throws Exception {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      AbstractVSExporter exporter = (AbstractVSExporter) AbstractVSExporter.getVSExporter(
+         type, PortalThemesManager.getColorTheme(), out, false, null);
+      write(exporter);
+      return out.toByteArray();
+   }
+
+   public void write(AbstractVSExporter exporter) throws Exception {
+      exporter.setSandbox(chart.box());
+      exporter.setAssetEntry(chart.rvs().getEntry());
+      exporter.setRuntimeViewsheet(chart.rvs());
+      exporter.setMatchLayout(true);
+      exporter.export(chart.box(), "Current View", 0, null);
+      exporter.write();
+   }
+
+   /**
+    * Exports the dashboard to an uncompressed PDF.
+    * @return the file's bytes as ISO-8859-1 text.
+    */
+   public String pdf(boolean tagged) throws Exception {
+      String compress = SreeEnv.getProperty("pdf.compress.text");
+      String accessible = SreeEnv.getProperty("accessibility.enabled");
+      SreeEnv.setProperty("pdf.compress.text", "false");
+      SreeEnv.setProperty("accessibility.enabled", tagged + "");
+
+      try {
+         return new String(export(FileFormatInfo.EXPORT_TYPE_PDF), StandardCharsets.ISO_8859_1);
+      }
+      finally {
+         SreeEnv.setProperty("pdf.compress.text", compress);
+         SreeEnv.setProperty("accessibility.enabled", accessible);
+      }
+   }
+
    private TextVSAssembly text() {
       TextVSAssembly text = new TextVSAssembly(chart.vs(), NAME);
       TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
@@ -119,5 +207,9 @@ public final class KpiCardExportFixture {
    public static final String NAME = "Card1";
    public static final String LABEL = "New MRR";
    public static final String VALUE = "$41,200.00";
+   public static final KpiCardData DATA = KpiCardData.builder()
+      .value(41200d).previous(38795d).change(2405d).percentChange(0.062).target(50000d)
+      .targetChange(-8800d).targetPercent(0.824).compareLabel("vs previous month")
+      .targetLabel("82% of 50,000").trend(Arrays.asList(10d, 20d, null, 0d, 40d)).build();
    private final TitleRunScriptFixture chart;
 }

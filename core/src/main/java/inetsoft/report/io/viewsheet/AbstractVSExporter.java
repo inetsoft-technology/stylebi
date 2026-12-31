@@ -1741,7 +1741,15 @@ public abstract class AbstractVSExporter implements VSExporter {
                      writeCylinder((CylinderVSAssembly) assembly);
                      break;
                   case AbstractSheet.TEXT_ASSET:
-                     writeText(box.getVariableTable(), ((TextVSAssembly) assembly).toFlatText());
+                     TextVSAssembly text = (TextVSAssembly) assembly;
+
+                     if(drawsCards() && KpiCardDrawing.isDrawn(text)) {
+                        writeCard(text, box.getVariableTable());
+                     }
+                     else {
+                        writeText(box.getVariableTable(), text.toFlatText());
+                     }
+
                      break;
                   case AbstractSheet.TEXTINPUT_ASSET:
                      writeTextInput((TextInputVSAssembly) assembly);
@@ -2816,6 +2824,54 @@ public abstract class AbstractVSExporter implements VSExporter {
     */
    protected void writeText(VariableTable variableTable, TextVSAssembly assembly) {
       writeText(assembly, getDisplayText(variableTable, assembly.getText()));
+   }
+
+   // one card must not stop the export
+   private void writeCard(TextVSAssembly card, VariableTable vars) {
+      try {
+         drawCard(getCardDrawing(card, vars));
+      }
+      catch(Exception ex) {
+         KpiCardDrawing.rethrowStop(ex);
+         LOG.error("Failed to write the card {}", card.getAbsoluteName(), ex);
+      }
+   }
+
+   /**
+    * Work out what this format draws for a KPI card.
+    * @param vars the values of the parameters inside the card's texts.
+    */
+   protected KpiCardDrawing getCardDrawing(TextVSAssembly card, VariableTable vars) {
+      return KpiCardDrawing.of(card, vars);
+   }
+
+   /**
+    * Check whether this format draws KPI cards. Any other gets the card as a normal text, e.g. the
+    * alerts of a schedule, which are checked when the text is written.
+    */
+   protected boolean drawsCards() {
+      return false;
+   }
+
+   /**
+    * Draw a KPI card, when {@link #drawsCards}. A failure is logged by the caller, so an override
+    * must leave its output clean when it throws.
+    */
+   protected void drawCard(KpiCardDrawing card) {
+   }
+
+   /**
+    * Draw the pieces of a KPI card over its frame, as this format draws a rich title.
+    */
+   protected final void drawCardTitle(KpiCardDrawing card) {
+      ResolvedRichTitle title = card.title();
+
+      // no content box to draw into
+      if(title != null && title.getWidth() > 0 &&
+         getRichTitleContentHeight(card.box(), title, card.insets()) > 0)
+      {
+         drawRichTitle(card.info(), card.box(), title, card.insets(), card.alt());
+      }
    }
 
    private String getDisplayText(VariableTable variableTable, String text) {
