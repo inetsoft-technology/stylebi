@@ -418,9 +418,12 @@ class KpiCardDialogTest {
    @Test
    void onlyACardHasAPreview() throws Exception {
       add(card(Mode.CALCULATE), VizMark.MODERN_LIGHT);
-      KpiCardPreviewRequest request = request(open());
+      KpiCardPreviewRequest request =
+         KpiCardPreviewRequest.builder().from(request(open())).width(420).build();
       assertEquals(Set.of("width", "height", "format", "look", "title", "spoken", "backdrop"),
                    names(previews.preview(id(), NAME, request, null)));
+      assertEquals("\"WIDTH\"", json(previews.preview(id(), NAME, request(open()), null)
+                                        .getTrendRoom()).toString(), "as the browser reads it");
       sheet.vs().getFormatInfo().getFormat(VSAssemblyInfo.OBJECTPATH).getUserDefinedFormat()
          .setBackgroundValue("#102030");
       assertEquals("rgba(16,32,48,1.0)", previews.preview(id(), NAME, request, null).getBackdrop());

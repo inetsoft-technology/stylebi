@@ -54,6 +54,8 @@ export interface KpiCardPreviewModel {
    moreRows?: boolean;
    // a read reached its row limit
    limited?: boolean;
+   // what the card has too little of to draw its trend
+   trendRoom?: "WIDTH" | "HEIGHT";
    // what an unmarked card shows
    unmarkedText?: string;
 }

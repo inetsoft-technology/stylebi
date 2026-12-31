@@ -30,8 +30,7 @@ import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.uql.viewsheet.internal.kpicard.*;
-import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
-import inetsoft.uql.viewsheet.internal.richtitle.TitleRun;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.*;
 import inetsoft.util.script.graal.ScriptTimeoutGuard;
 import inetsoft.util.swap.DataUnavailable;
@@ -95,6 +94,7 @@ public class KpiCardDialogService {
                            Catalog.getCatalog(principal).getString(NO_TARGET) : error);
          model.setMoreRows(data.moreRows());
          model.setLimited(data.limited());
+         model.setTrendRoom(trendRoom(info, model.getTitle()));
          model.setBackdrop(backdrop(rvs.getViewsheet()));
          return model;
       });
@@ -123,6 +123,35 @@ public class KpiCardDialogService {
                             rvs.getViewsheet().getViewsheetInfo().isMetadata());
          return model;
       });
+   }
+
+   // the layout refuses a trend its row has no room for; one under the lower edge is cut off
+   private static KpiCardPreviewModel.TrendRoom trendRoom(TextVSAssemblyInfo info,
+                                                          ResolvedRichTitle title)
+   {
+      if(title == null) {
+         return null;
+      }
+
+      if(title.isTrendRefused()) {
+         return KpiCardPreviewModel.TrendRoom.WIDTH;
+      }
+
+      int bottom = info.getCardBox().content().height;
+
+      for(ResolvedCell cell : title.getCells()) {
+         for(ResolvedLine line : cell.getLines()) {
+            for(ResolvedRun run : line.getRuns()) {
+               int top = title.getOffsetY() + cell.getY() + line.getTop() + run.getTop();
+
+               if("trend".equals(run.getKind()) && top >= bottom) {
+                  return KpiCardPreviewModel.TrendRoom.HEIGHT;
+               }
+            }
+         }
+      }
+
+      return null;
    }
 
    // as the browser fills the dashboard

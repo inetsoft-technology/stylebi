@@ -22,6 +22,7 @@ import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { DataOutputPaneModel } from "../../data/vs/data-output-pane-model";
 import { KpiCardModel, KpiCardPaneModel } from "../../data/vs/kpi-card-model";
 import { KpiCardPane } from "./kpi-card-pane.component";
+import { KpiCardPreviewModel } from "../../data/vs/kpi-card-preview-model";
 import { newMemory } from "./kpi-card-memory";
 import { BOUND, COLUMNS, newCard, newData, newGeneral, newPane, newPreview } from "./kpi-card-test-model";
 
@@ -330,6 +331,51 @@ describe("KpiCardPane", () => {
       it("should say that a trend's last point is a whole period", async () => {
          await render({ dateField: "Signup Date", trend: "LINE" }, BOUND);
          expect(labelText("trend-hint")).toBe(T + "hint.trend)");
+      });
+
+      it("should say what a trend without room needs, only while the preview says so", async () => {
+         const answer = async (extra: Partial<KpiCardPreviewModel>) => {
+            fixture.componentRef.setInput("general", newGeneral({ width: 300 + Math.random() }));
+            fixture.detectChanges();
+            await new Promise(resolve => setTimeout(resolve, 420));
+            http.match(request => request.url.includes("/kpi-card/preview/")).filter(r => !r.cancelled)
+               .forEach(request => request.flush(newPreview("1", extra)));
+            await settle();
+         };
+         await render({ dateField: "Signup Date", trend: "LINE" }, BOUND);
+         await answer({});
+         expect(at("trend-room")).toBeNull();
+         expect(select("trend").getAttribute("aria-describedby")).toBe(id("trend-hint"));
+
+         await answer({ trendRoom: "WIDTH" });
+         expect(labelText("trend-room")).toBe(T + "hint.trendWidth)");
+         expect(at("trend-room").className).toBe("kpi-card-pane__note");
+         expect(select("trend").getAttribute("aria-describedby")).toBe(id("trend-room") + " " + id("trend-hint"));
+         await answer({ trendRoom: "HEIGHT" });
+         expect(labelText("trend-room")).toBe(T + "hint.trendHeight)");
+
+         // the preview is still the one before
+         fixture.componentInstance.errors = { target: "wrong" };
+         fixture.changeDetectorRef.markForCheck();
+         await settle();
+         expect(at("trend-room")).toBeNull();
+         fixture.componentInstance.errors = {};
+
+         await answer({});
+         expect(at("trend-room")).toBeNull();
+         await answer({ trendRoom: "WIDTH" });
+         await pick("table", "KPI Summary");
+         expect(at("trend-room")).toBeNull();
+      });
+
+      it("should not speak of the room once the trend is off", async () => {
+         await render({ dateField: "Signup Date", trend: "LINE" }, BOUND);
+         fixture.componentInstance.takeAnswer(newPreview("1", { trendRoom: "WIDTH" }));
+         fixture.changeDetectorRef.markForCheck();
+         await settle();
+         expect(at("trend-room")).not.toBeNull();
+         await pick("trend", "_#(js:None)");
+         expect(at("trend-room")).toBeNull();
       });
    });
 

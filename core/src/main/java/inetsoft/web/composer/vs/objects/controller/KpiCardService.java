@@ -94,8 +94,9 @@ public final class KpiCardService {
       String text = info.getTextValue();
 
       return !info.isCard() && isModern(info) && !VSUtil.isScriptValue(text) &&
-         (isBound(info) || text != null && !plainText(text).isBlank() &&
-            !VSUtil.isVariableValue(text));
+         (isBound(info) || text != null && !plainText(text).isBlank() && !isParameter(text) &&
+            // the label is what the text shows
+            !VSUtil.isScriptValue(plainText(text)));
    }
 
    /**
@@ -103,7 +104,12 @@ public final class KpiCardService {
     */
    public static boolean isParameterText(TextVSAssemblyInfo info) {
       return !info.isCard() && isModern(info) && !isBound(info) &&
-         VSUtil.isVariableValue(info.getTextValue());
+         isParameter(info.getTextValue());
+   }
+
+   // as it is stored, or without its markup
+   private static boolean isParameter(String text) {
+      return VSUtil.isVariableValue(text) || VSUtil.isVariableValue(plainText(text));
    }
 
    /**

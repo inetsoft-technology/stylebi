@@ -101,7 +101,7 @@ describe("AssemblyContextMenuItems tests", () => {
          expect(add("dragkpicard")).toMatchObject(
             { type: 111, xOffset: 80, yOffset: 100, kpiCard: true });
          expect(composerObjectService.getObjectDefaultSize("dragkpicard"))
-            .toMatchObject({ width: 220, height: 100 });
+            .toMatchObject({ width: 280, height: 100 });
       });
 
       it("should leave the event of a plain text as it was", () => {

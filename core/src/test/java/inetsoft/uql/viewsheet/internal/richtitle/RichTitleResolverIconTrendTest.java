@@ -53,7 +53,7 @@ class RichTitleResolverIconTrendTest {
    @Test
    void theColourIsTheRulesThenTheRunsThenTheAccentThenTheDefault() {
       for(boolean dark : new boolean[] { false, true }) {
-         for(TitleRun run : List.of(icon(), trend())) {
+         for(TitleRun run : List.of(icon(), trend(), bar())) {
             assertEquals(ProgressRun.defaultFill(dark), ink(run, dark, null));
             assertEquals(ACCENT, ink(run, dark, ACCENT));
 
@@ -82,6 +82,45 @@ class RichTitleResolverIconTrendTest {
       assertEquals(ACCENT, content.get("t").getColor());
       assertEquals(ACCENT, content.get("i").getColor());
       assertEquals(content(ACCENT, icon, trend()), content);
+   }
+
+   @Test
+   void anAccentIsNeverLostOnTheTrackOfItsBar() {
+      Set<Color> tracks = new HashSet<>();
+
+      for(boolean dark : new boolean[] { false, true }) {
+         assertEquals(Tone.MUTED.fill(dark), track(bar(), dark, ProgressRun.defaultFill(dark)));
+         assertEquals(Tone.MUTED.fill(dark), track(bar(), dark, null));
+
+         // every eighth step of each channel
+         for(int i = 0; i < 32 * 32 * 32; i++) {
+            Color accent = new Color((i >> 10) * 8, (i >> 5 & 31) * 8, (i & 31) * 8);
+            Color track = track(bar(), dark, accent);
+            tracks.add(track);
+            assertTrue(PageMarkCheck.contrast(accent, track) >= 1.5, accent + " on " + track);
+         }
+
+         Color same = Tone.MUTED.fill(dark);
+         assertEquals(Tone.MUTED.ink(dark), track(bar(), dark, same));
+      }
+
+      assertEquals(4, tracks.size(), "both tracks of both looks");
+   }
+
+   @Test
+   void theAuthorsColoursOfABarAndItsTrackStay() {
+      for(boolean dark : new boolean[] { false, true }) {
+         Color faint = Tone.MUTED.fill(dark);
+         ProgressRun bar = bar();
+         bar.setTrack(RunColor.fixed(faint));
+         assertEquals(faint, ink(bar, dark, faint));
+         assertEquals(faint, track(bar, dark, faint));
+
+         bar = bar();
+         bar.setForeground(RunColor.fixed(faint));
+         assertEquals(faint, ink(bar, dark, ACCENT));
+         assertEquals(faint, track(bar, dark, ACCENT));
+      }
    }
 
    @Test
@@ -247,6 +286,15 @@ class RichTitleResolverIconTrendTest {
       VSCompositeFormat format = new VSCompositeFormat();
       format.setRScaleFont(scale);
       return format;
+   }
+
+   private static Color track(ProgressRun run, boolean dark, Color accent) {
+      return content(RichTitleTestHost.title(run), format(1), dark, accent, POINTS)
+         .get(run.getId()).getProgress().track();
+   }
+
+   private static ProgressRun bar() {
+      return new ProgressRun("p", "72", "100");
    }
 
    private static IconRun icon() {

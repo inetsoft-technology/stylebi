@@ -119,6 +119,63 @@ class KpiCardIconTrendTest {
    }
 
    @Test
+   void theTargetsBarHasTheAccentUnlessItHasItsOwnColour() {
+      Color violet = new Color(0x9A2DDC);
+
+      for(boolean dark : new boolean[] { false, true }) {
+         for(boolean tinted : new boolean[] { false, true }) {
+            KpiCard card = compared(Layout.TREND_BESIDE);
+            card.setTinted(tinted);
+            TextVSAssemblyInfo info =
+               info(card, dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT);
+            info.setPixelSize(new Dimension(420, 200));
+            run(info, data().build());
+            ResolvedRun bar = bar(info);
+            assertEquals(ProgressRun.defaultFill(dark), bar.getAwtColor(), "as before");
+            assertEquals(Tone.MUTED.fill(dark), bar.getAwtTrack(), "as before");
+
+            info.getKpiCard().setAccent(violet);
+            assertEquals(violet, bar(info).getAwtColor());
+            assertEquals(Tone.MUTED.fill(dark), bar(info).getAwtTrack());
+
+            info.getKpiCard().setAccent(Tone.MUTED.fill(dark));
+            assertEquals(Tone.MUTED.ink(dark), bar(info).getAwtTrack());
+
+            info.getRichTitle().getRun("target").setForeground(RunColor.fixed(Color.RED));
+            assertEquals(Color.RED, bar(info).getAwtColor());
+            assertEquals(Tone.MUTED.fill(dark), bar(info).getAwtTrack());
+         }
+      }
+   }
+
+   private static ResolvedRun bar(TextVSAssemblyInfo info) {
+      boolean dark = info.getVizMark() == VizMark.MODERN_DARK;
+      return info.resolveCardTitle(dark, false).getCells().stream()
+         .flatMap(cell -> cell.getLines().stream()).flatMap(line -> line.getRuns().stream())
+         .filter(run -> "progress".equals(run.getKind())).findFirst().orElseThrow();
+   }
+
+   @ParameterizedTest
+   @EnumSource(Layout.class)
+   void aTrendIsRefusedOnlyWhereItHasPointsAndNoRoom(Layout layout) {
+      TextVSAssemblyInfo info = info(pictured(layout), VizMark.MODERN_LIGHT);
+      Set<Boolean> seen = new HashSet<>();
+
+      for(int width = 420; width >= 40; width -= 4) {
+         info.setPixelSize(new Dimension(width, 200));
+         run(info, data().build());
+         boolean refused = info.resolveCardTitle(false, false).isTrendRefused();
+         assertEquals(!drawn(info).containsKey("trend"), refused, "width " + width);
+         seen.add(refused);
+
+         run(info, data().trend(Arrays.asList(null, 5d)).build());
+         assertFalse(info.resolveCardTitle(false, false).isTrendRefused(), "nothing to draw");
+      }
+
+      assertEquals(Set.of(true, false), seen);
+   }
+
+   @Test
    void theTrendGoesFirstWhenACardIsNarrowed() {
       TextVSAssemblyInfo info = info(pictured(Layout.TREND_BESIDE), VizMark.MODERN_LIGHT);
       TextVSAssemblyInfo plain = info(compared(Layout.TREND_BESIDE), VizMark.MODERN_LIGHT);

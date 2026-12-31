@@ -126,6 +126,22 @@ public class KpiCardPreviewModel {
       this.limited = limited;
    }
 
+   /**
+    * @return what the card has too little of to draw its trend, or null when the trend is drawn
+    *         or is missing for another reason.
+    */
+   public TrendRoom getTrendRoom() {
+      return trendRoom;
+   }
+
+   public void setTrendRoom(TrendRoom trendRoom) {
+      this.trendRoom = trendRoom;
+   }
+
+   public enum TrendRoom {
+      WIDTH, HEIGHT
+   }
+
    private int width;
    private int height;
    private VSFormatModel format;
@@ -137,4 +153,5 @@ public class KpiCardPreviewModel {
    private String error;
    private boolean moreRows;
    private boolean limited;
+   private TrendRoom trendRoom;
 }

@@ -264,6 +264,29 @@ class KpiCardServiceTest {
       assertEquals(text, info().getTextValue(), "an untouched label brings the text back");
    }
 
+   // the label would run what the text only shows
+   @ParameterizedTest
+   @CsvSource({
+      "<b>=x</b>, false", "&#61;x, false", "'=\nx', false", "'\n=x', false",
+      "<b>$(p)</b>, true", "'$(p)\n', true"
+   })
+   void aTextThatShowsAnExpressionOrAParameterStaysAText(String text, boolean parameter)
+      throws Exception
+   {
+      add(text, false, VizMark.MODERN_LIGHT);
+      String before = xml();
+      List<ViewsheetCommand> sent = turn(true);
+      assertFalse(info().isCard());
+      assertEquals(before, xml());
+      assertEquals(parameter ? List.of(PARAMETER_REFUSAL) : List.of(), errors(sent));
+
+      vs().removeAssembly(NAME);
+      add(text, true, VizMark.MODERN_LIGHT);
+      turn(true);
+      assertEquals(!VSUtil.isScriptValue(text), info().isCard(),
+                   "a bound one gets the column as its label");
+   }
+
    @Test
    void markupWithoutWordsIsNoLabel() throws Exception {
       add("<br>", false, VizMark.MODERN_LIGHT);
@@ -515,7 +538,7 @@ class KpiCardServiceTest {
       TextVSAssembly text = (TextVSAssembly) vs().getAssembly(name);
       TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
       assertTrue(info.isCard());
-      assertEquals(new Dimension(220, 100), info.getPixelSize());
+      assertEquals(new Dimension(280, 100), info.getPixelSize());
       assertEquals(new Point(100, 80), info.getPixelOffset());
       assertEquals(new Insets(12, 12, 12, 12), info.getPadding());
       assertFalse(info.isUserSize());
