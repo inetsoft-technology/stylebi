@@ -1,0 +1,72 @@
+<!--
+  ~ This file is part of StyleBI.
+  ~ Copyright (C) 2026  InetSoft Technology
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU Affero General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU Affero General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU Affero General Public License
+  ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+  -->
+<button type="button" class="ws-insert-row ws-insert-embedded-table" [disabled]="disabled"
+  (click)="toolbar.newEmbeddedTable()">
+  <i class="embedded-table-icon icon-size-medium" aria-hidden="true"></i>
+  <span class="ws-insert-row__text">
+    <span class="ws-insert-row__title">_#(Embedded Table)</span>&ngsp;
+    <span class="ws-insert-row__desc">_#(composer.ws.insert.embeddedTable)</span>
+  </span>
+</button>
+<button type="button" class="ws-insert-row ws-insert-upload-file" [disabled]="disabled"
+  (click)="toolbar.newUploadTable(false)">
+  <i class="upload-icon icon-size-medium" aria-hidden="true"></i>
+  <span class="ws-insert-row__text">
+    <span class="ws-insert-row__title">_#(Upload File)</span>&ngsp;
+    <span class="ws-insert-row__desc">_#(composer.ws.insert.uploadFile)</span>
+  </span>
+</button>
+<button type="button" class="ws-insert-row ws-insert-variable" [disabled]="disabled"
+  (click)="toolbar.newVariable()">
+  <i class="variable-icon icon-size-medium" aria-hidden="true"></i>
+  <span class="ws-insert-row__text">
+    <span class="ws-insert-row__title">_#(Variable)</span>&ngsp;
+    <span class="ws-insert-row__desc">_#(composer.ws.insert.variable)</span>
+  </span>
+</button>
+<button type="button" class="ws-insert-row ws-insert-grouping" [disabled]="disabled"
+  (click)="toolbar.newGrouping()">
+  <i class="grouping-icon icon-size-medium" aria-hidden="true"></i>
+  <span class="ws-insert-row__text">
+    <span class="ws-insert-row__title">_#(Grouping)</span>&ngsp;
+    <span class="ws-insert-row__desc">_#(composer.ws.insert.grouping)</span>
+  </span>
+</button>
+@if (hasQueries) {
+   <div class="ws-insert-pane__head" role="heading" aria-level="2">_#(composer.ws.insert.queryHeading)</div>
+}
+@for (dataSource of toolbar.databaseDataSources; track dataSource.name) {
+   <button type="button" class="ws-insert-row ws-insert-database-query" [disabled]="disabled || !toolbar.sqlEnabled"
+     (click)="toolbar.newDatabaseQuery(dataSource.name, false)">
+     <i class="query-icon icon-size-medium" aria-hidden="true"></i>
+     <span class="ws-insert-row__text">
+       <span class="ws-insert-row__title">{{toolbar.getDatabaseLabel(dataSource)}} _#(Query)</span>
+     </span>
+   </button>
+}
+@for (type of toolbar.tabularDataSourceTypes; track type.name) {
+   @if (type.exists) {
+      <button type="button" class="ws-insert-row ws-insert-tabular-query" [disabled]="disabled"
+        (click)="toolbar.newTabularQuery(type)">
+        <i class="tabular-subquery-icon icon-size-medium" aria-hidden="true"></i>
+        <span class="ws-insert-row__text">
+          <span class="ws-insert-row__title">{{toolbar.getTabularLabel(type)}} _#(Query)</span>
+        </span>
+      </button>
+   }
+}

@@ -34,6 +34,7 @@ import { Worksheet } from "../../data/ws/worksheet";
 import { ComposerTabModel } from "../composer-tab-model";
 import { ToolbarGroup } from "../../../widget/toolbar/toolbar-group/toolbar-group.component";
 import { makeMocks, renderComponent } from "./composer-toolbar.spec-helpers";
+import { ComposerToolbarComponent } from "./composer-toolbar.component";
 
 // componentImports replaces the component's own imports, so the real toolbar-group and forms are named
 const DROPDOWNS = [NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, NgbTooltip, ToolbarGroup, FormsModule];
@@ -355,6 +356,57 @@ describe("compact band: dividers [C15, C16]", () => {
       });
 
       expect(dividers(root).length).toBe(0);
+   });
+});
+
+describe("compact band: the worksheet's Add button [#86265 6, 7, 11]", () => {
+   function initialised(): Worksheet {
+      const ws = new Worksheet();
+      (ws as any).init = true;
+      return ws;
+   }
+
+   it("6.a: no Add button while the left panel is open; Concatenate and Join stay", async () => {
+      const { root } = await render(initialised());
+
+      expect(root.querySelector("#newWorksheetObjectButton")).toBeNull();
+      expect(root.querySelector("#concatenateTablesButton")).not.toBeNull();
+   });
+
+   it("6.b: the table operations keep their one divider and start with no other", async () => {
+      const { root } = await render(initialised());
+      const group = root.querySelector("#concatenateTablesButton").closest(".btn-group");
+
+      expect(group.previousElementSibling.classList.contains("tb-divider")).toBe(true);
+      expect(group.querySelector(".tb-divider")).toBeNull();
+      expect(dividers(root).length).toBe(3);
+   });
+
+   it("7: Add is back while the left panel is collapsed, and goes when it opens", async () => {
+      const { root, fixture, comp } = await render(initialised(), { leftPaneCollapsed: true });
+      const add = () => root.querySelector("#newWorksheetObjectButton");
+
+      expect(add()).not.toBeNull();
+      expect(add().querySelector("i.downward-icon")).not.toBeNull();
+
+      comp.leftPaneCollapsed = false;
+      fixture.detectChanges();
+
+      expect(add()).toBeNull();
+   });
+
+   it("11.a: Classic keeps the Add button", async () => {
+      document.body.classList.remove("viz-shell");
+      const { root } = await render(initialised());
+
+      expect(root.querySelector("#newWorksheetObjectButton")).not.toBeNull();
+   });
+
+   it("11.e: the Wiz composer keeps the Add button", async () => {
+      vi.spyOn(ComposerToolbarComponent.prototype, "wizComposer", "get").mockReturnValue(true);
+      const { root } = await render(initialised());
+
+      expect(root.querySelector("#newWorksheetObjectButton")).not.toBeNull();
    });
 });
 

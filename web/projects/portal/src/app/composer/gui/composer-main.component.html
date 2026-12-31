@@ -26,6 +26,7 @@
          [composerAgentOwner]="composerAgentState.ownerLabel"
          [snapToGrid]="snapToGrid" [snapToObjects]="snapToObjects"
          [showPaste]="showPaste" [deployed]="deployed"
+         [leftPaneCollapsed]="splitPaneCollapsed"
          [homeVisible]="homeVisible" [homeLink]="homeLink" [customLogo]="customLogo" (onHome)="goHome()"
          [account]="account"
          [viewsheetPermission]="viewsheetPermission" [worksheetPermission]="worksheetPermission"
@@ -154,12 +155,15 @@
                  (onNewScript)="openNewScriptAsset()">
                </asset-tree-pane>
                <ng-container *ngIf="!wizComposer">
-               <composer-toolbox-pane [inactive]="selectedTab !== SidebarTab.TOOLBOX"
+               <composer-toolbox-pane [inactive]="selectedTab !== SidebarTab.TOOLBOX || worksheetInsertShown"
                   [focusedViewsheet]="focusedViewsheet"
                   [grayedOutFields]="grayedOutFields"
                   [deployed]="deployed"
                   [containerView]="tabContentEleToChild?.nativeElement">
                </composer-toolbox-pane>
+               <ws-insert-pane *ngIf="selectedTab === SidebarTab.TOOLBOX && worksheetInsertShown"
+                  [toolbar]="toolbar">
+               </ws-insert-pane>
                <script-tree-pane *ngIf="focusedTab?.type == 'script'" [inactive]="selectedTab !== SidebarTab.SCRIPT"
                   [functionTree]="scriptTreePaneModel?.functionTree">
                </script-tree-pane>
