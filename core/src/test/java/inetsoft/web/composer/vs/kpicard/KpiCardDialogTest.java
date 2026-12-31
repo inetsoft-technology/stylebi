@@ -22,9 +22,13 @@ import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.VSModelContext;
 import inetsoft.report.script.viewsheet.TitleRunScriptFixture;
 import inetsoft.test.*;
+import inetsoft.uql.asset.ConfirmException;
 import inetsoft.uql.asset.TableAssembly;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.erm.ExpressionRef;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.service.DataSourceRegistry;
+import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
@@ -33,6 +37,8 @@ import inetsoft.uql.viewsheet.internal.kpicard.KpiCardData;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCardLayouts;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.*;
+import inetsoft.util.script.ScriptException;
+import inetsoft.util.swap.SwapFileReadException;
 import inetsoft.web.composer.model.vs.*;
 import inetsoft.web.composer.vs.dialog.TextDialogServices;
 import inetsoft.web.composer.vs.richtitle.*;
@@ -258,7 +264,6 @@ class KpiCardDialogTest {
          ok(model);
 
          TextVSAssembly text = (TextVSAssembly) sheet.vs().getAssembly(NAME);
-         info().setCardData(preview(card));
          sheet.box().executeView(NAME, true);
          VSTextModel shown = new VSTextModel(text, sheet.rvs());
          assertNull(preview.getError());
@@ -270,6 +275,7 @@ class KpiCardDialogTest {
          assertEquals(shown.getRichTitleSpoken(), preview.getSpoken());
          assertNull(preview.getUnmarkedText());
          assertTrue(preview.getSpoken().startsWith("2026"), preview.getSpoken());
+         assertNotNull(info().getCardData().change(), "premise: there is an earlier value");
 
          assertEquals(json(shown.getRichTitle()), json(advanced.getTitle()));
          assertEquals(preview.getSpoken(), advanced.getSpoken());
@@ -286,16 +292,11 @@ class KpiCardDialogTest {
       }
    }
 
-   // the values a preview draws with
-   private KpiCardData preview(KpiCard card) {
-      return KpiCardData.sample(card);
-   }
-
    @Test
    void aPreviewLeavesTheDashboardAlone() throws Exception {
       add(card(Mode.CALCULATE), VizMark.MODERN_LIGHT);
       KpiCardData data = KpiCardData.builder().value(7).build();
-      info().setCardData(data);
+      sheet.cardData(NAME, data);
       sheet.box().executeView(NAME, true);
       TextVSAssemblyInfo stored = info();
       String before = xml();
@@ -316,6 +317,8 @@ class KpiCardDialogTest {
 
       assertSame(stored, info());
       assertSame(data, info().getCardData());
+      assertEquals(7, sheet.box().getData(NAME));
+      assertSame(data, info().getCardData());
       assertEquals(before, xml());
       assertEquals(text, info().getText());
       assertSame(chart, sheet.box().getData(TitleRunScriptFixture.CHART));
@@ -326,8 +329,9 @@ class KpiCardDialogTest {
    @Test
    void theExpressionsReadTheDraftAndNotTheOpenCard() throws Exception {
       add(card(Mode.CALCULATE), VizMark.MODERN_LIGHT);
-      info().setCardData(KpiCardData.builder().value(7).build());
+      sheet.cardData(NAME, KpiCardData.builder().value(7).build());
       KpiCard card = card(Mode.CALCULATE);
+      card.setComparison(Comparison.NONE);
       card.setLabel("='Now ' + card.value");
       card.setUnit("$(p)");
       TextInputVSAssembly input = new TextInputVSAssembly(sheet.vs(), "p");
@@ -339,7 +343,10 @@ class KpiCardDialogTest {
          id(), NAME, request(change(open().getCardPaneModel(), card)), null);
 
       assertNull(model.getError());
-      Object value = KpiCardData.sample(card).value();
+      TextVSAssembly twin = new TextVSAssembly(sheet.vs(), "Twin");
+      twin.setScalarBindingInfo((ScalarBindingInfo) info().getScalarBindingInfo().clone());
+      sheet.vs().addAssembly(twin);
+      Object value = sheet.box().getScope().execute("'' + Twin.value", NAME);
       assertTrue(texts(model.getTitle()).contains("Now " + value), texts(model.getTitle()).toString());
       assertTrue(texts(model.getTitle()).contains("per day"), texts(model.getTitle()).toString());
    }
@@ -477,8 +484,10 @@ class KpiCardDialogTest {
       assertNull(controller.getTitle(new KpiCardTitleRequest(null, null)));
    }
 
-   @Test
-   void aCancelledPreviewIsNoFailure() throws Exception {
+   // what says nothing about the draft is no message of a piece
+   @ParameterizedTest
+   @MethodSource
+   void aStoppedPieceIsNoFailure(RuntimeException stop) throws Exception {
       add(card(Mode.CALCULATE), VizMark.MODERN_LIGHT);
       KpiCard card = card(Mode.CALCULATE);
       card.setUnit("$(p)");
@@ -486,15 +495,74 @@ class KpiCardDialogTest {
       var box = spy(sheet.box());
       var rvs = spy(sheet.rvs());
       doReturn(Optional.of(box)).when(rvs).getViewsheetSandbox();
-      ViewsheetService cancelling = mock(ViewsheetService.class);
-      when(cancelling.getViewsheet(any(), any())).thenReturn(rvs);
-      doThrow(new CancelledException("newer")).when(box)
-         .executeDynamicValues(eq(NAME), argThat((List<DynamicValue> values) ->
-            "$(p)".equals(values.get(0).getDValue())));
+      ViewsheetService stopping = mock(ViewsheetService.class);
+      when(stopping.getViewsheet(any(), any())).thenReturn(rvs);
+      doThrow(stop).when(box)
+         .executeDynamicValues(any(TextVSAssembly.class), argThat((List<DynamicValue> values) ->
+            values.size() == 1 && "$(p)".equals(values.get(0).getDValue())));
 
-      assertThrows(CancelledException.class, () -> new KpiCardDialogService(
-         cancelling, services.dialogs, services.permissions,
-         new RichTitleDialogService(cancelling)).preview(id(), NAME, request, null));
+      RuntimeException thrown = assertThrows(RuntimeException.class, () -> new KpiCardDialogService(
+         stopping, services.dialogs, services.permissions,
+         new RichTitleDialogService(stopping)).preview(id(), NAME, request, null));
+      assertTrue(thrown == stop || thrown == stop.getCause(), thrown.toString());
+   }
+
+   private static List<RuntimeException> aStoppedPieceIsNoFailure() {
+      ScriptException stopped = new ScriptException("too slow");
+      stopped.setStopped(true);
+      return List.of(new CancelledException("newer"), stopped,
+                     new RuntimeException(new CancelledException("newer")),
+                     new ConfirmException("sure?"), new LockRestoreException("lost"),
+                     new TableLoadException("lost rows", null),
+                     new SwapFileReadException(new java.io.File("lost"), null));
+   }
+
+   // nothing of what isn't saved stays, and what is saved counts at once
+   @Test
+   void anotherComparisonIsReadOnlyAfterOk() throws Exception {
+      add(card(Mode.CALCULATE), VizMark.MODERN_LIGHT);
+      sheet.box().getData(NAME);
+      KpiCardData data = info().getCardData();
+      assertEquals("vs previous month", data.compareLabel());
+      String before = xml();
+      KpiCard card = card(Mode.CALCULATE);
+      card.setComparison(Comparison.LAST_YEAR);
+      card.setTargetValue("60000");
+      TextPropertyDialogModel model = open();
+      model.setCardPaneModel(change(model.getCardPaneModel(), card));
+      model.getDataOutputPaneModel().setAggregate("Max");
+
+      // looked at and checked, then Cancel
+      previews.preview(id(), NAME, request(model), null);
+      services.text.checkTrap(id(), model, NAME, null);
+      assertUnchanged(data, before);
+
+      // refused, as somebody else changed the dashboard
+      sheet.rvs().bumpWriteRevision();
+      send(model);
+      assertUnchanged(data, before);
+
+      model.setRevision(sheet.rvs().getWriteRevision());
+      ok(model);
+      Object value = sheet.box().getData(NAME);
+      assertNull(info().getCardData().change(), "no rows of the year before");
+      assertEquals(60000.0, info().getCardData().target());
+      assertNotEquals(data.value(), value);
+
+      // a color changes no number
+      data = info().getCardData();
+      model = open();
+      card.setTinted(true);
+      model.setCardPaneModel(change(model.getCardPaneModel(), card));
+      ok(model);
+      assertEquals(data, info().getCardData());
+   }
+
+   private void assertUnchanged(KpiCardData data, String xml) throws Exception {
+      assertEquals(xml, xml());
+      assertSame(data, info().getCardData());
+      assertEquals(data.value(), sheet.box().getData(NAME));
+      assertSame(data, info().getCardData());
    }
 
    private TextPropertyDialogModel open() throws Exception {
@@ -568,8 +636,24 @@ class KpiCardDialogTest {
       info.setKpiCard(card);
       info.setRichTitle(KpiCardLayouts.build(card));
       info.seedCardChrome();
+      calc("Date", XSchema.DATE,
+           "new Date(2024, field['Region'] == '" + TitleRunScriptFixture.EAST + "' ? 5 : 4, 10)");
+      calc("Prev", XSchema.DOUBLE, "field['Total'] / 2");
       sheet.vs().addAssembly(text);
       binding.update(sheet.vs());
+   }
+
+   // the worksheet has neither a date nor a second number
+   private void calc(String name, String type, String expression) {
+      ExpressionRef column = new ExpressionRef(null, name);
+      column.setExpression(expression);
+      column.setDataType(type);
+      CalculateRef calc = new CalculateRef(true);
+      calc.setDataRef(column);
+      calc.setName(name);
+      calc.setDataType(type);
+      calc.setSQL(false);
+      sheet.vs().addCalcField(sheet.chart().getTableName(), calc);
    }
 
    private static KpiCard card(Mode mode) {

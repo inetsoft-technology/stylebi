@@ -374,7 +374,15 @@ public class VSModelContext extends AbstractModelContext {
 
       VSAssemblyInfo cinfo = assembly.getVSAssemblyInfo().clone();
 
-      if(cinfo != info) {
+      if(info instanceof TextVSAssemblyInfo text && text.isCard()) {
+         try {
+            updateCardBinding((TextVSAssembly) assembly, sbinfo);
+         }
+         catch(Exception ex) {
+            LOG.error("Failed to update assembly: " + name, ex);
+         }
+      }
+      else if(cinfo != info) {
          try {
             Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
 
@@ -411,7 +419,9 @@ public class VSModelContext extends AbstractModelContext {
       for(int i = 0; i < selection.getAttributeCount(); i++) {
          DataRef ref = selection.getAttribute(i);
 
-         if(Tool.equals(ref.getAttribute(), sbinfo.getColumn().getAttribute())) {
+         if(sbinfo.getColumn() != null &&
+            Tool.equals(ref.getAttribute(), sbinfo.getColumn().getAttribute()))
+         {
             addAttributes(all, ref);
             AggregateRef agg = new AggregateRef(ref, sbinfo.getAggregateFormula());
             addAttributes(aggs, agg);
@@ -434,6 +444,22 @@ public class VSModelContext extends AbstractModelContext {
       }
 
       helper = null;
+   }
+
+   /**
+    * Find the columns of a card's binding without giving it to the open card. A read of that card
+    * in the meantime must not see settings that may never be saved.
+    */
+   private void updateCardBinding(TextVSAssembly open, ScalarBindingInfo binding)
+      throws Exception
+   {
+      Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
+
+      if(box.isPresent()) {
+         box.get().executeDynamicValues(
+            (TextVSAssembly) open.clone(), binding.getDynamicValues());
+         binding.update(vs);
+      }
    }
 
    /**

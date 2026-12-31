@@ -23,15 +23,18 @@ import inetsoft.cluster.*;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.uql.asset.ConfirmException;
+import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.uql.viewsheet.internal.kpicard.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleRun;
-import inetsoft.util.CancelledException;
-import inetsoft.util.Catalog;
-import inetsoft.util.Tool;
+import inetsoft.util.*;
+import inetsoft.util.script.graal.ScriptTimeoutGuard;
+import inetsoft.util.swap.DataUnavailable;
 import inetsoft.web.composer.model.vs.SizePositionPaneModel;
 import inetsoft.web.composer.vs.dialog.TextPropertyDialogService;
 import inetsoft.web.composer.vs.objects.controller.KpiCardService;
@@ -39,14 +42,14 @@ import inetsoft.web.composer.vs.richtitle.*;
 import inetsoft.web.portal.controller.database.QueryManagerService;
 import inetsoft.web.viewsheet.model.VSTextModel;
 import inetsoft.web.viewsheet.service.VSDialogService;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.awt.Insets;
 import java.security.Principal;
-import java.util.IdentityHashMap;
-import java.util.Map;
+import java.util.*;
 
 /**
  * Draws a card with the settings of the open dialog. All of it happens on a copy, so the
@@ -86,9 +89,10 @@ public class KpiCardDialogService {
          KpiCardData data = info.getCardData();
          KpiCardPreviewModel model =
             new KpiCardPreviewModel(info.getCardSize(), new VSTextModel(draft.card(), rvs));
-         model.setError(data.error() != null ? data.error() :
-                           firstFailure(draft, principal));
+         model.setError(data.error() != null ?
+                           dataFailure(draft, principal) : firstFailure(draft, principal));
          model.setMoreRows(data.moreRows());
+         model.setLimited(data.limited());
          model.setBackdrop(backdrop(rvs.getViewsheet()));
          return model;
       });
@@ -105,10 +109,17 @@ public class KpiCardDialogService {
                                                 Principal principal) throws Exception
    {
       return VSUtil.globalShareVsRunInHostScope(runtimeId, principal, () -> {
-         Draft draft = prepare(viewsheetService.getViewsheet(runtimeId, principal), objectId,
-                               request, principal);
-         return draft == null || !draft.info().isRichTitleActive() ? null :
-            titleService.previewCard(draft.info(), draft.failures());
+         RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
+         Draft draft = prepare(rvs, objectId, request, principal);
+
+         if(draft == null || !draft.info().isRichTitleActive()) {
+            return null;
+         }
+
+         RichTitlePreviewModel model = titleService.previewCard(draft.info(), draft.failures());
+         model.setSample(draft.info().getCardData().limited() ||
+                            rvs.getViewsheet().getViewsheetInfo().isMetadata());
+         return model;
       });
    }
 
@@ -166,7 +177,7 @@ public class KpiCardDialogService {
       }
 
       ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
-      info.setCardData(box == null ? KpiCardData.EMPTY : KpiCardDraftReader.read(box, card));
+      info.setCardData(box == null ? KpiCardData.EMPTY : box.readCard(card));
       Map<DynamicValue, String> failures = new IdentityHashMap<>();
 
       if(box != null) {
@@ -175,21 +186,22 @@ public class KpiCardDialogService {
       }
 
       KpiCardService.afterEdit(card, before);
-      return new Draft(card, info, failures);
+      return new Draft(box, card, info, failures);
    }
 
    // a value that fails costs only its own piece; its message is shown
    private static void run(ViewsheetSandbox box, TextVSAssembly card,
-                           Map<DynamicValue, String> failures)
+                           Map<DynamicValue, String> failures) throws Exception
    {
-      for(DynamicValue value : KpiCardDraftReader.values(card)) {
+      RichTitle title = ((TextVSAssemblyInfo) card.getVSAssemblyInfo()).getRichTitle();
+
+      // the target and the date ran with the read
+      for(DynamicValue value : title.getDynamicValues()) {
          try {
-            KpiCardDraftReader.execute(box, card, value);
-         }
-         catch(CancelledException ex) {
-            throw ex;
+            box.executeDynamicValues(card, Collections.singletonList(value));
          }
          catch(Exception ex) {
+            rethrowTransient(ex);
             LOG.debug("Failed to evaluate an expression of the edited card {}",
                       card.getAbsoluteName(), ex);
             String message = RichTitleEvaluation.scriptMessage(ex);
@@ -198,9 +210,56 @@ public class KpiCardDialogService {
       }
    }
 
-   // the message of the first value that failed, with the name of its field or piece
+   // these say nothing about the draft
+   private static void rethrowTransient(Exception ex) throws Exception {
+      for(Class<? extends RuntimeException> type : TRANSIENT) {
+         RuntimeException found = ExceptionUtils.throwableOfType(ex, type);
+
+         if(found != null) {
+            throw found;
+         }
+      }
+
+      if(ScriptTimeoutGuard.isStop(ex)) {
+         throw ex;
+      }
+
+      DataUnavailable.rethrow(ex);
+      TableLoadException.rethrow(ex);
+   }
+
+   // the message of the read, with the name of the field if its expression failed
+   private static String dataFailure(Draft draft, Principal principal) throws Exception {
+      KpiCard card = draft.info().getKpiCard();
+      String message = draft.info().getCardData().error();
+      boolean dated = card.getComparison() != KpiCard.Comparison.NONE &&
+         card.getThisPeriod() == KpiCard.ThisPeriod.DATE;
+
+      for(DynamicValue value : card.getDataValues()) {
+         boolean target = value == card.getTarget();
+
+         if(!target && !dated) {
+            continue;
+         }
+
+         try {
+            draft.box().executeDynamicValues(draft.card(), List.of(value));
+         }
+         catch(Exception ex) {
+            rethrowTransient(ex);
+            Catalog catalog = Catalog.getCatalog(principal);
+            String own = RichTitleEvaluation.scriptMessage(ex);
+            return catalog.getString(target ? PIECE + KpiCardNames.TARGET_RUN : "Date") + ": " +
+               (own == null ? message : own);
+         }
+      }
+
+      return message;
+   }
+
+   // the message of the first piece that failed, with its name
    private static String firstFailure(Draft draft, Principal principal) {
-      for(DynamicValue value : KpiCardDraftReader.values(draft.card())) {
+      for(DynamicValue value : draft.info().getRichTitle().getDynamicValues()) {
          String message = draft.failures().get(value);
 
          if(message != null) {
@@ -213,14 +272,6 @@ public class KpiCardDialogService {
    }
 
    private static String nameOf(TextVSAssemblyInfo info, DynamicValue value, Catalog catalog) {
-      if(value == info.getKpiCard().getTarget()) {
-         return catalog.getString(PIECE + KpiCardNames.TARGET_RUN);
-      }
-
-      if(value == info.getKpiCard().getDate()) {
-         return catalog.getString("Date");
-      }
-
       for(TitleRun run : info.getRichTitle().getRuns()) {
          if(run.getDynamicValues().stream().anyMatch(own -> own == value)) {
             // the form's own pieces have a name in the author's language
@@ -233,11 +284,13 @@ public class KpiCardDialogService {
       return null;
    }
 
-   private record Draft(TextVSAssembly card, TextVSAssemblyInfo info,
+   private record Draft(ViewsheetSandbox box, TextVSAssembly card, TextVSAssemblyInfo info,
                         Map<DynamicValue, String> failures)
    {
    }
 
+   private static final List<Class<? extends RuntimeException>> TRANSIENT =
+      List.of(CancelledException.class, ConfirmException.class, LockRestoreException.class);
    private static final String PIECE = "composer.vs.kpiCard.piece.";
    private final ViewsheetService viewsheetService;
    private final VSDialogService dialogService;
