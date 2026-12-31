@@ -1014,10 +1014,10 @@ public class PDFVSExporter extends AbstractVSExporter {
       return true;
    }
 
-   // the frame says nothing, so it is an artifact
+   // a frame with pieces says nothing, so it is an artifact
    @Override
    protected void drawCard(KpiCardDrawing card) {
-      drawTitle(card.frame(), card.box(), new Insets(0, 0, 0, 0), null);
+      drawTitle(card.frame(), card.box(), new Insets(0, 0, 0, 0), card.frameAlt());
       drawCardTitle(card);
    }
 

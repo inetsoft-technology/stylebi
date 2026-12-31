@@ -2864,13 +2864,8 @@ public abstract class AbstractVSExporter implements VSExporter {
     * Draw the pieces of a KPI card over its frame, as this format draws a rich title.
     */
    protected final void drawCardTitle(KpiCardDrawing card) {
-      ResolvedRichTitle title = card.title();
-
-      // no content box to draw into
-      if(title != null && title.getWidth() > 0 &&
-         getRichTitleContentHeight(card.box(), title, card.insets()) > 0)
-      {
-         drawRichTitle(card.info(), card.box(), title, card.insets(), card.alt());
+      if(card.hasPieces()) {
+         drawRichTitle(card.info(), card.box(), card.title(), card.insets(), card.alt());
       }
    }
 

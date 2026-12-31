@@ -146,6 +146,18 @@ class KpiCardPdfExportTest {
       assertEquals(0, PdfAltTexts.altTexts(sheet.pdf(false)).size(), "as a chart's title");
    }
 
+   // border 1 and padding 12 above and below leave no content box
+   @Test
+   void aCardTooLowForItsPiecesStillHasItsSentence() throws Exception {
+      full(VizMark.MODERN_LIGHT, card -> {}).setPixelSize(new Dimension(220, 24));
+      String pdf = sheet.pdf(true);
+
+      assertEquals("", new PdfContent(pdf).text().strip(), "premise: no pieces");
+      assertEquals(1, PdfAltTexts.altTexts(pdf).size());
+      assertTrue(PdfAltTexts.altTexts(pdf).get(0).startsWith("New MRR, $41,200"));
+      assertEquals(1, count(pdf, "/Figure <</MCID"));
+   }
+
    @Test
    void theParametersInItsTextsAreFilledIn() throws Exception {
       chart.box().getVariableTable().put("region", "East");

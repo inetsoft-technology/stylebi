@@ -93,6 +93,7 @@ class KpiCardHtmlExportTest {
 
       assertEquals(1, count(html, "aria-label='New MRR, $41,200"));
       assertEquals(1, count(html, "role='img'"));
+      assertFalse(frame("Card1").contains("role="), "the frame says nothing");
       assertFalse(html.contains("<img"), "no picture");
 
       for(String text : List.of(">New MRR<", ">$41,200<", ">6.2%<", ">vs previous month<")) {
@@ -104,6 +105,19 @@ class KpiCardHtmlExportTest {
       assertTrue(title.contains("left:53px;top:77px;width:194px;height:70px;"),
                  title.substring(0, 400));
       assertEquals(zIndex(frame("Card1")) + 1, zIndex(title));
+   }
+
+   // border 1 and padding 12 above and below leave no content box
+   @Test
+   void aCardTooLowForItsPiecesStillHasItsSentence() throws Exception {
+      sheet.full("Card1", BOUNDS, VizMark.MODERN_LIGHT, card -> card.setLabel("It's <b>"))
+         .setPixelSize(new Dimension(220, 24));
+      String html = html();
+
+      assertFalse(html.contains("richTitle_Card1"), "premise: no pieces");
+      assertTrue(html.contains(
+         "<div id='Card1' role='img' aria-label='It&#39;s &lt;b&gt;, $41,200"), html);
+      assertEquals(1, count(html, "aria-label="));
    }
 
    @Test

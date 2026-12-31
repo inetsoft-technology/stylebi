@@ -21,7 +21,9 @@ import inetsoft.report.composition.WorksheetService;
 import inetsoft.report.script.viewsheet.TitleRunScriptFixture;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
 import inetsoft.web.viewsheet.service.ExcelVSExporter;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -89,6 +91,68 @@ class KpiCardExcelPictureTest {
       assertNear(new Color(Integer.parseInt(expected, 16)), fill);
       assertTrue(contrast(image, fill) >= contrast,
                  "contrast " + contrast(image, fill) + " on " + expected);
+   }
+
+   // the tint of one look can be on the other side of the middle than that of the other look
+   @ParameterizedTest
+   @CsvSource({
+      // 18 % of white over 585858
+      "MODERN_DARK, #585858, #FFFFFF, 767676, 3.5",
+      // 18 % of the look's 4FA5FF
+      "MODERN_DARK, #6E6E6E, ,        687888, 3.4",
+      "MODERN_DARK, #727272, ,        6C7B8B, 3.3",
+      "MODERN_DARK, #747474, ,        6D7D8D, 3.2",
+   })
+   void theInkFitsTheTintedFillThatIsPainted(VizMark mark, String background, String accent,
+                                             String expected, double contrast) throws Exception
+   {
+      TextVSAssembly card = card(mark, true);
+      ((TextVSAssemblyInfo) card.getVSAssemblyInfo()).getKpiCard().setAccent(
+         accent == null ? null : Color.decode(accent));
+      fill(card, background, 100);
+      BufferedImage image = picture();
+      Color fill = new Color(image.getRGB(2 * 200, 2 * 80), true);
+
+      assertNear(new Color(Integer.parseInt(expected, 16)), fill);
+      assertTrue(contrast(image, fill) >= contrast,
+                 "contrast " + contrast(image, fill) + " on " + expected);
+   }
+
+   @ParameterizedTest
+   @CsvSource({ "MODERN_LIGHT", "MODERN_DARK" })
+   void everyInkIsTheBetterOneOnItsOwnTint(VizMark mark) throws Exception {
+      TextVSAssembly card = card(mark, true);
+      KpiCard settings = ((TextVSAssemblyInfo) card.getVSAssemblyInfo()).getKpiCard();
+
+      for(String accent : new String[] { null, "#FFFFFF", "#FFD500", "#000000", "#C00000" }) {
+         settings.setAccent(accent == null ? null : Color.decode(accent));
+
+         for(int grey = 0; grey < 256; grey++) {
+            fill(card, String.format("#%02x%02x%02x", grey, grey, grey), 100);
+            KpiCardDrawing drawing = KpiCardDrawing.opaque(card, null);
+            Color fill = drawing.geometry().fill();
+            String where = accent + " over " + grey;
+
+            assertEquals(255, fill.getAlpha(), where);
+            assertTrue(contrast(ink(drawing, "$41,200"), fill) >= 2.9,
+                       where + ": " + contrast(ink(drawing, "$41,200"), fill));
+            assertTrue(contrast(ink(drawing, "New MRR"), fill) >= 4.5,
+                       where + ": " + contrast(ink(drawing, "New MRR"), fill));
+         }
+      }
+   }
+
+   @Test
+   void aHugeCardGetsAPictureThatFitsIntoMemory() throws Exception {
+      TextVSAssembly card = card(VizMark.MODERN_LIGHT, true);
+      card.setPixelSize(new Dimension(9000, 6000));
+      BufferedImage image = picture();
+
+      assertTrue((long) image.getWidth() * image.getHeight() <= 16_010_000L,
+                 image.getWidth() + " x " + image.getHeight());
+      assertEquals(1.5, image.getWidth() / (double) image.getHeight(), 0.001);
+      assertNear(new Color(0xE1F2FF),
+                 new Color(image.getRGB(image.getWidth() - 40, image.getHeight() - 40)));
    }
 
    @ParameterizedTest
@@ -188,14 +252,24 @@ class KpiCardExcelPictureTest {
             Color color = new Color(image.getRGB(x, y), true);
 
             if(color.getAlpha() == 255) {
-               double a = luminance(color) + 0.05;
-               double b = luminance(fill) + 0.05;
-               best = Math.max(best, Math.max(a, b) / Math.min(a, b));
+               best = Math.max(best, contrast(color, fill));
             }
          }
       }
 
       return best;
+   }
+
+   private static double contrast(Color ink, Color fill) {
+      double a = luminance(ink) + 0.05;
+      double b = luminance(fill) + 0.05;
+      return Math.max(a, b) / Math.min(a, b);
+   }
+
+   private static Color ink(KpiCardDrawing drawing, String text) {
+      return drawing.title().getCells().stream()
+         .flatMap(cell -> cell.getLines().stream()).flatMap(line -> line.getRuns().stream())
+         .filter(run -> text.equals(run.getText())).findFirst().orElseThrow().getAwtColor();
    }
 
    private static double luminance(Color color) {

@@ -90,11 +90,7 @@ final class HTMLRichTitle {
                                    Hyperlink.Ref ref, int zIndex, String alt)
    {
       buf.append("<div id='").append(HTMLEscape.attribute(id)).append("'");
-
-      // an image to assistive technology, so the sentence is read once and the runs are not
-      if(alt != null) {
-         buf.append(" role='img' aria-label='").append(HTMLEscape.attribute(alt)).append("'");
-      }
+      appendAlt(buf, alt);
 
       // fills are printed, or a badge's light text would be lost on paper
       buf.append(" style='position:absolute;overflow:hidden;text-align:left;" +
@@ -103,6 +99,17 @@ final class HTMLRichTitle {
       appendBox(buf, bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight());
       appendLink(buf, ref);
       buf.append("'>");
+   }
+
+   /**
+    * Adds the attributes that make an open element an image to assistive technology, so the
+    * sentence is read once and the runs are not.
+    * @param alt the sentence, or null for none.
+    */
+   static void appendAlt(StringBuilder buf, String alt) {
+      if(alt != null) {
+         buf.append(" role='img' aria-label='").append(HTMLEscape.attribute(alt)).append("'");
+      }
    }
 
    /**

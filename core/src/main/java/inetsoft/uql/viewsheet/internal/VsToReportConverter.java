@@ -386,7 +386,7 @@ public class VsToReportConverter {
       return report;
    }
 
-   // set band to non-breakable if it contains a chart and no other element
+   // set band to non-breakable if it contains only charts and cards
    private void setSectionBreakable() {
       for(LayoutSection layout : contentSections) {
          SectionLens inner = layout.section.getSection();
@@ -402,9 +402,29 @@ public class VsToReportConverter {
                }
             }
 
-            band.setBreakable(breakable);
+            band.setBreakable(breakable || isCutCardBand(band));
          }
       }
+   }
+
+   // kept whole, a band with cards that is higher than a page would lose what is below its end
+   private boolean isCutCardBand(SectionBand band) {
+      if(Math.round(band.getHeight() * 72) <= getPageContentSize().height) {
+         return false;
+      }
+
+      for(int i = 0; i < band.getElementCount(); i++) {
+         if(isCard(band.getElement(i))) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private static boolean isCard(ReportElement elem) {
+      return elem instanceof PainterElementDef painter &&
+         painter.getPainter() instanceof KpiCardPainter;
    }
 
    // check if an element can be broken into pieces
@@ -415,13 +435,7 @@ public class VsToReportConverter {
       }
 
       // nor a card
-      if(elem instanceof PainterElementDef painter &&
-         painter.getPainter() instanceof KpiCardPainter)
-      {
-         return false;
-      }
-
-      return true;
+      return !isCard(elem);
    }
 
    /**
@@ -2777,13 +2791,20 @@ public class VsToReportConverter {
       addElement0(bounds, elem, sectionName);
    }
 
+   // the paper, or the page colour an author set
+   private Color getPage() {
+      return report.getUserBackground() instanceof Color page ?
+         VSObjectChromeDefaults.flattenOver(page, Color.WHITE) : Color.WHITE;
+   }
+
    // the whole card is one painter; a failure costs only the card
    private void addCard(TextVSAssembly card, String sectionName) {
       try {
          Rectangle bounds = getPixelBounds(card);
          PainterElementDef elem = new PainterElementDef(
             report,
-            KpiCardDrawing.of(card, bounds.getSize(), box.getVariableTable()).painter());
+            KpiCardDrawing.of(card, bounds.getSize(), getPage(), box.getVariableTable())
+               .painter());
          elem.setZIndex(card.getZIndex());
          // for the log, if it fails when it is printed
          elem.setProperty(PDF8Generator.CARD_NAME, card.getAbsoluteName());

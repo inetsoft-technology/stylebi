@@ -66,11 +66,23 @@ public record KpiCardDrawing(TextVSAssembly box, TextVSAssemblyInfo info, KpiCar
    }
 
    /**
-    * Work out a card at another size, e.g. that of a print layout.
+    * Work out a card at another size, on the page of the exported dashboard.
     */
-   public static KpiCardDrawing of(TextVSAssembly card, Dimension size, VariableTable vars) {
+   static KpiCardDrawing of(TextVSAssembly card, Dimension size, VariableTable vars) {
+      return of(card, size, getPage(card), vars);
+   }
+
+   /**
+    * Work out a card at another size and on another page, e.g. those of a print layout.
+    * @param page the opaque colour of the page.
+    */
+   public static KpiCardDrawing of(TextVSAssembly card, Dimension size, Color page,
+                                   VariableTable vars)
+   {
       TextVSAssembly copy = copy(card, size, vars);
-      return of(copy, getInfo(copy).getRichTitleContext().dark);
+      TextVSAssemblyInfo info = getInfo(copy);
+      info.setDrawnPage(page);
+      return of(copy, info.getRichTitleContext().dark);
    }
 
    /**
@@ -90,16 +102,42 @@ public record KpiCardDrawing(TextVSAssembly box, TextVSAssemblyInfo info, KpiCar
          setFill(format, filled ? VSObjectChromeDefaults.flattenOver(fill, surface) : surface);
       }
 
-      Color shown = info.getCardBox(info.getCardSize(), look.dark).fill();
-      // a page without a fill of its own is white
-      boolean dark = shown != null && shown.getAlpha() > 0 && PageMarkCheck.isDark(shown);
+      // the look decides the tint as well, so each ink is compared on the fill it is painted on
+      boolean dark = look.dark;
 
-      if(dark != look.dark) {
-         format.getDefaultFormat().setForegroundValue(VSOutputChromeDefaults.valueForegroundValue(
-            VizContext.of(dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT)));
+      if(getContrast(info, !dark) > getContrast(info, dark)) {
+         dark = !dark;
+         format.getDefaultFormat().setForegroundValue(
+            VSOutputChromeDefaults.valueForegroundValue(getLook(dark)));
       }
 
       return of(copy, dark);
+   }
+
+   // the contrast of a look's ink on the opaque fill the card has in that look
+   private static double getContrast(TextVSAssemblyInfo info, boolean dark) {
+      Color fill = info.getCardBox(info.getCardSize(), dark).fill();
+      // a cell without a fill is white
+      return PageMarkCheck.contrast(
+         VSOutputChromeDefaults.valueForeground(getLook(dark)),
+         fill == null ? Color.WHITE : VSObjectChromeDefaults.flattenOver(fill, Color.WHITE));
+   }
+
+   private static VizContext getLook(boolean dark) {
+      return VizContext.of(dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT);
+   }
+
+   // an export paints the page of the outermost dashboard only
+   private static Color getPage(TextVSAssembly card) {
+      Viewsheet vs = card.getViewsheet();
+
+      while(vs != null && vs.isEmbedded() && vs.getViewsheet() != null) {
+         vs = vs.getViewsheet();
+      }
+
+      VSCompositeFormat format = vs == null ? null : vs.getVSAssemblyInfo().getFormat();
+      Color page = format == null ? null : format.getBackground();
+      return page == null ? null : VSObjectChromeDefaults.flattenOver(page, Color.WHITE);
    }
 
    private static KpiCardDrawing of(TextVSAssembly copy, boolean dark) {
@@ -133,6 +171,22 @@ public record KpiCardDrawing(TextVSAssembly box, TextVSAssemblyInfo info, KpiCar
    }
 
    /**
+    * Check whether there is a content box to draw the pieces in.
+    */
+   public boolean hasPieces() {
+      return title != null && title.getWidth() > 0 &&
+         AbstractVSExporter.getRichTitleContentHeight(box, title, insets) > 0;
+   }
+
+   /**
+    * Get the sentence for a frame that is drawn without the pieces, which have it otherwise.
+    * @return the sentence, or null when the pieces are drawn.
+    */
+   public String frameAlt() {
+      return hasPieces() ? null : alt;
+   }
+
+   /**
     * Get a painter that draws the whole card, its pieces included.
     */
    public KpiCardPainter painter() {
@@ -141,10 +195,12 @@ public record KpiCardDrawing(TextVSAssembly box, TextVSAssemblyInfo info, KpiCar
 
    /**
     * Paint the whole card to a transparent image.
-    * @param scale the pixels of the image per pixel of the card.
+    * @param scale the pixels of the image per pixel of the card, fewer for a very large card.
     */
    public BufferedImage toImage(double scale) {
       Dimension size = info.getPixelSize();
+      scale = Math.min(scale, Math.sqrt(
+         MAX_PIXELS / (Math.max(1d, size.width) * Math.max(1, size.height))));
       BufferedImage img = new BufferedImage(Math.max(1, (int) Math.ceil(size.width * scale)),
                                             Math.max(1, (int) Math.ceil(size.height * scale)),
                                             BufferedImage.TYPE_INT_ARGB);
@@ -185,4 +241,7 @@ public record KpiCardDrawing(TextVSAssembly box, TextVSAssemblyInfo info, KpiCar
          throw cancel;
       }
    }
+
+   // 64 MB of memory
+   private static final double MAX_PIXELS = 16_000_000;
 }

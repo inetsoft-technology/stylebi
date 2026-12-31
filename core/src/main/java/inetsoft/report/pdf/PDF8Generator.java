@@ -123,9 +123,9 @@ public class PDF8Generator extends PDF4Generator {
          }
          // a rich title, its footnote or a card with alternative text is a figure, not an artifact
          else if(pt instanceof PainterPaintable painterPt &&
-            richTitleAltText(painterPt.getPainter()) != null)
+            getAltText(painterPt) != null)
          {
-            pdf.startFigure(richTitleAltText(painterPt.getPainter()));
+            pdf.startFigure(getAltText(painterPt));
             paint(pt, pdf);
             pdf.endFigure();
          }
@@ -174,6 +174,12 @@ public class PDF8Generator extends PDF4Generator {
          LOG.error("Failed to write the card {}", pt.getElement().getProperty(CARD_NAME), ex);
          g.setClip(clip);
       }
+   }
+
+   // a card cut over pages is read once, for its first piece
+   private static String getAltText(PainterPaintable pt) {
+      return isCard(pt) && (pt.getXOffset() > 0 || pt.getYOffset() > 0) ? null :
+         richTitleAltText(pt.getPainter());
    }
 
    // the alternative text of the painter of a rich title, a footnote or a card, or null

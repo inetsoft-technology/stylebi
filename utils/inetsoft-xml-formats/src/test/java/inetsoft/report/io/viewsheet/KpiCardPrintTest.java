@@ -206,6 +206,91 @@ class KpiCardPrintTest {
       assertEquals(1, count(pdf.text(), "82% of 50,000"));
    }
 
+   // the objects of a column share a section, which can be higher than the page
+   @ParameterizedTest
+   @CsvSource({ "7,2,130,180,2", "5,1,180,180,2", "1,1,0,1000,2", "4,1,180,180,1" })
+   void everyPartOfEveryCardIsPrinted(int count, int columns, int step, int height, int pages)
+      throws Exception
+   {
+      VSAssemblyLayout[] places = new VSAssemblyLayout[count];
+
+      for(int i = 0; i < count; i++) {
+         String label = "Label" + i;
+         card("Card" + i, VizMark.MODERN_LIGHT, card -> {
+            card.setLabel(label);
+            card.setIcon(null);
+         });
+         places[i] = place("Card" + i, i % columns == 0 ? 20 : 310, 20 + i * step, 260, height);
+      }
+
+      sheet.print(1, places);
+      String file = sheet.pdf(true);
+      PdfContent pdf = new PdfContent(file);
+      double printed = pdf.fills().stream().filter(
+         f -> Color.WHITE.equals(f.color()) && Math.abs(f.bounds().getWidth() - 260) < 0.1 &&
+            Math.abs(f.bounds().getHeight() - height) < 0.1)
+         .mapToDouble(f -> f.bounds().createIntersection(f.clip()).createIntersection(PAGE)
+            .getHeight()).sum();
+
+      assertEquals(count * height, printed, 1, "no part is lost or printed twice");
+      assertEquals(pages, count(file, "/MediaBox"), "pages");
+      assertEquals(count, PdfAltTexts.altTexts(file).size(), "each is read once");
+
+      for(int i = 0; i < count; i++) {
+         assertTrue(visible(pdf, "Label" + i) > 0, "Label" + i);
+      }
+
+      // a line on the page's end is partly on both
+      for(String piece : List.of("$41,200", "6.2%", "month", "82%")) {
+         assertTrue(visible(pdf, piece) >= count, piece + ": " + visible(pdf, piece));
+      }
+   }
+
+   private static long visible(PdfContent pdf, String piece) {
+      return pdf.texts().stream().filter(t -> t.text().contains(piece) &&
+         t.clip().createIntersection(PAGE).contains(t.x(), t.baseline() - t.size() / 3)).count();
+   }
+
+   @Test
+   void onlyCardsThatFitOnAPageStayWhole() throws Exception {
+      card("Card1", VizMark.MODERN_LIGHT, card -> {});
+      card("Card2", VizMark.MODERN_LIGHT, card -> {});
+
+      sheet.print(1, place("Card1", 20, 20, 260, 792));
+      assertEquals(List.of(false), breakable(), "as high as the page");
+      sheet.print(1, place("Card1", 20, 20, 260, 793));
+      assertEquals(List.of(true), breakable(), "one pixel higher");
+      sheet.print(1, place("Card1", 20, 20, 260, 400), place("Card2", 310, 300, 260, 400));
+      assertEquals(List.of(false), breakable(), "two that overlap");
+      sheet.print(1, place("Card1", 20, 20, 260, 400), place("Card2", 310, 300, 260, 600));
+      assertEquals(List.of(true), breakable(), "two that are higher together");
+   }
+
+   // the box behind a chart can be cut, so its section can too
+   @Test
+   void theSectionOfAChartIsAsBefore() throws Exception {
+      ChartVSAssembly second = (ChartVSAssembly) source.copyAssembly("Chart2");
+      chart.vs().addAssembly(source);
+      chart.vs().addAssembly(second);
+
+      sheet.print(1, place(source.getName(), 20, 20, 260, 180));
+      assertEquals(List.of(true), breakable());
+      sheet.print(1, place(source.getName(), 20, 20, 260, 500),
+                  place("Chart2", 310, 400, 260, 500));
+      assertEquals(List.of(true), breakable());
+   }
+
+   // whether each section with objects can be cut
+   private List<Boolean> breakable() {
+      List<Boolean> breakable = new ArrayList<>();
+      bands(band -> {
+         if(band.getElementCount() > 0) {
+            breakable.add(band.isBreakable());
+         }
+      });
+      return breakable;
+   }
+
    @Test
    void theParametersAreFilledInAndTheStoredTextStays() throws Exception {
       chart.box().getVariableTable().put("region", "East");
@@ -329,7 +414,8 @@ class KpiCardPrintTest {
       try(MockedStatic<KpiCardDrawing> drawing =
              mockStatic(KpiCardDrawing.class, CALLS_REAL_METHODS))
       {
-         drawing.when(() -> KpiCardDrawing.of(any(), any(Dimension.class), any()))
+         drawing.when(() -> KpiCardDrawing.of(
+            any(), any(Dimension.class), any(Color.class), any()))
             .thenAnswer(call -> {
                KpiCardDrawing card = (KpiCardDrawing) call.callRealMethod();
                return "Bad".equals(card.info().getAbsoluteName()) ? bad.apply(card) : card;
@@ -378,24 +464,29 @@ class KpiCardPrintTest {
 
    // the elements of the converted sections, in order
    private List<ReportElement> elements() {
+      List<ReportElement> elements = new ArrayList<>();
+      bands(band -> {
+         for(int k = 0; k < band.getElementCount(); k++) {
+            elements.add(band.getElement(k));
+         }
+      });
+      return elements;
+   }
+
+   private void bands(Consumer<SectionBand> action) {
       TabularSheet report = (TabularSheet) new VsToReportConverter(
          chart.box(), LibManagerProvider.getInstance(), Cluster.getInstance(),
          FileSystemService.getInstance(), DataSpace.getDataSpace()).generateReport();
-      List<ReportElement> elements = new ArrayList<>();
 
       for(int row = 0; row < report.getRowCount(); row++) {
          for(int i = 0; i < report.getElementCount(row, 0); i++) {
             if(report.getElement(row, 0, i) instanceof SectionElement section) {
                for(SectionBand band : section.getSection().getSectionContent()) {
-                  for(int k = 0; k < band.getElementCount(); k++) {
-                     elements.add(band.getElement(k));
-                  }
+                  action.accept(band);
                }
             }
          }
       }
-
-      return elements;
    }
 
    private static List<PdfContent.Path> fills(PdfContent pdf, Color color) {
@@ -433,6 +524,7 @@ class KpiCardPrintTest {
    }
 
    private static final Color ACCENT = new Color(0x0490FF);
+   private static final Rectangle PAGE = new Rectangle(0, 0, 612, 792);
 
    @AfterEach
    void tearDown() {
@@ -442,6 +534,7 @@ class KpiCardPrintTest {
    @BeforeEach
    void setUp() {
       sheet = new KpiCardExportFixture(chart);
+      source = chart.chart();
       chart.vs().removeAssembly(TitleRunScriptFixture.CHART);
    }
 
@@ -449,4 +542,5 @@ class KpiCardPrintTest {
    RuntimeViewsheetExtension composer = TitleRunScriptFixture.open(true);
    private final TitleRunScriptFixture chart = new TitleRunScriptFixture(composer);
    private KpiCardExportFixture sheet;
+   private ChartVSAssembly source;
 }

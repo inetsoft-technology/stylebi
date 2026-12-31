@@ -1071,6 +1071,7 @@ public class PPTVSExporter extends AbstractVSExporter {
       PPTRichTitle.footnote(slide, footnote, bounds, alt);
    }
 
+   @Override
    protected boolean drawsCards() {
       return true;
    }

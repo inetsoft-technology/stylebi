@@ -33,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -48,6 +49,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
 /**
  * A KPI card in a workbook: one picture in the place of the normal text, with the sentence as its
@@ -143,6 +146,42 @@ class KpiCardExcelTest {
       {
          assertEquals(1, shapes(book).size());
       }
+   }
+
+   // no half of it is left, as the picture is made before it is written
+   @Test
+   void aCardThatFailsLeavesNothingAndTheOthersWhole() throws Exception {
+      sheet.full("Bad", CARD, VizMark.MODERN_LIGHT, card -> card.setLabel("Broken"));
+      sheet.full("Good", new Rectangle(300, 67, 220, 100), VizMark.MODERN_LIGHT, card -> {});
+      Set<String> failed = new HashSet<>();
+      byte[] file;
+
+      try(MockedStatic<KpiCardDrawing> drawing =
+             mockStatic(KpiCardDrawing.class, CALLS_REAL_METHODS))
+      {
+         drawing.when(() -> KpiCardDrawing.opaque(any(), any())).thenAnswer(call -> {
+            KpiCardDrawing card = (KpiCardDrawing) call.callRealMethod();
+
+            if(!"Bad".equals(card.info().getAbsoluteName())) {
+               return card;
+            }
+
+            failed.add("Bad");
+            return KpiCardExportFixture.withTitle(
+               card, KpiCardExportFixture.broken(card.title(), 1));
+         });
+         file = export(FileFormatInfo.EXPORT_TYPE_EXCEL, true, false);
+      }
+
+      assertEquals(Set.of("Bad"), failed, "premise");
+
+      try(XSSFWorkbook book = new XSSFWorkbook(new ByteArrayInputStream(file))) {
+         assertEquals(1, shapes(book).size());
+         assertNear(new Rectangle(300, 67, 220, 100), bounds(shapes(book).get(0)));
+      }
+
+      assertEquals(0, count(file, "Broken"));
+      assertEquals(1, count(file, "New MRR"));
    }
 
    private TextVSAssembly card() throws Exception {

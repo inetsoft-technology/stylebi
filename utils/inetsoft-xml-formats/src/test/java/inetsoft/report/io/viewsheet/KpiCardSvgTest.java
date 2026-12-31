@@ -25,6 +25,7 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.Side;
 import org.apache.batik.transcoder.*;
+import org.apache.batik.transcoder.SVGAbstractTranscoder;
 import org.apache.batik.transcoder.image.ImageTranscoder;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,6 +39,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -89,6 +91,40 @@ class KpiCardSvgTest {
       assertEquals(new Color(0x112233), color(image, 315, 295));
    }
 
+   @Test
+   void aCardThatBreaksLeavesTheOthersWhole() throws Exception {
+      sheet.full("Bad", new Rectangle(40, 60, 220, 160), VizMark.MODERN_LIGHT, card -> {});
+      sheet.full("Good", new Rectangle(300, 60, 220, 160), VizMark.MODERN_LIGHT, card -> {});
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      sheet.write(new SVGVSExporter(out) {
+         @Override
+         protected void drawCard(KpiCardDrawing card) {
+            super.drawCard("Bad".equals(card.info().getAbsoluteName()) ?
+               KpiCardExportFixture.withTitle(
+                  card, KpiCardExportFixture.broken(card.title(), 0)) : card);
+         }
+      });
+      BufferedImage image = draw(out.toString(StandardCharsets.UTF_8));
+
+      assertFalse(hasInk(image, 40), "premise: it broke before its first text");
+      assertTrue(hasInk(image, 300));
+   }
+
+   // whether a card's first two lines have its value's dark ink
+   private static boolean hasInk(BufferedImage image, int left) {
+      for(int y = 60 + 13; y < 60 + 80; y++) {
+         for(int x = left + 13; x < left + 200; x++) {
+            Color color = color(image, x, y);
+
+            if(color.getRed() < 60 && color.getGreen() < 60 && color.getBlue() < 60) {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   }
+
    private void card(VizMark mark) throws Exception {
       // a page colour of its own shows what the card doesn't cover
       chart.vs().getFormatInfo().getFormat(
@@ -107,6 +143,10 @@ class KpiCardSvgTest {
    }
 
    private static BufferedImage draw(String svg) throws Exception {
+      return draw(svg, 1);
+   }
+
+   static BufferedImage draw(String svg, int scale) throws Exception {
       BufferedImage[] image = new BufferedImage[1];
       ImageTranscoder transcoder = new ImageTranscoder() {
          @Override
@@ -119,6 +159,14 @@ class KpiCardSvgTest {
             image[0] = drawn;
          }
       };
+
+      if(scale > 1) {
+         Matcher width = Pattern.compile("<svg[^>]* width=\"(\\d+)").matcher(svg);
+         assertTrue(width.find(), "premise: the width of the file");
+         transcoder.addTranscodingHint(
+            SVGAbstractTranscoder.KEY_WIDTH, Float.parseFloat(width.group(1)) * scale);
+      }
+
       transcoder.transcode(new TranscoderInput(new StringReader(svg)), null);
       return image[0];
    }

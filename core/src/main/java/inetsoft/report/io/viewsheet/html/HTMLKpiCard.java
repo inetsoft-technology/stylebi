@@ -42,8 +42,9 @@ final class HTMLKpiCard {
    static String frame(KpiCardDrawing card, Rectangle2D bounds, String border, Hyperlink.Ref ref) {
       KpiCardBox box = card.geometry();
       StringBuilder buf = new StringBuilder("<div id='")
-         .append(HTMLEscape.attribute(card.info().getAbsoluteName()))
-         .append("' style='position:absolute;overflow:hidden;" +
+         .append(HTMLEscape.attribute(card.info().getAbsoluteName())).append("'");
+      HTMLRichTitle.appendAlt(buf, card.frameAlt());
+      buf.append(" style='position:absolute;overflow:hidden;" +
                  "-webkit-print-color-adjust:exact;print-color-adjust:exact;z-index:")
          .append(card.info().getZIndex()).append(";");
       HTMLRichTitle.appendBox(buf, bounds.getX(), bounds.getY(), bounds.getWidth(),

@@ -1133,8 +1133,21 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       return rich;
    }
 
-   // the opaque colour behind the pieces, over the page of the dashboard
+   /**
+    * Set the page an output draws the card on, when it is not that of the card's dashboard.
+    * @param page the opaque colour of the page, or null for the dashboard's.
+    */
+   public void setDrawnPage(Color page) {
+      drawnPage = page;
+   }
+
+   // the opaque colour behind the pieces, over the page
    private Color getDrawnFill(boolean dark) {
+      return VSObjectChromeDefaults.flattenOver(
+         getCardBox(getCardSize(), dark).fill(), drawnPage == null ? getPage(dark) : drawnPage);
+   }
+
+   private Color getPage(boolean dark) {
       Color page = VSObjectChromeDefaults.pageBackground(
          VizContext.of(dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT));
       VSCompositeFormat sheet =
@@ -1144,7 +1157,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
          page = VSObjectChromeDefaults.flattenOver(sheet.getBackground(), page);
       }
 
-      return VSObjectChromeDefaults.flattenOver(getCardBox(getCardSize(), dark).fill(), page);
+      return page;
    }
 
    /**
@@ -1466,6 +1479,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    // runtime only
    private transient KpiCardData cardData;
    private transient VariableTable textParameters;
+   private transient Color drawnPage;
    private transient ResolvedTitleCache richTitleCache;
    // a clone that measures its content
    private transient boolean measuring;
