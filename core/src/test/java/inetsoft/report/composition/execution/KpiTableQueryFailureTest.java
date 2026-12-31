@@ -20,9 +20,7 @@ package inetsoft.report.composition.execution;
 import inetsoft.mv.MVExecutionException;
 import inetsoft.sree.SreeEnv;
 import inetsoft.test.SreeHome;
-import inetsoft.uql.asset.ColumnRef;
-import inetsoft.uql.asset.ConfirmException;
-import inetsoft.uql.asset.TableAssembly;
+import inetsoft.uql.asset.*;
 import inetsoft.uql.util.QueryManager;
 import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.viewsheet.*;
@@ -349,6 +347,35 @@ class KpiTableQueryFailureTest extends KpiCardFixture {
          KpiTableQuery may = query(filters).during(date(filters), MAY_2024).read();
          assertFalse(may.isCut());
          assertTrue(may.isLimited());
+      }
+      finally {
+         SreeEnv.remove("query.runtime.maxrow");
+      }
+   }
+
+   /** A join in memory hides the limits of its tables, but not the cut. */
+   @Test
+   void aCutIsAlsoALimit() throws Exception {
+      createTable("segments", new Object[][] { { null, "S1", "C1", 1 }, { null, "S2", "C2", 1 } });
+      sheet();
+      SQLBoundTableAssembly orders = (SQLBoundTableAssembly) ws.getAssembly("orders");
+      SQLBoundTableAssembly segments = sql(ws, "segments");
+      orders.setSQLMergeable(false);
+      segments.setSQLMergeable(false);
+      ws.addAssembly(new RelationalJoinTableAssembly(
+         ws, "J", new TableAssembly[] { orders, segments },
+         new TableAssemblyOperator[] { new TableAssemblyOperator(
+            "orders", col("Customer"), "segments", col("Customer"),
+            TableAssemblyOperator.INNER_JOIN) }));
+      text("Text1", "J");
+      open();
+      KpiCardFilters filters = new KpiCardFilters(box, "J", "Odate");
+      SreeEnv.setProperty("query.runtime.maxrow", "7");
+
+      try {
+         KpiTableQuery query = query(filters).during(date(filters), MAY_2024).read();
+         assertTrue(query.isCut());
+         assertTrue(query.isLimited());
       }
       finally {
          SreeEnv.remove("query.runtime.maxrow");

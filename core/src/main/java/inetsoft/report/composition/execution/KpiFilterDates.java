@@ -84,10 +84,11 @@ record KpiFilterDates(Kind kind, DateSpan span, LocalDateTime start, LocalDateTi
    }
 
    /**
-    * Get the level of a date column that a field is.
+    * Get the level of a date column that a field is. The date column may be a level itself, then
+    * only levels that don't divide its units count.
     *
-    * @return the date option, {@link DateRangeRef#NONE_INTERVAL} for the column itself, or -1 for
-    * another field.
+    * @return the date option, {@link DateRangeRef#NONE_INTERVAL} for a column that is no level, or
+    * -1 for another field.
     */
    static int getLevel(DataRef field, DataRef date, ColumnSelection columns) {
       if(field == null || date == null) {
@@ -111,10 +112,37 @@ record KpiFilterDates(Kind kind, DateSpan span, LocalDateTime start, LocalDateTi
 
       DataRef dateRef = unwrap(date);
 
-      return ref == null || ref.isExpression() != dateRef.isExpression() ||
+      if(found.getName().equals(date.getName())) {
+         return level;
+      }
+
+      if(dateRef instanceof DateRangeRef range) {
+         if(!isWhole(level, range.getDateOption())) {
+            return -1;
+         }
+
+         dateRef = unwrap(range.getDataRef());
+      }
+
+      return ref == null || dateRef == null || ref.isExpression() != dateRef.isExpression() ||
          !Objects.equals(ref.getAttribute(), dateRef.getAttribute()) ||
          !isEmpty(ref.getEntity()) && !isEmpty(dateRef.getEntity()) &&
             !ref.getEntity().equals(dateRef.getEntity()) ? -1 : level;
+   }
+
+   /**
+    * Check if every unit of a date level lies in one value of another level.
+    */
+   private static boolean isWhole(int level, int unit) {
+      return level == unit || switch(unit) {
+         case DateRangeRef.HOUR_INTERVAL, DateRangeRef.DAY_INTERVAL ->
+            level == DateRangeRef.DAY_INTERVAL || level == DateRangeRef.WEEK_INTERVAL ||
+               MONTH_LEVELS.contains(level) || DAY_PARTS.contains(level);
+         case DateRangeRef.MONTH_INTERVAL -> MONTH_LEVELS.contains(level);
+         case DateRangeRef.QUARTER_INTERVAL -> level == DateRangeRef.YEAR_INTERVAL ||
+            level == DateRangeRef.QUARTER_OF_YEAR_PART;
+         default -> false;
+      };
    }
 
    static DataRef findColumn(ColumnSelection columns, String name) {
@@ -500,6 +528,9 @@ record KpiFilterDates(Kind kind, DateSpan span, LocalDateTime start, LocalDateTi
    private static final Dates ALL = Dates.of(FIRST, LAST);
    private static final Dates UNKNOWN = new Dates(ALL.spans(), false, false);
    private static final int MAX_YEARS = 200;
+   private static final Set<Integer> MONTH_LEVELS = Set.of(
+      DateRangeRef.MONTH_INTERVAL, DateRangeRef.QUARTER_INTERVAL, DateRangeRef.YEAR_INTERVAL,
+      DateRangeRef.MONTH_OF_YEAR_PART, DateRangeRef.QUARTER_OF_YEAR_PART);
    private static final Set<Integer> DAY_PARTS = Set.of(
       DateRangeRef.QUARTER_OF_YEAR_PART, DateRangeRef.MONTH_OF_YEAR_PART,
       DateRangeRef.WEEK_OF_YEAR_PART, DateRangeRef.DAY_OF_MONTH_PART,

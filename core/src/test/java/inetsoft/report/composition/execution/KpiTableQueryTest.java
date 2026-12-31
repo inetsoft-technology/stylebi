@@ -708,12 +708,6 @@ class KpiTableQueryTest extends KpiCardFixture {
       return query.getValues(units).stream().map(KpiCardFixture::num).toList();
    }
 
-   private static void createTable(String name, Object[][] rows) throws Exception {
-      try(Connection c = derby().getConnection(); Statement s = c.createStatement()) {
-         createTable(s, name, rows);
-      }
-   }
-
    private static int findColumn(TableLens table, String name) {
       for(int i = 0; i < table.getColCount(); i++) {
          if(name.equals(table.getObject(0, i))) {

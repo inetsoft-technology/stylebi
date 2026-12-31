@@ -341,7 +341,8 @@ class KpiTableQuery extends OutputVSAQuery {
     */
    boolean isLimited() {
       Map<?, ?> hints = lens == null ? null : Util.getHintBasedMaxRow(lens);
-      return hints != null && !hints.isEmpty();
+      // a join in memory doesn't pass the hints on
+      return cut || hints != null && !hints.isEmpty();
    }
 
    /**

@@ -221,6 +221,119 @@ class KpiCardFiltersTest extends KpiCardFixture {
       assertEquals(524287, num(box.getData("Text1")));
    }
 
+   /** Planned rows run to 30 June, actual ones to 5 June. The author's hidden list keeps the actual. */
+   @Test
+   void theNewestDateKeepsWhatTheAuthorHid() throws Exception {
+      createTable("plans", new Object[][] {
+         { "2024-05-05 10:00:00", "Actual", "C1", 1 }, { "2024-05-20 10:00:00", "Actual", "C2", 2 },
+         { "2024-06-05 10:00:00", "Actual", "C1", 4 }, { "2024-06-30 10:00:00", "Plan", "C1", 8 } });
+      sheet("plans");
+      TextVSAssembly text = text("Text1", "plans");
+      SelectionListVSAssembly hidden = list("Hidden", col("Region"), "plans");
+      hidden.getVSAssemblyInfo().setVisibleValue("hide");
+      SelectionListVSAssembly customer = list("Customers", col("Customer"), "plans");
+      CalendarVSAssembly calendar = calendar("Cal", "plans", col("Odate"));
+      open();
+      click(hidden, "Actual"::equals);
+      KpiCardFilters filters = new KpiCardFilters(box, "plans", "Odate");
+      assertEquals("2024-06-05 10:00:00.0", newest(text, filters, filters.getHidden()));
+      // the premise: without it a plan is the newest
+      assertEquals("2024-06-30 10:00:00.0", newest(text, filters, null));
+      // nothing of the viewer's
+      assertFalse(filters.isFilteredByViewer());
+
+      click(customer, "C2"::equals);
+      filters = new KpiCardFilters(box, "plans", "Odate");
+      assertTrue(filters.isFilteredByViewer());
+      assertEquals("2024-05-20 10:00:00.0", newest(text, filters, filters.getStrict()));
+      assertEquals("2024-06-05 10:00:00.0", newest(text, filters, filters.getHidden()));
+
+      // the hidden picks that the viewer's dates exclude count again
+      click(customer, v -> true);
+      click(hidden, v -> true);
+      pickDates(calendar, "m2024-4");
+      assertFalse(String.valueOf(hidden.getConditionList()).contains("Plan"));
+      filters = new KpiCardFilters(box, "plans", "Odate");
+      assertEquals("2024-06-30 10:00:00.0", newest(text, filters, filters.getHidden()));
+   }
+
+   private String newest(TextVSAssembly text, KpiCardFilters filters, ConditionList list)
+      throws Exception
+   {
+      return String.valueOf(new KpiTableQuery(
+         box, KpiTableQuery.bind(text, "plans", filters.getDateColumn(), "Max"), list)
+         .withoutViewerFilters().read().getValue());
+   }
+
+   /** The dates picked stay the card's period when another filter has no rows in some of them. */
+   @Test
+   void anotherSelectionDoesNotShortenTheDates() throws Exception {
+      // the picked months, a region, the dates
+      Object[][] cases = {
+         // North has rows in May only
+         { List.of("2024-04", "2024-05", "2024-06"), "North", "2024-04-01 2024-06-30" },
+         // West has none in March, the month in the middle
+         { List.of("2024-02", "2024-03", "2024-04"), "West", "2024-02-01 2024-04-30" } };
+
+      for(boolean list : new boolean[] { true, false }) {
+         for(Object[] test : cases) {
+            sheet();
+            text("Text1", "orders");
+            levels("orders", DateRangeRef.YEAR_INTERVAL, DateRangeRef.MONTH_INTERVAL);
+            SelectionVSAssembly dates = list ?
+               list("Date", levelCol(DateRangeRef.MONTH_INTERVAL), "orders") :
+               tree("Date", "orders", levelCol(DateRangeRef.YEAR_INTERVAL),
+                    levelCol(DateRangeRef.MONTH_INTERVAL));
+            SelectionListVSAssembly region = list("Regions", col("Region"), "orders");
+            open();
+            List<?> months = (List<?>) test[0];
+            click(dates, v -> v != null && months.stream().anyMatch(m -> v.contains((String) m)));
+            assertEquals(span((String) test[2]), filters().getDates().span());
+            String before = String.valueOf(dates.getConditionList());
+            click(region, test[1]::equals);
+            // the premise: the product drops the months without rows
+            assertNotEquals(before, String.valueOf(dates.getConditionList()));
+            KpiCardFilters filters = filters();
+            assertEquals(span((String) test[2]), filters.getDates().span(), list + " " + test[1]);
+            // the value is the text's
+            assertEquals(num(box.getData("Text1")), num(query(filters.getStrict()).read().getValue()));
+            box.dispose();
+         }
+      }
+
+      // two filters of the dates still leave what both have
+      sheet();
+      text("Text1", "orders");
+      levels("orders", DateRangeRef.MONTH_INTERVAL);
+      SelectionListVSAssembly months =
+         list("Date", levelCol(DateRangeRef.MONTH_INTERVAL), "orders");
+      CalendarVSAssembly calendar = calendar("Cal", "orders", col("Odate"));
+      open();
+      click(months, v -> v != null && v.startsWith("2024-0"));
+      pickDates(calendar, "m2024-5");
+      assertEquals(span("2024-06-01 2024-06-30"), filters().getDates().span());
+   }
+
+   /** A selection whose script changes in the second update stays what it was in the first. */
+   @Test
+   void datesAndConditionsAreOfOneState() throws Exception {
+      sheet();
+      text("Text1", "orders");
+      CalendarVSAssembly calendar = calendar("Cal", "orders", col("Odate"), "m2024-5");
+      open();
+      ViewsheetSandbox changing = org.mockito.Mockito.spy(box);
+      org.mockito.Mockito.doAnswer(inv -> {
+         Object result = inv.callRealMethod();
+         calendar.getVSAssemblyInfo().setVisible("false");
+         return result;
+      }).when(changing).getMergedConditionList(
+         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean(),
+         org.mockito.ArgumentMatchers.any());
+      KpiCardFilters filters = new KpiCardFilters(changing, "orders", "Odate");
+      assertEquals(span("2024-06-01 2024-06-30"), filters.getDates().span());
+      assertNull(filters.getWide());
+   }
+
    // ------------------------------------------------------------------ kept
 
    @Test
@@ -319,6 +432,92 @@ class KpiCardFiltersTest extends KpiCardFixture {
 
       assertNull(new KpiCardFilters(box, "gone", "Odate").getDateColumn());
       assertFalse(filters().isCube());
+   }
+
+   @Test
+   void conditionsThatWereNotReadAreNotNone() throws Exception {
+      sheet();
+      text("Text1", "orders");
+      open();
+      KpiCardFilters filters = new KpiCardFilters(box, "gone", "Odate");
+      assertThrows(IllegalStateException.class, filters::getStrict);
+      assertThrows(IllegalStateException.class, filters::getWide);
+      assertThrows(IllegalStateException.class, filters::getHidden);
+   }
+
+   /** Whatever other objects have read before. */
+   @Test
+   void calculatedDateField() throws Exception {
+      // conditions of the text, a calendar on the field
+      boolean[][] cases = { { true, false }, { false, false }, { true, true }, { false, true } };
+
+      for(boolean[] test : cases) {
+         String name = Arrays.toString(test);
+         sheet();
+         TextVSAssembly text = text("Text1", "orders");
+         calc("orders", "CDate", true, XSchema.TIME_INSTANT, "field['Odate']");
+         calc("orders", "Twice", true, XSchema.INTEGER, "field['Amount'] * 2");
+
+         // a text with conditions of its own reads a private worksheet
+         if(test[0]) {
+            text.setPreConditionList(is(col("Region"), "East", "West", "North"));
+         }
+
+         if(test[1]) {
+            calendar("Cal", "orders", col("CDate"), "m2024-5");
+         }
+
+         open();
+         box.getData("Text1");
+         Map<String, String> before = tables(true);
+         KpiCardFilters filters = new KpiCardFilters(box, "orders", "CDate");
+         assertNotNull(filters.getDateColumn(), name);
+         assertNotNull(filters.getColumn("Twice"), name);
+         assertEquals(test[1] ? span("2024-06-01 2024-06-30") : null, filters.getDates().span());
+         assertEquals(4032, may(filters), name);
+         assertEquals(before, tables(true));
+         box.dispose();
+      }
+   }
+
+   @Test
+   void dateFieldThatIsALevel() throws Exception {
+      String month = DateRangeRef.getName("Odate", DateRangeRef.MONTH_INTERVAL);
+      // the selection's field, its picks, the dates; null: kept
+      Object[][] cases = {
+         { levelCol(DateRangeRef.MONTH_INTERVAL), "2024-06", "2024-06-01 2024-06-30" },
+         // coarser levels of the same column
+         { levelCol(DateRangeRef.QUARTER_INTERVAL), "2024-04", "2024-04-01 2024-06-30" },
+         { levelCol(DateRangeRef.YEAR_INTERVAL), "2024", "2024-01-01 2024-12-31" },
+         // finer ones, which cut a month
+         { levelCol(DateRangeRef.DAY_INTERVAL), "2024-06-05", null },
+         { col("Odate"), "2024-06-05", null } };
+
+      for(Object[] test : cases) {
+         sheet();
+         text("Text1", "orders");
+         levels("orders", DateRangeRef.YEAR_INTERVAL, DateRangeRef.QUARTER_INTERVAL,
+                DateRangeRef.MONTH_INTERVAL, DateRangeRef.DAY_INTERVAL);
+         SelectionListVSAssembly list = list("Date", (ColumnRef) test[0], "orders");
+         open();
+         click(list, v -> v != null && v.contains((String) test[1]));
+         KpiCardFilters filters = new KpiCardFilters(box, "orders", month);
+         assertNotNull(filters.getDateColumn());
+         String name = test[0].toString();
+
+         if(test[2] != null) {
+            assertEquals(span((String) test[2]), filters.getDates().span(), name);
+            assertNull(filters.getWide(), name);
+            assertEquals(4032, may(filters), name);
+         }
+         else {
+            assertEquals(Kind.NONE, filters.getDates().kind(), name);
+            assertNull(may(filters), name);
+            assertEquals(4096, num(query(filters.getWide()).read().getValue()), name);
+         }
+
+         box.dispose();
+      }
    }
 
    // ------------------------------------------------------------------ picks

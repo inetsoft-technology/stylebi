@@ -17,6 +17,7 @@
  */
 package inetsoft.report.composition.execution;
 
+import inetsoft.report.composition.WorksheetWrapper;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.ConditionList;
 import inetsoft.uql.asset.*;
@@ -44,36 +45,58 @@ class KpiCardFilters {
       Assembly assembly = ws == null || table == null ? null : ws.getAssembly(table);
       this.cube = assembly instanceof CubeTableAssembly;
 
+      this.read = assembly instanceof TableAssembly && !cube;
+
       // the members of a cube are no dates
-      if(!(assembly instanceof TableAssembly base) || cube) {
+      if(!read) {
          columns = new ColumnSelection();
          dateColumn = null;
          dates = KpiFilterDates.of(List.of(), null, columns);
          return;
       }
 
-      columns = base.getColumnSelection(false);
+      // the shared table has the calculated fields only if another query has added them
+      TableAssembly copy = (TableAssembly) new WorksheetWrapper(ws).getAssembly(table);
+      VSAQuery.appendCalcField(copy, table, true, box.getViewsheet());
+      columns = copy.getColumnSelection(false);
       DataRef ref = date == null ? null : KpiFilterDates.findColumn(columns, date);
       dateColumn = ref instanceof ColumnRef column && (XSchema.DATE.equals(ref.getDataType()) ||
          XSchema.TIME_INSTANT.equals(ref.getDataType())) ? column : null;
       List<SelectionVSAssembly> selections = Arrays.asList(box.getSelectionVSAssemblies(table));
-      List<SelectionVSAssembly> own = new ArrayList<>();
+      // the update can change a selection again, so what each is gets decided once
+      Set<SelectionVSAssembly> own = Collections.newSetFromMap(new IdentityHashMap<>());
+      Set<SelectionVSAssembly> author = Collections.newSetFromMap(new IdentityHashMap<>());
+      List<SelectionVSAssembly> ownDates = new ArrayList<>();
       strict = box.getMergedConditionList(selections, true, selection -> {
          if(isOwnDate(selection)) {
             own.add(selection);
+            ownDates.add(restorePicks(selection));
+         }
+
+         if(!selection.isVisible()) {
+            author.add(selection);
+         }
+         else if(hasConditions(selection)) {
+            viewer = true;
          }
 
          return selection;
       });
-      dates = KpiFilterDates.of(own, dateColumn, columns);
+      dates = KpiFilterDates.of(ownDates, dateColumn, columns);
       wide = own.isEmpty() ? strict : box.getMergedConditionList(
-         selections, true, selection -> isOwnDate(selection) ? null : restorePicks(selection));
+         selections, true, selection -> own.contains(selection) ? null : restorePicks(selection));
+      hidden = author.isEmpty() ? null : !viewer ? strict : box.getMergedConditionList(
+         selections, true, selection -> author.contains(selection) ? restorePicks(selection) : null);
    }
 
    /**
     * Get the conditions of all the selections, null if there are none.
+    *
+    * @throws IllegalStateException for a cube or a table that isn't there, whose conditions aren't
+    * read.
     */
    ConditionList getStrict() {
+      checkRead();
       return strict;
    }
 
@@ -81,7 +104,35 @@ class KpiCardFilters {
     * Get the conditions without the selections on the date field, null if there are none.
     */
    ConditionList getWide() {
+      checkRead();
       return wide;
+   }
+
+   /**
+    * Get the conditions of the selections that the viewer can't see, null if there are none. They
+    * limit the data as the author's conditions do, also where the viewer's filters don't count.
+    */
+   ConditionList getHidden() {
+      checkRead();
+      return hidden;
+   }
+
+   /**
+    * Check if a selection that the viewer can see filters the table.
+    */
+   boolean isFilteredByViewer() {
+      return viewer;
+   }
+
+   private void checkRead() {
+      if(!read) {
+         throw new IllegalStateException("The conditions of the table are not read");
+      }
+   }
+
+   private static boolean hasConditions(SelectionVSAssembly selection) {
+      ConditionList conditions = selection.getConditionList();
+      return conditions != null && !conditions.isEmpty();
    }
 
    /**
@@ -114,10 +165,9 @@ class KpiCardFilters {
     * change it.
     */
    private boolean isOwnDate(SelectionVSAssembly selection) {
-      ConditionList conditions = selection.getConditionList();
       DataRef[] refs = selection.getDataRefs();
 
-      if(dateColumn == null || conditions == null || conditions.isEmpty() ||
+      if(dateColumn == null || !hasConditions(selection) ||
          !selection.isVisible() || refs == null || refs.length == 0 ||
          selection instanceof SelectionTreeVSAssembly tree && tree.isIDMode())
       {
@@ -133,10 +183,8 @@ class KpiCardFilters {
     * the filtered month. The conditions of the other filters apply anyway.
     */
    private static SelectionVSAssembly restorePicks(SelectionVSAssembly selection) {
-      ConditionList conditions = selection.getConditionList();
-
       // a selection whose picks are all excluded filters nothing, for the value too
-      if(conditions == null || conditions.isEmpty()) {
+      if(!hasConditions(selection)) {
          return selection;
       }
 
@@ -183,9 +231,12 @@ class KpiCardFilters {
    }
 
    private final boolean cube;
+   private final boolean read;
    private final ColumnSelection columns;
    private final ColumnRef dateColumn;
    private final KpiFilterDates dates;
    private ConditionList strict;
    private ConditionList wide;
+   private ConditionList hidden;
+   private boolean viewer;
 }

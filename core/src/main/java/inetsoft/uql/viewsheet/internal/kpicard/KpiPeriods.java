@@ -101,7 +101,7 @@ public final class KpiPeriods {
       if(comparison == Comparison.LAST_N) {
          return filtered ?
             new Result(filter, sameLengthBefore(filter).move(filter), Label.RANGE, false) :
-            lastUnits(anchor, unit, settings.count());
+            lastUnits(anchor, unit, Math.max(1, settings.count()));
       }
 
       DateSpan current = filtered ? filter : settings.rule() == Rule.TODAY ?
@@ -138,7 +138,7 @@ public final class KpiPeriods {
       LocalDateTime cut;
 
       if(newest.toLocalDate().isBefore(current.lastDay())) {
-         cut = back.move(newest.toLocalDate()).plusDays(1).atStartOfDay();
+         cut = back.moveLast(newest.toLocalDate()).plusDays(1).atStartOfDay();
       }
       // only the clock tells that a day isn't over
       else if(settings.rule() == Rule.TODAY && unit == Unit.DAY) {
@@ -263,6 +263,16 @@ public final class KpiPeriods {
 
       LocalDate move(LocalDate date) {
          return move(date.atStartOfDay()).toLocalDate();
+      }
+
+      /**
+       * Move the last day with data. The end of a month stays the end of a month, or a table with
+       * one row at each month's end would lose the row to compare with.
+       */
+      LocalDate moveLast(LocalDate date) {
+         LocalDate moved = move(date);
+         return length == null && date.getDayOfMonth() == date.lengthOfMonth() ?
+            moved.withDayOfMonth(moved.lengthOfMonth()) : moved;
       }
 
       DateSpan move(DateSpan span) {

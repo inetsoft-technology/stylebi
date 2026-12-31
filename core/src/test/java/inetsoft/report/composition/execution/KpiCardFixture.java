@@ -281,6 +281,12 @@ abstract class KpiCardFixture {
       }
    }
 
+   static void createTable(String name, Object[][] rows) throws Exception {
+      try(Connection c = derby().getConnection(); Statement s = c.createStatement()) {
+         createTable(s, name, rows);
+      }
+   }
+
    static void createTable(Statement s, String name, Object[][] rows) throws Exception {
       try {
          s.executeUpdate("drop table " + name);
