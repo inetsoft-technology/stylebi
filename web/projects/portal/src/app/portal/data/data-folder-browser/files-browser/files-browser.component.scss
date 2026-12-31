@@ -59,8 +59,8 @@
 }
 
 .files-browser__item.active {
-  background: var(--inet-selected-item-bg-color, var(--inet-shell-surface-subtle));
-  border-color: var(--inet-primary-color);
+  background: var(--inet-list-selected-bg-color);
+  border-color: var(--inet-list-border-color);
 }
 
 .files-browser__item--parent {

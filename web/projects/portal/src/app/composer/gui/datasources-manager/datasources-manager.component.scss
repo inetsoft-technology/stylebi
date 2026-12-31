@@ -388,19 +388,11 @@
     }
   }
 
+  // the tree's selected fill and rounded corners; the accent bar stays the tree's alone
   .dsm-row--selected,
   .dsm-row--selected:hover {
-    background: var(--inet-table-selected-bg-color);
-
-    &::before {
-      content: "";
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: 3px;
-      background: var(--inet-focus-ring-color);
-    }
+    background: var(--inet-list-selected-bg-color);
+    border-radius: var(--inet-radius-xl);
   }
 
   .dsm-row--drag {
@@ -412,26 +404,6 @@
     background: transparent;
     outline: 2px solid var(--inet-drag-drop-highlight-color);
     outline-offset: -2px;
-  }
-}
-
-// Data Sources selects one row at a time: a light tint, with no marker bar (the bar stays the
-// mark of the tree's current location).
-.dsm-grid--sources .dsm-row--selected,
-.dsm-grid--sources .dsm-row--selected:hover {
-  background: var(--inet-primary-soft-color);
-
-  &::before {
-    display: none;
-  }
-}
-
-// Dark shell: the primary-soft token is a brown fill there, so the row takes the neutral
-// selected fill, as the chart type popup's selected card does.
-:host-context(.shell-dark) .dsm-grid--sources .dsm-row--selected {
-  &,
-  &:hover {
-    background: var(--inet-shell-selected-bg-color);
   }
 }
 
