@@ -165,6 +165,48 @@ class KpiCardExcelPictureTest {
       assertTrue(contrast(image, Color.WHITE) >= 4.5);
    }
 
+   // the page of the dashboard isn't in the workbook
+   @ParameterizedTest
+   @CsvSource({ "MODERN_LIGHT, #202020", "MODERN_DARK, #202020", "MODERN_DARK, #808080" })
+   void withoutAFillTheMutedInkIsForWhiteToo(VizMark mark, String page) throws Exception {
+      TextVSAssembly card = card(mark, false);
+      fill(card, "#808080", 0);
+      chart.vs().getVSAssemblyInfo().getFormat().getUserDefinedFormat().setBackgroundValue(page);
+      Color label = ink(KpiCardDrawing.opaque(card, null), "New MRR");
+
+      assertTrue(contrast(label, Color.WHITE) >= 4.5, label + "");
+   }
+
+   // border 1, stripes of 4 and padding 12 leave 66 px, in which the third line is cut
+   @Test
+   void aCutLineEndsAboveTheBottomStripe() throws Exception {
+      sheet.full("Card1", new Rectangle(40, 60, 220, 100), VizMark.MODERN_LIGHT, card -> {
+         card.setIcon(null);
+         card.setTargetValue(null);
+         card.setTrend(KpiCard.Trend.NONE);
+         card.setStripes(List.of(KpiCard.Side.TOP, KpiCard.Side.BOTTOM));
+         card.setStripeWidth(4);
+      });
+      BufferedImage image = picture();
+
+      assertTrue(isInked(image, 80, 83, Color.WHITE), "premise: a line goes to the end");
+      assertFalse(isInked(image, 83, 95, Color.WHITE), "the padding is empty");
+      assertFalse(isInked(image, 95, 99, new Color(0x0490FF)), "the stripe is whole");
+   }
+
+   // whether rows of the card, its round corners left out, have another colour than the fill
+   private static boolean isInked(BufferedImage image, int from, int to, Color fill) {
+      for(int y = 2 * from; y < 2 * to; y++) {
+         for(int x = 2 * 17; x < 2 * 203; x++) {
+            if(image.getRGB(x, y) != fill.getRGB()) {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   }
+
    @ParameterizedTest
    @CsvSource({ "MODERN_LIGHT, #1C1B1F", "MODERN_DARK, #FFFFFF" })
    void theAuthorsInkStays(VizMark mark, String background) throws Exception {

@@ -117,6 +117,23 @@ class KpiCardPrintTest {
       }
    }
 
+   // border 1, stripe 4 and padding 12 at the end
+   @Test
+   void aCutLineEndsAboveTheBottomStripe() throws Exception {
+      card("Card1", VizMark.MODERN_LIGHT, card -> {
+         card.setIcon(null);
+         card.setTargetValue(null);
+         card.setTrend(KpiCard.Trend.NONE);
+         card.setStripes(List.of(KpiCard.Side.TOP, KpiCard.Side.BOTTOM));
+         card.setStripeWidth(4);
+      });
+      sheet.print(1, place("Card1", 40, 60, 300, 100));
+      PdfContent.Text cut = new PdfContent(sheet.pdf(false)).find("vs previous month");
+
+      assertTrue(cut.baseline() > 60 + 100 - 17, "premise: a line is cut");
+      assertEquals(60 + 100 - 17, cut.clip().getMaxY(), 0.01);
+   }
+
    // a shape right after a text of the same colour would be written inside the text
    @Test
    void aTextIsEndedBeforeAShapeOfItsColour() throws Exception {

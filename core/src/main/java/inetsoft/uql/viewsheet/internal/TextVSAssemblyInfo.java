@@ -1108,15 +1108,15 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    }
 
    /**
-    * Get the pieces to draw. On a tinted card the muted, the good and the bad tone are darkened,
-    * or lightened, until they can be read on the tint; a colour the author chose stays.
+    * Get the pieces to draw. The muted, the good and the bad tone are darkened, or lightened,
+    * until they can be read on what the card is drawn on; a colour the author chose stays.
     */
    @Override
    public RichTitle getDrawnRichTitle(boolean dark) {
       RichTitle rich = getRuntimeRichTitle();
 
-      if(rich == null || !kpiCard.isTinted()) {
-         return rich;
+      if(rich == null) {
+         return null;
       }
 
       Color fill = getDrawnFill(dark);
@@ -1143,8 +1143,9 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
 
    // the opaque colour behind the pieces, over the page
    private Color getDrawnFill(boolean dark) {
-      return VSObjectChromeDefaults.flattenOver(
-         getCardBox(getCardSize(), dark).fill(), drawnPage == null ? getPage(dark) : drawnPage);
+      Color page = drawnPage == null ? getPage(dark) : drawnPage;
+      Color fill = getCardBox(getCardSize(), dark).fill();
+      return fill == null ? page : VSObjectChromeDefaults.flattenOver(fill, page);
    }
 
    private Color getPage(boolean dark) {

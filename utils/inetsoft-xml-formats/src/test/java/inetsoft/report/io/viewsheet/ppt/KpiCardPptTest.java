@@ -202,6 +202,20 @@ class KpiCardPptTest {
    }
 
    @Test
+   void theArrowOfALineThatIsCutGoesWithItsText() throws Exception {
+      TextVSAssembly card = card(VizMark.MODERN_LIGHT, striped(Side.TOP, Side.BOTTOM));
+      XSLFGroupShape group = (XSLFGroupShape) slide().get(0);
+      assertEquals(List.of("New MRR", "$41,200"),
+                   texts(group).stream().map(XSLFTextShape::getText).toList());
+      assertEquals(3, forms(group).size(), "fill, stripes and border");
+
+      card.setPixelSize(new Dimension(220, 140));
+      group = (XSLFGroupShape) slide().get(0);
+      assertTrue(texts(group).size() > 2, "control: the line is written");
+      assertEquals(4, forms(group).size(), "control: with its arrow");
+   }
+
+   @Test
    void aCardSmallerThanItsInsetsIsItsFrame() throws Exception {
       TextVSAssembly card = card(VizMark.MODERN_LIGHT, striped(Side.BOTTOM));
       card.setPixelSize(new Dimension(20, 16));

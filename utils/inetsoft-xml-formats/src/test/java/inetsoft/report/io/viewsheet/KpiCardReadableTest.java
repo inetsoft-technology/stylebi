@@ -52,8 +52,8 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The muted label of a tinted card has a contrast of 4.5 to 1 in every file, both colours read from
- * the file. The tone itself has less in each of these cases.
+ * The muted label of a card has a contrast of 4.5 to 1 in every file, on a tint and on a fill of
+ * the author, both colours read from the file. The tone itself has less in each of these cases.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(
@@ -107,12 +107,18 @@ class KpiCardReadableTest {
          List<XSLFShape> group =
             ((XSLFGroupShape) show.getSlides().get(0).getShapes().get(0)).getShapes();
          Color fill = ((XSLFSimpleShape) group.get(0)).getFillColor();
-         XSLFTextRun label = group.stream().filter(XSLFTextShape.class::isInstance)
-            .map(XSLFTextShape.class::cast).filter(t -> "New MRR".equals(t.getText())).findFirst()
-            .orElseThrow().getTextParagraphs().get(0).getTextRuns().get(0);
-         assertReadable(((PaintStyle.SolidPaint) label.getFontColor()).getSolidColor().getColor(),
+         assertReadable(getLabelColor(show),
                         VSObjectChromeDefaults.flattenOver(fill, Color.decode(page)), mark);
       }
+   }
+
+   private static Color getLabelColor(XMLSlideShow show) {
+      XSLFTextRun label =
+         ((XSLFGroupShape) show.getSlides().get(0).getShapes().get(0)).getShapes().stream()
+            .filter(XSLFTextShape.class::isInstance).map(XSLFTextShape.class::cast)
+            .filter(t -> "New MRR".equals(t.getText())).findFirst().orElseThrow()
+            .getTextParagraphs().get(0).getTextRuns().get(0);
+      return ((PaintStyle.SolidPaint) label.getFontColor()).getSolidColor().getColor();
    }
 
    // the fill is opaque whatever the page is
@@ -130,6 +136,43 @@ class KpiCardReadableTest {
       {
          assertPicture(ImageIO.read(new ByteArrayInputStream(
             book.getAllPictures().get(0).getData())), 2, mark);
+      }
+   }
+
+   // the label has the browser's colour; a workbook may switch the look on the other fills
+   @ParameterizedTest
+   @CsvSource({ "MODERN_LIGHT,#A4A4A5,true", "MODERN_DARK,#808080,true",
+                "MODERN_LIGHT,#203040,false", "MODERN_DARK,#F0F0F0,false" })
+   void anAuthorsFillWithoutATint(VizMark mark, String background, boolean workbook)
+      throws Exception
+   {
+      TextVSAssemblyInfo info = (TextVSAssemblyInfo) card(chart.vs(), mark).getVSAssemblyInfo();
+      info.getKpiCard().setTinted(false);
+      VSFormat format = info.getFormat().getUserDefinedFormat();
+      format.setBackgroundValue(background);
+      format.setAlphaValue(100);
+      Color shown = info.resolveCardTitle(mark == VizMark.MODERN_DARK, false).getCells().stream()
+         .flatMap(cell -> cell.getLines().stream()).flatMap(line -> line.getRuns().stream())
+         .filter(run -> "New MRR".equals(run.getText())).findFirst().orElseThrow().getAwtColor();
+      PdfContent pdf = new PdfContent(sheet.pdf(false));
+
+      assertPdf(pdf, Color.WHITE, mark, 40);
+      assertEquals(shown, pdf.find("New MRR").color());
+      assertHtml("Card1", Color.WHITE, mark);
+
+      try(XMLSlideShow show = new XMLSlideShow(new ByteArrayInputStream(
+         sheet.export(FileFormatInfo.EXPORT_TYPE_POWERPOINT))))
+      {
+         assertEquals(shown, getLabelColor(show));
+      }
+
+      if(workbook) {
+         try(XSSFWorkbook book = new XSSFWorkbook(new ByteArrayInputStream(
+            sheet.export(FileFormatInfo.EXPORT_TYPE_EXCEL))))
+         {
+            assertPicture(ImageIO.read(new ByteArrayInputStream(
+               book.getAllPictures().get(0).getData())), 2, mark);
+         }
       }
    }
 

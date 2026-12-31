@@ -93,6 +93,8 @@ public record KpiCardDrawing(TextVSAssembly box, TextVSAssemblyInfo info, KpiCar
       TextVSAssembly copy = copy(card, card.getPixelSize(), vars);
       TextVSAssemblyInfo info = getInfo(copy);
       VizContext look = info.getRichTitleContext();
+      // a cell without a fill is white
+      info.setDrawnPage(Color.WHITE);
       VSCompositeFormat format = info.getFormat();
       Color surface = VSObjectChromeDefaults.cardBackground(look);
       Color fill = format.getBackground();
@@ -117,7 +119,6 @@ public record KpiCardDrawing(TextVSAssembly box, TextVSAssemblyInfo info, KpiCar
    // the contrast of a look's ink on the opaque fill the card has in that look
    private static double getContrast(TextVSAssemblyInfo info, boolean dark) {
       Color fill = info.getCardBox(info.getCardSize(), dark).fill();
-      // a cell without a fill is white
       return PageMarkCheck.contrast(
          VSOutputChromeDefaults.valueForeground(getLook(dark)),
          fill == null ? Color.WHITE : VSObjectChromeDefaults.flattenOver(fill, Color.WHITE));

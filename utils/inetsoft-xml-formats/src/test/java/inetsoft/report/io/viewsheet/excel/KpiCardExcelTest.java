@@ -36,12 +36,16 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.w3c.dom.Element;
+import org.xml.sax.InputSource;
 
 import javax.imageio.ImageIO;
+import javax.xml.parsers.DocumentBuilderFactory;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.List;
@@ -89,6 +93,24 @@ class KpiCardExcelTest {
       assertEquals(1, count(file, "New MRR"));
       assertEquals(1, count(file, "$41,200"));
       assertEquals(0, count(file, "41200"));
+   }
+
+   @Test
+   void aControlCharacterIsLeftOutOfTheSentence() throws Exception {
+      sheet.full("Card1", CARD, VizMark.MODERN_LIGHT, card -> card.setLabel("New\u0001 MR\u0002R"));
+      byte[] file = export(FileFormatInfo.EXPORT_TYPE_EXCEL, true, false);
+      Element drawing = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(
+         new InputSource(new StringReader(parts(file).get("xl/drawings/drawing1.xml"))))
+         .getDocumentElement();
+      String sentence =
+         ((Element) drawing.getElementsByTagName("xdr:cNvPr").item(0)).getAttribute("descr");
+
+      assertTrue(sentence.startsWith("New MRR, $41,200"), sentence);
+
+      try(XSSFWorkbook book = new XSSFWorkbook(new ByteArrayInputStream(file))) {
+         assertEquals(sentence, ((XSSFPicture) shapes(book).get(0)).getCTPicture().getNvPicPr()
+            .getCNvPr().getDescr());
+      }
    }
 
    // the lines that grow with match layout off push both down alike
