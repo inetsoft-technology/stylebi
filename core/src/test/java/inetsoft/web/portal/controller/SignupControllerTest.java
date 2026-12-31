@@ -52,6 +52,8 @@ import jakarta.servlet.http.*;
 import inetsoft.test.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.annotation.DirtiesContext;
@@ -387,14 +389,34 @@ class SignupControllerTest {
       @BeforeEach
       void disableSelfSignup() {
          when(securityEngine.isSelfSignupEnabled()).thenReturn(false);
+         lenient().when(request.getContextPath()).thenReturn("");
       }
 
       @Test
       void showSignUpPage_redirectsToLogin() {
-         ModelAndView model = signupController.showSignUpPage(response, LINK_URI);
+         ModelAndView model = signupController.showSignUpPage(request, response, LINK_URI);
 
          assertRedirectsToLogin(model);
          verifyNoInteractions(userSignupService);
+      }
+
+      // Bug #86117, a gateway may strip a path from the request; the login page is below it
+      @ParameterizedTest
+      @CsvSource(nullValues = "none", value = {
+         "none, '', /login.html",
+         "none, /sree, /sree/login.html",
+         "https://host, /sree, /sree/login.html",
+         "https://host/sree, '', /sree/login.html",
+         "https://host/test, '', /test/login.html"
+      })
+      void signupPages_redirectToPublicLoginPage(String header, String contextPath, String expected)
+      {
+         when(request.getHeader("X-Inetsoft-Remote-Uri")).thenReturn(header);
+         when(request.getContextPath()).thenReturn(contextPath);
+
+         assertRedirects(expected, signupController.showSignUpPage(request, response, LINK_URI));
+         assertRedirects(expected,
+                         signupController.showSignUpDetailPage(request, response, LINK_URI));
       }
 
       @Test
@@ -402,7 +424,8 @@ class SignupControllerTest {
          ModelAndView model = signupController.showSignUpDetailPage(request, response, LINK_URI);
 
          assertRedirectsToLogin(model);
-         verifyNoInteractions(userSignupService, request);
+         verifyNoInteractions(userSignupService);
+         verify(request, never()).getSession(anyBoolean());
       }
 
       @Test
@@ -428,9 +451,13 @@ class SignupControllerTest {
       }
 
       private void assertRedirectsToLogin(ModelAndView model) {
+         assertRedirects("/login.html", model);
+      }
+
+      private void assertRedirects(String url, ModelAndView model) {
          assertNotNull(model);
          assertInstanceOf(RedirectView.class, model.getView());
-         assertEquals("login.html", ((RedirectView) model.getView()).getUrl());
+         assertEquals(url, ((RedirectView) model.getView()).getUrl());
       }
    }
 }
