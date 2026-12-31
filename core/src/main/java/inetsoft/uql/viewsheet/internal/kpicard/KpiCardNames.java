@@ -66,15 +66,26 @@ public final class KpiCardNames {
    }
 
    /**
-    * Renames an assembly or an input that has the name of an object of the card, in an expression
-    * or a script of the card. The bare name is the card's own object and stays; what names the
-    * other one, such as {@code viewsheet['field']} or {@code $(field)}, follows.
-    * @param oname {@link #CARD} or {@link #FIELD}.
+    * @return true if one of the names of a rename is that of an object of the card.
+    */
+   public static boolean isNamesake(String oname, String nname) {
+      return isOwnObject(oname) || isOwnObject(nname);
+   }
+
+   /**
+    * Renames an assembly or an input that has or gets the name of an object of the card, in an
+    * expression or a script of the card. The bare old name is the card's own object and stays;
+    * what names the other one, such as {@code viewsheet['field']} or {@code $(field)}, follows.
+    * The bare new name would be the card's object, so {@code viewsheet['field']} is written.
     * @param script the script, without a leading equals sign.
     */
    public static String renameNamesake(String oname, String nname, String script, Viewsheet vs) {
-      return renameAround(script, CARD.equals(oname) ? OWN_CARD : OWN_FIELD, Matcher::group,
-                          text -> ComponentScriptRenamer.rename(oname, nname, text, vs));
+      UnaryOperator<String> rename = text -> isOwnObject(nname) ?
+         ComponentScriptRenamer.renameQualified(oname, nname, text, vs) :
+         ComponentScriptRenamer.rename(oname, nname, text, vs);
+      return isOwnObject(oname) ? renameAround(
+         script, CARD.equals(oname) ? OWN_CARD : OWN_FIELD, Matcher::group, rename) :
+         rename.apply(script);
    }
 
    /**
@@ -193,10 +204,11 @@ public final class KpiCardNames {
    private static final Pattern OWN_CARD = ownObject(CARD);
    private static final Pattern OWN_FIELD = ownObject(FIELD);
 
-   // the bare name, not a member of another object and not a variable
+   // the bare name, also after a spread, not a member of another object and not a variable
    private static Pattern ownObject(String name) {
       return Pattern.compile(
-         "(?<![\\p{javaJavaIdentifierPart}])(?<!\\.\\s{0,9})(?<!\\$\\()(?:this\\s*\\.\\s*)?" +
+         "(?<![\\p{javaJavaIdentifierPart}])(?:(?<!\\.\\s{0,9})|(?<=\\.{3}\\s{0,9}))" +
+         "(?<!\\$\\()(?:this\\s*\\.\\s*)?" +
          name + "(?!\\p{javaJavaIdentifierPart})");
    }
 }

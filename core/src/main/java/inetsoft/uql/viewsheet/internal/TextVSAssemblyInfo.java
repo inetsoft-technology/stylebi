@@ -561,10 +561,13 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    @Override
    public void renameDepended(String oname, String nname, Viewsheet vs) {
       String script = getScript();
+      // they run where the bare new name is the card's object
+      Map<DynamicValue, String> texts = isCard() && KpiCardNames.isOwnObject(nname) ?
+         getScripts(getDynamicValues(), super.getViewDynamicValues(true)) : Map.of();
       super.renameDepended(oname, nname, vs);
 
       // in a card's script the name means the card's own object
-      if(isCard() && KpiCardNames.isOwnObject(oname)) {
+      if(isCard() && KpiCardNames.isNamesake(oname, nname)) {
          setScript(KpiCardNames.renameNamesake(oname, nname, script, vs));
       }
 
@@ -572,6 +575,8 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       VSUtil.renameDynamicValueDepended(oname, nname, autoSize, vs);
       VSUtil.renameDynamicValueDepended(oname, nname, scaleVertical, vs);
       VSUtil.renameDynamicValueDepended(oname, nname, urlValue, vs);
+      texts.forEach((value, text) -> value.setDValue(
+         "=" + ComponentScriptRenamer.renameQualified(oname, nname, text, vs)));
 
       if(isCard()) {
          kpiCard.renameDepended(oname, nname, vs);
@@ -579,29 +584,46 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       }
    }
 
+   // the expressions among the values, without their equals sign
+   @SafeVarargs
+   private static Map<DynamicValue, String> getScripts(List<? extends DynamicValue>... lists) {
+      Map<DynamicValue, String> texts = new IdentityHashMap<>();
+
+      for(List<? extends DynamicValue> list : lists) {
+         for(DynamicValue value : list) {
+            if(value != null && VSUtil.isScriptValue(value.getDValue())) {
+               texts.put(value, value.getDValue().substring(1));
+            }
+         }
+      }
+
+      return texts;
+   }
+
    private void renameTitleDepended(String oname, String nname, Viewsheet vs) {
       if(richTitle == null) {
          return;
       }
 
-      if(!KpiCardNames.isOwnObject(oname)) {
+      if(!KpiCardNames.isNamesake(oname, nname)) {
          richTitle.renameDepended(oname, nname, vs);
          return;
       }
 
       // a variable is the input of that name, the bare name in an expression the card's object
-      Map<DynamicValue, String> texts = new IdentityHashMap<>();
+      Map<DynamicValue, String> texts = getScripts(richTitle.getDynamicValues());
       Map<ExpressionValue, String> thresholds = new IdentityHashMap<>();
-      richTitle.getDynamicValues().stream().filter(value -> VSUtil.isScriptValue(value.getDValue()))
-         .forEach(value -> texts.put(value, value.getDValue().substring(1)));
 
-      for(TitleRun run : richTitle.getRuns()) {
-         putThresholds(run.getHighlightGroup(), thresholds);
-      }
+      // a threshold runs without viewsheet['name'], so it gets a new name as it is
+      if(KpiCardNames.isOwnObject(oname)) {
+         for(TitleRun run : richTitle.getRuns()) {
+            putThresholds(run.getHighlightGroup(), thresholds);
+         }
 
-      for(TitleCell cell : richTitle.getCells()) {
-         putThresholds(cell.getBox() == null ? null : cell.getBox().getHighlightGroup(),
-                       thresholds);
+         for(TitleCell cell : richTitle.getCells()) {
+            putThresholds(cell.getBox() == null ? null : cell.getBox().getHighlightGroup(),
+                          thresholds);
+         }
       }
 
       richTitle.renameDepended(oname, nname, vs);

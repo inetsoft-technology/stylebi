@@ -160,8 +160,8 @@ public class TextVSAssembly extends OutputVSAssembly {
    }
 
    /**
-    * Get the variables of the conditions and, for a card, of its pieces' rules in place of the
-    * highlights it doesn't apply.
+    * Get the variables of the conditions and the highlights and, for a card, of its pieces'
+    * rules. A card draws no highlight, but a scheduled alert still asks it for them.
     */
    @Override
    public UserVariable[] getAllVariables() {
@@ -169,11 +169,7 @@ public class TextVSAssembly extends OutputVSAssembly {
          return super.getAllVariables();
       }
 
-      List<UserVariable> list = new ArrayList<>();
-
-      if(getPreConditionList() != null) {
-         Viewsheet.mergeVariables(list, getPreConditionList().getAllVariables());
-      }
+      List<UserVariable> list = new ArrayList<>(Arrays.asList(super.getAllVariables()));
 
       if(getTextInfo().getRichTitle() != null) {
          Viewsheet.mergeVariables(list, getTextInfo().getRichTitle().getAllVariables());

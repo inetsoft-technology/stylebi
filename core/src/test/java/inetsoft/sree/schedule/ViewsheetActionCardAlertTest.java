@@ -18,6 +18,8 @@
 package inetsoft.sree.schedule;
 
 import inetsoft.report.composition.WorksheetService;
+import inetsoft.report.composition.event.AssetEventUtil;
+import inetsoft.report.composition.execution.AssetQuerySandbox;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.filter.HighlightGroup;
 import inetsoft.report.filter.TextHighlight;
@@ -28,6 +30,7 @@ import inetsoft.test.*;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
@@ -95,6 +98,37 @@ class ViewsheetActionCardAlertTest {
       assertEquals(sent, isSent(), "premise: the text");
       turn(text);
       assertEquals(sent, isSent());
+   }
+
+   // without its value a condition is met, so the dashboard has to ask for it
+   @ParameterizedTest
+   @CsvSource({ "-1, true", "1e15, false" })
+   void theLimitOfAnAlertIsAskedFor(double limit, boolean sent) throws Exception {
+      ScalarBindingInfo binding = new ScalarBindingInfo();
+      ChartVSAssembly bound = chart.chart();
+      binding.setTableName(bound.getTableName());
+      binding.setColumnValue(bound.getVSChartInfo().getYField(0).getName());
+      binding.setAggregateValue("Sum");
+      UserVariable variable = new UserVariable("limit");
+      variable.setTypeNode(XSchema.createPrimitiveType(XSchema.DOUBLE));
+      TextVSAssembly text =
+         text("text", binding, XSchema.DOUBLE, XCondition.GREATER_THAN, variable);
+
+      assertEquals(List.of("limit"), asked(), "premise: the text");
+      turn(text);
+      assertEquals(List.of("limit"), asked());
+
+      chart.box().getAssetQuerySandbox().getVariableTable().put("limit", limit);
+      assertEquals(List.of(), asked(), "given");
+      assertEquals(sent, isSent());
+   }
+
+   // what the viewer and the task's dialog prompt for
+   private List<String> asked() {
+      AssetQuerySandbox box = chart.box().getAssetQuerySandbox();
+      return Arrays.stream(AssetEventUtil.executeVariables(
+         null, box, box.getVariableTable(), null, "Dashboard", null, null, false))
+         .map(UserVariable::getName).toList();
    }
 
    private TextVSAssembly text(String value, ScalarBindingInfo binding, String type, int operation,

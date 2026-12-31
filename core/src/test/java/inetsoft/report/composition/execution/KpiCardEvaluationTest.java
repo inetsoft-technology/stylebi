@@ -306,6 +306,31 @@ class KpiCardEvaluationTest {
       assertNull(info.getCardValue("target"));
    }
 
+   @ParameterizedTest
+   @ValueSource(strings = { "card", "field" })
+   void anInputIsStillReadUnderTheNameOfAnObjectOfTheCard(String name) throws Exception {
+      TextVSAssembly card = card("Card");
+      TextVSAssemblyInfo info = info(card);
+      info.getKpiCard().setTargetValue("=goal.value * 10");
+      ((TextRun) info.getRichTitle().getRun("label")).setValue("='Goal ' + goal.value");
+      info.setVisibleValue("=goal.value > 5 ? 'hide' : 'show'");
+      card.setScript("if(goal.value == 3) { background = 'yellow'; }");
+      info.setScriptEnabled(true);
+
+      assertTrue(viewsheet().renameAssembly("goal", name));
+      box().executeOutput(card.getAssemblyEntry());
+      box().executeView("Card", true);
+
+      assertEquals("Goal 3\n" + shown(card.getValue()), info.getText());
+      assertEquals(30d, info.getCardValue("target"));
+      assertEquals("Hot", info.getRichTitle().getRun("value").getMatchName(), "the threshold");
+      assertEquals(java.awt.Color.YELLOW, info.getFormat().getBackground(), "the script");
+      assertTrue(info.isVisible());
+      ((TextInputVSAssembly) viewsheet().getAssembly(name)).setSelectedObject(9.0);
+      box().executeView("Card", true);
+      assertFalse(info.isVisible());
+   }
+
    @Test
    void aTargetThatFailsNowKeepsNoOldNumber() throws Exception {
       TextInputVSAssembly goal = (TextInputVSAssembly) viewsheet().getAssembly("goal");

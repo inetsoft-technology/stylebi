@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.context.ContextConfiguration;
@@ -267,7 +268,7 @@ class KpiCardModeTest {
    }
 
    @Test
-   void theVariablesAreOfTheConditionsAndTheRules() {
+   void theVariablesAreOfTheConditionsTheHighlightsAndTheRules() {
       TextVSAssembly text = text(VizMark.MODERN_LIGHT);
       TextVSAssemblyInfo info = info(text);
       HighlightGroup highlights = new HighlightGroup();
@@ -285,7 +286,7 @@ class KpiCardModeTest {
       RunHighlightGroup group = new RunHighlightGroup();
       group.addHighlight("r", rule);
       info.getRichTitle().getRun("value").setHighlightGroup(group);
-      assertEquals(Set.of("ofCondition", "ofRule"), names(text.getAllVariables()));
+      assertEquals(Set.of("ofHighlight", "ofCondition", "ofRule"), names(text.getAllVariables()));
    }
 
    @Test
@@ -353,6 +354,64 @@ class KpiCardModeTest {
                    ((TextRun) info.getRichTitle().getRun("value")).getValue().getDValue());
    }
 
+   // everything that runs where the bare name is the card's object, which a threshold doesn't
+   @ParameterizedTest
+   @CsvSource({ "goal, card", "goal, field", "field, card", "card, field" })
+   void anInputThatGetsTheNameOfAnObjectOfTheCardIsNamedInFull(String oname, String nname) {
+      boolean own = KpiCardNames.isOwnObject(oname);
+      // what names the input before
+      String old = own ? "viewsheet['" + oname + "']" : oname;
+      String now = "viewsheet['" + nname + "']";
+      TextVSAssembly text = text(VizMark.MODERN_LIGHT);
+      TextVSAssemblyInfo info = info(text);
+      Viewsheet vs = new Viewsheet();
+      vs.addAssembly(new TextInputVSAssembly(vs, oname));
+      vs.addAssembly(text);
+      KpiCard card = compared(Layout.CENTRED);
+      card.setTargetValue("=" + old + ".value * 2");
+      card.setDateValue("$(" + oname + ")");
+      card.setLabel("=" + old + ".value");
+      turn(info, card);
+      TextRun value = (TextRun) info.getRichTitle().getRun("value");
+      value.setValue("=card.value + " + old + ".value");
+      info.getRichTitle().getCells().get(0).setBox(new CellBox());
+      info.getRichTitle().getCells().get(0).getBox().setHighlightGroup(over(oname + ".value"));
+      value.setHighlightGroup(over(oname + ".value"));
+      info.setVisibleValue("=" + old + ".value > 1");
+      info.setTextValue("=" + old + ".value > 2");
+      info.getFormat().getUserDefinedFormat().setBackgroundValue("=" + old + ".label");
+      info.setScript("var a = " + old + ".value + card.value + field['x'];");
+
+      assertTrue(vs.renameAssembly(oname, nname));
+
+      assertAll(
+         () -> assertEquals("=" + now + ".value * 2", card.getTargetValue()),
+         () -> assertEquals("$(" + nname + ")", card.getDateValue()),
+         () -> assertEquals("=" + now + ".value", card.getLabel()),
+         () -> assertEquals("=card.value + " + now + ".value", value.getValue().getDValue()),
+         () -> assertEquals((own ? oname : nname) + ".value", threshold(info)),
+         () -> assertEquals((own ? oname : nname) + ".value", threshold(
+            info.getRichTitle().getCells().get(0).getBox().getHighlightGroup())),
+         () -> assertEquals("=" + now + ".value > 1", info.getVisibleValue()),
+         () -> assertEquals("=" + now + ".value > 2", info.getTextValue()),
+         () -> assertEquals("=" + now + ".label",
+                            info.getFormat().getUserDefinedFormat().getBackgroundValue()),
+         () -> assertEquals("var a = " + now + ".value + card.value + field['x'];",
+                            info.getScript()));
+   }
+
+   @Test
+   void aNormalTextGetsTheBareName() {
+      TextVSAssemblyInfo info = info(text(VizMark.MODERN_LIGHT));
+      info.setTextValue("=goal.value");
+      info.setVisibleValue("=goal.value > 1");
+      info.setScript("text = goal.value;");
+      info.renameDepended("goal", "field", new Viewsheet());
+      assertEquals("=field.value", info.getTextValue());
+      assertEquals("=field.value > 1", info.getVisibleValue());
+      assertEquals("text = field.value;", info.getScript());
+   }
+
    @Test
    void aColumnReachesTheTrendOfTheSameTable() {
       TextVSAssembly text = text(VizMark.MODERN_LIGHT);
@@ -397,8 +456,22 @@ class KpiCardModeTest {
       return names;
    }
 
+   private static RunHighlightGroup over(String expression) {
+      ExpressionValue threshold = new ExpressionValue();
+      threshold.setType(ExpressionValue.JAVASCRIPT);
+      threshold.setExpression(expression);
+      RunHighlightGroup group = new RunHighlightGroup();
+      group.addHighlight("Hot", RichTitleRuleFixtures.rule(
+         "Hot", XSchema.DOUBLE, XCondition.GREATER_THAN, threshold));
+      return group;
+   }
+
    private static String threshold(TextVSAssemblyInfo info) {
-      Condition condition = (Condition) info.getRichTitle().getRun("value").getHighlightGroup()
+      return threshold(info.getRichTitle().getRun("value").getHighlightGroup());
+   }
+
+   private static String threshold(RunHighlightGroup group) {
+      Condition condition = (Condition) group
          .getHighlight("Hot").getConditionGroup().getConditionItem(0).getXCondition();
       return ((ExpressionValue) condition.getValue(0)).getExpression();
    }

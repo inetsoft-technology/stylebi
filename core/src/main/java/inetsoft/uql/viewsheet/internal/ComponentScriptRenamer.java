@@ -66,17 +66,34 @@ public final class ComponentScriptRenamer {
          return script;
       }
 
-      return new ComponentScriptRenamer(oname, nname, script, vs, tabScript).rename();
+      return new ComponentScriptRenamer(oname, nname, script, vs, tabScript, false).rename();
+   }
+
+   /**
+    * Rename the references to a component in a script where the new name alone means something
+    * else. The component is then written as {@code viewsheet['Name']}.
+    *
+    * @see #rename(String, String, String, Viewsheet)
+    */
+   public static String renameQualified(String oname, String nname, String script, Viewsheet vs) {
+      if(script == null || script.isEmpty() || oname == null || nname == null ||
+         oname.equals(nname))
+      {
+         return script;
+      }
+
+      return new ComponentScriptRenamer(oname, nname, script, vs, false, true).rename();
    }
 
    private ComponentScriptRenamer(String oname, String nname, String script, Viewsheet vs,
-                                  boolean tabScript)
+                                  boolean tabScript, boolean qualified)
    {
       this.oname = oname;
       this.nname = nname;
       this.script = script;
       this.vs = vs;
       this.tabScript = tabScript;
+      this.qualified = qualified;
 
       // $(Name) is substituted as it is written, so the name stays verbatim even if it isn't an
       // identifier. It is held aside so the rules for script references don't apply to it.
@@ -98,7 +115,11 @@ public final class ComponentScriptRenamer {
          }
 
          if(token.string) {
-            if(isComponentName(i)) {
+            if(isThisKey(i)) {
+               int receiver = is(i - 2, "?.") ? i - 3 : i - 2;
+               replace(tokens.get(receiver).start, tokens.get(i + 1).end, qualifiedName());
+            }
+            else if(isComponentName(i)) {
                replace(token.start + 1, token.end - 1, escape(nname, script.charAt(token.start)));
             }
          }
@@ -121,7 +142,10 @@ public final class ComponentScriptRenamer {
             return;
          }
 
-         if(valid) {
+         if(qualified && is(i - 2, "this")) {
+            replace(tokens.get(i - 2).start, token.end, qualifiedName());
+         }
+         else if(valid) {
             replace(token.start, token.end, nname);
          }
          else {
@@ -130,8 +154,24 @@ public final class ComponentScriptRenamer {
       }
       // {Name: value} is a property name, not a reference
       else if(!(is(i - 1, "{", ",") && is(i + 1, ":"))) {
-         replace(token.start, token.end, valid ? nname : "viewsheet" + key);
+         // the $(Name) of something that is not an input
+         boolean variable = is(i - 1, "(") && is(i - 2, "$");
+         replace(token.start, token.end,
+                 valid && (!qualified || variable) ? nname : qualifiedName());
       }
+   }
+
+   private String qualifiedName() {
+      return "viewsheet['" + escape(nname, '\'') + "']";
+   }
+
+   /**
+    * Check if the string at i is the key of this['Name'] and the name has to be qualified.
+    */
+   private boolean isThisKey(int i) {
+      int receiver = is(i - 2, "?.") ? i - 3 : i - 2;
+      return qualified && is(i - 1, "[") && is(i + 1, "]") && is(receiver, "this") &&
+         !isMember(receiver);
    }
 
    private void replace(int start, int end, String text) {
@@ -463,6 +503,7 @@ public final class ComponentScriptRenamer {
    private String script;
    private final Viewsheet vs;
    private final boolean tabScript;
+   private final boolean qualified;
    private final List<Token> tokens;
    private final StringBuilder result = new StringBuilder();
    private int copied = 0;

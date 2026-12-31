@@ -313,6 +313,8 @@ class KpiCardCopyTest {
       "viewsheet['field'].visible = false | viewsheet['Quota'].visible = false",
       "viewsheet.field.visible = false    | viewsheet.Quota.visible = false",
       "parameter.field + field.y          | parameter.Quota + field.y",
+      "[...field, ... field, ...this.field] | [...field, ... field, ...this.field]",
+      "[...viewsheet.field, ...a.field]   | [...viewsheet.Quota, ...a.field]",
       "$(field) + myfield + fields        | $(Quota) + myfield + fields",
       "'field' + viewsheet . field.value  | 'field' + viewsheet . Quota.value" })
    void onlyTheNamesakeIsRenamed(String script, String expected) {
@@ -326,6 +328,35 @@ class KpiCardCopyTest {
       card.setTargetValue("=" + script);
       card.renameDepended("field", "Quota", vs);
       assertEquals("=" + expected, card.getTargetValue());
+   }
+
+   // the bare new name would be the card's own object
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', quoteCharacter = '~', value = {
+      "goal.value + card.value             | viewsheet['field'].value + card.value",
+      "f(...goal) + goal?.value            | f(...viewsheet['field']) + viewsheet['field']?.value",
+      "this.goal.value + this?.goal        | viewsheet['field'].value + viewsheet['field']",
+      "this['goal'].value + this?.['goal'] | viewsheet['field'].value + viewsheet['field']",
+      "viewsheet.goal + viewsheet['goal']  | viewsheet.field + viewsheet['field']",
+      "parameter.goal + param['goal']      | parameter.field + param['field']",
+      "$(goal) + $(goal2) + '$(goal)'      | $(field) + $(goal2) + '$(field)'",
+      "tipView = 'goal'; a.goal = 'goal'   | tipView = 'field'; a.goal = 'goal'",
+      "x = {goal: goal}; `${goal.value}`   | x = {goal: viewsheet['field']}; `${viewsheet['field'].value}`",
+      "field['goal'] + field.goal          | field['goal'] + field.goal" })
+   void whatGetsTheNameOfTheCardsObjectIsNamedInFull(String script, String expected) {
+      Viewsheet vs = new Viewsheet();
+      vs.addAssembly(new TextInputVSAssembly(vs, "goal"));
+      assertEquals(expected, KpiCardNames.renameNamesake("goal", "field", script, vs));
+      KpiCard card = new KpiCard();
+      card.setTargetValue("=" + script);
+      card.renameDepended("goal", "field", vs);
+      assertEquals("=" + expected, card.getTargetValue());
+   }
+
+   @Test
+   void aVariableOfSomethingElseStaysAVariable() {
+      assertEquals("$(field) + viewsheet['field'].x", KpiCardNames.renameNamesake(
+         "goal", "field", "$(goal) + goal.x", new Viewsheet()));
    }
 
    private static Viewsheet cards() {

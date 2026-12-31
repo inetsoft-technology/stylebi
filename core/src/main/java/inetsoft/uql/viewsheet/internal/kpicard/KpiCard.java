@@ -503,7 +503,7 @@ public class KpiCard implements XMLSerializable, Cloneable, Serializable {
    }
 
    private static void rename(String oname, String nname, DynamicValue value, Viewsheet vs) {
-      if(VSUtil.isScriptValue(value.getDValue()) && KpiCardNames.isOwnObject(oname)) {
+      if(VSUtil.isScriptValue(value.getDValue()) && KpiCardNames.isNamesake(oname, nname)) {
          value.setDValue("=" + KpiCardNames.renameNamesake(
             oname, nname, value.getDValue().substring(1), vs));
       }
