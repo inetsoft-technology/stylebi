@@ -70,7 +70,9 @@ public class RichTitlePainter implements Painter {
                   float ry = cy + line.getTop() + run.getTop();
 
                   if("symbol".equals(run.getKind())) {
-                     fillSymbol(g2, run, rx, ry);
+                     if(isSymbolShown(cell, line)) {
+                        fillSymbol(g2, run, rx, ry);
+                     }
                   }
                   else if("badge".equals(run.getKind())) {
                      drawBadge(g2, run, rx, ry);
@@ -94,6 +96,13 @@ public class RichTitlePainter implements Painter {
             g2.dispose();
          }
       }
+   }
+
+   /**
+    * Check whether the symbols of a line are drawn, for an output that leaves out a cut text.
+    */
+   protected boolean isSymbolShown(ResolvedCell cell, ResolvedLine line) {
+      return true;
    }
 
    private void fillBox(Graphics2D g2, ResolvedCell cell, int cx, int cy) {

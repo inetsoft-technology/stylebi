@@ -19,6 +19,8 @@ package inetsoft.report.pdf;
 
 import inetsoft.report.*;
 import inetsoft.report.internal.*;
+import inetsoft.report.io.viewsheet.KpiCardDrawing;
+import inetsoft.report.io.viewsheet.KpiCardPainter;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFootnotePainter;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
 import org.slf4j.Logger;
@@ -119,12 +121,12 @@ public class PDF8Generator extends PDF4Generator {
          else if(pt instanceof TabPaintable) {
             printTab((TabPaintable) pt, pdf);
          }
-         // a rich title or its footnote with alternative text is a figure, not an artifact
+         // a rich title, its footnote or a card with alternative text is a figure, not an artifact
          else if(pt instanceof PainterPaintable painterPt &&
-            richTitleAltText(painterPt.getPainter()) != null)
+            getAltText(painterPt) != null)
          {
-            pdf.startFigure(richTitleAltText(painterPt.getPainter()));
-            pt.paint(pdf);
+            pdf.startFigure(getAltText(painterPt));
+            paint(pt, pdf);
             pdf.endFigure();
          }
          else {
@@ -135,19 +137,52 @@ public class PDF8Generator extends PDF4Generator {
                pdf.startArtifact();
             }
 
-            pt.paint(pdf);
+            paint(pt, pdf);
 
             if(pdf.isAccessible() && !NON_ARTIFACT.contains(pt.getClass())) {
                pdf.endArtifact();
             }
          }
       }
+      else if(isCard(pt)) {
+         paint(pt, g);
+      }
       else {
          super.print(page, pt, index, g, linkIds, linkContext, pgIndex);
       }
    }
 
-   // the alternative text of a rich title or footnote painter, or null
+   private static boolean isCard(Paintable pt) {
+      return pt instanceof PainterPaintable painter &&
+         painter.getPainter() instanceof KpiCardPainter;
+   }
+
+   // a card that fails while it is drawn must not cost the file
+   private static void paint(Paintable pt, Graphics g) {
+      if(!isCard(pt)) {
+         pt.paint(g);
+         return;
+      }
+
+      Shape clip = g.getClip();
+
+      try {
+         pt.paint(g);
+      }
+      catch(Exception ex) {
+         KpiCardDrawing.rethrowStop(ex);
+         LOG.error("Failed to write the card {}", pt.getElement().getProperty(CARD_NAME), ex);
+         g.setClip(clip);
+      }
+   }
+
+   // a card cut over pages is read once, for its first piece
+   private static String getAltText(PainterPaintable pt) {
+      return isCard(pt) && (pt.getXOffset() > 0 || pt.getYOffset() > 0) ? null :
+         richTitleAltText(pt.getPainter());
+   }
+
+   // the alternative text of the painter of a rich title, a footnote or a card, or null
    private static String richTitleAltText(Painter painter) {
       if(painter instanceof RichTitlePainter title) {
          return title.getAltText();
@@ -155,6 +190,10 @@ public class PDF8Generator extends PDF4Generator {
 
       if(painter instanceof RichTitleFootnotePainter footnote) {
          return footnote.getAltText();
+      }
+
+      if(painter instanceof KpiCardPainter card) {
+         return card.getAltText();
       }
 
       return null;
@@ -277,6 +316,12 @@ public class PDF8Generator extends PDF4Generator {
    }
 
    private PDF8Printer printer = null;
+
+   /**
+    * The property of an element that has the name of the KPI card it draws, for the log.
+    */
+   public static final String CARD_NAME = "kpiCard";
+
    private static final Logger LOG =
       LoggerFactory.getLogger(PDF8Generator.class);
 

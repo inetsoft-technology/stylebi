@@ -268,6 +268,7 @@ public class PDFVSExporter extends AbstractVSExporter {
       catch(Exception ex) {
          // fail on a table that failed to load, as the canvas path does (#78518)
          TableLoadException.rethrow(ex);
+         rethrowCardStop(ex);
 
          // say so on the document, as for a failed component script (#82120)
          if(ex instanceof ScriptException) {
@@ -1007,6 +1008,18 @@ public class PDFVSExporter extends AbstractVSExporter {
    {
       drawTitle(new RichTitleFootnotePainter(footnote, alt, new PDFTitlePen()), box,
                 new Insets(0, 0, 0, 0), alt);
+   }
+
+   @Override
+   protected boolean drawsCards() {
+      return true;
+   }
+
+   // a frame with pieces says nothing, so it is an artifact
+   @Override
+   protected void drawCard(KpiCardDrawing card) {
+      drawTitle(card.frame(), card.box(), new Insets(0, 0, 0, 0), card.frameAlt());
+      drawCardTitle(card);
    }
 
    /**

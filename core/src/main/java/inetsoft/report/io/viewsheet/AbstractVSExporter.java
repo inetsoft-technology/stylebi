@@ -219,7 +219,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                                         box.getSandbox(assembly.getName()));
             }
             else {
-               box.executeViewDynamicValues(assembly.getName(), assembly);
+               executeViewDynamicValues(assembly, box);
             }
          }
          catch(ScriptException ex) {
@@ -235,6 +235,37 @@ public abstract class AbstractVSExporter implements VSExporter {
 
       if(failure != null) {
          throw failure;
+      }
+   }
+
+   private void executeViewDynamicValues(VSAssembly assembly, ViewsheetSandbox box)
+      throws Exception
+   {
+      try {
+         box.executeViewDynamicValues(assembly.getName(), assembly);
+      }
+      catch(Exception ex) {
+         if(assembly.getInfo() instanceof TextVSAssemblyInfo text && text.isCard()) {
+            try {
+               KpiCardDrawing.rethrowStop(ex);
+            }
+            catch(RuntimeException stop) {
+               cardStop = stop;
+               throw stop;
+            }
+         }
+
+         throw ex;
+      }
+   }
+
+   /**
+    * Rethrow what a KPI card threw to end the export while its data was read, e.g. a cancel. Going
+    * on would leave out the values of the objects after the card.
+    */
+   protected final void rethrowCardStop(Exception ex) {
+      if(cardStop != null && ex == cardStop) {
+         throw cardStop;
       }
    }
 
@@ -1698,6 +1729,7 @@ public abstract class AbstractVSExporter implements VSExporter {
          }
          catch(Exception ex) {
             TableLoadException.rethrow(ex);
+            rethrowCardStop(ex);
             LOG.error("Failed to execute dynamic values", ex);
          }
 
@@ -1741,7 +1773,15 @@ public abstract class AbstractVSExporter implements VSExporter {
                      writeCylinder((CylinderVSAssembly) assembly);
                      break;
                   case AbstractSheet.TEXT_ASSET:
-                     writeText(box.getVariableTable(), ((TextVSAssembly) assembly).toFlatText());
+                     TextVSAssembly text = (TextVSAssembly) assembly;
+
+                     if(drawsCards() && KpiCardDrawing.isDrawn(text)) {
+                        writeCard(text, box.getVariableTable());
+                     }
+                     else {
+                        writeText(box.getVariableTable(), text.toFlatText());
+                     }
+
                      break;
                   case AbstractSheet.TEXTINPUT_ASSET:
                      writeTextInput((TextInputVSAssembly) assembly);
@@ -2816,6 +2856,49 @@ public abstract class AbstractVSExporter implements VSExporter {
     */
    protected void writeText(VariableTable variableTable, TextVSAssembly assembly) {
       writeText(assembly, getDisplayText(variableTable, assembly.getText()));
+   }
+
+   // one card must not stop the export
+   private void writeCard(TextVSAssembly card, VariableTable vars) {
+      try {
+         drawCard(getCardDrawing(card, vars));
+      }
+      catch(Exception ex) {
+         KpiCardDrawing.rethrowStop(ex);
+         LOG.error("Failed to write the card {}", card.getAbsoluteName(), ex);
+      }
+   }
+
+   /**
+    * Work out what this format draws for a KPI card.
+    * @param vars the values of the parameters inside the card's texts.
+    */
+   protected KpiCardDrawing getCardDrawing(TextVSAssembly card, VariableTable vars) {
+      return KpiCardDrawing.of(card, vars);
+   }
+
+   /**
+    * Check whether this format draws KPI cards. Any other gets the card as a normal text, e.g. the
+    * alerts of a schedule, which are checked when the text is written.
+    */
+   protected boolean drawsCards() {
+      return false;
+   }
+
+   /**
+    * Draw a KPI card, when {@link #drawsCards}. A failure is logged by the caller, so an override
+    * must leave its output clean when it throws.
+    */
+   protected void drawCard(KpiCardDrawing card) {
+   }
+
+   /**
+    * Draw the pieces of a KPI card over its frame, as this format draws a rich title.
+    */
+   protected final void drawCardTitle(KpiCardDrawing card) {
+      if(card.hasPieces()) {
+         drawRichTitle(card.info(), card.box(), card.title(), card.insets(), card.alt());
+      }
    }
 
    private String getDisplayText(VariableTable variableTable, String text) {
@@ -5727,6 +5810,8 @@ public abstract class AbstractVSExporter implements VSExporter {
    private final Set<String> darkOptOutTitles = new HashSet<>();
    // dark assemblies with a dark card in the current sheet, when the page has no fill
    private final Set<String> darkCards = new HashSet<>();
+   // what a card threw to end the export while its data was read
+   private RuntimeException cardStop;
    // the info footnote drawn under the chart being written, or null
    ResolvedFootnote chartFootnote;
    // the height the footer takes off the plot of the chart being written, or 0
