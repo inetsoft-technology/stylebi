@@ -17,28 +17,50 @@
  */
 package inetsoft.report.composition.execution;
 
+import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.WorksheetService;
+import inetsoft.report.io.viewsheet.KpiCardExportFixture;
 import inetsoft.test.*;
-import inetsoft.uql.XCondition;
+import inetsoft.uql.*;
+import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.asset.ExpressionValue;
 import inetsoft.uql.asset.SourceInfo;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.kpicard.*;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.uql.util.TableLoadException;
+import inetsoft.uql.util.XUtil;
+import inetsoft.util.script.ScriptException;
+import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
+import inetsoft.web.binding.handler.VSColumnHandler;
+import inetsoft.web.binding.service.DataRefModelFactoryService;
+import inetsoft.web.composer.vs.objects.controller.*;
+import inetsoft.web.portal.controller.database.QueryManagerService;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
+import inetsoft.web.viewsheet.service.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.util.List;
+
 import static inetsoft.report.composition.execution.RichTitleRequestTrace.script;
 import static inetsoft.report.composition.execution.RichTitleRequestTrace.step;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /**
  * How often the requests of a dashboard run the values of a KPI card. One letter each: d the
@@ -61,6 +83,8 @@ class KpiCardEvaluationTest {
       TextInputVSAssembly goal = new TextInputVSAssembly(viewsheet(), "goal");
       goal.setDataType(XSchema.DOUBLE);
       goal.setSelectedObject(3.0);
+      ((InputVSAssemblyInfo) goal.getVSAssemblyInfo()).setRefreshValue("false");
+      ((InputVSAssemblyInfo) goal.getVSAssemblyInfo()).setRefresh(false);
       viewsheet().addAssembly(goal);
    }
 
@@ -103,10 +127,187 @@ class KpiCardEvaluationTest {
       box().executeOutput(card.getAssemblyEntry());
       box().executeView("Card", true);
       TextVSAssemblyInfo info = (TextVSAssemblyInfo) card.getVSAssemblyInfo();
-      assertEquals("New MRR\n5", info.getText());
+      Object value = card.getValue();
+      assertInstanceOf(Number.class, value, "premise: the bound value");
+      assertEquals(value, info.getCardValue("value"));
+      assertEquals("New MRR\n" + shown(value), info.getText());
       assertEquals("Hot", info.getRichTitle().getRun("value").getMatchName());
       assertEquals(50d, info.getCardValue("target"));
-      assertInstanceOf(Number.class, info.getCardValue("value"), "the bound value");
+   }
+
+   @Test
+   void anInputRunsTheValuesOnce() throws Exception {
+      TextVSAssembly card = card("Card");
+      ((TextRun) info(card).getRichTitle().getRun("label"))
+         .setValue(step("l", "'Goal ' + goal.value"));
+      box().reset(new ChangedAssemblyList());
+      assertTrue(info(card).getText().startsWith("Goal 3\n"), info(card).getText());
+
+      assertEquals("Fdlvt", trace.of("Card", () -> submit("4")));
+
+      assertTrue(info(card).getText().startsWith("Goal 4\n"), info(card).getText());
+   }
+
+   // the value piece reads the card's value, so it runs after the new one is there
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void anInputInTheConditionReachesTheValue(boolean refresh) throws Exception {
+      TextInputVSAssembly goal = (TextInputVSAssembly) viewsheet().getAssembly("goal");
+      ((InputVSAssemblyInfo) goal.getVSAssemblyInfo()).setRefreshValue(refresh + "");
+      ((InputVSAssemblyInfo) goal.getVSAssemblyInfo()).setRefresh(refresh);
+      TextVSAssembly card = card("Card");
+      TextVSAssembly text = twin("Twin");
+
+      for(TextVSAssembly each : List.of(card, text)) {
+         each.setPreConditionList(over("goal"));
+      }
+
+      box().reset(new ChangedAssemblyList());
+      assertEquals("New MRR\n" + shown(text.getValue()), info(card).getText());
+      Object before = text.getValue();
+
+      submit("100000");
+      assertEquals("New MRR\n" + shown(text.getValue()), info(card).getText());
+      submit("4");
+      assertEquals("New MRR\n" + shown(text.getValue()), info(card).getText());
+      assertInstanceOf(Number.class, text.getValue());
+      submit("100000");
+
+      assertNotEquals(before, text.getValue(), "premise: the condition reads the input");
+      assertInstanceOf(Number.class, before);
+      assertEquals("New MRR\n" + shown(text.getValue()), info(card).getText());
+   }
+
+   @Test
+   void aSelectionReachesTheValue() throws Exception {
+      TextVSAssembly card = card("Card");
+      TextVSAssembly text = twin("Twin");
+      ChartVSAssembly chart = (ChartVSAssembly) viewsheet().getAssembly("Chart1");
+      SelectionListVSAssembly list = new SelectionListVSAssembly(viewsheet(), "Regions");
+      list.setTableName(chart.getTableName());
+      list.setDataRef(new ColumnRef(new AttributeRef(null, "Region")));
+      viewsheet().addAssembly(list);
+      box().reset(new ChangedAssemblyList());
+      Object before = text.getValue();
+      assertEquals("New MRR\n" + shown(before), info(card).getText());
+
+      list.setStateSelectionList(new SelectionList());
+      SelectionValue value = new SelectionValue("USA East", "USA East");
+      value.setSelected(true);
+      list.getStateSelectionList().addSelectionValue(value);
+      ChangedAssemblyList changed = new ChangedAssemblyList();
+      box().processChange("Regions", VSAssembly.OUTPUT_DATA_CHANGED, changed);
+      coreLifecycleService.execute(
+         viewer.getRuntimeViewsheet(), "Regions", "", changed, mock(CommandDispatcher.class), true);
+
+      assertNotEquals(before, text.getValue(), "premise: the selection filters");
+      assertEquals("New MRR\n" + shown(text.getValue()), info(card).getText());
+   }
+
+   private ConditionList over(String input) {
+      UserVariable variable = new UserVariable(input);
+      variable.setTypeNode(XSchema.createPrimitiveType(XSchema.DOUBLE));
+      Condition condition = new Condition(XSchema.DOUBLE);
+      condition.setOperation(XCondition.GREATER_THAN);
+      condition.addValue(variable);
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(new AttributeRef(
+         null, info(card0()).getScalarBindingInfo().getColumnValue()), condition, 0));
+      return list;
+   }
+
+   private TextVSAssembly card0() {
+      return (TextVSAssembly) viewsheet().getAssembly("Card");
+   }
+
+   @Test
+   void anInputTheCardDoesNotReadRunsWhatItRunsForAText() throws Exception {
+      TextInputVSAssembly other = new TextInputVSAssembly(viewsheet(), "goal2");
+      other.setDataType(XSchema.DOUBLE);
+      ((InputVSAssemblyInfo) other.getVSAssemblyInfo()).setRefreshValue("false");
+      ((InputVSAssemblyInfo) other.getVSAssemblyInfo()).setRefresh(false);
+      viewsheet().addAssembly(other);
+      card("Card");
+      twin("Twin");
+      box().reset(new ChangedAssemblyList());
+      assertEquals("none", trace.of("Card", () -> submit("goal2", "4")));
+      assertEquals("none", trace.of("Twin", () -> submit("goal2", "5")));
+   }
+
+   @Test
+   void anExportRunsAsOftenAsForAText() throws Exception {
+      twin("Twin");
+      box().reset(new ChangedAssemblyList());
+      String text = trace.of("Twin", this::export);
+      TextVSAssembly card = card("Card");
+      box().reset(new ChangedAssemblyList());
+
+      String letters = trace.of("Card", this::export);
+
+      for(String letter : List.of("d", "l", "v", "t")) {
+         assertTrue(letters.chars().filter(c -> c == letter.charAt(0)).count() <= 1, letters);
+      }
+
+      assertEquals(text.replace("none", ""), letters.replaceAll("[dlvt]|none", ""),
+                   "the same reads as a text's");
+      assertEquals("New MRR\n" + shown(card.getValue()), info(card).getText());
+   }
+
+   // an input's value or a parameter's, as a normal text shows them
+   @ParameterizedTest
+   @ValueSource(strings = { "Sales for $(region)", "Sales for {parameter.region}" })
+   void aParameterInsideTheLabelIsShownInTheViewer(String label) throws Exception {
+      TextInputVSAssembly region = new TextInputVSAssembly(viewsheet(), "region");
+      region.setDataType(XSchema.STRING);
+      region.setSelectedObject("West");
+      viewsheet().addAssembly(region);
+      box().getVariableTable().put("region", "West");
+      TextVSAssembly text = twin("Twin");
+      info(text).setScalarBindingInfo(null);
+      text.setTextValue(label);
+      TextVSAssembly card = card("Card");
+      info(card).getKpiCard().setLabel(label);
+      ((TextRun) info(card).getRichTitle().getRun("label")).setValue(label);
+      ParameterService service = new ParameterService(null);
+
+      for(TextVSAssembly each : List.of(text, card)) {
+         box().executeOutput(each.getAssemblyEntry());
+         // left from the binding it was added with
+         text.setValue(null);
+         box().executeView(each.getName(), true);
+         service.refreshTextParameters(viewer.getRuntimeViewsheet(), each);
+      }
+
+      assertEquals("Sales for West", info(text).getDisplayText(), "premise");
+      assertTrue(info(card).getDisplayText().startsWith("Sales for West\n"),
+                 info(card).getDisplayText());
+      assertTrue(info(card).getSpokenTitle().startsWith("Sales for West, "));
+      assertEquals("Sales for West", info(card).resolveCardTitle(false, false).getCells().get(0)
+         .getLines().get(0).getRuns().get(0).getText());
+   }
+
+   @Test
+   void aStopAndLostDataGoUpAsForAText() throws Exception {
+      TextVSAssembly card = card("Card");
+      TextVSAssembly text = twin("Twin");
+      text.setTextValue("='x'");
+      List<Exception> failures = List.of(
+         new ScriptException("stopped", new InterruptedException()),
+         new TableLoadException("fetch failed", new RuntimeException()));
+
+      for(Exception failure : failures) {
+         ViewsheetSandbox spy = Mockito.spy(box());
+         doThrow(failure).when(spy).executeDynamicValue(
+            same(((TextRun) info(card).getRichTitle().getRun("label")).getValue()), eq("Card"),
+            isNull());
+         doThrow(failure).when(spy).executeDynamicValue(
+            argThat(value -> value != null && "='x'".equals(value.getDValue())), eq("Twin"),
+            isNull());
+         assertSame(failure, assertThrows(
+            Exception.class, () -> spy.executeViewDynamicValues("Card", card)));
+         assertSame(failure, assertThrows(
+            Exception.class, () -> spy.executeViewDynamicValues("Twin", text)));
+      }
    }
 
    @Test
@@ -118,7 +319,7 @@ class KpiCardEvaluationTest {
       WorksheetService.ASSET_EXCEPTIONS.set(new java.util.ArrayList<>());
       assertEquals("dvt", trace.of("Card", () -> box().executeView("Card", true)));
       assertEquals(1, WorksheetService.ASSET_EXCEPTIONS.get().size());
-      assertEquals("\u2014\n5", info.getText());
+      assertEquals("\u2014\n" + shown(card.getValue()), info.getText());
 
       twin("Twin");
       box().reset(new ChangedAssemblyList());
@@ -160,12 +361,9 @@ class KpiCardEvaluationTest {
       KpiCard card = new KpiCard();
       card.setLabel(step("l", "'New MRR'"));
       card.setTargetValue(step("d", "50"));
-      // without the target's pieces, which read the card object
       RichTitle title = KpiCardLayouts.build(card);
-      KpiCardLayouts.removePiece(title, "target");
-      KpiCardLayouts.removePiece(title, "targetLabel");
       TextRun value = (TextRun) title.getRun("value");
-      value.setValue(step("v", "5"));
+      value.setValue(step("v", "card.value"));
       ExpressionValue threshold = new ExpressionValue();
       threshold.setType(ExpressionValue.JAVASCRIPT);
       threshold.setExpression(step("t", "goal.value").substring(1));
@@ -177,6 +375,29 @@ class KpiCardEvaluationTest {
       info.setKpiCard(card);
       info.setRichTitle(title);
       return text;
+   }
+
+   private static String shown(Object value) {
+      return value == null || "".equals(value) ? "\u2014" : XUtil.format(null, value);
+   }
+
+   private void export() throws Exception {
+      KpiCardExportFixture.export(box());
+   }
+
+   private void submit(String value) throws Exception {
+      submit("goal", value);
+   }
+
+   private void submit(String input, String value) throws Exception {
+      new VSInputService(
+         objectService, coreLifecycleService, viewsheetService,
+         mock(VSObjectPropertyService.class), mock(VSDialogService.class),
+         mock(VSTrapService.class), mock(DataRefModelFactoryService.class),
+         mock(VSAssemblyInfoHandler.class), mock(VSColumnHandler.class),
+         mock(QueryManagerService.class))
+         .singleApplySelection(viewer.getRuntimeId(), input, value, null,
+                               mock(CommandDispatcher.class), "http://localhost:8080/sree/");
    }
 
    private TextVSAssembly twin(String name) {
@@ -219,4 +440,11 @@ class KpiCardEvaluationTest {
    }
 
    private RichTitleRequestTrace trace;
+
+   @Autowired
+   private ViewsheetService viewsheetService;
+   @Autowired
+   private CoreLifecycleService coreLifecycleService;
+   @Autowired
+   private VSObjectService objectService;
 }

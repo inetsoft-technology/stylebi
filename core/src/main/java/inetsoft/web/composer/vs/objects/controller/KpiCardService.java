@@ -27,6 +27,7 @@ import inetsoft.uql.viewsheet.internal.kpicard.KpiCardLayouts;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
+import org.jsoup.Jsoup;
 
 import java.awt.*;
 import java.util.regex.Pattern;
@@ -93,7 +94,8 @@ public final class KpiCardService {
       String text = info.getTextValue();
 
       return !info.isCard() && isModern(info) && !VSUtil.isScriptValue(text) &&
-         (isBound(info) || text != null && !text.isBlank() && !VSUtil.isVariableValue(text));
+         (isBound(info) || text != null && !plainText(text).isBlank() &&
+            !VSUtil.isVariableValue(text));
    }
 
    /**
@@ -177,7 +179,13 @@ public final class KpiCardService {
       }
 
       return NEW_TEXT.equals(info.getTextValue()) ?
-         Catalog.getCatalog().getString("Label") : info.getTextValue();
+         Catalog.getCatalog().getString("Label") : plainText(info.getTextValue());
+   }
+
+   // the words a browser shows for a text, on one line
+   private static String plainText(String text) {
+      return text == null || !MARKUP.matcher(text).find() ? text :
+         Jsoup.parseBodyFragment(text).text();
    }
 
    // a plain text has no card values
@@ -212,5 +220,6 @@ public final class KpiCardService {
 
    // the text of a text from the toolbox
    private static final String NEW_TEXT = "text";
+   private static final Pattern MARKUP = Pattern.compile("[<&\\r\\n]");
    private static final Pattern CARD_NAMES = Pattern.compile("\\b(?:card|field)\\b");
 }

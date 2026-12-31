@@ -3374,6 +3374,11 @@ public class VSInputService {
                   // Bug #71186, execute dynamic values
                   if(a instanceof OutputVSAssembly) {
                      box.get().updateAssembly(a.getAbsoluteName());
+
+                     // a KPI card's pieces run with its view, which only a refresh runs
+                     if(hasRichTitle(a) && !info.isRefresh()) {
+                        updateRichTitle(box.get(), (VSAssembly) a);
+                     }
                   }
                   // match a rich title's rules before the refresh copies the chart
                   else if(isRichTitleWithData(a)) {
@@ -3507,6 +3512,11 @@ public class VSInputService {
             box.updateAssembly(assembly.getAbsoluteName());
          }
          else {
+            // the pieces of a KPI card read its new value
+            if(assembly instanceof OutputVSAssembly) {
+               box.executeOutput(assembly.getAssemblyEntry());
+            }
+
             box.executeView(assembly.getAbsoluteName(), true);
          }
       }

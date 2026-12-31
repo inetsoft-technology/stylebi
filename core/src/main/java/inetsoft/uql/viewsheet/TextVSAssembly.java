@@ -21,6 +21,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCardLayouts;
 
 import java.util.*;
 
@@ -143,7 +144,7 @@ public class TextVSAssembly extends OutputVSAssembly {
       Worksheet ws = getWorksheet();
       VSUtil.getDynamicValueDependeds(getViewDynamicValues(true), set, ws, this);
 
-      if(ws != null && card.getTrendTable() != null &&
+      if(ws != null && card.isTrendTableUsed() &&
          ws.getAssembly(card.getTrendTable()) instanceof TableAssembly table)
       {
          set.add(new AssemblyRef(AssemblyRef.INPUT_DATA, table.getAssemblyEntry()));
@@ -195,7 +196,12 @@ public class TextVSAssembly extends OutputVSAssembly {
       super.removeBindingCol(ref);
 
       if(getTextInfo().isCard()) {
-         getTextInfo().getKpiCard().renameColumn(ref, null);
+         KpiCard card = getTextInfo().getKpiCard();
+         KpiCard before = card.clone();
+
+         if(card.renameColumn(ref, null) && getTextInfo().getRichTitle() != null) {
+            KpiCardLayouts.update(getTextInfo().getRichTitle(), before, card);
+         }
       }
    }
 

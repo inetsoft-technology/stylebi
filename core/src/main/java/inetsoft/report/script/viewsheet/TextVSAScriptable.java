@@ -211,10 +211,7 @@ public class TextVSAScriptable extends OutputVSAScriptable {
          return null;
       }
 
-      // the card's own way to show a title, on the title this script sees
-      TextVSAssemblyInfo view = info.clone(true);
-      view.setRichTitle(info.getRichTitle().scriptTitle());
-      return view.getText();
+      return info.scriptView().getText();
    }
 
    /**
@@ -331,16 +328,6 @@ public class TextVSAScriptable extends OutputVSAScriptable {
    }
 
    private final RichTitleHost titleHost = new RichTitleHost() {
-      // a piece is found by its ID too, whatever name the title gives it
-      @Override
-      public ScriptScope titleRun(Object name) {
-         RichTitle title = getRichTitle();
-         String id = title != null && name instanceof CharSequence ? name.toString() : null;
-
-         return id != null && title.getRun(id) != null && title.getRunByName(id) == null ?
-            new RichTitleRunScriptable(this, title.getRun(id), id) : super.titleRun(name);
-      }
-
       @Override
       protected RichTitle getRichTitle() {
          return getInfo().getRichTitle();

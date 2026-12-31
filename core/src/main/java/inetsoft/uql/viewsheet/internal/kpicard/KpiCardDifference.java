@@ -24,6 +24,8 @@ import inetsoft.util.Catalog;
 
 import java.text.DecimalFormat;
 import java.text.Format;
+import java.text.NumberFormat;
+import java.util.regex.Pattern;
 
 import static inetsoft.uql.viewsheet.internal.kpicard.KpiCardNames.*;
 
@@ -36,30 +38,21 @@ public final class KpiCardDifference {
    }
 
    /**
-    * @param title  the pieces with their runtime values.
+    * @param title  a runtime copy of the pieces, changed in place.
     * @param format the format they inherit from.
     * @param tr     the translator of the pieces' texts.
-    * @return a copy with the completed texts, or the title itself when there is nothing to add.
     */
-   public static RichTitle show(RichTitle title, VSCompositeFormat format, RunTranslator tr) {
-      RichTitle copy = null;
-
+   static void show(RichTitle title, VSCompositeFormat format, RunTranslator tr) {
       for(TitleRun run : title.getRuns()) {
          String text = run instanceof TextRun difference ?
             text(title, difference, format, tr) : null;
 
          if(text != null) {
-            copy = copy == null ? title.clone() : copy;
-
-            if(copy.getRun(run.getId()) instanceof TextRun shown) {
-               shown.getValue().setRValue(text);
-               // the text is formatted already
-               shown.setFormat(new XFormatInfo());
-            }
+            ((TextRun) run).getValue().setRValue(text);
+            // the text is formatted already
+            ((TextRun) run).setFormat(new XFormatInfo());
          }
       }
-
-      return copy == null ? title : copy;
    }
 
    // null for a piece that stays as it is
@@ -73,6 +66,13 @@ public final class KpiCardDifference {
          return null;
       }
 
+      // a message or a date has no place for the sign
+      if(run.getFormat() == null && RichTitleText.runFormat(run, format) instanceof Format shown &&
+         !(shown instanceof NumberFormat))
+      {
+         run.setFormat(new XFormatInfo());
+      }
+
       String text = RichTitleText.runText(run, format, tr);
       Format own = RichTitleText.runFormat(run, format);
       String unit = unit(title, format, tr);
@@ -83,7 +83,7 @@ public final class KpiCardDifference {
       {
          String sign = String.valueOf(decimal.getDecimalFormatSymbols().getPercent());
          text = Catalog.getCatalog().getString(
-            POINTS, text.replace(sign, "").replace("%", "").strip());
+            POINTS, SPACE_AROUND.matcher(text.replace(sign, "").replace("%", "")).replaceAll(""));
       }
       else if(unit.isEmpty()) {
          return null;
@@ -110,4 +110,7 @@ public final class KpiCardDifference {
     * The catalog text of a difference of percentages.
     */
    public static final String POINTS = "{0} pts";
+   // strip() leaves the no-break spaces some languages put before the percent sign
+   private static final Pattern SPACE_AROUND = Pattern.compile(
+      "^[\\s\\u00a0\\u202f]+|[\\s\\u00a0\\u202f]+$");
 }

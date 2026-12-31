@@ -19,6 +19,7 @@ package inetsoft.uql.viewsheet.internal.kpicard;
 
 import inetsoft.report.StyleFont;
 import inetsoft.test.*;
+import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.*;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import org.junit.jupiter.api.Tag;
@@ -80,7 +81,6 @@ class KpiCardLayoutsTest {
       assertEquals(1, KpiCardLayouts.build(card).getColumns().size());
 
       card.setMode(Mode.ROW);
-      card.setTargetValue("5");
       card.setComparison(Comparison.LAST_YEAR);
       assertEquals("0,0:value", cells(KpiCardLayouts.build(card)), "a row has mapped columns");
       card.setPreviousColumn("p");
@@ -102,6 +102,101 @@ class KpiCardLayoutsTest {
       RichTitle loaded = new RichTitle();
       loaded.parseXML(element(write(title)));
       assertFalse(KpiCardLayouts.isEdited(loaded, card), "a saved title is still untouched");
+   }
+
+   // a run's text and place, one line each
+   private static String drawn(TextVSAssemblyInfo info, int width) {
+      return info.resolveRichTitle(width).getCells().stream()
+         .flatMap(cell -> cell.getLines().stream().flatMap(line -> line.getRuns().stream()
+            .map(run -> cell.getRow() + "," + cell.getCol() + " " + line.getTop() + " " +
+               run.getX() + "+" + run.getWidth() + " " + run.getText())))
+         .collect(Collectors.joining("\n"));
+   }
+
+   @ParameterizedTest
+   @EnumSource(Layout.class)
+   void aNumberOfTheCardIsNeverCutInItsDigits(Layout layout) {
+      KpiCard card = compared(layout);
+      card.setChangeDisplay(ChangeDisplay.BOTH);
+      card.setTargetDisplay(TargetDisplay.DIFFERENCE);
+      card.setUnit(null);
+      TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+      TextVSAssemblyInfo plain = info(card, VizMark.MODERN_LIGHT);
+      List<String> numbers = List.of("change", "percent", "target");
+
+      for(String id : numbers) {
+         assertTrue(((TextRun) info.getRichTitle().getRun(id)).isValueRun(), id);
+         ((TextRun) plain.getRichTitle().getRun(id)).setValueRun(false);
+      }
+
+      run(info, data().build());
+      run(plain, data().build());
+
+      for(int width : new int[] { 194, 260, 400 }) {
+         assertEquals(drawn(plain, width), drawn(info, width), "the usual look, " + width);
+      }
+
+      for(int width = 20; width < 194; width += 6) {
+         assertFalse(drawn(info, width).matches("(?s).* [+(-][0-9.,]+\u2026.*"),
+                     width + ":\n" + drawn(info, width));
+      }
+   }
+
+   @Test
+   void aPieceIsNamedAfterItsId() throws Exception {
+      KpiCard card = compared(Layout.CHANGE_BESIDE);
+      card.setChangeDisplay(ChangeDisplay.BOTH);
+      RichTitle title = KpiCardLayouts.build(card);
+
+      for(TitleRun run : title.getRuns()) {
+         assertEquals(run.getId(), run.getName());
+         assertSame(run, title.getRunByName(run.getId()));
+      }
+
+      // a name the author gave stays
+      title.getRun("target").setName("goal");
+      KpiCard after = card.clone();
+      after.setTargetDisplay(TargetDisplay.DIFFERENCE);
+      KpiCardLayouts.update(title, card, after);
+      assertInstanceOf(TextRun.class, title.getRun("target"));
+      assertEquals("goal", title.getRun("target").getName());
+   }
+
+   @Test
+   void aTextEmptiedInAdvancedComesBackWithTheSetting() {
+      KpiCard card = compared(Layout.TREND_BESIDE);
+      RichTitle title = KpiCardLayouts.build(card);
+      Font font = new Font("Arial", Font.PLAIN, 17);
+      title.getRun("label").setFont(font);
+
+      for(String id : List.of("label", "unit")) {
+         ((TextRun) title.getRun(id)).setValue("");
+      }
+
+      KpiCardLayouts.readBack(card, title);
+      assertNull(card.getLabel());
+      KpiCard after = card.clone();
+      after.setLabel("Sales");
+      after.setUnit("km");
+      KpiCardLayouts.update(title, card, after);
+      assertEquals("Sales", value(title, "label"));
+      assertEquals("km", value(title, "unit"));
+      assertEquals(font, title.getRun("label").getFont());
+      assertEquals(1, title.getRuns().stream().filter(r -> "label".equals(r.getId())).count());
+   }
+
+   @Test
+   void aTypedTargetCountsForARowWithoutATargetColumn() {
+      KpiCard card = new KpiCard();
+      card.setMode(Mode.ROW);
+      assertFalse(KpiCardLayouts.pieces(card).contains("target"));
+      card.setTargetValue("5");
+      assertTrue(KpiCardLayouts.pieces(card).containsAll(List.of("target", "targetLabel")));
+      card.setTargetValue(null);
+      card.setTargetColumn("t");
+      assertTrue(KpiCardLayouts.pieces(card).contains("target"));
+      card.setMode(Mode.CALCULATE);
+      assertFalse(KpiCardLayouts.pieces(card).contains("target"));
    }
 
    @Test

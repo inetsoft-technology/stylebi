@@ -518,7 +518,13 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
     */
    @Override
    public void renameDepended(String oname, String nname, Viewsheet vs) {
+      String script = getScript();
       super.renameDepended(oname, nname, vs);
+
+      // in a card's script the name means the card's own object
+      if(isCard() && KpiCardNames.isOwnObject(oname)) {
+         setScript(script);
+      }
 
       VSUtil.renameDynamicValueDepended(oname, nname, textValue, vs);
       VSUtil.renameDynamicValueDepended(oname, nname, autoSize, vs);
@@ -776,8 +782,8 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
          result = true;
       }
 
+      // copied with the input data, which it is a part of
       if(!Tool.equals(kpiCard, cinfo.kpiCard)) {
-         setKpiCard(cinfo.kpiCard);
          result = true;
       }
 
@@ -787,6 +793,22 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       }
 
       return result;
+   }
+
+   @Override
+   protected int copyInputDataInfo(VSAssemblyInfo info, int hint) {
+      hint = super.copyInputDataInfo(info, hint);
+      KpiCard card = ((TextVSAssemblyInfo) info).kpiCard;
+
+      if(!Tool.equals(kpiCard, card)) {
+         if(kpiCard == null || !kpiCard.hasSameData(card)) {
+            hint |= VSAssembly.INPUT_DATA_CHANGED | VSAssembly.BINDING_CHANGED;
+         }
+
+         setKpiCard(card);
+      }
+
+      return hint;
    }
 
    /**
@@ -992,7 +1014,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    }
 
    /**
-    * Get the pieces with the values scripts gave them, a difference with its unit, and the
+    * Get the pieces with the values scripts gave them, completed as the card shows them, and the
     * default font family of a piece replaced by the object's.
     */
    @Override
@@ -1003,14 +1025,13 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
          return null;
       }
 
-      RichTitle copy = KpiCardDifference.show(rich, getRichTitleFormat(), getRunTranslator());
+      RichTitle copy = rich.clone();
+      KpiCardPieces.complete(copy, getRichTitleFormat(), getRunTranslator(), textParameters);
       Font font = getFormat() == null ? null : getFormat().getFont();
 
       if(font == null || StyleFont.isDefaultFont(font)) {
          return copy;
       }
-
-      copy = copy == rich ? rich.clone() : copy;
 
       for(TitleRun run : copy.getRuns()) {
          run.setFont(inFamily(run.getFont(), font));
@@ -1023,6 +1044,41 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       }
 
       return copy;
+   }
+
+   /**
+    * Get the card as the script running on this thread sees it.
+    */
+   public TextVSAssemblyInfo scriptView() {
+      TextVSAssemblyInfo view = clone(true);
+      view.setRichTitle(richTitle == null ? null : richTitle.scriptTitle());
+      return view;
+   }
+
+   /**
+    * Get the sentence of a card with its pieces as the card shows them.
+    */
+   @Override
+   public String getScriptSpokenTitle() {
+      if(!isRichTitleActive()) {
+         return RichTitleAssemblyInfo.super.getScriptSpokenTitle();
+      }
+
+      return scriptView().getSpokenTitle();
+   }
+
+   @Override
+   public RunTranslator getRunTranslator() {
+      return KpiCardPieces.withParameters(
+         RichTitleAssemblyInfo.super.getRunTranslator(), textParameters);
+   }
+
+   /**
+    * Set the values of the parameters inside a card's texts, as {@code {parameter.name}}.
+    * @param vars the values, or null to show the texts as they are written.
+    */
+   public void setTextParameters(VariableTable vars) {
+      textParameters = vars;
    }
 
    private static Font inFamily(Font font, Font object) {
@@ -1147,6 +1203,12 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
     * @return the value, or null when it is missing.
     */
    public Object getCardValue(String name) {
+      Object value = readCardValue(name);
+      // no number is a missing value
+      return TitleRun.isEmptyValue(value) ? null : value;
+   }
+
+   private Object readCardValue(String name) {
       if(cardData != null) {
          return cardData.get(name);
       }
@@ -1158,9 +1220,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
          return "".equals(value) ? null : value;
       }
 
-      if(KpiCardNames.TARGET.equals(name) && isCard() && kpiCard.getTarget() != null &&
-         kpiCard.getMode() == KpiCard.Mode.CALCULATE)
-      {
+      if(KpiCardNames.TARGET.equals(name) && isCard() && kpiCard.isTargetTyped()) {
          return ProgressRun.number(kpiCard.getTarget().getRuntimeValue(true));
       }
 
@@ -1264,6 +1324,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    private RichTitle richTitle;
    // runtime only
    private transient KpiCardData cardData;
+   private transient VariableTable textParameters;
    private transient ResolvedTitleCache richTitleCache;
    // a clone that measures its content
    private transient boolean measuring;

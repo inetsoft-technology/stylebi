@@ -238,7 +238,14 @@ class KpiCardModeTest {
       text.getViewDependeds(set, false);
       List<String> names = set.stream().map(ref -> ref.getEntry().getName()).toList();
       assertTrue(names.containsAll(List.of("goal", "limit")), names.toString());
+      assertEquals(Set.of("Query1"), names(text.getDependedWSAssemblies()),
+                   "a calculated card has no table for its trend");
+      card.setMode(Mode.ROW);
+      card.setTrend(Trend.LINE);
       assertEquals(Set.of("Query1", "Trend1"), names(text.getDependedWSAssemblies()));
+      card.setTrend(Trend.NONE);
+      assertEquals(Set.of("Query1"), names(text.getDependedWSAssemblies()));
+      card.setMode(Mode.CALCULATE);
 
       text.renameBindingCol("Day", "Date");
       assertEquals("Date", card.getDateField());
@@ -278,6 +285,45 @@ class KpiCardModeTest {
       group.addHighlight("r", rule);
       info.getRichTitle().getRun("value").setHighlightGroup(group);
       assertEquals(Set.of("ofCondition", "ofRule"), names(text.getAllVariables()));
+   }
+
+   @Test
+   void aRemovedColumnTakesItsPiecesWithIt() {
+      TextVSAssembly text = text(VizMark.MODERN_LIGHT);
+      TextVSAssemblyInfo info = info(text);
+      KpiCard card = new KpiCard();
+      card.setMode(Mode.ROW);
+      card.setPreviousColumn("Prev");
+      card.setTargetColumn("Goal");
+      turn(info, card);
+      text.removeBindingCol("Prev");
+      assertNull(info.getRichTitle().getRun("change"));
+      assertNotNull(info.getRichTitle().getRun("target"));
+      assertFalse(KpiCardLayouts.isEdited(info.getRichTitle(), card), "still untouched");
+
+      TextRun mine = new TextRun("r1", "mine");
+      info.getRichTitle().getCells().get(0).getRuns().add(mine);
+      text.removeBindingCol("Goal");
+      assertNull(info.getRichTitle().getRun("target"));
+      assertNull(info.getRichTitle().getRun("targetLabel"));
+      assertSame(mine, info.getRichTitle().getRun("r1"));
+   }
+
+   @Test
+   void theCardsScriptMeansItsOwnObjects() {
+      TextVSAssemblyInfo info = info(text(VizMark.MODERN_LIGHT));
+      Viewsheet vs = new Viewsheet();
+      String script = "var a = card.value + field['x'] + goal.value;";
+      info.setScript(script);
+      turn(info, new KpiCard());
+      info.renameDepended("card", "Quota", vs);
+      info.renameDepended("field", "Quota", vs);
+      assertEquals(script, info.getScript());
+      info.renameDepended("goal", "aim", vs);
+      assertTrue(info.getScript().contains("aim.value"), info.getScript());
+      back(info);
+      info.renameDepended("card", "Quota", vs);
+      assertTrue(info.getScript().contains("Quota.value"), "a normal text's");
    }
 
    private static ConditionList condition(String variable) {

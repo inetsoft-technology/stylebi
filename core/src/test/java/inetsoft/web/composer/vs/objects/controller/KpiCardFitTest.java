@@ -165,7 +165,6 @@ class KpiCardFitTest {
       assertFalse(info().isUserSize(), "Align resends the size");
    }
 
-   // waits for lane A: a card's height is the author's once dragged, whatever its density size
    @Test
    void aDraggedHeightStaysThroughLaterEdits() throws Exception {
       resize(220, 140);

@@ -70,5 +70,5 @@ class KpiCardCatalogTest {
       LOCALES + "zh_CN.properties");
    private static final List<String> KEYS = List.of(
       "KPI Card", "Turn into a card", "Turn into plain text", "composer.vs.followContent",
-      "composer.vs.kpiCard.toPlainConfirm", "composer.vs.kpiCard.parameterText");
+      "composer.vs.kpiCard.toPlainConfirm", "composer.vs.kpiCard.parameterText", "{0} pts");
 }

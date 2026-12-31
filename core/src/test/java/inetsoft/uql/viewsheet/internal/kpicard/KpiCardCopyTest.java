@@ -25,12 +25,17 @@ import inetsoft.uql.viewsheet.internal.richtitle.*;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.*;
 import java.util.*;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static inetsoft.uql.viewsheet.internal.kpicard.KpiCardFixtures.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -67,12 +72,120 @@ class KpiCardCopyTest {
    void equalityIsOfTheDesignValues() {
       KpiCard card = full();
       KpiCard other = full();
-      other.getDataValues().forEach(value -> value.setRValue(5));
+      other.getDate().setRValue(5);
+      other.getTarget().setRValue(5);
       assertEquals(card, other);
       other.resetRuntimeValues();
       assertNull(other.getTarget().getRValue());
       assertNull(other.getDate().getRValue());
-      assertEquals(2, other.getDataValues().size());
+   }
+
+   @Test
+   void onlyTheValuesOfTheSourceInUseRun() {
+      KpiCard card = full();
+      assertEquals(List.of(), card.getDataValues(), "the target is mapped, a row has no date");
+      card.setTargetColumn(null);
+      assertEquals(List.of(card.getTarget()), card.getDataValues());
+      card.setMode(KpiCard.Mode.CALCULATE);
+      card.setTargetColumn("Goal");
+      assertEquals(List.of(card.getTarget(), card.getDate()), card.getDataValues());
+
+      // a rename reaches what waits too
+      card.setMode(KpiCard.Mode.ROW);
+      card.renameDepended("goal", "aim", new Viewsheet());
+      assertEquals("$(aim)", card.getTargetValue());
+   }
+
+   @Test
+   void aTypedTargetIsReadBeforeTheFirstRun() {
+      KpiCard card = new KpiCard();
+      card.setMode(KpiCard.Mode.ROW);
+      card.setTargetValue("50");
+      TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+      assertEquals(50d, info.getCardValue("target"));
+      card.setTargetColumn("Goal");
+      assertNull(info.getCardValue("target"), "the column wins");
+   }
+
+   // setter, then whether it is data when calculated and when read from a row
+   private static Stream<Arguments> settings() {
+      return Stream.of(
+         setting("date field", c -> c.setDateField("x"), true, false),
+         setting("previous", c -> c.setPreviousColumn("x"), false, true),
+         setting("target column", c -> c.setTargetColumn("x"), false, true),
+         setting("comparison", c -> c.setComparison(KpiCard.Comparison.LAST_N), true, false),
+         setting("unit of time", c -> c.setComparisonUnit(KpiCard.Period.DAY), true, false),
+         setting("count", c -> c.setCount(5), true, false),
+         setting("this period", c -> c.setThisPeriod(KpiCard.ThisPeriod.TODAY), true, false),
+         setting("date", c -> c.setDateValue("x"), true, false),
+         setting("like with like", c -> c.setLikeWithLike(false), true, false),
+         setting("target", c -> c.setTargetValue("7"), true, true),
+         setting("trend", c -> c.setTrend(KpiCard.Trend.NONE), true, true),
+         setting("trend unit", c -> c.setTrendUnit(KpiCard.Period.DAY), true, true),
+         setting("points", c -> c.setTrendPoints(5), true, true),
+         setting("trend table", c -> c.setTrendTable("x"), false, true),
+         setting("trend date", c -> c.setTrendDateField("x"), false, true),
+         setting("trend measure", c -> c.setTrendMeasure("x"), false, true),
+         setting("trend aggregate", c -> c.setTrendAggregate("Max"), false, true),
+         setting("trend type", c -> c.setTrend(KpiCard.Trend.AREA), false, false),
+         setting("end dot", c -> c.setTrendEndDot(false), false, false),
+         setting("label", c -> c.setLabel("x"), false, false),
+         setting("unit", c -> c.setUnit("x"), false, false),
+         setting("compare label", c -> c.setCompareLabel("x"), false, false),
+         setting("show as", c -> c.setChangeDisplay(KpiCard.ChangeDisplay.BOTH), false, false),
+         setting("polarity", c -> c.setPolarity(Polarity.HIGHER_WORSE), false, false),
+         setting("target as", c -> c.setTargetDisplay(KpiCard.TargetDisplay.DIFFERENCE), false,
+                 false),
+         setting("tint", c -> c.setTinted(true), false, false),
+         setting("layout", c -> c.setLayout(KpiCard.Layout.CENTRED), false, false));
+   }
+
+   private static Arguments setting(String name, Consumer<KpiCard> set, boolean calculated,
+                                    boolean row)
+   {
+      return Arguments.of(name, set, calculated, row);
+   }
+
+   @ParameterizedTest(name = "{0}: {2}, {3}")
+   @MethodSource("settings")
+   void aChangedDataSettingAsksForTheDataAgain(String name, Consumer<KpiCard> set,
+                                               boolean calculated, boolean row)
+   {
+      for(KpiCard.Mode mode : KpiCard.Mode.values()) {
+         KpiCard card = new KpiCard();
+         card.setMode(mode);
+         card.setTrend(KpiCard.Trend.LINE);
+         TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+         info.setCardData(KpiCardData.EMPTY);
+         TextVSAssemblyInfo edited = info.clone(false);
+         set.accept(edited.getKpiCard());
+
+         int hint = info.copyInfo(edited);
+
+         int data = VSAssembly.INPUT_DATA_CHANGED | VSAssembly.BINDING_CHANGED;
+         boolean changed = mode == KpiCard.Mode.ROW ? row : calculated;
+         assertEquals(changed ? data : 0, hint & data, mode.name());
+         assertNotEquals(0, hint & VSAssembly.VIEW_CHANGED);
+         assertEquals(edited.getKpiCard(), info.getKpiCard());
+         assertNotNull(info.getCardData());
+         assertEquals(0, info.copyInfo(edited.clone(false)) & data, "no change");
+      }
+   }
+
+   @Test
+   void turningAsksForTheDataAgain() {
+      TextVSAssemblyInfo text = new TextVSAssemblyInfo();
+      TextVSAssemblyInfo card = text.clone(false);
+      card.setKpiCard(new KpiCard());
+      card.setRichTitle(KpiCardLayouts.build(new KpiCard()));
+      TextVSAssemblyInfo back = text.clone(false);
+      assertNotEquals(0, text.copyInfo(card) & VSAssembly.INPUT_DATA_CHANGED);
+      assertNotEquals(0, text.copyInfo(back) & VSAssembly.INPUT_DATA_CHANGED);
+      assertEquals(0, text.copyInfo(back.clone(false)), "a normal text");
+      assertFalse(new KpiCard().hasSameData(null));
+      KpiCard row = new KpiCard();
+      row.setMode(KpiCard.Mode.ROW);
+      assertFalse(new KpiCard().hasSameData(row));
    }
 
    @Test

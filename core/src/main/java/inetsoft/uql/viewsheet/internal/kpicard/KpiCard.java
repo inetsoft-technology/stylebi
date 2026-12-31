@@ -32,6 +32,7 @@ import java.math.BigInteger;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * The stored settings of a KPI card. The bound table, column and aggregate are not here: they
@@ -420,24 +421,65 @@ public class KpiCard implements XMLSerializable, Cloneable, Serializable {
 
    /**
     * Get the values the card's data needs before it is queried.
-    * @return the target and the date, those that are set.
+    * @return the target and the date, those that are set and count for the source.
     */
    public List<DynamicValue> getDataValues() {
       List<DynamicValue> values = new ArrayList<>();
 
-      if(target != null) {
+      if(isTargetTyped()) {
          values.add(target);
       }
 
-      if(date != null) {
+      if(date != null && mode == Mode.CALCULATE) {
          values.add(date);
       }
 
       return values;
    }
 
+   // also those of the source that isn't used
+   private List<DynamicValue> getStoredValues() {
+      return Stream.<DynamicValue>of(target, date).filter(Objects::nonNull).toList();
+   }
+
+   /**
+    * @return true if the target is the one written in the settings. A mapped column wins over it.
+    */
+   public boolean isTargetTyped() {
+      return target != null && (mode == Mode.CALCULATE || targetColumn == null);
+   }
+
+   /**
+    * @return true if the trend is read from its own table.
+    */
+   public boolean isTrendTableUsed() {
+      return mode == Mode.ROW && trend != Trend.NONE && trendTable != null;
+   }
+
    public void resetRuntimeValues() {
-      getDataValues().forEach(value -> value.setRValue(null));
+      getStoredValues().forEach(value -> value.setRValue(null));
+   }
+
+   /**
+    * Compares the settings the card's data comes from. Those of the source that isn't used have
+    * no effect.
+    * @param card the other settings, or null for none.
+    * @return true if a card of the other settings has the same data.
+    */
+   public boolean hasSameData(KpiCard card) {
+      return card != null && dataState().equals(card.dataState());
+   }
+
+   private List<Object> dataState() {
+      List<Object> state = new ArrayList<>(Arrays.asList(
+         mode, isTargetTyped() ? getTargetValue() : null, trend != Trend.NONE, trendUnit,
+         trendPoints));
+      state.addAll(mode == Mode.ROW ?
+         Arrays.asList(previousColumn, targetColumn, trendTable, trendDateField, trendMeasure,
+                       trendAggregate) :
+         Arrays.asList(dateField, comparison, getComparisonUnit(), count, thisPeriod,
+                       getDateValue(), likeWithLike));
+      return state;
    }
 
    /**
@@ -445,7 +487,7 @@ public class KpiCard implements XMLSerializable, Cloneable, Serializable {
     * names of the card's own objects mean those, whatever assembly has the same name.
     */
    public void renameDepended(String oname, String nname, Viewsheet vs) {
-      for(DynamicValue value : getDataValues()) {
+      for(DynamicValue value : getStoredValues()) {
          rename(oname, nname, value, vs);
       }
 

@@ -85,7 +85,7 @@ import static org.mockito.Mockito.*;
 @SreeHome(importResources = "/inetsoft/graph/GraphRenderTest.zip")
 @Tag("core")
 @Tag("integration")
-class KpiCardModeTest {
+class KpiCardServiceTest {
    @BeforeEach
    void setUp() {
       VSAssemblyInfoHandler handler = mock(VSAssemblyInfoHandler.class);
@@ -149,7 +149,6 @@ class KpiCardModeTest {
       assertTrue(info().isCard(), "a bound text shows its value, not the parameter");
    }
 
-   // waits for lane B: the pieces read the card object
    @Test
    void turningRaisesNoError() throws Exception {
       add("text", true, VizMark.MODERN_LIGHT);
@@ -243,6 +242,35 @@ class KpiCardModeTest {
       assertEquals("Label", info().getKpiCard().getLabel(), "the toolbox text is no label");
    }
 
+   @ParameterizedTest
+   @CsvSource({
+      "'New MRR\nsecond line', New MRR second line",
+      "'New\r\n\r\nMRR', New MRR",
+      "<b>New</b> MRR, New MRR",
+      "New<br>MRR, New MRR",
+      "<p>New</p><p>MRR</p>, New MRR",
+      "R&amp;D &lt;b&gt;, R&D <b>",
+      "R&D, R&D",
+      "a < b, a < b",
+      "Sales for {parameter.region}, Sales for {parameter.region}"
+   })
+   void theLabelIsTheTextAsItIsShown(String text, String label) throws Exception {
+      add(text, false, VizMark.MODERN_LIGHT);
+      turn(true);
+      assertEquals(label, info().getKpiCard().getLabel());
+      assertEquals(label, labelRun());
+
+      turn(false);
+      assertEquals(text, info().getTextValue(), "an untouched label brings the text back");
+   }
+
+   @Test
+   void markupWithoutWordsIsNoLabel() throws Exception {
+      add("<br>", false, VizMark.MODERN_LIGHT);
+      turn(true);
+      assertFalse(info().isCard());
+   }
+
    @Test
    void theCardKeepsWhatTheTextHad() throws Exception {
       full();
@@ -265,7 +293,6 @@ class KpiCardModeTest {
       assertTrue(card.getPixelSize().height >= 100, "no card starts lower than a new one");
    }
 
-   // waits for lane A: the chrome that is taken back exactly
    @Test
    void aTextComesBackAsItWas() throws Exception {
       full();
@@ -282,7 +309,6 @@ class KpiCardModeTest {
       assertEquals(size, info().getPixelSize(), "the box keeps the card's size");
    }
 
-   // waits for lane A: a card without highlights
    @Test
    void highlightsAreOffOnTheCardAndOnAgainAfterIt() throws Exception {
       full();
@@ -373,7 +399,6 @@ class KpiCardModeTest {
       assertEquals("whole", vinfo.getLocalID(NAME));
    }
 
-   // waits for lane A: the height the content needs
    @Test
    void aPropertyEditFitsTheCard() throws Exception {
       add("New MRR", false, VizMark.MODERN_LIGHT);

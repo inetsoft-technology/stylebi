@@ -130,7 +130,8 @@ public final class KpiCardLayouts {
    /**
     * Applies a change of the settings. An untouched title becomes the one of the new settings. In
     * an edited one only the pieces the change concerns get their new content and options, and no
-    * font, colour, author's rule or other run changes. A piece the author deleted stays away. A
+    * font, colour, author's rule or other run changes. A piece the author deleted stays away
+    * until the settings ask for it anew. A
     * changed layout is ignored: that needs {@link #build}.
     */
    public static void update(RichTitle title, KpiCard before, KpiCard after) {
@@ -152,11 +153,11 @@ public final class KpiCardLayouts {
       }
 
       for(String id : asked) {
-         if(!old.contains(id)) {
-            addPiece(title, next, id);
-         }
-         else if(hasPiece(title, id)) {
+         if(hasPiece(title, id)) {
             updatePiece(title, id, before, next);
+         }
+         else if(!old.contains(id)) {
+            addPiece(title, next, id);
          }
       }
    }
@@ -233,7 +234,7 @@ public final class KpiCardLayouts {
       boolean row = card.getMode() == Mode.ROW;
       boolean compared = row ? card.getPreviousColumn() != null :
          card.getComparison() != Comparison.NONE;
-      boolean target = row ? card.getTargetColumn() != null : card.getTarget() != null;
+      boolean target = row && card.getTargetColumn() != null || card.isTargetTyped();
       add(ids, ICON_RUN, card.getIcon() != null);
       add(ids, LABEL_RUN, card.getLabel() != null);
       add(ids, VALUE_RUN, true);
@@ -392,6 +393,17 @@ public final class KpiCardLayouts {
 
    // null for a piece that can't be made
    private static TitleRun run(KpiCard card, String id) {
+      TitleRun run = content(card, id);
+
+      if(run != null) {
+         // the name scripts and the dialog know the piece by
+         run.setName(id);
+      }
+
+      return run;
+   }
+
+   private static TitleRun content(KpiCard card, String id) {
       boolean percent = card.getChangeDisplay() == ChangeDisplay.PERCENT;
 
       switch(id) {
@@ -415,12 +427,14 @@ public final class KpiCardLayouts {
             text(id, cardValue(percent ? PERCENT_CHANGE : CHANGE), null, changeDriver(card));
          change.setFont(font(Font.BOLD, TEXT_SIZE));
          change.setSigned(!percent);
+         change.setValueRun(true);
          change.setFormat(percent ? new XFormatInfo(XConstants.DECIMAL_FORMAT, PERCENT) : null);
          return ruled(change, card);
       case PERCENT_RUN:
          TextRun both = text(id, cardValue(PERCENT_CHANGE), Tone.MUTED, null);
          both.setFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, PERCENT_IN_BRACKETS));
          both.setHideWhenEmpty(true);
+         both.setValueRun(true);
          return spaced(both);
       case COMPARE_LABEL_RUN:
          return spaced(text(id, card.getCompareLabel() == null ? cardValue(COMPARE_LABEL) :
@@ -448,6 +462,7 @@ public final class KpiCardLayouts {
       else {
          TextRun difference = text(TARGET_RUN, cardValue(TARGET_CHANGE), null, null);
          difference.setSigned(true);
+         difference.setValueRun(true);
          run = ruled(difference, card);
       }
 

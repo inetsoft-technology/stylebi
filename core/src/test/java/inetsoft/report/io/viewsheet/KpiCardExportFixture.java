@@ -17,6 +17,7 @@
  */
 package inetsoft.report.io.viewsheet;
 
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.internal.table.PresenterRef;
 import inetsoft.report.painter.BarPresenter;
 import inetsoft.report.script.viewsheet.TitleRunScriptFixture;
@@ -28,6 +29,9 @@ import inetsoft.uql.viewsheet.vslayout.*;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
 /**
  * A KPI card in an open dashboard, and the normal text a format without cards writes for it.
@@ -82,6 +86,17 @@ public final class KpiCardExportFixture {
       layout.setVSAssemblyLayouts(new ArrayList<>(List.of(
          new VSAssemblyLayout(NAME, new Point(20, 30), new Dimension(220, 100)))));
       chart.vs().getLayoutInfo().setPrintLayout(layout);
+   }
+
+   /**
+    * Exports a dashboard to no format, for what an export runs.
+    */
+   public static void export(ViewsheetSandbox box) throws Exception {
+      AbstractVSExporter exporter = mock(
+         AbstractVSExporter.class,
+         withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
+      doNothing().when(exporter).writeText(any(VSAssembly.class), any());
+      exporter.export(box, "Current View", 0, null);
    }
 
    private TextVSAssembly text() {

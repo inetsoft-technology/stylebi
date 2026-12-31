@@ -19,7 +19,10 @@ package inetsoft.uql.viewsheet.internal.kpicard;
 
 import inetsoft.report.StyleFont;
 import inetsoft.test.*;
+import inetsoft.report.internal.table.TableFormat;
+import inetsoft.uql.VariableTable;
 import inetsoft.uql.XConstants;
+import inetsoft.uql.XFormatInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.*;
@@ -34,6 +37,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.*;
 import java.text.DecimalFormat;
+import java.text.Format;
 import java.text.NumberFormat;
 import java.util.Locale;
 
@@ -142,6 +146,170 @@ class KpiCardTextTest {
       info.setRichTitle(KpiCardLayouts.build(card));
       run(info, data().percentChange(null).build());
       assertEquals("New MRR\n41200 h", info.getText());
+   }
+
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', value = {
+      "MessageFormat | Total: {0} | Total: 41,200",
+      "DecimalFormat | $#,##0 | $41,200",
+      "DecimalFormat | 0.0% | 4120000.0%" })
+   void theFormatOfTheObjectIsTheValues(String type, String pattern, String value) {
+      KpiCard card = compared(Layout.TREND_BELOW);
+      card.setLabel("2026");
+      card.setUnit("7");
+      card.setCompareLabel("2025");
+      TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+      TextRun mine = new TextRun("r1", "8");
+      info.getRichTitle().getCells().get(0).getRuns().add(mine);
+      String xml = write(info.getRichTitle());
+
+      for(boolean ofData : new boolean[] { false, true }) {
+         Format format = TableFormat.getFormat(type, pattern);
+         info.getFormat().getUserDefinedFormat().setFormatValue(ofData ? null : type);
+         info.getFormat().getUserDefinedFormat().setFormatExtentValue(ofData ? null : pattern);
+         info.setDefaultFormat(ofData ? format : null);
+         run(info, data().targetLabel("2027").build());
+
+         assertEquals("2026", shown(info, "label"));
+         assertEquals("7", shown(info, "unit"));
+         assertEquals("2025", shown(info, "compareLabel"));
+         assertEquals("2027", shown(info, "targetLabel"));
+         assertEquals(value, shown(info, "value"));
+         assertEquals(RichTitleText.runText(mine, info.getRichTitleFormat()), shown(info, "r1"),
+                      "an author's own run");
+         assertNotEquals("8", shown(info, "r1"));
+      }
+
+      assertEquals(xml, write(info.getRichTitle()), "nothing is stored");
+      ((TextRun) info.getRichTitle().getRun("label")).setFormat(
+         new XFormatInfo(TableFormat.MESSAGE_FORMAT, "<{0}>"));
+      assertEquals("<2026>", shown(info, "label"), "a format of its own counts");
+   }
+
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', value = {
+      "MessageFormat | Total: {0} | 2400 | +2400",
+      "MessageFormat | Total: {0} | -2400 | -2400",
+      "DateFormat | yyyy-MM-dd | 2400 | +2400" })
+   void aDifferenceKeepsItsSignUnderAMessage(String type, String pattern, double change,
+                                             String expected)
+   {
+      KpiCard card = compared(Layout.TREND_BELOW);
+      card.setChangeDisplay(ChangeDisplay.DIFFERENCE);
+      card.setTargetDisplay(TargetDisplay.DIFFERENCE);
+
+      for(String unit : new String[] { null, "h" }) {
+         card.setUnit(unit);
+         TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+         info.getFormat().getUserDefinedFormat().setFormatValue(type);
+         info.getFormat().getUserDefinedFormat().setFormatExtentValue(pattern);
+         run(info, data().change(change).targetChange(change).build());
+         String text = unit == null ? expected : expected + " h";
+         assertEquals(text, shown(info, "change"));
+         assertEquals(text, shown(info, "target"));
+      }
+   }
+
+   @ParameterizedTest
+   @CsvSource({ "yyyy-MM-dd, 41200", "yyyy-MM-dd, 1.5", "MMM, 5" })
+   void aDatesFormatOnANumberShowsWhatATextShows(String pattern, double value) {
+      TextVSAssemblyInfo info = info(new KpiCard(), VizMark.MODERN_LIGHT);
+      TextVSAssemblyInfo text = new TextVSAssemblyInfo();
+
+      for(TextVSAssemblyInfo each : new TextVSAssemblyInfo[] { info, text }) {
+         each.getFormat().getUserDefinedFormat().setFormatValue(XConstants.DATE_FORMAT);
+         each.getFormat().getUserDefinedFormat().setFormatExtentValue(pattern);
+      }
+
+      text.setValue(value);
+      run(info, data().value(value).build());
+      assertEquals(text.getText(), info.getText());
+      assertFalse(info.getText().startsWith("19"), info.getText());
+
+      java.util.Date day = java.sql.Date.valueOf("2026-05-04");
+      text.setValue(day);
+      run(info, data().value(day).build());
+      assertEquals(text.getText(), info.getText(), "a date still has it");
+   }
+
+   @Test
+   void noNumberIsAMissingValue() {
+      KpiCard card = new KpiCard();
+      card.setUnit("h");
+      TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+      ScalarBindingInfo binding = new ScalarBindingInfo();
+      binding.setTableName("Query1");
+      binding.setColumnValue("Amount");
+      info.setScalarBindingInfo(binding);
+
+      for(double value : new double[] { Double.NaN, Double.POSITIVE_INFINITY }) {
+         info.setValue(value);
+         info.setCardData(null);
+         assertNull(info.getCardValue("value"));
+         info.setCardData(data().value(value).build());
+         assertNull(info.getCardValue("value"));
+      }
+
+      info.setCardData(data().value(0.0).build());
+      assertEquals(0.0, info.getCardValue("value"));
+   }
+
+   @Test
+   void pointsHaveOneSpace() {
+      KpiCard card = compared(Layout.TREND_BELOW);
+      card.setUnit(null);
+      card.setChangeDisplay(ChangeDisplay.DIFFERENCE);
+      TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+
+      for(String space : new String[] { "", " ", "\u00a0", "\u202f" }) {
+         format(info, "0" + space + "%");
+         run(info, data().value(0.5).change(0.03).build());
+         assertEquals("+3 pts", shown(info, "change"));
+      }
+   }
+
+   @Test
+   void theTargetIsSaidOnce() {
+      KpiCard card = compared(Layout.TREND_BELOW);
+      card.setComparison(Comparison.NONE);
+      TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+      String xml = write(info);
+      run(info, data().build());
+      assertEquals("New MRR, 41200 h, 82% of 50,000", info.getSpokenTitle());
+      assertEquals(info.getSpokenTitle(), info.getScriptSpokenTitle());
+      assertEquals(xml, write(info));
+
+      // the bar speaks when nothing beside it does
+      ((TextRun) info.getRichTitle().getRun("targetLabel")).setValue("");
+      assertEquals("New MRR, 41200 h, 82% of target", info.getSpokenTitle());
+      KpiCardLayouts.removePiece(info.getRichTitle(), "targetLabel");
+      assertEquals("New MRR, 41200 h, 82% of target", info.getSpokenTitle());
+   }
+
+   @Test
+   void aParameterInsideATextShowsItsValue() throws Exception {
+      KpiCard card = compared(Layout.TREND_BELOW);
+      card.setLabel("Sales for {parameter.region}");
+      card.setUnit("{parameter.unit}");
+      card.setChangeDisplay(ChangeDisplay.DIFFERENCE);
+      TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+      info.getRichTitle().setAltTextValue("All of {parameter.region}");
+      run(info, data().build());
+      String xml = write(info);
+      assertTrue(info.getText().startsWith("Sales for {parameter.region}\n"), "as it is edited");
+
+      VariableTable vars = new VariableTable();
+      vars.put("region", "West");
+      vars.put("unit", "km");
+      info.setTextParameters(vars);
+      assertTrue(info.getText().startsWith("Sales for West\n41200 km\nup +2400 km"),
+                 info.getText());
+      assertEquals("All of West", info.getSpokenTitle());
+      assertEquals(xml, write(info));
+
+      vars.put("region", "East");
+      assertTrue(info.getText().startsWith("Sales for East\n"), "the present value");
+      assertTrue(info.clone(false).getText().startsWith("Sales for East\n"));
    }
 
    @Test

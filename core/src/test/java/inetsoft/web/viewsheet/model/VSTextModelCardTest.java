@@ -164,7 +164,6 @@ class VSTextModelCardTest {
       assertEquals(expected, fields(model), "a card is still told from a text");
    }
 
-   // waits for lane A: the text of a card is its flattened pieces
    @ParameterizedTest
    @ValueSource(booleans = { true, false })
    void theTextOfACardIsItsFlattenedPieces(boolean marked) {
