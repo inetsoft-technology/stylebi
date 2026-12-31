@@ -1942,20 +1942,8 @@ public class PoiExcelVSUtil {
    public static String getCellReference(int firstRow, int lastRow,
                                           int firstCol, int lastCol)
    {
-      String firstColRef = "!$";
-      String lastColRef = "";
-
-      if((firstCol / 26) != 0) {
-         firstColRef = firstColRef + (char) ((firstCol / 26) - 1 + 65);
-      }
-
-      firstColRef += (char) ((firstCol % 26) - 1 + 65);
-
-      if((lastCol / 26) != 0) {
-         lastColRef = lastColRef + (char) ((lastCol / 26) - 1 + 65);
-      }
-
-      lastColRef += (char) ((lastCol % 26) - 1 + 65);
+      String firstColRef = "!$" + CellReference.convertNumToColString(firstCol - 1);
+      String lastColRef = CellReference.convertNumToColString(lastCol - 1);
 
       if(firstRow == lastRow && firstCol == lastCol) {
          return firstColRef + "$" + firstRow;

@@ -254,6 +254,61 @@ class OfflineExcelImportTest {
       assertEdited(importFile(edit(file), box), box, tables);
    }
 
+   // --- a table far to the right -----------------------------------------------------------
+
+   // the left table has a grid column for each of its columns, and the gap is one more
+   @ParameterizedTest
+   @CsvSource({ "23, Y", "24, Z", "25, AA", "50, AZ", "51, BA", "76, BZ" })
+   void aTableInAnyColumnIsExported(int columns, String letters) throws Exception {
+      Viewsheet vs = viewsheet(notForm("Left").withColumns(columns), notForm("Right"));
+      moveRightOf(vs, "Right", columns);
+      Path file = export(open(vs));
+      assertExcelOpens(file);
+
+      try(XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(file))) {
+         XSSFSheet sheet = book.getSheet(CURRENT_VIEW);
+         CellReference title = reference(book, "Right");
+         CellReference header = reference(book, "Right_Header");
+
+         assertEquals(letters, CellReference.convertNumToColString(title.getCol()));
+         assertEquals(letters, CellReference.convertNumToColString(header.getCol()));
+         assertEquals("Name", text(sheet, header, 0));
+         assertEquals("Apple1", text(sheet, header, 1));
+         assertEquals("Cola1", text(sheet, header, 3));
+         assertNotNull(book.getSheet(CURRENT_VIEW + ".Left"), "the data tab of the left table");
+         assertNotNull(book.getSheet(CURRENT_VIEW + ".Right"), "the data tab of the right table");
+      }
+   }
+
+   @ParameterizedTest
+   @ValueSource(ints = { 24, 25, 50 })
+   void aFormTableInAnyColumnIsImported(int columns) throws Exception {
+      Viewsheet vs = viewsheet(form("Left").withColumns(columns), form("Right").withList(1));
+      moveRightOf(vs, "Right", columns);
+      ViewsheetSandbox box = open(vs);
+      Path file = export(box);
+
+      assertExcelOpens(file);
+      assertEdited(importFile(edit(file), box), box, "Right", 1);
+   }
+
+   // each list has a column of its own in the data sheet
+   @Test
+   void theListsPastColumnYAreExported() throws Exception {
+      FormTable[] tables = new FormTable[27];
+      Arrays.setAll(tables, i -> form("Table" + (char) ('A' + i % 26) + i / 26).withList(1));
+      Path file = export(open(viewsheet(tables)));
+      assertExcelOpens(file);
+
+      try(XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(file))) {
+         List<String> lists = book.getAllNames().stream().filter(n -> n.getSheetIndex() < 0)
+            .map(n -> n.getRefersToFormula().replaceAll(".*!", "")).toList();
+         assertEquals(27, lists.size());
+         assertTrue(lists.containsAll(List.of("$Y$2:$Y$3", "$Z$2:$Z$3", "$AA$2:$AA$3")),
+                    lists.toString());
+      }
+   }
+
    // --- files of an older export -----------------------------------------------------------
 
    @ParameterizedTest
@@ -497,6 +552,8 @@ class OfflineExcelImportTest {
 
          for(Name name : book.getAllNames()) {
             String text = name.getNameName();
+            String formula = name.getRefersToFormula();
+            assertTrue(formula != null && !formula.isEmpty(), text + " has no reference");
             assertTrue(isValidName(text), "'" + text + "' in " + names);
             assertTrue(scoped.add(name.getSheetIndex() + "!" + text.toLowerCase(Locale.ROOT)),
                        "duplicate " + text);
@@ -517,6 +574,16 @@ class OfflineExcelImportTest {
 
          assertTrue(global.isEmpty(), "unused lists " + global);
       }
+   }
+
+   private static CellReference reference(Workbook book, String name) {
+      return book.getAllNames().stream().filter(n -> n.getNameName().equals(name)).findFirst()
+         .map(n -> new CellReference(n.getRefersToFormula()))
+         .orElseThrow(() -> new AssertionError(name + " is not in " + names(book)));
+   }
+
+   private static String text(Sheet sheet, CellReference start, int row) {
+      return sheet.getRow(start.getRow() + row).getCell(start.getCol()).getStringCellValue();
    }
 
    private static boolean isValidName(String name) {
@@ -693,6 +760,11 @@ class OfflineExcelImportTest {
       box.processOnInit();
       box.reset(null, vs.getAssemblies(), new ChangedAssemblyList(), true, true, null);
       return box;
+   }
+
+   /** Put a table to the right of the first one, which has the columns, with a gap. */
+   private static void moveRightOf(Viewsheet vs, String name, int columns) {
+      ((VSAssembly) vs.getAssembly(name)).setPixelOffset(new Point(columns * 100 + 50, 40));
    }
 
    /** Table i has the rows Apple{i}, Bread{i} and Cola{i}. */
