@@ -34,7 +34,7 @@ public class LoadCacheTask implements SingletonCallableTask<Long> {
       return getProvider().getCache(false).load(force).get();
    }
 
-   private LdapAuthenticationProvider getProvider() {
+   LdapAuthenticationProvider getProvider() {
       SecurityProvider root = SecurityEngine.getSecurity().getSecurityProvider();
 
       if(root == null) {

@@ -62,12 +62,17 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
 
    @Override
    public void close() throws Exception {
+      closed = true;
+      cancelRetry();
       removeListeners();
       executor.shutdown();
+      loadExecutor.shutdown();
       debouncer.close();
    }
 
    public void reset() {
+      cancelRetry();
+      lastLoadFailure = false;
       removeListeners();
       initialized.compareAndSet(1L, 0L);
       load();
@@ -82,36 +87,213 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
    }
 
    private void refresh(boolean force, boolean reschedule) {
+      refresh(prepareLoad(force), reschedule);
+   }
+
+   /**
+    * Does the part of a load that takes the locks of the security engine, the provider chain and
+    * the provider, on the calling thread, which may already hold them. The returned load takes
+    * none of them, so it can be waited for by a thread that does.
+    */
+   private Callable<Long> prepareLoad(boolean force) {
+      try {
+         LoadCacheTask task = new LoadCacheTask(provider.getProviderName(), force);
+
+         if(!Tool.equals(cluster.getServiceOwner(prefix), cluster.getLocalMember())) {
+            return () -> cluster.submit(prefix, task).get(10L, TimeUnit.MINUTES);
+         }
+
+         LdapAuthenticationCache target = task.getProvider().getCache(false);
+         return () -> target.load(force).get();
+      }
+      catch(Exception e) {
+         return () -> {
+            throw e;
+         };
+      }
+   }
+
+   private void refresh(Callable<Long> loader, boolean reschedule) {
       long next = -1;
 
       try {
-         if(!Tool.equals(cluster.getServiceOwner(prefix), cluster.getLocalMember())) {
-            next =
-               cluster.submit(prefix, new LoadCacheTask(provider.getProviderName(), force))
-                  .get(10L, TimeUnit.MINUTES);
-         }
-         else {
-            next = new LoadCacheTask(provider.getProviderName(), force).call();
-         }
+         next = loader.call();
       }
       catch(Exception e) {
          LOG.warn("Failed to refresh LDAP authentication cache", e);
       }
 
       if(reschedule && next > 0L) {
-         executor.schedule(() -> refresh(false, true), next, TimeUnit.MILLISECONDS);
+         try {
+            executor.schedule(() -> refresh(false, true), next, TimeUnit.MILLISECONDS);
+         }
+         catch(RejectedExecutionException e) {
+            LOG.debug("LDAP authentication cache closed, reload not scheduled", e);
+         }
       }
 
       listenerLock.lock();
 
       try {
-         if(!listenersAdded) {
+         // if the load failed, another connection would most likely fail too
+         if(!listenersAdded && isInitialized()) {
             addListeners();
             listenersAdded = true;
          }
       }
       finally {
          listenerLock.unlock();
+      }
+   }
+
+   /**
+    * Waits for the first load of the directory. There is one attempt per node, which all callers
+    * join, so that new callers don't postpone the debounced load. Once an attempt has failed, or
+    * the directory has proved unreachable, callers don't wait anymore: the load is retried in the
+    * background until it succeeds.
+    */
+   void awaitFirstLoad() {
+      // a load must not wait for itself
+      if(isLoadThread()) {
+         return;
+      }
+
+      boolean wait = !lastLoadFailure && !provider.hasCommunicationFailure();
+      Future<?> attempt;
+
+      synchronized(firstLoadLock) {
+         if(closed || retry != null) {
+            return;
+         }
+
+         attempt = firstLoad == null || firstLoad.isDone() ? null : firstLoad;
+      }
+
+      if(attempt == null) {
+         // not under firstLoadLock, this may wait for the chain lock
+         Callable<Long> loader = prepareLoad(false);
+
+         synchronized(firstLoadLock) {
+            if(closed || retry != null) {
+               return;
+            }
+
+            if(firstLoad == null || firstLoad.isDone()) {
+               try {
+                  // not on the retry executor, whose tasks may wait for locks the caller holds
+                  firstLoad = loadExecutor.submit(() -> runFirstLoad(loader));
+               }
+               catch(RejectedExecutionException e) {
+                  LOG.debug("LDAP authentication cache closed, not loading", e);
+                  return;
+               }
+            }
+
+            attempt = firstLoad;
+         }
+      }
+
+      if(wait) {
+         try {
+            attempt.get();
+         }
+         catch(InterruptedException e) {
+            Thread.currentThread().interrupt();
+         }
+         catch(ExecutionException | CancellationException e) {
+            LOG.warn("Failed to load LDAP authentication cache", e);
+         }
+      }
+   }
+
+   /**
+    * Makes sure that a retry of the first load is pending, so that requests which are refused
+    * because the directory is unreachable are not refused forever.
+    */
+   void ensureRetry() {
+      synchronized(firstLoadLock) {
+         if(firstLoad == null || firstLoad.isDone()) {
+            scheduleRetry();
+         }
+      }
+   }
+
+   static boolean isLoadThread() {
+      return LOAD_THREAD.get() != null;
+   }
+
+   private void runFirstLoad(Callable<Long> loader) {
+      try {
+         refresh(loader, true);
+      }
+      finally {
+         if(!isInitialized()) {
+            lastLoadFailure = true;
+            scheduleRetry();
+         }
+      }
+   }
+
+   private void scheduleRetry() {
+      synchronized(firstLoadLock) {
+         if(closed || retry != null) {
+            return;
+         }
+
+         long delay = LdapAuthenticationProvider.getFailureRetryInterval();
+
+         // a disabled or tiny failure memory must not turn the retry into a reload loop
+         if(delay < MIN_RETRY_DELAY) {
+            delay = LdapAuthenticationProvider.DEFAULT_FAILURE_RETRY_INTERVAL;
+         }
+
+         try {
+            int generation = retryGeneration;
+            retry = executor.schedule(
+               () -> retryFirstLoad(generation), delay, TimeUnit.MILLISECONDS);
+         }
+         catch(RejectedExecutionException e) {
+            LOG.debug("LDAP authentication cache closed, retry not scheduled", e);
+         }
+      }
+   }
+
+   private void retryFirstLoad(int generation) {
+      boolean loaded = false;
+
+      try {
+         // probe this node's own connection first, the load may run on another node
+         if(!closed && !isInitialized() && provider.probeConnection()) {
+            refresh(false, true);
+         }
+
+         loaded = isInitialized();
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to retry loading LDAP authentication cache", e);
+      }
+      finally {
+         synchronized(firstLoadLock) {
+            // a cancelled retry must not replace the one scheduled after it
+            if(generation == retryGeneration) {
+               retry = null;
+
+               if(!loaded) {
+                  scheduleRetry();
+               }
+            }
+         }
+      }
+   }
+
+   private void cancelRetry() {
+      synchronized(firstLoadLock) {
+         retryGeneration++;
+
+         if(retry != null) {
+            retry.cancel(false);
+            retry = null;
+         }
       }
    }
 
@@ -477,10 +659,20 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
    private Instant validateTimestamp;
    private final Lock validateLock = new ReentrantLock();
    private final Lock listenerLock =  new ReentrantLock();
+   private final Object firstLoadLock = new Object();
+   private final ExecutorService loadExecutor = Executors.newCachedThreadPool(
+      r -> new Thread(r, "LdapAuthenticationCacheLoad"));
+   private int retryGeneration;
+   private Future<?> firstLoad;
+   private Future<?> retry;
+   private volatile boolean lastLoadFailure;
+   private volatile boolean closed;
 
    private static final Logger LOG = LoggerFactory.getLogger(LdapAuthenticationCache.class);
    private static final String USER_LIST = "individualUsers";
    private static final String EMAIL_LIST = "individualEmails";
+   private static final long MIN_RETRY_DELAY = 1000L;
+   private static final ThreadLocal<Boolean> LOAD_THREAD = new ThreadLocal<>();
 
    private final class LoadTask implements Callable<Long> {
       public LoadTask(boolean force) {
@@ -489,7 +681,14 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
 
       @Override
       public Long call() throws Exception {
-         return loadInternal(force);
+         LOAD_THREAD.set(Boolean.TRUE);
+
+         try {
+            return loadInternal(force);
+         }
+         finally {
+            LOAD_THREAD.remove();
+         }
       }
 
       private boolean force;
