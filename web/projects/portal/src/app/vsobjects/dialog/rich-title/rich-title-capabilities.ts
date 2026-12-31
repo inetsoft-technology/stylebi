@@ -59,6 +59,10 @@ export interface RichTitleCapabilities {
    failureStopsHost: boolean;
    // a chart's footer: at most two rows of text and symbols, at the start and at the end
    footer: boolean;
+   // the icon run and its list
+   icons: boolean;
+   // the trend run, for a host with trend points
+   trend: boolean;
    maxRows: number;
    texts: RichTitleHostTexts;
 }
@@ -70,6 +74,8 @@ export const CHART_TITLE: RichTitleCapabilities = {
    infoFootnote: true,
    failureStopsHost: true,
    footer: false,
+   icons: false,
+   trend: false,
    maxRows: RICH_TITLE_CAPS.rows,
    texts: {
       ...TITLE_TEXTS,
@@ -90,6 +96,8 @@ export const TABLE_TITLE: RichTitleCapabilities = {
    infoFootnote: false,
    failureStopsHost: false,
    footer: false,
+   icons: false,
+   trend: false,
    maxRows: RICH_TITLE_CAPS.rows,
    texts: {
       ...TITLE_TEXTS,
@@ -110,6 +118,8 @@ export const CHART_FOOTER: RichTitleCapabilities = {
    infoFootnote: false,
    failureStopsHost: false,
    footer: true,
+   icons: false,
+   trend: false,
    maxRows: 2,
    texts: {
       sample: CHART_TITLE.texts.sample,

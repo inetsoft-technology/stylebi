@@ -17,8 +17,11 @@
  */
 package inetsoft.uql.viewsheet.internal.richtitle;
 
+import java.util.Locale;
+
 /**
- * Translates the localizable texts of a rich title, by text-ID child.
+ * Translates the localizable texts of a rich title, by text-ID child, and names the locale its
+ * numbers and dates are written in.
  */
 @FunctionalInterface
 public interface RunTranslator {
@@ -33,4 +36,36 @@ public interface RunTranslator {
     * @return the translation, or null when there is none.
     */
    String translate(String child);
+
+   /**
+    * @return the locale numbers and dates are written in, or null for the server's.
+    */
+   default Locale getLocale() {
+      return null;
+   }
+
+   /**
+    * @param locale the locale to write numbers and dates in, or null for this translator's.
+    *
+    * @return a translator of the same texts with the locale.
+    */
+   default RunTranslator in(Locale locale) {
+      if(locale == null) {
+         return this;
+      }
+
+      RunTranslator texts = this;
+
+      return new RunTranslator() {
+         @Override
+         public String translate(String child) {
+            return texts.translate(child);
+         }
+
+         @Override
+         public Locale getLocale() {
+            return locale;
+         }
+      };
+   }
 }

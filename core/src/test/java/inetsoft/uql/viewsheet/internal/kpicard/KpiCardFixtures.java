@@ -27,6 +27,7 @@ import org.w3c.dom.Element;
 
 import java.awt.*;
 import java.io.*;
+import java.util.Arrays;
 import java.util.List;
 
 final class KpiCardFixtures {
@@ -101,6 +102,16 @@ final class KpiCardFixtures {
    }
 
    /**
+    * The compared card with an icon and a trend.
+    */
+   static KpiCard pictured(Layout layout) {
+      KpiCard card = compared(layout);
+      card.setIcon("star");
+      card.setTrend(Trend.AREA);
+      return card;
+   }
+
+   /**
     * Gives the card values and its pieces what their expressions read from them.
     */
    static void run(TextVSAssemblyInfo info, KpiCardData data) {
@@ -121,7 +132,8 @@ final class KpiCardFixtures {
    static KpiCardData.Builder data() {
       return KpiCardData.builder().value(41200).previous(38800).change(2400)
          .percentChange(0.0619).target(50000).targetChange(-8800).targetPercent(0.824)
-         .compareLabel("vs previous month").targetLabel("82% of 50,000");
+         .compareLabel("vs previous month").targetLabel("82% of 50,000")
+         .trend(Arrays.asList(30100d, 33500d, null, 38800d, 41200d));
    }
 
    static String write(XMLSerializable object) {

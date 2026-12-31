@@ -342,7 +342,8 @@ public class RichTitleDialogService {
       // the field's placeholder, so without the author's own sentence
       RichTitle generated = rich.clone();
       generated.setAltTextValue(null);
-      model.setSpoken(RichTitleSpeech.sentence(generated, titleFormat, tr, keys));
+      model.setSpoken(RichTitleSpeech.sentence(generated, titleFormat, tr, keys,
+                                               copy.getTrendPoints()));
       model.setFootnoteNote(rich.isInfoFootnote() && hasShownInfo(rich));
       return model;
    }

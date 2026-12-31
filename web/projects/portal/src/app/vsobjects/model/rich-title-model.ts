@@ -26,7 +26,7 @@ export interface RichTitleRunModel {
    cssFont: string;
    color: string;
    decoration?: string;
-   kind?: "symbol" | "badge" | "key" | "progress";
+   kind?: "symbol" | "badge" | "key" | "progress" | "icon" | "trend";
    path?: string;
    badge?: RichTitleBadgeModel;
    tooltip?: string;
@@ -38,6 +38,15 @@ export interface RichTitleRunModel {
    // a progress bar's track colour, and its fill's width in px
    trackColor?: string;
    fillWidth?: number;
+   // an icon's or a trend's filled paths, in px from the run's top left, drawn in order
+   shapes?: RichTitleShapeModel[];
+}
+
+export interface RichTitleShapeModel {
+   path: string;
+   color: string;
+   // absent when opaque
+   opacity?: number;
 }
 
 export interface RichTitleKeyEntryModel {

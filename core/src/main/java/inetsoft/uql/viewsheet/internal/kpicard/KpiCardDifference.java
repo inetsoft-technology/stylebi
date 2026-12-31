@@ -67,14 +67,15 @@ public final class KpiCardDifference {
       }
 
       // a message or a date has no place for the sign
-      if(run.getFormat() == null && RichTitleText.runFormat(run, format) instanceof Format shown &&
+      if(run.getFormat() == null &&
+         RichTitleText.runFormat(run, format, tr) instanceof Format shown &&
          !(shown instanceof NumberFormat))
       {
          run.setFormat(new XFormatInfo());
       }
 
       String text = RichTitleText.runText(run, format, tr);
-      Format own = RichTitleText.runFormat(run, format);
+      Format own = RichTitleText.runFormat(run, format, tr);
       String unit = unit(title, format, tr);
 
       // an author's own percent format of the piece stays a percentage

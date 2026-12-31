@@ -259,6 +259,12 @@ public abstract class TitleRun implements Cloneable, Serializable {
       case "progress":
          run = new ProgressRun(null, "", "");
          break;
+      case "icon":
+         run = new IconRun(null, null);
+         break;
+      case "trend":
+         run = new TrendRun(null, null);
+         break;
       default:
          return null;
       }
@@ -354,6 +360,29 @@ public abstract class TitleRun implements Cloneable, Serializable {
 
    protected void parseDriver(Element elem) {
       setDriver(Tool.getChildValueByTagName(elem, "driver"));
+   }
+
+   /**
+    * @return the attribute's whole number, else the default.
+    */
+   static int parseInt(String text, int defaultValue) {
+      if(text == null) {
+         return defaultValue;
+      }
+
+      try {
+         return Integer.parseInt(text.trim());
+      }
+      catch(NumberFormatException ex) {
+         return defaultValue;
+      }
+   }
+
+   /**
+    * @return the colour, or null for one that follows a series.
+    */
+   static RunColor withoutSeries(RunColor color) {
+      return color != null && color.getSeries() != null ? null : color;
    }
 
    // the driver's design value, null when unset or empty

@@ -141,6 +141,12 @@
                   }
                 </span>
               }
+              @case ("icon") {
+                <ng-container *ngTemplateOutlet="shapesTemplate; context: {$implicit: run}"></ng-container>
+              }
+              @case ("trend") {
+                <ng-container *ngTemplateOutlet="shapesTemplate; context: {$implicit: run}"></ng-container>
+              }
               @default {
                 <span class="rich-title-run" aria-hidden="true"
                   [style.left.px]="run.x"
@@ -166,5 +172,17 @@
     [style.width.px]="symbol.width"
     [style.height.px]="symbol.height">
     <path [attr.d]="symbol.path" [attr.fill]="symbol.color"></path>
+  </svg>
+</ng-template>
+<ng-template #shapesTemplate let-run>
+  <svg class="rich-title-shapes" aria-hidden="true"
+    [attr.viewBox]="'0 0 ' + run.width + ' ' + run.height"
+    [style.left.px]="run.x"
+    [style.top.px]="run.top"
+    [style.width.px]="run.width"
+    [style.height.px]="run.height">
+    @for (shape of run.shapes; track $index) {
+      <path [attr.d]="shape.path" [attr.fill]="shape.color" [attr.fill-opacity]="shape.opacity"></path>
+    }
   </svg>
 </ng-template>

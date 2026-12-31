@@ -70,6 +70,8 @@ class RichTitleScriptObjectsTest {
       assertMembers(host.titleRun("legend1"), "visible", "color", "font");
       assertMembers(host.titleRun("progress1"),
                     "value", "target", "driver", "visible", "color", "track", "nullText");
+      assertMembers(host.titleRun("icon1"), "driver", "visible", "color");
+      assertMembers(host.titleRun("trend1"), "driver", "visible", "color");
       assertMembers(host.titleCell(0, 0), "visible", "background", "foreground", "maxLines");
    }
 
@@ -122,7 +124,8 @@ class RichTitleScriptObjectsTest {
       assertEquals("series:East", host.titleRun("symbol1").getMember("color"));
 
       for(ScriptScope object : List.of(host.titleRun("badge1"), host.titleRun("legend1"),
-                                       host.titleRun("progress1")))
+                                       host.titleRun("progress1"), host.titleRun("icon1"),
+                                       host.titleRun("trend1")))
       {
          object.putMember("color", "series:East");
          assertNull(object.getMember("color"));
@@ -133,7 +136,25 @@ class RichTitleScriptObjectsTest {
       assertNull(cell.getMember("background"));
       host.titleRun("progress1").putMember("track", "series:East");
       assertNull(host.titleRun("progress1").getMember("track"));
-      assertEquals(5, warnings().size(), warnings().toString());
+      assertEquals(7, warnings().size(), warnings().toString());
+   }
+
+   @Test
+   void anIconAndATrendTakeAColourAndHide() {
+      for(String name : List.of("icon1", "trend1")) {
+         ScriptScope run = host.titleRun(name);
+         assertEquals(true, run.getMember("visible"));
+         assertNull(run.getMember("driver"));
+         run.putMember("color", "#ff0000");
+         run.putMember("driver", 5);
+         assertEquals("#ff0000", run.getMember("color"));
+         assertEquals(5, run.getMember("driver"));
+         run.putMember("visible", false);
+         assertEquals(false, run.getMember("visible"));
+         assertTrue(title.runtimeTitle().getRunByName(name).isHidden());
+      }
+
+      assertTrue(warnings().isEmpty(), warnings().toString());
    }
 
    @Test
@@ -257,7 +278,8 @@ class RichTitleScriptObjectsTest {
 
    private RichTitle title = TitleRunScriptFixture.title(
       new TextRun("title", "Revenue"), new SymbolRun("r1", SymbolShape.AUTO),
-      new BadgeRun("r2", "12%"), new KeyRun("r3"), new ProgressRun("r4", "62", "100"));
+      new BadgeRun("r2", "12%"), new KeyRun("r3"), new ProgressRun("r4", "62", "100"),
+      new IconRun("r5", "mail"), new TrendRun("r6", TrendRun.Type.LINE));
    private final RichTitleHost host = new RichTitleHost() {
       @Override
       protected RichTitle getRichTitle() {

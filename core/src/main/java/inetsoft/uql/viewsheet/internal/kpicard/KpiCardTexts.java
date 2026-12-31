@@ -77,13 +77,14 @@ public final class KpiCardTexts {
     *
     * @param percent the value as a fraction of the target.
     * @param format  the format of the value, may be null.
+    * @param locale  the locale of the card's numbers.
     */
    public static String targetPercent(Catalog catalog, Number target, Number percent,
-                                      Format format)
+                                      Format format, Locale locale)
    {
       return target == null || percent == null ? null :
          catalog.getString("kpiCard.target.percent",
-                           NumberFormat.getPercentInstance(getLocale(catalog)).format(percent),
+                           NumberFormat.getPercentInstance(locale).format(percent),
                            XUtil.format(format, target, true));
    }
 

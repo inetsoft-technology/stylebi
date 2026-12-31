@@ -636,6 +636,91 @@ public class RichTitleDraft implements Serializable {
          this.source = source;
       }
 
+      /**
+       * @return an icon's stored name, or null for any other run.
+       */
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      public String getIcon() {
+         return icon;
+      }
+
+      public void setIcon(String icon) {
+         this.icon = icon;
+      }
+
+      /**
+       * @return an icon's size in px without its circle, or null for any other run.
+       */
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      public Integer getIconSize() {
+         return iconSize;
+      }
+
+      public void setIconSize(Integer iconSize) {
+         this.iconSize = iconSize;
+      }
+
+      /**
+       * @return true when an icon has a tinted circle, or null for any other run.
+       */
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      public Boolean getIconCircle() {
+         return iconCircle;
+      }
+
+      public void setIconCircle(Boolean iconCircle) {
+         this.iconCircle = iconCircle;
+      }
+
+      /**
+       * @return a trend's type, {@code LINE}, {@code AREA} or {@code BARS}, or null for any other run.
+       */
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      public String getTrendType() {
+         return trendType;
+      }
+
+      public void setTrendType(String trendType) {
+         this.trendType = trendType;
+      }
+
+      /**
+       * @return true when a trend marks its last point, or null for any other run.
+       */
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      public Boolean getEndDot() {
+         return endDot;
+      }
+
+      public void setEndDot(Boolean endDot) {
+         this.endDot = endDot;
+      }
+
+      /**
+       * @return a trend's fixed width in px, 0 for one that takes the rest of its line, or null for
+       *         any other run.
+       */
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      public Integer getTrendWidth() {
+         return trendWidth;
+      }
+
+      public void setTrendWidth(Integer trendWidth) {
+         this.trendWidth = trendWidth;
+      }
+
+      /**
+       * @return a trend's height in px, or null for any other run.
+       */
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      public Integer getTrendHeight() {
+         return trendHeight;
+      }
+
+      public void setTrendHeight(Integer trendHeight) {
+         this.trendHeight = trendHeight;
+      }
+
       private String type = "text";
       private String source;
       private boolean valueRun;
@@ -662,6 +747,13 @@ public class RichTitleDraft implements Serializable {
       private Integer barWidth;
       private Integer barHeight;
       private String track;
+      private String icon;
+      private Integer iconSize;
+      private Boolean iconCircle;
+      private String trendType;
+      private Boolean endDot;
+      private Integer trendWidth;
+      private Integer trendHeight;
    }
 
    /**

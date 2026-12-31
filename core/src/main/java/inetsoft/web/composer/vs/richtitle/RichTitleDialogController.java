@@ -108,5 +108,13 @@ public class RichTitleDialogController {
       return RichTitleToneModel.all();
    }
 
+   /**
+    * @return the icons an icon run can have, in their order, for the dialog's picker.
+    */
+   @GetMapping("/api/composer/vs/rich-title/icons")
+   public List<RichTitleIconModel> getIcons() {
+      return RichTitleIconModel.all();
+   }
+
    private final RichTitleDialogServiceProxy serviceProxy;
 }

@@ -21,7 +21,8 @@ import {
 } from "./rich-title-draft";
 import { pointerNote, splitAtTriangles, TrianglePiece } from "./rich-title-checks";
 import {
-   convertRun, ensureRunNames, isInfoSymbol, isSeriesColor, newRunId, RICH_TITLE_CAPS
+   convertRun, ensureRunNames, isInfoSymbol, isSeriesColor, isShapesRun, newRunId,
+   RICH_TITLE_CAPS
 } from "./rich-title-draft-ops";
 
 export interface RichTitleRuleOwner {
@@ -220,7 +221,8 @@ export function driverUsers(run: RichTitleRunDraft, seriesColours: boolean = tru
    }
 
    // a series colour is checked on its own, the Driver only when one is set; a bar checks its data
-   if(run.hideWhenEmpty && run.type !== "progress" &&
+   // and a trend never hides
+   if(run.hideWhenEmpty && run.type !== "progress" && run.type !== "trend" &&
       (!(seriesColours && isSeriesColor(run.foreground)) || driverSet(run)))
    {
       users.push("_#(js:Hide when missing)");
@@ -243,7 +245,8 @@ export function hideLabel(run: RichTitleRunDraft, seriesColours: boolean = true)
          "_#(js:Hide when its series isn't in the chart)";
    }
 
-   return driver || run.type === "symbol" ? "_#(js:Hide when the Driver is missing)" :
+   return driver || run.type === "symbol" || isShapesRun(run) ?
+      "_#(js:Hide when the Driver is missing)" :
       "_#(js:Hide when the value is missing)";
 }
 

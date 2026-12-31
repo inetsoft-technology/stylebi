@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.viewsheet.internal.richtitle;
 
+import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.util.Catalog;
 import inetsoft.util.ExtendedDecimalFormat;
@@ -59,6 +60,17 @@ public final class RichTitleSpeech {
    public static String sentence(RichTitle rt, VSCompositeFormat titleFormat, RunTranslator tr,
                                  KeyEntries keys)
    {
+      return sentence(rt, titleFormat, tr, keys, TrendPoints.NONE);
+   }
+
+   /**
+    * @param points the points of the title's trends, or null for none.
+    *
+    * @return the sentence, with each trend read as its first and last value.
+    */
+   public static String sentence(RichTitle rt, VSCompositeFormat titleFormat, RunTranslator tr,
+                                 KeyEntries keys, TrendPoints points)
+   {
       RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
       String alt = RichTitleLocalization.altText(rt, translator);
 
@@ -66,7 +78,8 @@ public final class RichTitleSpeech {
          return alt.trim();
       }
 
-      List<String> texts = RichTitleText.cellTexts(rt, titleFormat, true, translator, keys);
+      List<String> texts = RichTitleText.cellTexts(rt, titleFormat, true, translator, keys,
+                                                     points);
       // one space between words, as a reader says them; the alt text stays as written
       return texts.isEmpty() ? null :
          WHITESPACE.matcher(String.join(", ", texts)).replaceAll(" ").trim();
@@ -112,6 +125,20 @@ public final class RichTitleSpeech {
       return Catalog.getCatalog().getString("{0}% of target", whole);
    }
 
+   /**
+    * @return the first and the last value, or an empty text for points that draw nothing.
+    */
+   static String trendText(TrendPoints points, VSCompositeFormat titleFormat, RunTranslator tr) {
+      if(points == null || !points.isDrawable()) {
+         return "";
+      }
+
+      Format format = RichTitleText.format(points.format(), titleFormat, tr);
+      return Catalog.getCatalog().getString(
+         "trend from {0} to {1}", unitWord(XUtil.format(format, points.first()), format),
+         unitWord(XUtil.format(format, points.last()), format));
+   }
+
    static String badgeText(BadgeRun badge, VSCompositeFormat titleFormat, RunTranslator tr) {
       RunTranslator translator = tr == null ? RunTranslator.NONE : tr;
       SymbolShape leading = badge.leadingDirection();
@@ -148,19 +175,17 @@ public final class RichTitleSpeech {
          return text;
       }
 
-      Format format = RichTitleText.runFormat(run, titleFormat);
-
-      if(format instanceof ExtendedDecimalFormat &&
-         ((ExtendedDecimalFormat) format).getExtendedDataSymbol() != ' ')
-      {
-         return unitWord(text);
-      }
-
-      return text;
+      return unitWord(text, RichTitleText.runFormat(run, titleFormat, tr));
    }
 
-   // the first K, M or B right after a digit becomes its word
-   private static String unitWord(String text) {
+   // the first K, M or B right after a digit becomes its word when the format adds one
+   private static String unitWord(String text, Format format) {
+      if(!(format instanceof ExtendedDecimalFormat decimal) ||
+         decimal.getExtendedDataSymbol() == ' ')
+      {
+         return text;
+      }
+
       for(int i = 1; i < text.length(); i++) {
          String key;
 

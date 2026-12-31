@@ -70,6 +70,13 @@ public final class PdfContent {
       return fills;
    }
 
+   /**
+    * @return the outline of every fill, in the order of {@link #fills}.
+    */
+   public List<Path2D> fillShapes() {
+      return fillShapes;
+   }
+
    public List<Path> strokes() {
       return strokes;
    }
@@ -121,6 +128,7 @@ public final class PdfContent {
       State state = new State();
       List<Object> args = new ArrayList<>();
       Rectangle2D path = null;
+      Path2D outline = new Path2D.Double();
       boolean text = false;
       boolean clipping = false;
       int marks = 0;
@@ -195,6 +203,8 @@ public final class PdfContent {
                v = new double[] { v[0], v[1], v[0] + v[2], v[1] + v[3] };
             }
 
+            append(outline, token, v, state, height);
+
             for(int i = 0; i < v.length; i += 2) {
                Point2D p = point(state, height, v[i], v[i + 1]);
 
@@ -206,6 +216,7 @@ public final class PdfContent {
                }
             }
          }
+         case "h" -> outline.closePath();
          case "W", "W*" -> clipping = true;
          case "n", "f", "f*", "S", "s" -> {
             assertNotNull(path, "\"" + token + "\" without a path");
@@ -215,6 +226,9 @@ public final class PdfContent {
             }
             else if(token.startsWith("f")) {
                fills.add(new Path(path, state.color, state.alpha, state.clip));
+               outline.setWindingRule("f*".equals(token) ? Path2D.WIND_EVEN_ODD :
+                                         Path2D.WIND_NON_ZERO);
+               fillShapes.add(outline);
             }
             else if(!"n".equals(token)) {
                strokes.add(new Path(path, state.color, state.alpha, state.clip));
@@ -222,6 +236,7 @@ public final class PdfContent {
 
             clipping = false;
             path = null;
+            outline = new Path2D.Double();
          }
          case "Do" -> imageAlphas.add(state.alpha);
          case "BDC", "BMC" -> marks++;
@@ -236,6 +251,31 @@ public final class PdfContent {
       assertTrue(saved.isEmpty(), "every saved state is restored: " + saved.size());
       assertFalse(text, "the last text object is ended");
       assertEquals(0, marks, "marked content is balanced");
+   }
+
+   private static void append(Path2D outline, String token, double[] v, State state,
+                              double height)
+   {
+      Point2D[] p = new Point2D[v.length / 2];
+
+      for(int i = 0; i < p.length; i++) {
+         p[i] = point(state, height, v[2 * i], v[2 * i + 1]);
+      }
+
+      switch(token) {
+      case "m" -> outline.moveTo(p[0].getX(), p[0].getY());
+      case "l" -> outline.lineTo(p[0].getX(), p[0].getY());
+      case "c" -> outline.curveTo(p[0].getX(), p[0].getY(), p[1].getX(), p[1].getY(),
+                                  p[2].getX(), p[2].getY());
+      case "v" -> outline.curveTo(outline.getCurrentPoint().getX(),
+                                  outline.getCurrentPoint().getY(), p[0].getX(), p[0].getY(),
+                                  p[1].getX(), p[1].getY());
+      default -> {
+         Rectangle2D box = new Rectangle2D.Double(p[0].getX(), p[0].getY(), 0, 0);
+         box.add(p[1]);
+         outline.append(box, false);
+      }
+      }
    }
 
    private static Point2D point(State state, double height, double x, double y) {
@@ -328,6 +368,7 @@ public final class PdfContent {
 
    private final List<Text> texts = new ArrayList<>();
    private final List<Path> fills = new ArrayList<>();
+   private final List<Path2D> fillShapes = new ArrayList<>();
    private final List<Path> strokes = new ArrayList<>();
    private final List<Float> imageAlphas = new ArrayList<>();
 

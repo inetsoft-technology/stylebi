@@ -25,6 +25,8 @@ import inetsoft.report.composition.execution.RichTitleTestHost.HostInfo;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.script.viewsheet.TitleRunScriptFixture;
 import inetsoft.test.*;
+import inetsoft.uql.XConstants;
+import inetsoft.uql.XFormatInfo;
 import inetsoft.uql.viewsheet.TableVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
@@ -134,6 +136,21 @@ class RichTitleHostDialogTest {
       assertNull(model.getLegendSymbols());
       verify(box, never()).getVGraphPair(any(), anyBoolean(), any());
       assertEquals(List.of("Stored"), texts(info.getRichTitle()), "the stored title is untouched");
+   }
+
+   @Test
+   void thePreviewSpeaksTheHostsPoints() throws Exception {
+      HostInfo info = host(title(new TextRun("title", "Revenue")));
+      RichTitlePreviewRequest request =
+         request(title(new TextRun("title", "Revenue"), new TrendRun("r2", TrendRun.Type.LINE)));
+
+      assertEquals("Revenue", service.preview(id(), HOST, request, null).getSpoken());
+
+      info.setTrendPoints(new TrendPoints(List.of(10d, 20d, 30d),
+                                          new XFormatInfo(XConstants.DECIMAL_FORMAT, "0")));
+
+      assertEquals("Revenue trend from 10 to 30",
+                   service.preview(id(), HOST, request, null).getSpoken());
    }
 
    @Test

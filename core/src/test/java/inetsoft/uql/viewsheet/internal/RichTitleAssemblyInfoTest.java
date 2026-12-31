@@ -21,6 +21,8 @@ import inetsoft.report.composition.execution.RichTitleTestHost;
 import inetsoft.report.composition.execution.RichTitleTestHost.HostInfo;
 import inetsoft.test.*;
 import inetsoft.uql.CompositeValue;
+import inetsoft.uql.XConstants;
+import inetsoft.uql.XFormatInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.kpicard.*;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
@@ -30,6 +32,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Insets;
 import java.util.List;
@@ -55,6 +58,9 @@ class RichTitleAssemblyInfoTest {
       {
          assertSame(assembly.getVSAssemblyInfo(), RichTitleAssemblyInfo.of(assembly));
          assertFalse(RichTitleAssemblyInfo.of(assembly).isTitleEvaluatedWithData());
+         assertSame(TrendPoints.NONE, RichTitleAssemblyInfo.of(assembly).getTrendPoints());
+         assertFalse(RichTitleAssemblyInfo.of(assembly).isRichTitleValueWhole());
+         assertNull(RichTitleAssemblyInfo.of(assembly).getRichTitleLocale());
       }
 
       for(VSAssembly assembly : List.of(
@@ -67,6 +73,10 @@ class RichTitleAssemblyInfoTest {
       ChartVSAssembly chart = new ChartVSAssembly(vs, "g");
       assertSame(chart.getVSAssemblyInfo(), RichTitleAssemblyInfo.of(chart));
       assertTrue(RichTitleAssemblyInfo.of(chart).isTitleEvaluatedWithData());
+      assertSame(TrendPoints.NONE, RichTitleAssemblyInfo.of(chart).getTrendPoints());
+      assertNull(RichTitleAssemblyInfo.of(chart).getRichTitleAccent(false));
+      assertFalse(RichTitleAssemblyInfo.of(chart).isRichTitleValueWhole());
+      assertNull(RichTitleAssemblyInfo.of(chart).getRichTitleLocale());
    }
 
    @Test
@@ -137,6 +147,12 @@ class RichTitleAssemblyInfoTest {
       assertEquals(300 - 6 - border.left - border.right, host.getRichTitleLaneWidth(300));
       assertSame(SeriesColors.NONE, host.getSeriesColors());
       assertSame(KeyEntries.NONE, host.getKeyEntries());
+      assertSame(TrendPoints.NONE, host.getTrendPoints());
+      assertNull(host.getRichTitleAccent(false));
+      assertNull(host.getRichTitleAccent(true));
+      assertFalse(host.isRichTitleValueWhole());
+      assertNull(host.getRichTitleLocale());
+      assertSame(RunTranslator.NONE, host.getRunTranslator(), "no text IDs and no locale");
       assertSame(host.resolveRichTitle(), host.resolveRichTitle(), "the fitted title is kept");
       assertEquals("Sales", host.getSpokenTitle());
       assertEquals("Sales", host.getScriptTitle());
@@ -182,6 +198,72 @@ class RichTitleAssemblyInfoTest {
       assertEquals(60, card.resolveRichTitle().getLaneHeight());
    }
 
+   @Test
+   void theHostsPointsAreSpoken() {
+      CardInfo card = new CardInfo();
+      card.setVizMark(VizMark.MODERN_LIGHT);
+      card.setRichTitle(RichTitleTestHost.title(
+         new TextRun("title", "Revenue"), new TrendRun("r2", TrendRun.Type.LINE)));
+      assertEquals("Revenue", card.getSpokenTitle());
+
+      card.points = new TrendPoints(List.of(10d, 20d, 30d),
+                                    new XFormatInfo(XConstants.DECIMAL_FORMAT, "0"));
+
+      assertEquals("Revenue trend from 10 to 30", card.getSpokenTitle());
+      assertEquals("Revenue trend from 10 to 30", card.getScriptSpokenTitle());
+      assertEquals(List.of("Revenue"), card.getRichTitleLines());
+   }
+
+   @Test
+   void aTitleTakesTheHostsPointsAndTheAccentOfTheLookItIsMadeFor() {
+      IconRun icon = new IconRun("i", "mail");
+      RichTitleTestHost.CardInfo card = new RichTitleTestHost.CardInfo(
+         RichTitleTestHost.title(icon, new TrendRun("t", TrendRun.Type.LINE)));
+      card.lightAccent = Color.RED;
+      card.darkAccent = Color.ORANGE;
+      card.setPixelSize(new Dimension(300, 100));
+      assertEquals(List.of(Color.RED), colors(card.resolveRichTitle()), "no points, no trend");
+
+      card.points = new TrendPoints(List.of(1d, 2d), null);
+      assertEquals(List.of(Color.RED, Color.RED), colors(card.resolveRichTitle()));
+      // an export may ask for the other look
+      assertFalse(card.getRichTitleContext().dark, "premise");
+      assertEquals(List.of(Color.ORANGE, Color.ORANGE), colors(card.resolveRichTitle(true)));
+      assertEquals(List.of(Color.RED, Color.RED), colors(card.resolveRichTitle(false)));
+
+      card.lightAccent = null;
+      assertEquals(List.of(ProgressRun.defaultFill(false), ProgressRun.defaultFill(false)),
+                   colors(card.resolveRichTitle()));
+   }
+
+   @Test
+   void aHostMayKeepItsValuesWhole() {
+      TextRun value = new TextRun("v", "=v");
+      value.getValue().setRValue(41200);
+      value.setValueRun(true);
+      RichTitleTestHost.CardInfo card =
+         new RichTitleTestHost.CardInfo(RichTitleTestHost.title(value));
+      assertEquals("41.2K", texts(card.resolveRichTitle(12)));
+
+      card = new RichTitleTestHost.CardInfo(RichTitleTestHost.title(value));
+      card.wholeValues = true;
+      assertEquals(RichTitleLayout.ELLIPSIS, texts(card.resolveRichTitle(12)));
+      assertEquals("41200", texts(card.resolveRichTitle(300)));
+   }
+
+   private static List<ResolvedRun> runs(ResolvedRichTitle title) {
+      return title.getCells().stream().flatMap(cell -> cell.getLines().stream())
+         .flatMap(line -> line.getRuns().stream()).toList();
+   }
+
+   private static List<Color> colors(ResolvedRichTitle title) {
+      return runs(title).stream().map(ResolvedRun::getAwtColor).toList();
+   }
+
+   private static String texts(ResolvedRichTitle title) {
+      return String.join("", runs(title).stream().map(ResolvedRun::getText).toList());
+   }
+
    // a component without a title bar that overrides only what it must
    private static final class CardInfo extends ImageVSAssemblyInfo implements RichTitleAssemblyInfo {
       @Override
@@ -209,8 +291,14 @@ class RichTitleAssemblyInfoTest {
          return height;
       }
 
+      @Override
+      public TrendPoints getTrendPoints() {
+         return points;
+      }
+
       private RichTitle title;
       private int height;
+      private TrendPoints points = TrendPoints.NONE;
       private final ResolvedTitleCache cache = new ResolvedTitleCache();
    }
 }

@@ -41,7 +41,8 @@ public class RichTitleRunScriptable extends RichTitleScriptable {
       }
 
       return run instanceof TextRun ? TEXT : run instanceof SymbolRun ? SYMBOL :
-         run instanceof ProgressRun ? PROGRESS : OTHER;
+         run instanceof ProgressRun ? PROGRESS :
+         run instanceof IconRun || run instanceof TrendRun ? SHAPES : OTHER;
    }
 
    // the kind may have changed since; a run that is gone keeps its last kind
@@ -126,6 +127,8 @@ public class RichTitleRunScriptable extends RichTitleScriptable {
    // no font: a bar draws no text
    private static final List<TitleProperty> PROGRESS =
       List.of(VALUE, TARGET, DRIVER, VISIBLE, COLOR, TRACK, NULL_TEXT);
+   // an icon or a trend: no text, so no font
+   private static final List<TitleProperty> SHAPES = List.of(DRIVER, VISIBLE, COLOR);
    private static final List<TitleProperty> OTHER = List.of(VISIBLE, COLOR, FONT);
    private final String id;
    private final String name;

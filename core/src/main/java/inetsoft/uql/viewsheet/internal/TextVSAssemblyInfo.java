@@ -42,6 +42,7 @@ import java.awt.*;
 import java.awt.geom.Point2D;
 import java.io.PrintWriter;
 import java.text.DateFormat;
+import java.text.DecimalFormat;
 import java.text.Format;
 import java.text.NumberFormat;
 import java.util.*;
@@ -458,11 +459,14 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
     */
    public Format getValueFormat() {
       VSCompositeFormat vfmt = getFormat();
-      Locale locale = Catalog.getCatalog().getLocale();
-      locale = locale == null ? Locale.getDefault() : locale;
       Format fmt = vfmt == null ? null :
-         TableFormat.getFormat(vfmt.getFormat(), vfmt.getFormatExtent(), locale);
+         TableFormat.getFormat(vfmt.getFormat(), vfmt.getFormatExtent(), getViewerLocale());
       return fmt == null ? getDefaultFormat() : fmt;
+   }
+
+   private static Locale getViewerLocale() {
+      Locale locale = Catalog.getCatalog().getLocale();
+      return locale == null ? Locale.getDefault() : locale;
    }
 
    /**
@@ -1225,12 +1229,9 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    @Override
    public VSCompositeFormat getRichTitleFormat() {
       VSCompositeFormat format = getFormat();
-      Format data = getDefaultFormat();
+      Format data = getDataFormat();
 
-      // a date's format says nothing about a count of dates
-      if(format == null || data == null || format.getFormat() != null ||
-         data instanceof DateFormat && getCardValue(KpiCardNames.VALUE) instanceof Number)
-      {
+      if(data == null) {
          return format;
       }
 
@@ -1239,6 +1240,41 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       shown.getUserDefinedFormat().setFormatValue(info.getFormat());
       shown.getUserDefinedFormat().setFormatExtentValue(info.getFormatSpec());
       return shown;
+   }
+
+   // the format of the data where the card shows it, else null
+   private Format getDataFormat() {
+      VSCompositeFormat format = getFormat();
+      Format data = getDefaultFormat();
+      // a date's format says nothing about a count of dates
+      return format == null || format.getFormat() != null ||
+         data instanceof DateFormat && getCardValue(KpiCardNames.VALUE) instanceof Number ?
+         null : data;
+   }
+
+   /**
+    * Get the locale a card writes its numbers in, the one the same text without a card has: the
+    * viewer's, or that of a number format that came with the data.
+    */
+   @Override
+   public Locale getRichTitleLocale() {
+      if(!isCard()) {
+         return null;
+      }
+
+      return getDataFormat() instanceof DecimalFormat data ?
+         data.getDecimalFormatSymbols().getLocale() : getViewerLocale();
+   }
+
+   @Override
+   public boolean isRichTitleValueWhole() {
+      return isCard();
+   }
+
+   @Override
+   public TrendPoints getTrendPoints() {
+      return !isCard() || cardData == null ? TrendPoints.NONE :
+         new TrendPoints(cardData.trend(), null);
    }
 
    @Override
@@ -1271,6 +1307,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
     * @return the author's accent, else the first colour of the look's palette, or null for a
     * normal text.
     */
+   @Override
    public Color getRichTitleAccent(boolean dark) {
       if(!isCard()) {
          return null;

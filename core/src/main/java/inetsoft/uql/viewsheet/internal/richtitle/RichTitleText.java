@@ -26,6 +26,7 @@ import java.text.Format;
 import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
@@ -77,7 +78,7 @@ public final class RichTitleText {
          return translated;
       }
 
-      Format format = runFormat(run, titleFormat);
+      Format format = runFormat(run, titleFormat, translator);
       String text = XUtil.format(format, value);
 
       if(run.isSigned() && value instanceof Number number && isNumeric(format)) {
@@ -119,29 +120,60 @@ public final class RichTitleText {
     * @return the format of a run: its own, else the title's, else null.
     */
    public static Format runFormat(TextRun run, VSCompositeFormat titleFormat) {
-      XFormatInfo info = run.getFormat();
+      return runFormat(run, titleFormat, RunTranslator.NONE);
+   }
+
+   /**
+    * @param tr the translator of the run's texts, or null for none.
+    *
+    * @return the format of a run in the translator's locale.
+    */
+   public static Format runFormat(TextRun run, VSCompositeFormat titleFormat, RunTranslator tr) {
+      return format(run.getFormat(), titleFormat, tr);
+   }
+
+   /**
+    * @return the format of the info, else the title's, else null, in the translator's locale.
+    */
+   static Format format(XFormatInfo info, VSCompositeFormat titleFormat, RunTranslator tr) {
+      Locale locale = tr == null ? null : tr.getLocale();
 
       if(info != null) {
-         return TableFormat.getFormat(info.getFormat(), info.getFormatSpec());
+         return format(info.getFormat(), info.getFormatSpec(), locale);
       }
 
       if(titleFormat != null) {
-         return TableFormat.getFormat(titleFormat.getFormat(), titleFormat.getFormatExtent());
+         return format(titleFormat.getFormat(), titleFormat.getFormatExtent(), locale);
       }
 
       return null;
+   }
+
+   private static Format format(String format, String spec, Locale locale) {
+      return locale == null ? TableFormat.getFormat(format, spec) :
+         TableFormat.getFormat(format, spec, locale);
    }
 
    /**
     * @return the compact text of a value run, or null when it has none.
     */
    public static String compactText(TextRun run, VSCompositeFormat titleFormat) {
+      return compactText(run, titleFormat, RunTranslator.NONE);
+   }
+
+   /**
+    * @param tr the translator of the run's texts, or null for none.
+    *
+    * @return the compact text of a value run in the translator's locale, or null when it has
+    *         none.
+    */
+   static String compactText(TextRun run, VSCompositeFormat titleFormat, RunTranslator tr) {
       if(!run.isValueRun()) {
          return null;
       }
 
       Object value = run.getValue().getRuntimeValue(true);
-      String text = CompactNumber.format(value, runFormat(run, titleFormat));
+      String text = CompactNumber.format(value, runFormat(run, titleFormat, tr));
       return text != null && run.isSigned() && value instanceof Number number &&
          number.doubleValue() > 0 ? plusSign(text) : text;
    }
@@ -194,11 +226,12 @@ public final class RichTitleText {
    static String cellText(List<TitleRun> runs, VSCompositeFormat titleFormat, boolean spoken,
                           RunTranslator tr)
    {
-      return cellText(runs, titleFormat, spoken, tr, KeyEntries.NONE);
+      return cellText(runs, titleFormat, spoken, tr, KeyEntries.NONE, TrendPoints.NONE);
    }
 
-   static String cellText(List<TitleRun> runs, VSCompositeFormat titleFormat, boolean spoken,
-                          RunTranslator tr, KeyEntries keys)
+   private static String cellText(List<TitleRun> runs, VSCompositeFormat titleFormat,
+                                  boolean spoken, RunTranslator tr, KeyEntries keys,
+                                  TrendPoints points)
    {
       if(tr == null) {
          tr = RunTranslator.NONE;
@@ -270,7 +303,22 @@ public final class RichTitleText {
             word = spoken && !((ProgressRun) run).isSilent() ?
                RichTitleSpeech.progressText((ProgressRun) run, tr) : "";
          }
+         else if(run instanceof TrendRun && spoken) {
+            word = RichTitleSpeech.trendText(points, titleFormat, tr);
+
+            // one that draws nothing is as if it weren't there
+            if(word.isEmpty()) {
+               continue;
+            }
+         }
+         else if(run instanceof TrendRun ||
+            run instanceof IconRun icon && icon.getIcon() != null)
+         {
+            // silent like a dot: a trend is read only aloud, an icon never
+            word = "";
+         }
          else {
+            // an unknown icon draws nothing
             continue;
          }
 
@@ -358,7 +406,8 @@ public final class RichTitleText {
       List<String> lines = new ArrayList<>();
 
       for(List<TitleCell> row : rows.values()) {
-         String line = cellTexts(rt, row, titleFormat, false, tr, KeyEntries.NONE).stream()
+         String line = cellTexts(rt, row, titleFormat, false, tr, KeyEntries.NONE,
+                                 TrendPoints.NONE).stream()
             // a value may bring its own line breaks
             .map(text -> LINE_BREAKS.matcher(text).replaceAll(" ").strip())
             .filter(text -> !text.isEmpty())
@@ -378,18 +427,19 @@ public final class RichTitleText {
    static List<String> cellTexts(RichTitle rt, VSCompositeFormat titleFormat, boolean spoken,
                                  RunTranslator tr)
    {
-      return cellTexts(rt, titleFormat, spoken, tr, KeyEntries.NONE);
+      return cellTexts(rt, titleFormat, spoken, tr, KeyEntries.NONE, TrendPoints.NONE);
    }
 
    static List<String> cellTexts(RichTitle rt, VSCompositeFormat titleFormat, boolean spoken,
-                                 RunTranslator tr, KeyEntries keys)
+                                 RunTranslator tr, KeyEntries keys, TrendPoints points)
    {
-      return cellTexts(rt, rt.getCells(), titleFormat, spoken, tr, keys);
+      return cellTexts(rt, rt.getCells(), titleFormat, spoken, tr, keys, points);
    }
 
    private static List<String> cellTexts(RichTitle rt, List<TitleCell> some,
                                          VSCompositeFormat titleFormat, boolean spoken,
-                                         RunTranslator tr, KeyEntries keys)
+                                         RunTranslator tr, KeyEntries keys,
+                                         TrendPoints points)
    {
       List<TitleCell> cells = new ArrayList<>(some);
       cells.sort(java.util.Comparator.comparingInt(TitleCell::getRow)
@@ -402,7 +452,8 @@ public final class RichTitleText {
             continue;
          }
 
-         String text = cellText(cell.getRuns(), titleFormat, spoken, tr, keys).trim();
+         String text = cellText(cell.getRuns(), titleFormat, spoken, tr, keys, points)
+            .trim();
 
          if(!text.isEmpty()) {
             texts.add(text);

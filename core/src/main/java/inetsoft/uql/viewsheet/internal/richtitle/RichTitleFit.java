@@ -28,8 +28,8 @@ import java.util.List;
 /**
  * Wraps a too-wide line in two, and fits one drawn line to its width: progress bars drop
  * first, then labels give way label by label, value runs shrink and then go compact, and
- * symbols and badges drop whole. A key never drops. In an Auto cell cut at the lane's end, the
- * last value, badge or bar left on a line narrows instead.
+ * symbols, icons and badges drop whole. A key never drops. In an Auto cell cut at the lane's
+ * end, the last value, badge or bar left on a line narrows instead.
  */
 final class RichTitleFit {
    private RichTitleFit() {
@@ -100,15 +100,14 @@ final class RichTitleFit {
          if(i > 0) {
             Seg prev = line.runs.get(i - 1);
             // a key or bar breaks like a badge, before or after it and never inside
-            boolean mark = seg.kind == RunKind.SYMBOL || seg.kind == RunKind.BADGE ||
-               seg.kind == RunKind.KEY || seg.kind == RunKind.PROGRESS;
+            boolean mark = seg.kind != RunKind.TEXT;
             boolean whole = prev.kind == RunKind.BADGE || prev.kind == RunKind.KEY ||
-               prev.kind == RunKind.PROGRESS;
+               prev.kind == RunKind.PROGRESS || prev.kind == RunKind.TREND;
             // a flagged join of two texts may break; line 2 starts with no gap
             boolean spaced = seg.spaceBefore && prev.kind == RunKind.TEXT &&
                seg.kind == RunKind.TEXT;
 
-            if((mark && prev.kind != RunKind.SYMBOL) || whole || spaced) {
+            if((mark && !isSymbol(prev)) || whole || spaced) {
                list.add(new int[] { i, -1, -1 });
             }
          }
@@ -227,7 +226,7 @@ final class RichTitleFit {
       trim(two.runs, false, m);
 
       if(one.runs.isEmpty() || two.runs.isEmpty() ||
-         one.runs.get(one.runs.size() - 1).kind == RunKind.SYMBOL)
+         isSymbol(one.runs.get(one.runs.size() - 1)))
       {
          return null;
       }
@@ -355,7 +354,7 @@ final class RichTitleFit {
 
    // true if nothing is left, or symbols alone
    private static boolean bare(Line line) {
-      return line.runs.stream().allMatch(seg -> seg.kind == RunKind.SYMBOL);
+      return line.runs.stream().allMatch(RichTitleFit::isSymbol);
    }
 
    // fits the run on a line of its own; what doesn't fit so narrows: a bar is drawn narrower, a
@@ -532,8 +531,8 @@ final class RichTitleFit {
    }
 
    /**
-    * Gives the room a fitted line leaves to its Fill bars, shared, the last taking the
-    * remainder, and centres every bar on the line.
+    * Gives the room a fitted line leaves to its Fill bars and trends, shared, the last taking
+    * the remainder, and centres every bar on the line.
     * @param room the width the line may take, short of the lane's end or the lead.
     */
    static void placeBars(Line line, int room) {
@@ -548,9 +547,12 @@ final class RichTitleFit {
                fills.add(seg);
             }
          }
+         else if(seg.trend != null && seg.trend.fixedWidth() <= 0) {
+            fills.add(seg);
+         }
       }
 
-      if(!bars) {
+      if(!bars && fills.isEmpty()) {
          return;
       }
 
@@ -576,7 +578,12 @@ final class RichTitleFit {
 
    // a direction or dot symbol belongs to the label after it; an info symbol to the one before
    private static boolean leads(Seg seg) {
-      return seg.kind == RunKind.SYMBOL && seg.shape != SymbolShape.INFO;
+      return isSymbol(seg) && seg.shape != SymbolShape.INFO;
+   }
+
+   // an icon fits and breaks as a symbol does
+   private static boolean isSymbol(Seg seg) {
+      return seg.kind == RunKind.SYMBOL || seg.kind == RunKind.ICON;
    }
 
    // the index of the zone's last run in [from, end) that may drop, or -1
