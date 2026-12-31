@@ -1935,7 +1935,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             buttonClass: "enter-parameters-button",
             tooltip: () => "_#(js:Enter) <b>_#(js:Parameters)</b>\n" + "_#(js:fl.action.resetVariablesDes)",
             enabled: () => !this.worksheetOperationsDisabled,
-            visible: () => this.isInitializedWorksheet() && !this.deployed,
+            visible: () => this.isInitializedWorksheet() && !this.deployed && !this.compositeEditing,
             action: () => this.enterParameters()
          },
          ...this.getVPMPrincipalToolbarActions(),
@@ -1945,7 +1945,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
             buttonClass: "layout-ws-graph-button",
             tooltip: () => "<b>_#(js:Layout)</b>\n" + "_#(js:fl.action.layoutDescription)",
             enabled: () => !this.worksheetOperationsDisabled,
-            visible: () => this.isInitializedWorksheet() && !this.deployed,
+            visible: () => this.isInitializedWorksheet() && !this.deployed && !this.compositeEditing,
             action: () => this.layoutWorksheetGraph()
          },
          {
@@ -2410,7 +2410,7 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
          enabled: () => !this.worksheetOperationsDisabled,
          visible: () => {
             return this.isInitializedWorksheet() && !(<Worksheet>this.sheet).hasVPMPrincipal &&
-               !this.deployed && this.vpmToolbarButtonsVisible;
+               !this.deployed && this.vpmToolbarButtonsVisible && !this.compositeEditing;
          },
          action: () => this.openVPMPrincipalDialog()
       };

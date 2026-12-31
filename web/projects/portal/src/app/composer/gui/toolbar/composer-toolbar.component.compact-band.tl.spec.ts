@@ -323,6 +323,8 @@ describe("compact band: dividers [C15, C16]", () => {
 
       expect(root.querySelector(".cut-button, .copy-button, .paste-button")).toBeNull();
       expect(root.querySelector("#newWorksheetObjectButton")).toBeNull();
+      expect(root.querySelector(".enter-parameters-button, .layout-ws-graph-button")).toBeNull();
+      expect(root.querySelector(".options-button")).not.toBeNull();
       expect(root.querySelector(".undo-button")).not.toBeNull();
       // Create/Save | Undo/Redo, with no orphan divider left behind
       expect(dividers(root).length).toBe(1);
@@ -337,6 +339,8 @@ describe("compact band: dividers [C15, C16]", () => {
 
       expect(root.querySelector(".cut-button")).not.toBeNull();
       expect(root.querySelector("#newWorksheetObjectButton")).not.toBeNull();
+      expect(root.querySelector(".enter-parameters-button")).not.toBeNull();
+      expect(root.querySelector(".layout-ws-graph-button")).not.toBeNull();
    });
 
    it("C15.c: an empty Composer shows three dividers", async () => {

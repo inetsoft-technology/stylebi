@@ -40,6 +40,8 @@ import { WSAssemblyThumbnailTitleComponent } from "./ws-assembly-thumbnail-title
 
 import { SplitPane } from "../../../../widget/split-pane/split-pane.component";
 
+import { GuiTool } from "../../../../common/util/gui-tool";
+
 export const DRAG_TABLE_ID = "Add table";
 const CONCAT_COMPATIBLE_INSERTION_TABLE_URI = "../api/composer/worksheet/concat/compatible-insertion-tables/";
 const JOIN_COMPATIBLE_INSERTION_TABLE_URI = "../api/composer/worksheet/join/compatible-insertion-tables/";
@@ -61,6 +63,10 @@ export class WSCompositeTableSidebarPane implements OnChanges, OnDestroy {
                private cd: ChangeDetectorRef,
                private dragService: DragService)
    {
+   }
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
    }
 
    ngOnChanges(changes: SimpleChanges): void {

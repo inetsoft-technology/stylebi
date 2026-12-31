@@ -20,6 +20,9 @@
   <div class="composite-table-sidebar-container pt-2 ps-2">
     <div class="d-flex flex-column">
       <div class="unrelated-table-list-container">
+        @if (vizShell) {
+          <div class="dlg-caption">_#(Tables you can add)</div>
+        }
         @if (compatibleTables?.length > 0) {
           <div>
             @for (_table of compatibleTables; track _table.name) {

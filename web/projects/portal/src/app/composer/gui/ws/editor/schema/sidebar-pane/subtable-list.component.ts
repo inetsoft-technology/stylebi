@@ -33,6 +33,8 @@ import { ReorderSubtablesEvent } from "../../../socket/reorder-subtables-event";
 import { WSAssemblyThumbnailTitleComponent } from "../../ws-assembly-thumbnail-title.component";
 
 
+import { GuiTool } from "../../../../../../common/util/gui-tool";
+
 const REORDER_SUBTABLES_URI = "/events/composer/worksheet/reorder-subtables";
 
 @Component({
@@ -48,6 +50,14 @@ export class SubtableListComponent implements OnChanges {
    @ViewChild("reorderSubtablesDialog") reorderSubtablesDialog:
       TemplateRef<ReorderSubtablesDialogComponent>;
    subtables: AbstractTableAssembly[];
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   get concatenation(): boolean {
+      return this.compositeTable?.tableClassType === "ConcatenatedTableAssembly";
+   }
 
    constructor(private modalService: NgbModal) {
    }
