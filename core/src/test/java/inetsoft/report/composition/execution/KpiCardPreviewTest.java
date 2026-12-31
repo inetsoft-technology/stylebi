@@ -496,7 +496,17 @@ class KpiCardPreviewTest extends KpiCardFixture {
       assertEquals(TrendRoom.WIDTH, sized(card, edited, narrow, 100, true).getTrendRoom());
       edited.setLayout(Layout.TREND_BELOW);
       assertNull(sized(card, edited, narrow, 100, true).getTrendRoom(), "another layout");
-      assertEquals(TrendRoom.HEIGHT, sized(card, edited, narrow, 40, false).getTrendRoom());
+      int whole = 0;
+
+      for(int height = 200; height >= 20; height--) {
+         KpiCardPreviewModel model = sized(card, edited, narrow, height, false);
+         int bottom = bottomOfTrend(model);
+         assertEquals(bottom <= height ? null : TrendRoom.HEIGHT, model.getTrendRoom(),
+                      "height " + height);
+         whole += bottom <= height ? 1 : 0;
+      }
+
+      assertTrue(whole > 0 && whole < 180, "premise: " + whole);
 
       // none of these is about the room
       edited.setTrend(Trend.NONE);
@@ -512,6 +522,21 @@ class KpiCardPreviewTest extends KpiCardFixture {
          .pane(KpiCardPaneModel.builder().from(request.pane())
                   .title(RichTitleDrafts.fromRichTitle(title)).build()).build();
       assertNull(preview(card, request).getTrendRoom(), "deleted in Advanced");
+   }
+
+   // the card has neither a border nor a padding
+   private static int bottomOfTrend(KpiCardPreviewModel model) {
+      for(ResolvedCell cell : model.getTitle().getCells()) {
+         for(ResolvedLine line : cell.getLines()) {
+            for(ResolvedRun run : line.getRuns()) {
+               if("trend".equals(run.getKind())) {
+                  return cell.getY() + line.getTop() + run.getTop() + run.getHeight();
+               }
+            }
+         }
+      }
+
+      throw new AssertionError("no trend");
    }
 
    private KpiCardPreviewModel sized(TextVSAssembly card, KpiCard settings, int width,

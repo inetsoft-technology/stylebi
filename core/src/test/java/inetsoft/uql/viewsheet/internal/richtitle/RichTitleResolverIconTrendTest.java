@@ -85,26 +85,24 @@ class RichTitleResolverIconTrendTest {
    }
 
    @Test
-   void anAccentIsNeverLostOnTheTrackOfItsBar() {
-      Set<Color> tracks = new HashSet<>();
-
+   void anAccentThatWouldBeLostOnTheTrackLeavesTheBarAsItIs() {
       for(boolean dark : new boolean[] { false, true }) {
-         assertEquals(Tone.MUTED.fill(dark), track(bar(), dark, ProgressRun.defaultFill(dark)));
-         assertEquals(Tone.MUTED.fill(dark), track(bar(), dark, null));
+         Color usual = ProgressRun.defaultFill(dark);
+         Color track = Tone.MUTED.fill(dark);
+         int kept = 0;
 
          // every eighth step of each channel
          for(int i = 0; i < 32 * 32 * 32; i++) {
             Color accent = new Color((i >> 10) * 8, (i >> 5 & 31) * 8, (i & 31) * 8);
-            Color track = track(bar(), dark, accent);
-            tracks.add(track);
-            assertTrue(PageMarkCheck.contrast(accent, track) >= 1.5, accent + " on " + track);
+            boolean clear = PageMarkCheck.contrast(accent, track) >= 1.5;
+            assertEquals(clear ? accent : usual, ink(bar(), dark, accent));
+            assertEquals(track, track(bar(), dark, accent));
+            kept += clear ? 1 : 0;
          }
 
-         Color same = Tone.MUTED.fill(dark);
-         assertEquals(Tone.MUTED.ink(dark), track(bar(), dark, same));
+         assertTrue(kept > 32 * 32 * 16 && kept < 32 * 32 * 32, "most accents: " + kept);
+         assertEquals(usual, ink(bar(), dark, usual));
       }
-
-      assertEquals(4, tracks.size(), "both tracks of both looks");
    }
 
    @Test
@@ -112,14 +110,21 @@ class RichTitleResolverIconTrendTest {
       for(boolean dark : new boolean[] { false, true }) {
          Color faint = Tone.MUTED.fill(dark);
          ProgressRun bar = bar();
-         bar.setTrack(RunColor.fixed(faint));
-         assertEquals(faint, ink(bar, dark, faint));
-         assertEquals(faint, track(bar, dark, faint));
-
-         bar = bar();
          bar.setForeground(RunColor.fixed(faint));
          assertEquals(faint, ink(bar, dark, ACCENT));
          assertEquals(faint, track(bar, dark, ACCENT));
+
+         // the accent is compared with the track that is drawn
+         bar = bar();
+         bar.setTrack(RunColor.fixed(ACCENT));
+         assertEquals(ACCENT, track(bar, dark, ACCENT));
+         assertEquals(ProgressRun.defaultFill(dark), ink(bar, dark, ACCENT));
+
+         // no better with the default
+         Color usual = ProgressRun.defaultFill(dark);
+         bar.setTrack(RunColor.fixed(usual));
+         Color near = new Color(usual.getRed(), usual.getGreen(), 200);
+         assertEquals(near, ink(bar, dark, near));
       }
    }
 

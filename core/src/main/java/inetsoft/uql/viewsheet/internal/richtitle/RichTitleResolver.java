@@ -38,7 +38,7 @@ public final class RichTitleResolver {
     * mini-toolbar.component.scss, GuiTool.MINI_TOOLBAR_HEIGHT_MODERN).
     */
    public static final int LEAD_HEIGHT = 26;
-   // below the contrast of the default fills, so those keep the usual track
+   // the least contrast of an accent with the track, below that of the default fills
    private static final double MIN_TRACK_CONTRAST = 1.5;
 
    private RichTitleResolver() {
@@ -190,8 +190,7 @@ public final class RichTitleResolver {
                   Catalog.getCatalog().getString("+{0} more")));
             }
             else if(run instanceof ProgressRun) {
-               content.put(run.getId(), progress((ProgressRun) run, titleFormat, shapeInk,
-                                                   accent != null, dark));
+               content.put(run.getId(), progress((ProgressRun) run, titleFormat, shapeInk, dark));
             }
             else if(run instanceof IconRun) {
                // an unknown icon has no content
@@ -383,17 +382,16 @@ public final class RichTitleResolver {
 
    // the box's and the title's ink never colour a bar
    private static RunContent progress(ProgressRun run, VSCompositeFormat titleFormat,
-                                      Color inherited, boolean accented, boolean dark)
+                                      Color accent, boolean dark)
    {
-      Color own = ink(run, null, dark, SeriesColors.NONE);
-      Color fill = own == null ? inherited : own;
       RunColor track = run.getTrack();
       Color trackColor = track == null ? null : track.resolve(RunColor.Role.FILL, dark);
 
       if(trackColor == null) {
-         trackColor = accented && own == null ? trackFor(fill, dark) : Tone.MUTED.fill(dark);
+         trackColor = Tone.MUTED.fill(dark);
       }
 
+      Color fill = ink(run, accentOn(trackColor, accent, dark), dark, SeriesColors.NONE);
       float scale = scale(titleFormat);
       int fixed = run.isFill() ? 0 : scaled(run.getBarWidth(), scale, 1);
       int min = run.isFill() ? scaled(ProgressRun.FILL_MIN_WIDTH, scale, 1) : fixed;
@@ -402,11 +400,12 @@ public final class RichTitleResolver {
       return RunContent.progress(font(run, titleFormat, false), fill, bar);
    }
 
-   // the usual track, or the muted tone's ink for a fill that would be lost on it
-   private static Color trackFor(Color fill, boolean dark) {
-      Color track = Tone.MUTED.fill(dark);
-      return PageMarkCheck.contrast(fill, track) >= MIN_TRACK_CONTRAST ? track :
-         Tone.MUTED.ink(dark);
+   // the accent, or the default fill where the accent would be lost on the track
+   private static Color accentOn(Color track, Color accent, boolean dark) {
+      Color usual = ProgressRun.defaultFill(dark);
+      double contrast = PageMarkCheck.contrast(accent, track);
+      return contrast >= MIN_TRACK_CONTRAST ||
+         contrast >= PageMarkCheck.contrast(usual, track) ? accent : usual;
    }
 
    // the box's and the title's ink never colour an icon or a trend

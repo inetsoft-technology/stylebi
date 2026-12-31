@@ -125,7 +125,7 @@ public class KpiCardDialogService {
       });
    }
 
-   // the layout refuses a trend its row has no room for; one under the lower edge is cut off
+   // the layout refuses a trend its row has no room for; the lower edge cuts one
    private static KpiCardPreviewModel.TrendRoom trendRoom(TextVSAssemblyInfo info,
                                                           ResolvedRichTitle title)
    {
@@ -142,9 +142,10 @@ public class KpiCardDialogService {
       for(ResolvedCell cell : title.getCells()) {
          for(ResolvedLine line : cell.getLines()) {
             for(ResolvedRun run : line.getRuns()) {
-               int top = title.getOffsetY() + cell.getY() + line.getTop() + run.getTop();
+               int end = title.getOffsetY() + cell.getY() + line.getTop() + run.getTop() +
+                  run.getHeight();
 
-               if("trend".equals(run.getKind()) && top >= bottom) {
+               if("trend".equals(run.getKind()) && end > bottom) {
                   return KpiCardPreviewModel.TrendRoom.HEIGHT;
                }
             }

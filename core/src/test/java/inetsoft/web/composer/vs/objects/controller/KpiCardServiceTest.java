@@ -278,11 +278,18 @@ class KpiCardServiceTest {
       List<ViewsheetCommand> sent = turn(true);
       assertFalse(info().isCard());
       assertEquals(before, xml());
-      assertEquals(parameter ? List.of(PARAMETER_REFUSAL) : List.of(), errors(sent));
+      // the menu offers what isn't stored as an expression
+      assertEquals(parameter ? List.of(PARAMETER_REFUSAL) : VSUtil.isScriptValue(text) ?
+         List.of() : List.of(SCRIPT_REFUSAL), errors(sent));
+
+      vs().removeAssembly(NAME);
+      add(text, false, null);
+      assertEquals(List.of(), errors(turn(true)), "a classic text");
 
       vs().removeAssembly(NAME);
       add(text, true, VizMark.MODERN_LIGHT);
-      turn(true);
+      sent = turn(true);
+      assertFalse(errors(sent).contains(SCRIPT_REFUSAL));
       assertEquals(!VSUtil.isScriptValue(text), info().isCard(),
                    "a bound one gets the column as its label");
    }
@@ -793,6 +800,8 @@ class KpiCardServiceTest {
    private DataSourceRegistry dataSourceRegistry;
 
    private static final String NAME = "Text9";
+   private static final String SCRIPT_REFUSAL =
+      "A text that shows an expression can't be turned into a KPI card.";
    private static final String PARAMETER_REFUSAL =
       "A text that shows a parameter can't be turned into a KPI card.";
 }

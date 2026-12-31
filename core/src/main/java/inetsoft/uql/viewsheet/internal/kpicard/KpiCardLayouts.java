@@ -230,7 +230,27 @@ public final class KpiCardLayouts {
     * @return true if the title is not the one {@link #build} makes.
     */
    public static boolean isEdited(RichTitle title, KpiCard card) {
-      return !build(card).equals(title);
+      RichTitle fresh = build(card);
+
+      if(fresh.equals(title)) {
+         return false;
+      }
+
+      // a browser sends the zero of a seeded rule back as another type of number
+      RichTitle same = title.clone();
+
+      for(TitleRun run : same.getRuns()) {
+         TitleRun other = run.getId() == null ? null : fresh.getRun(run.getId());
+         Polarity polarity = polarity(card, run.getId());
+
+         if(other != null && polarity.isSeeded(other.getHighlightGroup()) &&
+            polarity.isSeeded(run.getHighlightGroup()))
+         {
+            run.setHighlightGroup(other.getHighlightGroup());
+         }
+      }
+
+      return !fresh.equals(same);
    }
 
    /**

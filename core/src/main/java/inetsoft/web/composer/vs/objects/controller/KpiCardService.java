@@ -107,6 +107,16 @@ public final class KpiCardService {
          isParameter(info.getTextValue());
    }
 
+   /**
+    * Check whether a modern text shows an expression as its words, which a card would run as its
+    * label. One that is stored as an expression doesn't count.
+    */
+   public static boolean isExpressionText(TextVSAssemblyInfo info) {
+      String text = info.getTextValue();
+      return !info.isCard() && isModern(info) && !isBound(info) &&
+         !VSUtil.isScriptValue(text) && VSUtil.isScriptValue(plainText(text));
+   }
+
    // as it is stored, or without its markup
    private static boolean isParameter(String text) {
       return VSUtil.isVariableValue(text) || VSUtil.isVariableValue(plainText(text));

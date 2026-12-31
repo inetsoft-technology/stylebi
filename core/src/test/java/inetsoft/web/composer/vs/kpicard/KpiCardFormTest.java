@@ -19,8 +19,10 @@ package inetsoft.web.composer.vs.kpicard;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.*;
 import inetsoft.test.*;
+import inetsoft.uql.Condition;
+import inetsoft.uql.XCondition;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
@@ -159,6 +161,108 @@ class KpiCardFormTest {
       }
 
       assertTrue(count > 90, "cards " + count);
+   }
+
+   /** OK after OK, also with the dashboard saved between, and as the browser writes numbers. */
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void okWithoutAChangeIsNeverAnEdit(boolean saved) throws Exception {
+      for(KpiCard card : variants()) {
+         TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+
+         for(int i = 0; i < 5; i++) {
+            info = saved ? load(info) : info;
+            KpiCardPaneModel pane = browser(KpiCardForm.open(info));
+            assertFalse(pane.edited(), "opened " + i + " " + card);
+            assertEquals(List.of(), pane.ownRules());
+            assertFalse(KpiCardForm.rebase(pane, null).edited());
+            KpiCardForm.apply(pane, info);
+         }
+      }
+   }
+
+   /** What a card saved earlier has as its threshold: any kind of zero. */
+   @Test
+   void aRuleOfTheAuthorIsStillAnEdit() throws Exception {
+      for(Object zero : new Object[] { 0, 0L, 0.0, "0", "0.0" }) {
+         for(int i = 0; i < 3; i++) {
+            assertFalse(edited(rule -> threshold(rule, zero), i), zero.getClass() + " " + i);
+         }
+      }
+
+      List<Consumer<RunHighlight>> edits = List.of(
+         rule -> threshold(rule, 1), rule -> threshold(rule, "0.1"),
+         rule -> rule.setFont(new Font("Dialog", Font.BOLD, 9)),
+         rule -> rule.setRunForeground(RunColor.fixed(Color.RED)),
+         rule -> ((Condition) rule.getConditionGroup().getConditionItem(0).getXCondition())
+            .setOperation(XCondition.EQUAL_TO));
+
+      for(Consumer<RunHighlight> edit : edits) {
+         for(int i = 0; i < 3; i++) {
+            assertTrue(edited(edit, i), edits.indexOf(edit) + " " + i);
+         }
+      }
+
+      TextVSAssemblyInfo renamed = info(calculated(), VizMark.MODERN_LIGHT);
+      RunHighlightGroup group = new RunHighlightGroup();
+      renamed.getRichTitle().getRun("change").getHighlightGroup().getRules()
+         .forEach(rule -> {
+            rule.setName(rule.getName() + "2");
+            group.addHighlight(rule.getName(), rule);
+         });
+      renamed.getRichTitle().getRun("change").setHighlightGroup(group);
+      assertTrue(KpiCardForm.open(renamed).edited(), "another name");
+
+      // the pair of the other direction, on a piece that has rules and on one that has none
+      KpiCard card = calculated();
+
+      for(String id : List.of("change", "label")) {
+         TextVSAssemblyInfo info = info(card, VizMark.MODERN_LIGHT);
+         info.getRichTitle().getRun(id).setHighlightGroup(
+            (card.getPolarity() == Polarity.HIGHER_BETTER ? Polarity.HIGHER_WORSE :
+               Polarity.HIGHER_BETTER).seededRules());
+         assertTrue(KpiCardForm.open(info).edited(), id);
+         info.getRichTitle().getRun(id).setHighlightGroup(
+            "label".equals(id) ? card.getPolarity().seededRules() : null);
+         assertTrue(KpiCardForm.open(info).edited(), id);
+      }
+   }
+
+   private static boolean edited(Consumer<RunHighlight> edit, int trips) throws Exception {
+      TextVSAssemblyInfo info = info(calculated(), VizMark.MODERN_LIGHT);
+      edit.accept(info.getRichTitle().getRun("change").getHighlightGroup().getRules().get(0));
+
+      for(int i = 0; i < trips; i++) {
+         KpiCardForm.apply(browser(KpiCardForm.open(info)), info);
+      }
+
+      return KpiCardForm.open(info).edited();
+   }
+
+   private static void threshold(RunHighlight rule, Object value) {
+      ((Condition) rule.getConditionGroup().getConditionItem(0).getXCondition())
+         .setValue(0, value);
+   }
+
+   // a browser writes 0.0 as 0
+   private static KpiCardPaneModel browser(KpiCardPaneModel pane) throws IOException {
+      return mapper.treeToValue(whole(mapper.valueToTree(pane)), KpiCardPaneModel.class);
+   }
+
+   private static JsonNode whole(JsonNode node) {
+      if(node instanceof ObjectNode object) {
+         object.properties().forEach(field -> field.setValue(whole(field.getValue())));
+      }
+      else if(node instanceof ArrayNode array) {
+         for(int i = 0; i < array.size(); i++) {
+            array.set(i, whole(array.get(i)));
+         }
+      }
+      else if(node.isDouble() && node.doubleValue() == node.intValue()) {
+         return IntNode.valueOf(node.intValue());
+      }
+
+      return node;
    }
 
    @Test

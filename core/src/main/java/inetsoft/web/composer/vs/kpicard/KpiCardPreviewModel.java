@@ -127,8 +127,8 @@ public class KpiCardPreviewModel {
    }
 
    /**
-    * @return what the card has too little of to draw its trend, or null when the trend is drawn
-    *         or is missing for another reason.
+    * @return what the card has too little of to draw its whole trend, or null when it is
+    *         drawn or is missing for another reason.
     */
    public TrendRoom getTrendRoom() {
       return trendRoom;

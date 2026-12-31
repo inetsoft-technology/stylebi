@@ -139,7 +139,8 @@ class KpiCardIconTrendTest {
             assertEquals(Tone.MUTED.fill(dark), bar(info).getAwtTrack());
 
             info.getKpiCard().setAccent(Tone.MUTED.fill(dark));
-            assertEquals(Tone.MUTED.ink(dark), bar(info).getAwtTrack());
+            assertEquals(ProgressRun.defaultFill(dark), bar(info).getAwtColor(), "too near");
+            assertEquals(Tone.MUTED.fill(dark), bar(info).getAwtTrack());
 
             info.getRichTitle().getRun("target").setForeground(RunColor.fixed(Color.RED));
             assertEquals(Color.RED, bar(info).getAwtColor());

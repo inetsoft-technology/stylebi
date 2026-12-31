@@ -79,6 +79,15 @@ class KpiCardBarExportTest {
       assertBar(OWN, ACCENT);
    }
 
+   @ParameterizedTest
+   @CsvSource({ "MODERN_LIGHT", "MODERN_DARK" })
+   void anAccentLikeTheTrackLeavesTheBarAsBefore(VizMark mark) throws Exception {
+      boolean dark = mark == VizMark.MODERN_DARK;
+      Color faint = new Color(dark ? 0x4A4A4E : 0xD8D6D2);
+      card(mark, false, faint);
+      assertBar(ProgressRun.defaultFill(dark), faint);
+   }
+
    private void assertBar(Color drawn, Color absent) throws Exception {
       for(Output output : Output.values()) {
          assertTrue(output.shows(sheet, drawn), output + " has " + drawn);
