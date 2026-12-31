@@ -34,7 +34,7 @@ function node(props: Partial<QueryNode>): QueryNode {
 function plan(): QueryNode {
    return node({
       name: "LimitedProducts",
-      summary: "1 database query and 1 typed-in table, joined in memory.",
+      summary: "1 database query and 1 embedded table, joined in memory.",
       kind: "Join of ProductInfo and Limits",
       location: "memory",
       description: "join is not mergeable.",
@@ -43,7 +43,7 @@ function plan(): QueryNode {
          node({name: "ProductInfo", kind: "Query on SA.PRODUCTS", location: "database",
                sqlText: SQL, operations: ["where clause will be post processed."],
                parameters: "Parameters:\n  Growth[T condition]: 2"}),
-         node({name: "Limits", kind: "Data typed into the worksheet", location: "memory",
+         node({name: "Limits", kind: "Data stored in the worksheet", location: "memory",
                notes: ["Embedded Data."]}),
          node({name: "Cube", kind: "Cube query"})
       ]
@@ -78,7 +78,7 @@ describe("QueryPlanDialog", () => {
       const {element, steps} = create(true);
 
       expect(element.querySelector(".plan-summary").textContent)
-         .toBe("1 database query and 1 typed-in table, joined in memory.");
+         .toBe("1 database query and 1 embedded table, joined in memory.");
       expect(steps().map(s => s.querySelector(".plan-step-name").textContent))
          .toEqual(["LimitedProducts", "ProductInfo", "Limits", "Cube"]);
       expect(steps().map(s => s.querySelector(".plan-step-kind").textContent)[1])

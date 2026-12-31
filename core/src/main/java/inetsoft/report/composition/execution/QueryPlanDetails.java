@@ -22,6 +22,7 @@ import inetsoft.report.composition.QueryTreeModel.QueryNode;
 import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.ConditionList;
+import inetsoft.uql.XConstants;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.jdbc.JDBCQuery;
@@ -296,10 +297,7 @@ public class QueryPlanDetails {
          operations.add(catalog.getString("Grouping"));
       }
 
-      // merge() keeps the sort of the user aside if it replaces it with the group sort
-      SortInfo sort = query.sinfo != null ? query.sinfo : table.getSortInfo();
-
-      if(sort != null && !sort.isEmpty()) {
+      if(isSorted(query, group)) {
          operations.add(catalog.getString("Sorting"));
       }
 
@@ -331,6 +329,27 @@ public class QueryPlanDetails {
    }
 
    /**
+    * Check if the user sorts the step.
+    */
+   private boolean isSorted(AssetQuery query, AggregateInfo group) {
+      // the sort of the table is the group order if merge() set the sort of the user aside
+      if(query.userSort != null) {
+         return PreAssetQuery.hasSort(query.userSort);
+      }
+
+      SortInfo sort = query.getTable().getSortInfo();
+
+      if(group.isEmpty()) {
+         return PreAssetQuery.hasSort(sort);
+      }
+
+      // only a sort on a group or an aggregate applies to grouped data
+      return Arrays.stream(sort.getSorts()).anyMatch(
+         ref -> ref.getOrder() != XConstants.SORT_NONE &&
+            (group.getGroup(ref) != null || group.getAggregate(ref) != null));
+   }
+
+   /**
     * Describe how the result of the plan is produced.
     */
    private String getSummary(QueryNode root) {
@@ -341,14 +360,14 @@ public class QueryPlanDetails {
                                      "common.plan.summary.database");
       }
 
-      Map<String, Integer> sources = new LinkedHashMap<>();
+      Map<String, Set<String>> sources = new LinkedHashMap<>();
       Set<String> combined = new HashSet<>();
       countSources(root, sources, combined);
       List<String> parts = new ArrayList<>();
 
-      sources.forEach((source, count) -> parts.add(count == 1 ?
+      sources.forEach((source, queries) -> parts.add(queries.size() == 1 ?
          catalog.getString("common.plan.source." + source) :
-         getString("common.plan.sources." + source, count)));
+         getString("common.plan.sources." + source, queries.size())));
 
       String list = join(parts);
       String key;
@@ -372,16 +391,22 @@ public class QueryPlanDetails {
 
    /**
     * Count the sources of the steps processed in memory. A step that runs in the database is
-    * one query, with all the steps below it.
+    * one query, with all the steps below it. A table which is used in several places of the plan
+    * is counted once.
     */
-   private void countSources(QueryNode node, Map<String, Integer> sources, Set<String> combined) {
+   private void countSources(QueryNode node, Map<String, Set<String>> sources,
+                             Set<String> combined)
+   {
       QueryNode[] children = node.getNodes();
 
+      // the same table with another sql, e.g. with a filter pushed into it, is another query
+      String source = node.getName() + "\n" + node.getSqlText();
+
       if(DATABASE.equals(node.getLocation())) {
-         sources.merge("databaseQuery", 1, Integer::sum);
+         sources.computeIfAbsent("databaseQuery", key -> new HashSet<>()).add(source);
       }
       else if(children.length == 0) {
-         sources.merge(node.getStepType(), 1, Integer::sum);
+         sources.computeIfAbsent(node.getStepType(), key -> new HashSet<>()).add(source);
       }
       else {
          combined.add(node.getStepType());

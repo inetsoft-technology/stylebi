@@ -55,7 +55,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class QueryPlanDetailsTest {
    // criteria 1b, 2c, 3a
    @Test
-   void joinOfADatabaseTableAndATypedInTableIsInMemory() throws Exception {
+   void joinOfADatabaseTableAndAnEmbeddedTableIsInMemory() throws Exception {
       Built built = simple("h2");
       TableAssembly join = built.join("J1", TableAssemblyOperator.INNER_JOIN, built.table,
                                       built.embedded("E1"));
@@ -65,10 +65,10 @@ class QueryPlanDetailsTest {
       assertEquals("memory", plan.getLocation());
       assertEquals("database", child(plan, 0).getLocation());
       assertEquals("memory", child(plan, 1).getLocation());
-      assertEquals("1 database query and 1 typed-in table, joined in memory.",
+      assertEquals("1 database query and 1 embedded table, joined in memory.",
                    plan.getSummary());
       assertEquals("Join of T1 and E1", plan.getKind());
-      assertEquals("Data typed into the worksheet", child(plan, 1).getKind());
+      assertEquals("Data stored in the worksheet", child(plan, 1).getKind());
       assertNull(plan.getSqlText());
       assertNull(child(plan, 1).getSqlText());
       assertSql(child(plan, 0));
@@ -145,7 +145,7 @@ class QueryPlanDetailsTest {
 
       assertEquals("memory", plan.getLocation());
       assertEquals("Union of T1 and E1", plan.getKind());
-      assertEquals("1 database query and 1 typed-in table, combined in memory.",
+      assertEquals("1 database query and 1 embedded table, combined in memory.",
                    plan.getSummary());
    }
 
@@ -208,6 +208,65 @@ class QueryPlanDetailsTest {
       assertTrue(plan.getOperations().isEmpty(), plan.getOperations().toString());
    }
 
+   // criterion 5a: a step which is not merged is sorted in memory
+   @Test
+   void sortOfAStepWhichIsNotMergedIsListed() throws Exception {
+      Built built = build("h2", integer("k"), integer("v"),
+                          scriptColumn("twice", "field['k'] * 2"));
+      MirrorTableAssembly mirror = built.mirror("M1", built.table);
+      mirror.setSortInfo(sortBy(integer("k"), XConstants.SORT_ASC));
+
+      QueryNode plan = plan(built, mirror);
+
+      assertEquals("memory", plan.getLocation());
+      assertEquals(List.of(getString("Sorting")), plan.getOperations());
+   }
+
+   @Test
+   void sortOfAnEmbeddedTableIsListed() throws Exception {
+      Built built = simple("h2");
+      EmbeddedTableAssembly table = built.embedded("E1");
+      table.setSortInfo(sortBy(integer("k"), XConstants.SORT_DESC));
+
+      assertEquals(List.of(getString("Sorting")), plan(built, table).getOperations());
+   }
+
+   // the group order which the query adds is not a sort of the user
+   @Test
+   void groupOrderIsNotListedAsASort() throws Exception {
+      Built built = simple("derby");
+      built.table.setSQLMergeable(false);
+      built.table.setAggregateInfo(groupByK());
+
+      assertEquals(List.of(getString("Grouping")), plan(built, built.table).getOperations());
+   }
+
+   @Test
+   void sortOfAGroupedStepIsListed() throws Exception {
+      Built built = simple("derby");
+      built.table.setSQLMergeable(false);
+      built.table.setAggregateInfo(groupByK());
+      built.table.setSortInfo(sortBy(integer("k"), XConstants.SORT_DESC));
+
+      assertEquals(List.of(getString("Grouping"), getString("Sorting")),
+                   plan(built, built.table).getOperations());
+   }
+
+   @Test
+   void aTableUsedTwiceIsOneDatabaseQuery() throws Exception {
+      Built built = simple("derby");
+      TableAssembly first = built.join("J1", TableAssemblyOperator.INNER_JOIN, built.table,
+                                       built.embedded("E1"));
+      TableAssembly second = built.join("J2", TableAssemblyOperator.INNER_JOIN, built.table,
+                                        built.embedded("E2"));
+      TableAssembly union = built.concatenate("U1", TableAssemblyOperator.UNION, first, second);
+
+      QueryNode plan = plan(built, union);
+
+      assertEquals("1 database query and 2 embedded tables, combined in memory.",
+                   plan.getSummary());
+   }
+
    // criteria C2, N1: what the MV definition and the cache keys are made of does not change
    @Test
    void detailsDoNotChangeThePlanContent() throws Exception {
@@ -252,6 +311,21 @@ class QueryPlanDetailsTest {
 
    private static String getString(String key) {
       return Catalog.getCatalog().getString(key);
+   }
+
+   private static SortInfo sortBy(ColumnRef column, int order) {
+      SortRef ref = new SortRef(column);
+      ref.setOrder(order);
+      SortInfo sort = new SortInfo();
+      sort.addSort(ref);
+      return sort;
+   }
+
+   private static AggregateInfo groupByK() {
+      AggregateInfo info = new AggregateInfo();
+      info.addGroup(new GroupRef(integer("k")));
+      info.addAggregate(new AggregateRef(integer("v"), AggregateFormula.SUM));
+      return info;
    }
 
    private static ConditionList conditions(ColumnRef column) {

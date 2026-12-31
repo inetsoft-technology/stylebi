@@ -1032,6 +1032,11 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       // group info not mergeable? add group columns as sort columns in order
       if(!ginfo.isEmpty() && !isAggregateInfoMergeable()) {
          this.sinfo = (SortInfo) sinfo.clone();
+
+         if(userSort == null) {
+            userSort = (SortInfo) sinfo.clone();
+         }
+
          GroupRef[] groups = ginfo.getGroups();
          sinfo.clear();
 
@@ -4983,7 +4988,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
       // a merged sort is removed from the table, one which is left there is sorted in memory
       // without a sentence in the description
-      if((this.sinfo == null || this.sinfo.isEmpty()) && !getTable().getSortInfo().isEmpty()) {
+      if(this.sinfo.isEmpty() && userSort == null && hasSort(getTable().getSortInfo())) {
          operations.add(catalog.getString("common.orderByMerge"));
       }
 
@@ -4994,6 +4999,19 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       qnode.setOperations(operations);
 
       return qnode;
+   }
+
+   /**
+    * Check if a sort information orders any column.
+    */
+   static boolean hasSort(SortInfo info) {
+      for(SortRef sort : info.getSorts()) {
+         if(sort.getOrder() != XConstants.SORT_NONE && sort.getOrder() != XConstants.SORT_ORIGINAL) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    private static void appendPlanMessage(StringBuilder sb, String message, List<String> list) {
@@ -6280,6 +6298,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    // processed before group by and having to prepare for them, and the
    // second is processed after group by and having per users' sort will
    protected SortInfo sinfo;
+   // the sort of the user, set aside by mergeOrderBy which replaced the sort of the table with
+   // the order of the groups; null if the table still has it
+   SortInfo userSort;
    protected AggregateInfo ginfo;
    protected ColumnSelection gcolumns; // group merged column selection
    protected boolean gmerged; // group merged flag
