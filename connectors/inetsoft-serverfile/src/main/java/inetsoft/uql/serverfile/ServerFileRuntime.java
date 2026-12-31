@@ -21,6 +21,7 @@ import inetsoft.uql.*;
 import inetsoft.uql.schema.XTypeNode;
 import inetsoft.uql.table.*;
 import inetsoft.uql.tabular.*;
+import inetsoft.uql.util.filereader.ExcelFileSupport;
 import inetsoft.util.Catalog;
 import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
@@ -30,6 +31,7 @@ import org.slf4j.LoggerFactory;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -89,42 +91,83 @@ public class ServerFileRuntime extends TabularRuntime implements TabularCatalogP
          files.add(dataFile);
       }
 
+      String sheet = sfQuery.getExcelSheet() == null ? "Sheet1" : sfQuery.getExcelSheet();
+
+      // Bug #85994, a sheet that no file of the query has gives an error, not a table with
+      // only the header row (or a NullPointerException with Unpivot Data)
+      if(isSheetMissing(files, sheet)) {
+         throw new MessageException(Catalog.getCatalog().getString(
+            "data.file.sheetNotFound", sheet, dataFile.getName()));
+      }
+
       String[] originalHeaders = null;
 
       if(sfQuery.isUnpivotData()) {
-         XTypeNode header = null;
-         File file = ServerFileUtil.getFirstFile(dataFile);
+         File first = ServerFileUtil.getFirstFile(dataFile);
+         XTypeNode header = first == null ? null : readHeader(first, sfQuery, sheet);
 
-         if(file != null) {
-            if(ServerFileUtil.isExcel(file.getAbsolutePath())) {
-               String sheet =
-                  sfQuery.getExcelSheet() == null ? "Sheet1" : sfQuery.getExcelSheet();
-               header = ServerFileUtil.getExcelHeader(file, sfQuery.getEncoding(),
-                  sheet, sfQuery.isFirstRowHeader());
-            }
-            else {
-               String delimiter;
+         // Bug #85994, a folder file without the sheet is skipped when the data is read, so
+         // take the header from the first file that has one
+         for(int i = 0; header == null && i < files.size(); i++) {
+            header = readHeader(files.get(i), sfQuery, sheet);
+         }
 
-               if(sfQuery.isTab()) {
-                  delimiter = "\t";
-               }
-               else {
-                  delimiter = sfQuery.getDelimiter();
-               }
+         // no file has a header (e.g. an empty folder), so no row is unpivoted
+         originalHeaders = new String[header == null ? 0 : header.getChildCount()];
 
-               header = ServerFileUtil.getTextHeader(file, sfQuery.resolveEncoding(),
-                  delimiter, sfQuery.isRemoveQuotation(), sfQuery.isFirstRowHeader());
-            }
-
-            originalHeaders = new String[header.getChildCount()];
-
-            for(int i = 0; i < header.getChildCount(); i++) {
-               originalHeaders[i] = header.getChild(i).getName();
-            }
+         for(int i = 0; i < originalHeaders.length; i++) {
+            originalHeaders[i] = header.getChild(i).getName();
          }
       }
 
       return new ServerFileTableNode(files, sfQuery, originalHeaders);
+   }
+
+   /**
+    * Reads the header of a data file, or returns null if it can't be read.
+    */
+   private static XTypeNode readHeader(File file, ServerFileQuery sfQuery, String sheet) {
+      if(ServerFileUtil.isExcel(file.getAbsolutePath())) {
+         return ServerFileUtil.getExcelHeader(file, sfQuery.getEncoding(), sheet,
+            sfQuery.isFirstRowHeader());
+      }
+
+      String delimiter = sfQuery.isTab() ? "\t" : sfQuery.getDelimiter();
+
+      return ServerFileUtil.getTextHeader(file, sfQuery.resolveEncoding(), delimiter,
+         sfQuery.isRemoveQuotation(), sfQuery.isFirstRowHeader());
+   }
+
+   /**
+    * Checks if no file of the query can give data because the sheet is missing: every file is
+    * an Excel workbook without the sheet. A text file, a workbook with the sheet, or a workbook
+    * whose sheet names can't be read keeps the query running as before, and so does an empty
+    * file list.
+    */
+   private static boolean isSheetMissing(List<File> files, String sheet) {
+      if(files.isEmpty() || sheet.isEmpty()) {
+         return false;
+      }
+
+      for(File file : files) {
+         if(!ServerFileUtil.isExcel(file.getAbsolutePath())) {
+            return false;
+         }
+
+         try {
+            String[] sheets = ExcelFileSupport.getInstance().getSheetNames(file);
+
+            if(sheets == null || Arrays.asList(sheets).contains(sheet)) {
+               return false;
+            }
+         }
+         catch(Exception ex) {
+            LOG.debug("Failed to read the sheet names of {}", file, ex);
+            return false;
+         }
+      }
+
+      return true;
    }
 
    @Override
