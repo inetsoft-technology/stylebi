@@ -23,6 +23,7 @@
       @if (worksheet.runtimeId && !worksheet.isCompositeView()) {
         <ws-assembly-graph-pane
           [worksheet]="worksheet" [pasteEnabled]="pasteEnabled"
+          [addFromInsertTab]="addFromInsertTab"
           [sqlEnabled]="sqlEnabled" [freeFormSqlEnabled]="freeFormSqlEnabled"
           [columnSourceTable]="selectingColumnSource ? columnSourceTable : null"
           (onCut)="cut()" (onCopy)="copy()" (onPaste)="paste($event)"

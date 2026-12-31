@@ -217,6 +217,7 @@
                  *ngIf="_tab.type === 'worksheet'"
                  [ngStyle]="{'display': isActive(_tab) ? '' : 'none'}"
                  [worksheet]="asWorksheet(_tab)" [pasteEnabled]="showPaste"
+                 [addFromInsertTab]="addFromInsertTab"
                  [active]="isActive(_tab)"
                  (onCopy)="copySheet($event)" (onCut)="cutSheet($event)"
                  (onMoveToNewWindow)="onSheetMoveRequested($event)"

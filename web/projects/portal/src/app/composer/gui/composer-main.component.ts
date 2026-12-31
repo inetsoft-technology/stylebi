@@ -937,6 +937,12 @@ export class ComposerMainComponent implements OnInit, DoCheck, OnDestroy, AfterV
       return this.hasWorksheetInsert(this.focusedSheet);
    }
 
+   // whether a new worksheet's hint points at the Insert tab: the toolbar Add button is shown
+   // instead in Classic, custom themes, the Wiz composer and while the left panel is collapsed
+   get addFromInsertTab(): boolean {
+      return this.modernTabs && !this.deployed && !this.wizComposer && !this.splitPaneCollapsed;
+   }
+
    // viz-shell arrives with the portal model, which can be after a worksheet was opened
    ngDoCheck(): void {
       const modern = this.modernTabs;

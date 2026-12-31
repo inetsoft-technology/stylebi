@@ -21,7 +21,12 @@
       <p>_#(common.createDataBlock)</p>
       <ol>
         <li>_#(common.dragTable) (<i class="db-table-icon"></i>) _#(or worksheet) (<i class="worksheet-icon"></i>) _#(common.createHere)</li>
-        <li>_#(common.useObjectIcon) (<i class="new-objects-icon"></i>) _#(common.topToolbarNewQuery)</li>
+        @if (addFromInsertTab) {
+          <li>_#(common.useInsertTabNewQuery)</li>
+        }
+        @else {
+          <li>_#(common.useObjectIcon) (<i class="new-objects-icon"></i>) _#(common.topToolbarNewQuery)</li>
+        }
       </ol>
     </div>
   </div>

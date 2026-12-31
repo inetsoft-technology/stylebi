@@ -149,4 +149,30 @@ describe("ComposerMain - worksheet Insert tab", () => {
       expect(comp.selectedTab).toBe(SidebarTab.TOOLBOX);
       expect(insert()).not.toBeNull();
    });
+
+   it("hint: the Insert tab adds only in the modern, non-deployed composer with the panel open", async () => {
+      const { comp } = await open(worksheet());
+      expect(comp.addFromInsertTab).toBe(true);
+
+      comp.splitPaneCollapsed = true;
+      expect(comp.addFromInsertTab).toBe(false);
+      comp.splitPaneCollapsed = false;
+
+      document.documentElement.classList.add("custom-theme");
+      expect(comp.addFromInsertTab).toBe(false);
+      document.documentElement.classList.remove("custom-theme");
+
+      document.body.classList.remove("viz-shell");
+      expect(comp.addFromInsertTab).toBe(false);
+      document.body.classList.add("viz-shell");
+
+      vi.spyOn(comp, "wizComposer", "get").mockReturnValue(true);
+      expect(comp.addFromInsertTab).toBe(false);
+   });
+
+   it("hint: the deployed composer keeps today's text", async () => {
+      const { comp } = await renderComponent({ deployed: true }, makeMocks(), [NgIf]);
+
+      expect(comp.addFromInsertTab).toBe(false);
+   });
 });
