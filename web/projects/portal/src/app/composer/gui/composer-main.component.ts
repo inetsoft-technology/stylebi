@@ -1168,6 +1168,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       // back for a moment so they do not pull the user away from what they just chose
       this.lastUserTabSelectTime = Date.now();
       this.discardFocusHint();
+      // the user picked a tab, so an unfinished close no longer decides where to go
+      this.returnAfterClose = null;
       this.selectTab(tab);
    }
 
@@ -1252,7 +1254,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    }
 
    /** The tab to go back to once a sheet that was shown only to ask about saving it closes. */
-   private returnAfterClose: { sheet: Sheet, tab: ComposerTabModel } = null;
+   private returnAfterClose: { sheet: Sheet, asset: Sheet | LibraryAsset } = null;
 
    onSheetClosed(sheet: Sheet, forceClose: boolean = false): void {
       if(sheet.type === "worksheet" && (sheet as Worksheet).closeProhibited) {
@@ -1268,7 +1270,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          this.showCloseSheetConfirmMessage(sheet);
       }
       else {
-         if(!forceClose) {
+         // closed without asking after all: an earlier question about this sheet was abandoned
+         if(!forceClose && this.returnAfterClose?.sheet.localId === sheet.localId) {
             this.returnAfterClose = null;
          }
 
@@ -1407,7 +1410,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       this.returnAfterClose = null;
 
       if(tab && previous && previous.asset !== sheet) {
-         this.returnAfterClose = { sheet: sheet, tab: previous };
+         this.returnAfterClose = { sheet: sheet, asset: previous.asset };
          this.selectTab(tab);
       }
    }
@@ -1870,15 +1873,19 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
          const keepTab = !closingFocused && !!this.focusedTab && !this.isSheet(this.focusedTab.asset);
          let returnTab: ComposerTabModel = null;
 
-         if(this.returnAfterClose?.sheet === sheet) {
-            returnTab = this.returnAfterClose.tab;
+         // a worksheet is replaced by a copy when it reloads, so sheets are matched by localId
+         if(this.returnAfterClose?.sheet.localId === sheet.localId) {
+            const asset = this.returnAfterClose.asset;
+            returnTab = this.openedTabs.find(t => this.isSheet(asset)
+               ? this.isSheet(t.asset) && (<Sheet>t.asset).localId === (<Sheet>asset).localId
+               : t.asset === asset);
             this.returnAfterClose = null;
          }
 
          this.sheets.splice(index, 1);
          this.openedTabs.splice(tabIndex, 1);
 
-         if(closingFocused && returnTab && this.openedTabs.includes(returnTab)) {
+         if(closingFocused && returnTab) {
             this.navigateToExistingTab(returnTab);
          }
          else if(!keepTab) {
@@ -1928,6 +1935,7 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
     */
    onTabMoved(tab: ComposerTabModel): void {
       const sheet = <Sheet> tab.asset;
+      this.returnAfterClose = null;
 
       if(tab.type === "worksheet") {
          if(sheet.isModified()) {

@@ -141,4 +141,43 @@ describe("ComposerMainComponent - closing a tab that is not in view", () => {
       comp.onSheetClosed(sheets[0], true);
       expect(inView()).toBe(sheets[1]);
    });
+
+   async function askAndSave(sheet: number, from: number) {
+      const context = await setup();
+      modify(context.sheets[sheet]);
+      vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("yes");
+      vi.spyOn(context.comp, "saveAndClose").mockImplementation(() => {});
+      context.focus(from);
+      context.comp.onSheetClosed(context.sheets[sheet]);
+      await flush();
+      return context;
+   }
+
+   it("does not return once the user has picked a tab after an abandoned save", async () => {
+      const { comp, sheets, inView } = await askAndSave(0, 2);
+      comp.onTabSelected(comp.openedTabs[1]);
+      comp.onTabSelected(comp.openedTabs[0]);
+      comp.onSheetClosed(sheets[0], true);
+
+      expect(inView()).toBe(sheets[1]);
+   });
+
+   it("still returns when another tab is closed while the save runs", async () => {
+      const { comp, sheets, page, inView } = await askAndSave(0, 3);
+      comp.onSheetClosed(sheets[1]);
+      comp.onSheetClosed(sheets[0], true);
+
+      expect(inView()).toBe(page);
+   });
+
+   it("returns when both worksheets were replaced by a reload during the save", async () => {
+      const { comp, sheets, inView } = await askAndSave(0, 2);
+      const closing = new Worksheet(sheets[0]);
+      const previous = new Worksheet(sheets[2]);
+      comp.updateSheet([sheets[0], closing]);
+      comp.updateSheet([sheets[2], previous]);
+      comp.onSheetClosed(closing, true);
+
+      expect(inView()).toBe(previous);
+   });
 });
