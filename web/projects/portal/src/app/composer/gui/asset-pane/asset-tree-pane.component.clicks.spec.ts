@@ -126,6 +126,12 @@ describe("AssetTreePane - single click shows, double-click edits", () => {
       comp.onNodesSelected([node(AssetType.REPOSITORY_FOLDER, "/")]);
       expect(folder).toHaveBeenLastCalledWith("dashboard", "");
       expect(rootPage).toHaveBeenLastCalledWith("dashboard");
+
+      const section = vi.spyOn(manager, "showLibrarySection");
+      const library = node(AssetType.LIBRARY_FOLDER, "/", AssetConstants.COMPONENT_SCOPE);
+      comp.onNodesSelected([library]);
+      expect(section).toHaveBeenLastCalledWith("");
+      expect(rootPage).toHaveBeenLastCalledWith("library");
    });
 
    it("should show a clicked dashboard in the Info tab and not open it", () => {

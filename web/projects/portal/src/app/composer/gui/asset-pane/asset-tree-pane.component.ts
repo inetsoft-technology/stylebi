@@ -455,7 +455,7 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
          this.openRootPageAtTop("dashboard");
       }
       else if(this.isLibraryRoot(entry)) {
-         this.onOpenRootPage.emit("library");
+         this.openRootPageAtTop("library");
       }
       else if(this.librarySectionOf(entry)) {
          this.datasourcesManager.showLibrarySection(this.librarySectionOf(entry));
@@ -588,7 +588,11 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
 
    /** A root row shows the top of its page, also when the page was left in one of its folders. */
    private openRootPageAtTop(kind: RootPageKind): void {
-      if(kind === "worksheet" || kind === "dashboard") {
+      if(kind === "library") {
+         // the Library page has tabs and no root view: "" is its first tab
+         this.datasourcesManager.showLibrarySection("");
+      }
+      else {
          this.datasourcesManager.showRootFolder(kind, "");
       }
 

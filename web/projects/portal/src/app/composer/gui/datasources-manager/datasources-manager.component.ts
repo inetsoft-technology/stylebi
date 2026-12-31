@@ -342,11 +342,12 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       const follow = () => this.service.librarySection
          .pipe(takeUntilDestroyed(this.destroyRef))
          .subscribe(section => {
-            if(section && this.sections.some(s => s.path === section.split("/")[0])) {
+            // "" is the Library root row: go() shows the first tab for it
+            if(section === "" || section && this.sections.some(s => s.path === section.split("/")[0])) {
                this.go({ path: section });
             }
 
-            if(section) {
+            if(section != null) {
                this.service.showLibrarySection(null);
             }
          });
