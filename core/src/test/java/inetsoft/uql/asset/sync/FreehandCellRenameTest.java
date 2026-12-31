@@ -263,6 +263,29 @@ class FreehandCellRenameTest extends RenameTestSupport {
       assertCellValue("Sum(amount)", restore(entry, ALICE));
    }
 
+   // the base of the embedded dashboard decides for its cells, not the base of the host
+   @ParameterizedTest
+   @CsvSource({ "true, Sum(amount), Sum(money)", "false, Sum(money), Sum(amount)" })
+   void embeddedOnAnotherWorksheet(boolean renameEmbedded, String own, String embedded)
+      throws Exception
+   {
+      AssetEntry ws = worksheet("ws", "T");
+      AssetEntry other = worksheet("other", "T");
+      AssetEntry entry = store(ws, "Sum(amount)", "Sum");
+      Viewsheet vs = new Viewsheet(other);
+      addCalcTable(vs, "X", table("T"), "Sum(amount)", "Sum");
+      embed(vs, "E", entry);
+      AssetEntry host = viewsheet("host", vs);
+      addBookmark(host, ALICE);
+
+      transform(host, columnRename(renameEmbedded ? ws : other, "T", "amount", "money"));
+
+      // the cells of an embedded dashboard are stored in the bookmark only
+      assertCellValue(own, load(host));
+      assertCellValue(own, restore(host, ALICE));
+      assertEquals(embedded, getCell(restore(host, ALICE), "E.X").getValue());
+   }
+
    // the level check for a dashboard whose base worksheet is gone, or was never recorded
    @Test
    void renamedLevel() throws Exception {

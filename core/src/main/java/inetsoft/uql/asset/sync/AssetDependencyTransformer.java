@@ -543,6 +543,14 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    private List<RenameInfo> renameSheet(Element doc, RenameInfo info, boolean isVS) {
+      if(isVS && info.isWorksheet() && (info.isTable() || info.isColumn())) {
+         boolean renamed = isRenamedLevel(doc, info);
+         renameLevel(doc, info, renamed);
+         renameScripts(doc, info, renamed);
+
+         return new ArrayList<>();
+      }
+
       // rename depedency for vs
       if(isVS) {
          renameMV(info);
@@ -630,6 +638,66 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       return causeRenameInfos;
    }
 
+   /**
+    * Rename a table or column of a worksheet in a viewsheet, and in the viewsheets embedded in it.
+    * Each of them has its own base, and only the bindings on the renamed worksheet are changed.
+    */
+   private void renameLevel(Element level, RenameInfo info, boolean renamed) {
+      if(renamed && info.isTable()) {
+         renameVSTable(level, info);
+      }
+      else if(renamed) {
+         renameSheet(level, info, true, new ArrayList<>());
+      }
+      else if(info.isTable()) {
+         // the group names its own worksheet
+         renameVSCalcTableCellAssetNamedGroup(level, info);
+      }
+
+      NodeList assemblies = getChildNodes(level, ASSET_DEPEND_ELEMENTS);
+
+      for(int i = 0; i < assemblies.getLength(); i++) {
+         Element assembly = (Element) assemblies.item(i);
+
+         if("Viewsheet".equals(DependencyTool.getVSAssemblyType(assembly))) {
+            renameLevel(assembly, info, isRenamedLevel(assembly, info));
+         }
+      }
+   }
+
+   /**
+    * Rename a worksheet table or column in the scripts of a viewsheet, once for the document.
+    *
+    * @param renamed <tt>true</tt> if the viewsheet is based on the renamed worksheet.
+    */
+   protected void renameScripts(Element doc, RenameInfo info, boolean renamed) {
+   }
+
+   /**
+    * Rename a worksheet table or column in a script that is stored in the state of an assembly.
+    *
+    * @param names the names the viewsheet uses for something else.
+    */
+   protected void renameStateScript(Element script, RenameInfo info, boolean renamed,
+                                    Set<String> names)
+   {
+   }
+
+   /**
+    * Get the names that the scripts of a viewsheet use for something else than a worksheet table.
+    */
+   protected Set<String> getScriptNames(Element sheet) {
+      return Set.of();
+   }
+
+   /**
+    * Get the names in the viewsheet of this transformer before the renames, or null if no scripts
+    * were renamed.
+    */
+   protected Set<String> getScriptNames() {
+      return null;
+   }
+
    private void renameMV(RenameInfo info) {
       if(!info.isSource() && !info.isFolder()) {
          return;
@@ -708,7 +776,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
 
          // For Embed Viewsheet
          if("Viewsheet".equals(assmblyType)) {
-            renameSheet(assembly, info, true, causeRenameInfos);
+            // renameLevel() visits it for a worksheet
+            if(!info.isWorksheet()) {
+               renameSheet(assembly, info, true, causeRenameInfos);
+            }
          }
          // For viewsheet binding query/lm/ws
          else if(isVS) {
@@ -1722,6 +1793,14 @@ public class AssetDependencyTransformer extends DependencyTransformer {
 
          for(int i = 0; i < list.getLength(); i++) {
             Element assembly = (Element) list.item(i);
+
+            // renameLevel() visits it for a worksheet
+            if(info.isWorksheet() && info.isTable() &&
+               "Viewsheet".equals(DependencyTool.getVSAssemblyType(assembly)))
+            {
+               continue;
+            }
+
             NodeList slist = getChildNodes(assembly, getVSSourcePath());
 
             for(int j = 0; j < slist.getLength(); j++) {
@@ -1731,13 +1810,13 @@ public class AssetDependencyTransformer extends DependencyTransformer {
                   replaceCDATANode(sinfo, nname);
                }
             }
+         }
 
-            for(int j = 0; j < list2.getLength(); j++) {
-               Element sinfo = (Element) list2.item(j);
+         for(int i = 0; i < list2.getLength(); i++) {
+            Element sinfo = (Element) list2.item(i);
 
-               if(Tool.equals(oname, Tool.getValue(sinfo))) {
-                  replaceCDATANode(sinfo, nname);
-               }
+            if(Tool.equals(oname, Tool.getValue(sinfo))) {
+               replaceCDATANode(sinfo, nname);
             }
          }
 
