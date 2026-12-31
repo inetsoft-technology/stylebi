@@ -311,8 +311,8 @@ final class RichTitleFit {
    /**
     * Fits a line of an Auto cell that ends at the lane's end, as fit does. A value or badge that
     * still has no room goes together with what follows it, and what comes before it gets the
-    * room. If only symbols are left, the first value or badge, else the first bar, narrows and
-    * takes their place.
+    * room. If only symbols are left, the first value or badge, else the first bar, takes their
+    * place, narrowed if it doesn't fit alone.
     * @return true if the line no longer shows all of its text.
     */
    static boolean fitCut(Line line, int avail, TextMeasurer m) {
@@ -343,7 +343,7 @@ final class RichTitleFit {
          }
       }
 
-      if(bare(line) && keep != null && narrow(keep, avail, m)) {
+      if(bare(line) && keep != null && fitAlone(keep, avail, m)) {
          cut |= !line.runs.isEmpty();
          line.runs.clear();
          line.runs.add(keep);
@@ -358,9 +358,18 @@ final class RichTitleFit {
       return line.runs.stream().allMatch(seg -> seg.kind == RunKind.SYMBOL);
    }
 
-   // draws a bar narrower, cuts a badge's text, or leaves an ellipsis for a value; false
-   // without the room
-   private static boolean narrow(Seg seg, int avail, TextMeasurer m) {
+   // fits the run on a line of its own; what doesn't fit so narrows: a bar is drawn narrower, a
+   // badge's text is cut, a value leaves an ellipsis; false without the room
+   private static boolean fitAlone(Seg seg, int avail, TextMeasurer m) {
+      Line alone = new Line();
+      alone.runs.add(seg);
+      alone.update();
+      fit(alone, avail, m);
+
+      if(!alone.runs.isEmpty() && alone.width <= avail) {
+         return true;
+      }
+
       if(seg.bar != null) {
          // a shorter one is a dot
          if(avail < 2 * seg.bar.height()) {

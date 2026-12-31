@@ -28,6 +28,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -324,6 +325,81 @@ class RichTitleAutoCutTest {
    }
 
    @Test
+   void aRunAfterASymbolStaysWholeWhileItFitsAlone() {
+      Map<String, BiConsumer<Title, TitleCell>> symbols = Map.of(
+         "arrow", Title::arrow, "info", Title::info);
+      Map<String, BiConsumer<Title, TitleCell>> runs = Map.of(
+         "badge", (t, cell) -> t.badge(cell, "On track"),
+         "value", (t, cell) -> t.value(cell, "$482,117", null),
+         "compact value", (t, cell) -> t.value(cell, "$4,823,117", "$4.82M"),
+         "bar", (t, cell) -> t.bar(cell, 120, 0.5));
+
+      symbols.forEach((symbol, addSymbol) -> runs.forEach((kind, addRun) -> {
+         Title alone = new Title(1, AUTO);
+         addRun.accept(alone, alone.cell(0, 0));
+         Title led = new Title(1, AUTO);
+         TitleCell cell = led.cell(0, 0);
+         addSymbol.accept(led, cell);
+         addRun.accept(led, cell);
+         int shown = 0;
+
+         for(int width = 1; width <= 200; width++) {
+            String at = kind + " after " + symbol + " at " + width;
+            List<ResolvedRun> own = at(alone.layout(width), 0, 0).getLines().get(0).getRuns();
+            List<ResolvedRun> all = at(led.layout(width), 0, 0).getLines().get(0).getRuns();
+            List<ResolvedRun> left = all.stream().filter(run -> run.getShape() == null)
+               .collect(Collectors.toList());
+
+            // the run goes only where it would go without the symbol
+            assertEquals(own.size(), left.size(), at);
+
+            if(left.isEmpty()) {
+               assertEquals(0, shown, at);
+               continue;
+            }
+
+            ResolvedRun run = left.get(0);
+
+            if(kind.equals("bar")) {
+               assertTrue(run.getWidth() <= 120, at);
+            }
+
+            if(all.size() == 1) {
+               assertEquals(own.get(0).getText(), run.getText(), at);
+
+               // a value stays at the size it had beside the symbol
+               if(!kind.endsWith("value")) {
+                  assertEquals(own.get(0).getWidth(), run.getWidth(), at);
+               }
+            }
+
+            // no less than at a smaller width
+            int shows = kind.equals("bar") ? run.getWidth() : run.getText().length();
+            assertTrue(shows >= shown, at);
+            shown = shows;
+         }
+      }));
+   }
+
+   @Test
+   void aRunTakesThePlaceOfTextWithoutRoomWhole() {
+      Title t = new Title(1, AUTO);
+      TitleCell cell = t.cell(0, 0);
+      t.bigText(cell, "Revenue");
+      t.arrow(cell);
+      t.badge(cell, "A");
+      // 17 pixels for the badge, 24 for a letter of the text and its ellipsis
+      assertEquals("A", text(t.layout(17), 0, 0));
+
+      t = new Title(1, AUTO);
+      cell = t.cell(0, 0);
+      t.bigText(cell, "Revenue");
+      t.arrow(cell);
+      t.bar(cell, 20, 0.5);
+      assertEquals(20, run(t.layout(23), 0, 0).getWidth());
+   }
+
+   @Test
    void theFirstOfSeveralNarrows() {
       Title t = new Title(1, AUTO);
       TitleCell cell = t.cell(0, 0);
@@ -515,6 +591,11 @@ class RichTitleAutoCutTest {
       void info(TitleCell cell) {
          add(cell, new SymbolRun(id(), SymbolShape.INFO),
              RunContent.info(F10, Color.BLACK, "Tip", "Revenue"));
+      }
+
+      void bigText(TitleCell cell, String text) {
+         add(cell, new TextRun(id(), text),
+             new RunContent(text, F24.deriveFont(Font.PLAIN), Color.BLACK));
       }
 
       void badge(TitleCell cell, String text) {
