@@ -78,6 +78,8 @@ class ServerFileRuntimeMissingSheetTest {
             "unpivot=" + unpivot);
          assertTrue(ex.getMessage().contains("\"B\""), ex.getMessage());
          assertTrue(ex.getMessage().contains(book.getName()), ex.getMessage());
+         // the file name only, not its server path
+         assertFalse(ex.getMessage().contains(root.getAbsolutePath()), ex.getMessage());
       }
    }
 
@@ -93,6 +95,9 @@ class ServerFileRuntimeMissingSheetTest {
             () -> new ServerFileRuntime().runQuery(query, new VariableTable()),
             "unpivot=" + unpivot);
          assertTrue(ex.getMessage().contains("\"C\""), ex.getMessage());
+         assertTrue(ex.getMessage().contains(root.getName()), ex.getMessage());
+         assertFalse(ex.getMessage().contains(root.getParentFile().getAbsolutePath()),
+                     ex.getMessage());
       }
    }
 
@@ -101,9 +106,33 @@ class ServerFileRuntimeMissingSheetTest {
       workbook(root, "a1.xlsx", "A");
       workbook(root, "b2.xlsx", "A", "B");
 
-      List<String> rows = readRegions(query(root, "B", true));
+      List<String> rows = readRows(query(root, "B", true));
 
-      assertEquals(List.of("b2-B-R1", "b2-B-R1", "b2-B-R2", "b2-B-R2"), rows);
+      // the Dimension labels come from b2's header, since a1 has no sheet B to take them from
+      assertEquals(List.of("b2-B-R1|Q1|10", "b2-B-R1|Q2|100", "b2-B-R2|Q1|20", "b2-B-R2|Q2|200"),
+                   rows);
+   }
+
+   @Test
+   void nullSheetReadsFirstSheetAfterLazyColumnLoad() throws Exception {
+      File book = workbook(root, "book.xlsx", "Data");
+
+      // no sheet and no columns: the column load picks the first sheet, which is not Sheet1
+      ServerFileQuery query = new ServerFileQuery();
+      query.setFileFolder(book);
+      query.setFirstRowHeader(true);
+
+      assertEquals(List.of("book-Data-R1|10|100", "book-Data-R2|20|200"), readRows(query));
+      assertEquals("Data", query.getExcelSheet());
+
+      ServerFileQuery unpivot = new ServerFileQuery();
+      unpivot.setFileFolder(book);
+      unpivot.setFirstRowHeader(true);
+      unpivot.setUnpivotData(true);
+      unpivot.setHeaderColumnCount(1);
+
+      assertEquals(List.of("book-Data-R1|Q1|10", "book-Data-R1|Q2|100",
+                           "book-Data-R2|Q1|20", "book-Data-R2|Q2|200"), readRows(unpivot));
    }
 
    @Test
@@ -134,6 +163,15 @@ class ServerFileRuntimeMissingSheetTest {
       }
    }
 
+   @Test
+   void unreadableWorkbookGivesNoRowsAndNoError() throws Exception {
+      // its sheet names can't be read, so the query keeps running as before
+      File book = new File(root, "bad.xlsx");
+      Files.writeString(book.toPath(), "not a workbook", StandardCharsets.UTF_8);
+
+      assertEquals(List.of(), readRegions(query(book, "B", false)));
+   }
+
    private static ServerFileQuery query(File file, String sheet, boolean unpivot) {
       ServerFileQuery query = new ServerFileQuery();
       query.setFileFolder(file);
@@ -161,15 +199,33 @@ class ServerFileRuntimeMissingSheetTest {
     * Runs the query and returns the first column of every data row (the header row skipped).
     */
    private static List<String> readRegions(ServerFileQuery query) throws Exception {
+      return readRows(query, 1);
+   }
+
+   /**
+    * Runs the query and returns every data row (the header row skipped), its values joined by |.
+    */
+   private static List<String> readRows(ServerFileQuery query) throws Exception {
+      return readRows(query, Integer.MAX_VALUE);
+   }
+
+   private static List<String> readRows(ServerFileQuery query, int maxCols) throws Exception {
       XTableNode node = new ServerFileRuntime().runQuery(query, new VariableTable());
       List<String> values = new ArrayList<>();
 
       while(node.next()) {
-         Object value = node.getObject(0);
-
-         if(!"Region".equals(value)) {
-            values.add(value == null ? null : value.toString());
+         if("Region".equals(node.getObject(0))) {
+            continue;
          }
+
+         List<String> row = new ArrayList<>();
+
+         for(int c = 0; c < Math.min(maxCols, node.getColCount()); c++) {
+            Object value = node.getObject(c);
+            row.add(value == null ? null : value.toString());
+         }
+
+         values.add(maxCols == 1 ? row.get(0) : String.join("|", row));
       }
 
       node.close();

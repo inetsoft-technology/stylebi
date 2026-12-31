@@ -91,15 +91,10 @@ public class ServerFileRuntime extends TabularRuntime implements TabularCatalogP
          files.add(dataFile);
       }
 
+      // the lazy column load sets a missing sheet to the first sheet of the first workbook, so
+      // resolve the sheet after it, as the data read does
+      sfQuery.getColumns();
       String sheet = sfQuery.getExcelSheet() == null ? "Sheet1" : sfQuery.getExcelSheet();
-
-      // Bug #85994, a sheet that no file of the query has gives an error, not a table with
-      // only the header row (or a NullPointerException with Unpivot Data)
-      if(isSheetMissing(files, sheet)) {
-         throw new MessageException(Catalog.getCatalog().getString(
-            "data.file.sheetNotFound", sheet, dataFile.getName()));
-      }
-
       String[] originalHeaders = null;
 
       if(sfQuery.isUnpivotData()) {
@@ -109,7 +104,9 @@ public class ServerFileRuntime extends TabularRuntime implements TabularCatalogP
          // Bug #85994, a folder file without the sheet is skipped when the data is read, so
          // take the header from the first file that has one
          for(int i = 0; header == null && i < files.size(); i++) {
-            header = readHeader(files.get(i), sfQuery, sheet);
+            if(!files.get(i).equals(first)) {
+               header = readHeader(files.get(i), sfQuery, sheet);
+            }
          }
 
          // no file has a header (e.g. an empty folder), so no row is unpivoted
@@ -120,7 +117,20 @@ public class ServerFileRuntime extends TabularRuntime implements TabularCatalogP
          }
       }
 
-      return new ServerFileTableNode(files, sfQuery, originalHeaders);
+      ServerFileTableNode node = new ServerFileTableNode(files, sfQuery, originalHeaders);
+
+      // Bug #85994, a sheet that no file of the query has gives an error, not a table with
+      // only the header row. The first rows are read here instead of on the first next(), and
+      // the sheet names are read only when no file gave a row, so a query with data reads
+      // nothing more.
+      if(!node.next() && isSheetMissing(files, sheet)) {
+         node.close();
+         throw new MessageException(Catalog.getCatalog().getString(
+            "data.file.sheetNotFound", sheet, dataFile.getName()));
+      }
+
+      node.rewind();
+      return node;
    }
 
    /**
@@ -145,7 +155,7 @@ public class ServerFileRuntime extends TabularRuntime implements TabularCatalogP
     * file list.
     */
    private static boolean isSheetMissing(List<File> files, String sheet) {
-      if(files.isEmpty() || sheet.isEmpty()) {
+      if(files.isEmpty() || sheet.isBlank()) {
          return false;
       }
 
