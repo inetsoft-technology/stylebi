@@ -178,12 +178,12 @@ class KpiCardVSAQuery extends VSAQuery {
    }
 
    /**
-    * Tell why there is no value if its column is gone.
+    * Tell why there is no value if its column is gone or hidden from the user.
     */
    private void checkColumn() throws Exception {
       ScalarBindingInfo binding = output.getScalarBindingInfo();
 
-      if(table == null || !filters.isRead() || binding.getColumn() != null) {
+      if(table == null || !filters.isRead() || binding.getColumn() != null && !isValueConcealed()) {
          return;
       }
 
@@ -195,6 +195,12 @@ class KpiCardVSAQuery extends VSAQuery {
          fail(new ColumnNotFoundException(
             Catalog.getCatalog().getString("kpiCard.column.unusable", column)));
       }
+   }
+
+   private boolean isValueConcealed() {
+      return !isSample() &&
+         output.getScalarBindingInfo().getColumn() instanceof ColumnRef column &&
+         filters.isConcealed(column);
    }
 
    private boolean isRow() {
@@ -229,6 +235,11 @@ class KpiCardVSAQuery extends VSAQuery {
       if(isSample()) {
          readValue(getStrict());
          addSamples(comparing, trend);
+         return;
+      }
+
+      // nor has any period
+      if(filters.isRead() && isValueConcealed()) {
          return;
       }
 
@@ -382,7 +393,7 @@ class KpiCardVSAQuery extends VSAQuery {
          readNewest(filters, output, "Max", filters.getHidden(), false, false);
       KpiPeriods.Result periods = getPeriods(null, anchor, newest);
       readPeriods(periods, filters.getWide(), trend);
-      return before(periods.current().end());
+      return before(periods.whole().end());
    }
 
    private KpiPeriods.Result getPeriods(DateSpan filter, LocalDateTime anchor, Newest newest) {
@@ -390,12 +401,12 @@ class KpiCardVSAQuery extends VSAQuery {
          new KpiPeriods.Settings(card.getComparison(), card.getComparisonUnit(), card.getCount(),
                                  card.getThisPeriod(), card.isLikeWithLike(), weekStart),
          filter, anchor, newest.date());
-      period = periods.current();
+      period = periods.whole();
       label = periods.label();
 
       // where to cut the earlier period isn't known
       return newest.known() ? periods :
-         new KpiPeriods.Result(periods.current(), null, periods.label(), false);
+         new KpiPeriods.Result(periods.current(), periods.whole(), null, periods.label(), false);
    }
 
    /**
@@ -407,8 +418,9 @@ class KpiCardVSAQuery extends VSAQuery {
       ColumnRef column = filters.getDateColumn();
       DateSpan current = periods.current();
       DateSpan other = periods.other();
+      // by the whole period, so that today's date doesn't change the kind of the query
       KpiCard.Period unit =
-         other == null ? null : KpiPeriods.separatingUnit(current, other, weekStart);
+         other == null ? null : KpiPeriods.separatingUnit(periods.whole(), other, weekStart);
       boolean one = unit != null || reads + (trend ? 3 : 2) > MAX_READS;
 
       if(other == null || !one) {

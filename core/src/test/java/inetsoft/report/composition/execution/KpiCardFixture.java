@@ -36,6 +36,7 @@ import inetsoft.uql.asset.internal.SQLBoundTableAssemblyInfo;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.erm.vpm.VpmProcessor;
 import inetsoft.uql.jdbc.*;
+import inetsoft.uql.path.XSelection;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.*;
@@ -709,12 +710,20 @@ abstract class KpiCardFixture {
       return v == null ? null : ((Number) v).intValue();
    }
 
-   /** Adds conditions to every query where the enterprise edition adds its own. */
+   /**
+    * Adds conditions to every query, and takes hidden columns out of what it selects, where the
+    * enterprise edition does.
+    */
    static final class Security extends VpmProcessor {
       /**
        * @param conditions one or more like "region = 'East'", joined with or.
        */
       Security(String... conditions) {
+         this(List.of(), conditions);
+      }
+
+      Security(List<String> hidden, String... conditions) {
+         this.hidden = hidden;
          this.conditions = conditions;
       }
 
@@ -725,7 +734,7 @@ abstract class KpiCardFixture {
          JDBCQuery copy = (JDBCQuery) query.clone();
          UniformSQL sql = (UniformSQL) copy.getSQLDefinition();
 
-         if(copy.getProperty("vpmCondition") == null) {
+         if(conditions.length > 0 && copy.getProperty("vpmCondition") == null) {
             XSet or = new XSet(XSet.OR);
 
             for(String condition : conditions) {
@@ -746,10 +755,37 @@ abstract class KpiCardFixture {
 
       @Override
       public XQuery applyHiddenColumns(XQuery query, VariableTable vars, Principal user) {
-         return query;
+         if(hidden.isEmpty()) {
+            return query;
+         }
+
+         JDBCQuery copy = (JDBCQuery) query.clone();
+         UniformSQL sql = (UniformSQL) copy.getSQLDefinition();
+         XSelection selection = sql.getSelection();
+         List<String> columns = new ArrayList<>();
+
+         for(int i = 0; i < selection.getColumnCount(); i++) {
+            columns.add(selection.getColumn(i));
+         }
+
+         // a condition on the column stays
+         for(String column : columns) {
+            if(hidden.stream().anyMatch(name -> column.matches("(?i).*\\b" + name + "\\b.*"))) {
+               selection.removeColumn(column);
+            }
+         }
+
+         sql.clearSQLString();
+         copy.setProperty("vpmHiddenColumns", hidden.toString());
+         return copy;
       }
 
+      private final List<String> hidden;
       private final String[] conditions;
+   }
+
+   static void hideColumn(String column) {
+      ReflectionTestUtils.setField(VpmProcessor.class, "processor", new Security(List.of(column)));
    }
 
    static void secure(String... conditions) {

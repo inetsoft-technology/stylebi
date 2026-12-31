@@ -51,7 +51,8 @@ public final class KpiPeriods {
 
    /**
     * @param count        the N of LAST_N.
-    * @param likeWithLike true to end the earlier period where an unfinished one ends.
+    * @param likeWithLike true to end the earlier period where an unfinished one ends, and the
+    *                     value of TODAY with today.
     */
    public record Settings(Comparison comparison, Period unit, int count, ThisPeriod rule,
                           boolean likeWithLike, DayOfWeek weekStart)
@@ -59,11 +60,15 @@ public final class KpiPeriods {
    }
 
    /**
-    * @param current the period of the value.
+    * @param current the dates of the value.
+    * @param whole   the period of the value, which names it. It ends after the value if that ends
+    *                with today.
     * @param other   the earlier period, null if there is none.
     * @param cut     true if the earlier period ends early, as the unfinished one does.
     */
-   public record Result(DateSpan current, DateSpan other, Label label, boolean cut) {
+   public record Result(DateSpan current, DateSpan whole, DateSpan other, Label label,
+                        boolean cut)
+   {
    }
 
    /**
@@ -90,14 +95,13 @@ public final class KpiPeriods {
 
       if(comparison == Comparison.LAST_N) {
          return filtered ?
-            new Result(filter, sameLengthBefore(filter).move(filter), Label.RANGE, false) :
+            new Result(filter, filter, sameLengthBefore(filter).move(filter), Label.RANGE, false) :
             lastUnits(anchor, unit, Math.max(1, settings.count()));
       }
 
-      DateSpan current = filtered ? filter : settings.rule() == ThisPeriod.TODAY ?
-         todaysPeriod(anchor, settings) : unitOf(anchor, unit, settings.weekStart());
+      DateSpan whole = filtered ? filter : unitOf(anchor, unit, settings.weekStart());
       // not longer than a unit, wherever it begins
-      boolean fits = !current.end().isAfter(plus(current.start(), unit, 1));
+      boolean fits = !whole.end().isAfter(plus(whole.start(), unit, 1));
       Back back;
       Label label;
 
@@ -110,24 +114,25 @@ public final class KpiPeriods {
          label = Label.UNIT;
       }
       else {
-         back = sameLengthBefore(current);
+         back = sameLengthBefore(whole);
          label = Label.RANGE;
       }
 
-      DateSpan other = back.move(current);
+      DateSpan other = back.move(whole);
 
       if(!settings.likeWithLike() || newest == null) {
-         return new Result(current, other, label, false);
+         return new Result(whole, whole, other, label, false);
       }
 
       // nothing of the period is there yet
-      if(newest.isBefore(current.start())) {
-         return new Result(current, null, label, true);
+      if(newest.isBefore(whole.start())) {
+         return new Result(whole, whole, null, label, true);
       }
 
+      DateSpan current = settings.rule() == ThisPeriod.TODAY ? untilToday(whole, newest) : whole;
       LocalDateTime cut;
 
-      if(newest.toLocalDate().isBefore(current.lastDay())) {
+      if(newest.toLocalDate().isBefore(whole.lastDay())) {
          cut = back.moveLast(newest.toLocalDate()).plusDays(1).atStartOfDay();
       }
       // only the clock tells that a day isn't over
@@ -135,24 +140,23 @@ public final class KpiPeriods {
          cut = back.move(newest);
       }
       else {
-         return new Result(current, other, label, false);
+         return new Result(current, whole, other, label, false);
       }
 
       if(!cut.isBefore(other.end())) {
-         return new Result(current, other, label, false);
+         return new Result(current, whole, other, label, false);
       }
 
-      return new Result(current, cut.isAfter(other.start()) ?
+      return new Result(current, whole, cut.isAfter(other.start()) ?
          new DateSpan(other.start(), cut) : null, label, true);
    }
 
    /**
-    * Get the period of the value for TODAY: the whole unit, so rows dated after today count in the
-    * value, also while like with like cuts the earlier period at today. To end the value with
-    * today, end the range here.
+    * End today's unit with today, so that rows dated later don't count in the value, as they don't
+    * in the earlier period. The rest of today counts.
     */
-   private static DateSpan todaysPeriod(LocalDateTime now, Settings settings) {
-      return unitOf(now, settings.unit(), settings.weekStart());
+   private static DateSpan untilToday(DateSpan unit, LocalDateTime now) {
+      return new DateSpan(unit.start(), now.toLocalDate().plusDays(1).atStartOfDay());
    }
 
    /**
@@ -214,8 +218,9 @@ public final class KpiPeriods {
       LocalDateTime end = anchor.toLocalDate().plusDays(1).atStartOfDay();
       LocalDateTime middle = plus(end, unit, -count);
       LocalDateTime start = plus(end, unit, -2 * count);
+      DateSpan current = new DateSpan(middle, end);
 
-      return new Result(new DateSpan(middle, end), new DateSpan(start, middle), Label.COUNT, false);
+      return new Result(current, current, new DateSpan(start, middle), Label.COUNT, false);
    }
 
    private static Back sameLengthBefore(DateSpan span) {

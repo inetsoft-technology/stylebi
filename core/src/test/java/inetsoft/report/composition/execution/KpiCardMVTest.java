@@ -176,6 +176,47 @@ class KpiCardMVTest extends KpiCardFixture {
       assertEquals(126976, points(data(card)).get(11));
    }
 
+   /** The view leaves out the rows after today as the table does. */
+   @Test
+   void todayFromAView() throws Exception {
+      sheet();
+      KpiCard settings = withTrend(months());
+      settings.setThisPeriod(ThisPeriod.TODAY);
+      TextVSAssembly card = card("Card", "orders", settings);
+      open();
+      materialize();
+      reset();
+      KpiCardVSAQuery.clock = () -> java.time.LocalDateTime.parse("2024-06-10T09:00");
+
+      try {
+         assertEquals(2, viewReads(card));
+      }
+      finally {
+         KpiCardVSAQuery.clock = java.time.LocalDateTime::now;
+      }
+
+      assertEquals(0, reads);
+      assertValues(4096, 192, data(card));
+      assertEquals("June 2024", data(card).period());
+      assertEquals(126976, points(data(card)).get(11));
+   }
+
+   /** The author lets the dashboard and its view pass the rules by, so no column is hidden. */
+   @Test
+   void aViewThatPassesTheRulesBy() throws Exception {
+      sheet();
+      vs.getViewsheetInfo().setBypassVPM(true);
+      TextVSAssembly card = card("Card", "orders", withTrend(months()));
+      open();
+      materialize();
+      reset();
+      hideColumn("odate");
+      assertEquals(3, viewReads(card));
+      assertEquals(0, reads);
+      assertValues(126976, 4032, data(card));
+      assertNull(data(card).error());
+   }
+
    private List<String> columns() {
       MVDef def = (MVDef) ReflectionTestUtils.getField(this, KpiCardFixture.class, "def");
       return def.getColumns().stream().map(MVColumn::getName).toList();

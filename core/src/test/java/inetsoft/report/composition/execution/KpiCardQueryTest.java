@@ -324,8 +324,8 @@ class KpiCardQueryTest extends KpiCardFixture {
          { "2024-06-10T09:00", "2024-06-10", true, 4096, 192 },
          { "2024-07-03T09:00", "2024-06-30", true, null, null },
          { "2024-06-30T23:59", "2024-06-30", true, 126976, 4032 },
-         // rows after today count in the value
-         { "2024-06-10T09:00", "2024-06-30", true, 126976, 192 },
+         // rows after today don't count, unless whole months are compared
+         { "2024-06-10T09:00", "2024-06-30", true, 4096, 192 },
          { "2024-06-10T09:00", "2024-06-30", false, 126976, 4032 } };
 
       for(Object[] test : cases) {
@@ -346,6 +346,186 @@ class KpiCardQueryTest extends KpiCardFixture {
          assertEquals(12, data.trend().size());
          box.dispose();
       }
+   }
+
+   /** The value ends with today and keeps the name of its unit. The rows are dated to 30 June. */
+   @Test
+   void rowsAfterToday() throws Exception {
+      Comparison previous = Comparison.PREVIOUS_PERIOD;
+      Comparison lastYear = Comparison.LAST_YEAR;
+      Object[][] cases = {
+         // now, comparison, unit, like with like: value, earlier value; not: the same; texts
+         { "2024-06-10T09:00", previous, Period.MONTH, 4096, 192, 126976, 4032, "June 2024",
+           "vs previous month" },
+         { "2024-06-15T12:00", lastYear, Period.MONTH, 12288, 1, 126976, 1, "June 2024",
+           "vs same month last year" },
+         // the first day, and the last one with a row later the same day
+         { "2024-05-01T08:00", previous, Period.MONTH, 64, null, 4032, 48, "May 2024",
+           "vs previous month" },
+         { "2024-06-30T00:01", previous, Period.MONTH, 126976, 4032, 126976, 4032, "June 2024",
+           "vs previous month" },
+         // all rows of the month are later
+         { "2024-06-04T09:00", previous, Period.MONTH, null, 64, 126976, 4032, "June 2024",
+           "vs previous month" },
+         { "2024-05-22T09:00", previous, Period.WEEK, 512, 256, 1536, 256,
+           "May 19, 2024 \u2013 May 25, 2024", "vs previous week" },
+         { "2024-05-20T12:00", previous, Period.QUARTER, 1008, 6, 131056, 14, "Q2 2024",
+           "vs previous quarter" },
+         // the end of a month against the end of a month, 30 November
+         { "2024-02-29T09:00", previous, Period.QUARTER, 6, 262144, 14, 262144, "Q1 2024",
+           "vs previous quarter" },
+         { "2024-06-15T09:00", previous, Period.YEAR, 16382, 1, 131070, 262145, "2024",
+           "vs previous year" },
+         { "2024-06-14T09:00", lastYear, Period.YEAR, 8190, null, 131070, 262145, "2024",
+           "vs previous year" },
+         // the row at 23:30 is today's
+         { "2024-05-20T09:00", previous, Period.DAY, 512, null, 512, null, "May 20, 2024",
+           "vs previous day" },
+         { "2024-05-11T09:00", previous, Period.DAY, null, 128, null, 128, "May 11, 2024",
+           "vs previous day" },
+         // three months to today, always
+         { "2024-05-31T09:00", Comparison.LAST_N, Period.MONTH, 4088, 6, 4088, 6,
+           "Mar 1, 2024 \u2013 May 31, 2024", "vs previous 3 months" } };
+
+      for(Object[] test : cases) {
+         for(boolean like : new boolean[] { true, false }) {
+            sheet();
+            KpiCard settings = months();
+            settings.setComparison((Comparison) test[1]);
+            settings.setComparisonUnit((Period) test[2]);
+            settings.setCount(3);
+            settings.setThisPeriod(ThisPeriod.TODAY);
+            settings.setLikeWithLike(like);
+            settings.setTargetValue("8192");
+            TextVSAssembly card = card("Card", "orders", settings);
+            open();
+            KpiCardVSAQuery.clock = () -> LocalDateTime.parse((String) test[0]);
+            KpiCardData data = read(card);
+            String name = Arrays.toString(test) + " " + like;
+            Integer value = (Integer) test[like ? 3 : 5];
+            Integer other = (Integer) test[like ? 4 : 6];
+            assertEquals(value + " " + other, num(data.value()) + " " + num(data.previous()), name);
+            assertEquals(value == null ? null : (Double) (value - 8192.0), data.targetChange(), name);
+            assertEquals(value == null ? null : (Double) (value / 8192.0), data.targetPercent(), name);
+            assertEquals(test[7], data.period(), name);
+            assertEquals(value == null || other == null ? null : test[8], data.compareLabel(), name);
+            // no unit holds each of the three months
+            assertEquals(test[1] == Comparison.LAST_N ? 2 : 1, reads, name);
+            assertNull(data.error(), name);
+            box.dispose();
+         }
+      }
+   }
+
+   /** Without later rows the value, its texts and the statements don't depend on the cut. */
+   @Test
+   void noRowsAfterToday() throws Exception {
+      Object[][] cases = {
+         // now, comparison, unit, value, earlier value, statements without and with a trend, period
+         { "2024-06-10T09:00", Comparison.PREVIOUS_PERIOD, Period.MONTH, 4096, 192, 1, 2, "June 2024" },
+         { "2024-05-22T09:00", Comparison.PREVIOUS_PERIOD, Period.WEEK, 512, 256, 1, 2,
+           "May 19, 2024 \u2013 May 25, 2024" },
+         { "2024-05-20T12:00", Comparison.PREVIOUS_PERIOD, Period.QUARTER, 1008, 6, 1, 2, "Q2 2024" },
+         { "2024-06-15T12:00", Comparison.LAST_YEAR, Period.YEAR, 16382, 1, 1, 2, "2024" },
+         // no unit tells a week over the new year from the same dates a year before
+         { "2024-01-02T12:00", Comparison.LAST_YEAR, Period.WEEK, null, null, 2, 3,
+           "Dec 31, 2023 \u2013 Jan 6, 2024" },
+         // nothing in this unit yet
+         { "2024-07-10T12:00", Comparison.PREVIOUS_PERIOD, Period.MONTH, null, 4096, 1, 2,
+           "July 2024" } };
+
+      for(Object[] test : cases) {
+         createTable("cut", until(((String) test[0]).substring(0, 10)));
+
+         for(boolean trend : new boolean[] { false, true }) {
+            sheet("cut");
+            KpiCard settings = trend ? withTrend(months()) : months();
+            settings.setComparison((Comparison) test[1]);
+            settings.setComparisonUnit((Period) test[2]);
+            settings.setThisPeriod(ThisPeriod.TODAY);
+            TextVSAssembly card = card("Card", "cut", settings);
+            open();
+            KpiCardVSAQuery.clock = () -> LocalDateTime.parse((String) test[0]);
+            KpiCardData data = read(card);
+            String name = Arrays.toString(test) + " " + trend;
+            assertEquals(test[3] + " " + test[4], num(data.value()) + " " + num(data.previous()), name);
+            assertEquals(test[trend ? 6 : 5], reads, name);
+            assertEquals(test[7], data.period(), name);
+
+            if(trend) {
+               // no later rows, so the last point is the value
+               assertEquals(test[3], points(data).get(11), name);
+            }
+
+            box.dispose();
+         }
+      }
+   }
+
+   /** Without a comparison the card covers all filtered rows, "this" period isn't used. */
+   @Test
+   void todayWithoutAComparison() throws Exception {
+      for(String filter : new String[] { null, "m2024-5" }) {
+         sheet();
+         KpiCard settings = withTrend(months());
+         settings.setComparison(Comparison.NONE);
+         settings.setThisPeriod(ThisPeriod.TODAY);
+         settings.setLikeWithLike(true);
+         settings.setTargetValue("100");
+         TextVSAssembly card = card("Card", "orders", settings);
+         calendar("Cal", "orders", col("Odate"), filter == null ? new String[0] :
+            new String[] { filter });
+         open();
+         KpiCardVSAQuery.clock = () -> LocalDateTime.parse("2024-06-10T09:00");
+         KpiCardData data = read(card);
+         assertValues(filter == null ? 524287 : 126976, null, data);
+         assertNull(data.period());
+         assertNull(data.compareLabel());
+         assertEquals(126976, points(data).get(11));
+         box.dispose();
+      }
+   }
+
+   /** A trend has whole units, so its last point holds the later rows that the value leaves out. */
+   @Test
+   void theTrendOfTodaysUnit() throws Exception {
+      for(boolean like : new boolean[] { true, false }) {
+         sheet();
+         KpiCard settings = withTrend(months());
+         settings.setThisPeriod(ThisPeriod.TODAY);
+         settings.setLikeWithLike(like);
+         TextVSAssembly card = card("Card", "orders", settings);
+         // the date filter doesn't count, the region does
+         calendar("Cal", "orders", col("Odate"), "m2024-2");
+         SelectionListVSAssembly region = list("Regions", col("Region"), "orders");
+         open();
+         KpiCardVSAQuery.clock = () -> LocalDateTime.parse("2024-06-10T09:00");
+         KpiCardData data = read(card);
+         assertValues(like ? 4096 : 126976, like ? 192 : 4032, data);
+         assertEquals(TO_JUNE, points(data));
+         assertEquals(2, reads);
+         click(region, "East"::equals);
+         assertValues(like ? 4096 : 53248, like ? 64 : 576, read(card));
+         box.dispose();
+      }
+   }
+
+   /** What scripts, the text and the form's preview read is the value that ends with today. */
+   @Test
+   void scriptsReadTheValueThatEndsToday() throws Exception {
+      sheet();
+      KpiCard settings = months();
+      settings.setThisPeriod(ThisPeriod.TODAY);
+      TextVSAssembly card = card("Card", "orders", settings);
+      info(card).setScriptEnabled(true);
+      info(card).setScript("text = [card.value, card.previous, card.change, card.period, " +
+                              "card.compareLabel].join('|')");
+      KpiCardVSAQuery.clock = () -> LocalDateTime.parse("2024-06-10T09:00");
+      open();
+      box.executeView("Card", true);
+      assertTrue(info(card).getText().contains("4096|192|3904|June 2024|vs previous month"),
+                 info(card).getText());
+      assertEquals(data(card), box.readCard((TextVSAssembly) card.clone()));
    }
 
    @Test

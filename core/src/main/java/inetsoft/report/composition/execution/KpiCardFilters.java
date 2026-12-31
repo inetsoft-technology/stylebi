@@ -53,6 +53,7 @@ class KpiCardFilters {
       if(!read) {
          columns = new ColumnSelection();
          offered = columns;
+         concealed = Set.of();
          dateColumn = null;
          levels = columns;
          dateLevel = null;
@@ -65,6 +66,7 @@ class KpiCardFilters {
       VSAQuery.appendCalcField(copy, table, true, box.getViewsheet());
       columns = copy.getColumnSelection(false);
       offered = copy.getColumnSelection(true);
+      concealed = new KpiHiddenColumns(box.getAssetQuerySandbox()).find(copy);
       DataRef ref = date == null ? null : KpiFilterDates.findColumn(columns, date);
       dateColumn = ref instanceof ColumnRef column && (XSchema.DATE.equals(ref.getDataType()) ||
          XSchema.TIME_INSTANT.equals(ref.getDataType())) ? column : null;
@@ -176,10 +178,21 @@ class KpiCardFilters {
    }
 
    /**
-    * Get a column that the table offers, null if there is none or the worksheet hides it.
+    * Get a column that the table offers, null if there is none, or the worksheet or a security
+    * rule hides it.
     */
    ColumnRef getColumn(String name) {
-      return KpiFilterDates.findColumn(offered, name) instanceof ColumnRef column ? column : null;
+      return KpiFilterDates.findColumn(offered, name) instanceof ColumnRef column &&
+         !isConcealed(column) ? column : null;
+   }
+
+   /**
+    * Check if a security rule hides a column of the table from the user.
+    */
+   boolean isConcealed(ColumnRef column) {
+      String alias = column.getAlias();
+      return !concealed.isEmpty() && concealed.contains(KpiHiddenColumns.lower(
+         alias == null || alias.isEmpty() ? column.getAttribute() : alias));
    }
 
    boolean isCube() {
@@ -343,6 +356,7 @@ class KpiCardFilters {
    private final boolean read;
    private final ColumnSelection columns;
    private final ColumnSelection offered;
+   private final Set<String> concealed;
    private final ColumnRef dateColumn;
    // the columns with the date levels that the tables below define
    private final ColumnSelection levels;

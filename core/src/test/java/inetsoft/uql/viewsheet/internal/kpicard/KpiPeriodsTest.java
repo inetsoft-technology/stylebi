@@ -270,11 +270,6 @@ class KpiPeriodsTest {
    // rule, unit, date, newest date, this, other
    @ParameterizedTest
    @CsvSource({
-      "TODAY, MONTH, 2024-06-10T12:00, 2024-06-10T12:00, 2024-06-01 2024-06-30, 2024-05-01 2024-05-10",
-      "TODAY, MONTH, 2024-06-30T00:01, 2024-06-30T00:01, 2024-06-01 2024-06-30, 2024-05-01 2024-05-31",
-      "TODAY, MONTH, 2024-07-03T12:00, 2024-07-03T12:00, 2024-07-01 2024-07-31, 2024-06-01 2024-06-03",
-      "TODAY, QUARTER, 2024-04-30T12:00, 2024-04-30T12:00, 2024-04-01 2024-06-30, 2024-01-01 2024-01-31",
-      "TODAY, WEEK, 2024-06-12T12:00, 2024-06-12T12:00, 2024-06-09 2024-06-15, 2024-06-02 2024-06-05",
       "DATE, MONTH, 2024-05-15T00:00, 2024-06-30T23:30, 2024-05-01 2024-05-31, 2024-04-01 2024-04-30",
       // cut at the newest date, not at the date set
       "DATE, MONTH, 2024-06-03T00:00, 2024-06-05T10:00, 2024-06-01 2024-06-30, 2024-05-01 2024-05-05",
@@ -284,7 +279,7 @@ class KpiPeriodsTest {
       "DATE, DAY, 2024-05-15T00:00, 2025-12-31T00:00, 2024-05-15 2024-05-15, 2024-05-14 2024-05-14",
       "DATE, DAY, 2024-05-15T00:00, 2024-05-15T09:00, 2024-05-15 2024-05-15, 2024-05-14 2024-05-14",
    })
-   void todayAndSetDate(ThisPeriod rule, Period unit, String date, String newest, String current,
+   void aSetDate(ThisPeriod rule, Period unit, String date, String newest, String current,
                         String other)
    {
       Settings settings = new Settings(Comparison.PREVIOUS_PERIOD, unit, 0, rule, true,
@@ -295,6 +290,7 @@ class KpiPeriodsTest {
          Result result = KpiPeriods.of(settings, filter, LocalDateTime.parse(date),
                                        LocalDateTime.parse(newest));
          assertEquals(span(current), result.current());
+         assertEquals(span(current), result.whole());
          assertEquals(span(other), result.other());
       }
    }
@@ -305,7 +301,9 @@ class KpiPeriodsTest {
       Settings today = new Settings(Comparison.PREVIOUS_PERIOD, Period.DAY, 0, ThisPeriod.TODAY, true,
                                     DayOfWeek.SUNDAY);
       Result result = KpiPeriods.of(today, null, now, now);
+      // also the rest of today counts in the value
       assertEquals(span("2024-03-01 2024-03-01"), result.current());
+      assertEquals(result.current(), result.whole());
       assertEquals(new DateSpan(LocalDateTime.parse("2024-02-29T00:00"),
                                 LocalDateTime.parse("2024-02-29T09:30")), result.other());
       assertTrue(result.cut());
@@ -329,13 +327,91 @@ class KpiPeriodsTest {
          settings(Comparison.PREVIOUS_PERIOD, Period.DAY, true), null, now, now).other());
    }
 
+   // comparison, unit, now, the value, its whole unit, other, whole other
+   @ParameterizedTest
+   @CsvSource({
+      "PREVIOUS_PERIOD, MONTH, 2024-06-10T12:00, 2024-06-01 2024-06-10, 2024-06-01 2024-06-30, " +
+         "2024-05-01 2024-05-10, 2024-05-01 2024-05-31",
+      // the first and the last day of a unit
+      "PREVIOUS_PERIOD, MONTH, 2024-06-01T00:00, 2024-06-01 2024-06-01, 2024-06-01 2024-06-30, " +
+         "2024-05-01 2024-05-01, 2024-05-01 2024-05-31",
+      "PREVIOUS_PERIOD, MONTH, 2024-06-29T23:59, 2024-06-01 2024-06-29, 2024-06-01 2024-06-30, " +
+         "2024-05-01 2024-05-29, 2024-05-01 2024-05-31",
+      "PREVIOUS_PERIOD, MONTH, 2024-06-30T00:01, 2024-06-01 2024-06-30, 2024-06-01 2024-06-30, " +
+         "2024-05-01 2024-05-31, 2024-05-01 2024-05-31",
+      // the shorter month before is whole, the value still ends today
+      "PREVIOUS_PERIOD, MONTH, 2024-03-30T12:00, 2024-03-01 2024-03-30, 2024-03-01 2024-03-31, " +
+         "2024-02-01 2024-02-29, 2024-02-01 2024-02-29",
+      "PREVIOUS_PERIOD, MONTH, 2024-02-28T12:00, 2024-02-01 2024-02-28, 2024-02-01 2024-02-29, " +
+         "2024-01-01 2024-01-28, 2024-01-01 2024-01-31",
+      "PREVIOUS_PERIOD, MONTH, 2024-02-29T12:00, 2024-02-01 2024-02-29, 2024-02-01 2024-02-29, " +
+         "2024-01-01 2024-01-31, 2024-01-01 2024-01-31",
+      "PREVIOUS_PERIOD, MONTH, 2025-02-28T12:00, 2025-02-01 2025-02-28, 2025-02-01 2025-02-28, " +
+         "2025-01-01 2025-01-31, 2025-01-01 2025-01-31",
+      "PREVIOUS_PERIOD, WEEK, 2024-06-12T12:00, 2024-06-09 2024-06-12, 2024-06-09 2024-06-15, " +
+         "2024-06-02 2024-06-05, 2024-06-02 2024-06-08",
+      "PREVIOUS_PERIOD, WEEK, 2024-06-09T12:00, 2024-06-09 2024-06-09, 2024-06-09 2024-06-15, " +
+         "2024-06-02 2024-06-02, 2024-06-02 2024-06-08",
+      "PREVIOUS_PERIOD, WEEK, 2024-06-15T12:00, 2024-06-09 2024-06-15, 2024-06-09 2024-06-15, " +
+         "2024-06-02 2024-06-08, 2024-06-02 2024-06-08",
+      "PREVIOUS_PERIOD, WEEK, 2024-12-30T12:00, 2024-12-29 2024-12-30, 2024-12-29 2025-01-04, " +
+         "2024-12-22 2024-12-23, 2024-12-22 2024-12-28",
+      "PREVIOUS_PERIOD, QUARTER, 2024-04-01T12:00, 2024-04-01 2024-04-01, 2024-04-01 2024-06-30, " +
+         "2024-01-01 2024-01-01, 2024-01-01 2024-03-31",
+      "PREVIOUS_PERIOD, QUARTER, 2024-04-30T12:00, 2024-04-01 2024-04-30, 2024-04-01 2024-06-30, " +
+         "2024-01-01 2024-01-31, 2024-01-01 2024-03-31",
+      "PREVIOUS_PERIOD, QUARTER, 2024-05-31T12:00, 2024-04-01 2024-05-31, 2024-04-01 2024-06-30, " +
+         "2024-01-01 2024-02-29, 2024-01-01 2024-03-31",
+      "PREVIOUS_PERIOD, QUARTER, 2024-06-30T12:00, 2024-04-01 2024-06-30, 2024-04-01 2024-06-30, " +
+         "2024-01-01 2024-03-31, 2024-01-01 2024-03-31",
+      "PREVIOUS_PERIOD, YEAR, 2024-01-01T12:00, 2024-01-01 2024-01-01, 2024-01-01 2024-12-31, " +
+         "2023-01-01 2023-01-01, 2023-01-01 2023-12-31",
+      "PREVIOUS_PERIOD, YEAR, 2024-02-29T12:00, 2024-01-01 2024-02-29, 2024-01-01 2024-12-31, " +
+         "2023-01-01 2023-02-28, 2023-01-01 2023-12-31",
+      "PREVIOUS_PERIOD, YEAR, 2025-02-28T12:00, 2025-01-01 2025-02-28, 2025-01-01 2025-12-31, " +
+         "2024-01-01 2024-02-29, 2024-01-01 2024-12-31",
+      "PREVIOUS_PERIOD, YEAR, 2024-12-31T12:00, 2024-01-01 2024-12-31, 2024-01-01 2024-12-31, " +
+         "2023-01-01 2023-12-31, 2023-01-01 2023-12-31",
+      "LAST_YEAR, MONTH, 2024-06-10T12:00, 2024-06-01 2024-06-10, 2024-06-01 2024-06-30, " +
+         "2023-06-01 2023-06-10, 2023-06-01 2023-06-30",
+      "LAST_YEAR, MONTH, 2024-02-28T12:00, 2024-02-01 2024-02-28, 2024-02-01 2024-02-29, " +
+         "2023-02-01 2023-02-28, 2023-02-01 2023-02-28",
+      "LAST_YEAR, WEEK, 2024-06-12T12:00, 2024-06-09 2024-06-12, 2024-06-09 2024-06-15, " +
+         "2023-06-09 2023-06-12, 2023-06-09 2023-06-15",
+      "LAST_YEAR, WEEK, 2024-12-30T12:00, 2024-12-29 2024-12-30, 2024-12-29 2025-01-04, " +
+         "2023-12-29 2023-12-30, 2023-12-29 2024-01-04",
+      "LAST_YEAR, QUARTER, 2025-02-28T12:00, 2025-01-01 2025-02-28, 2025-01-01 2025-03-31, " +
+         "2024-01-01 2024-02-29, 2024-01-01 2024-03-31",
+      "LAST_YEAR, YEAR, 2024-06-10T12:00, 2024-01-01 2024-06-10, 2024-01-01 2024-12-31, " +
+         "2023-01-01 2023-06-10, 2023-01-01 2023-12-31",
+   })
+   void todayEndsTheValueToday(Comparison comparison, Period unit, String time, String value,
+                               String whole, String other, String wholeOther)
+   {
+      LocalDateTime now = LocalDateTime.parse(time);
+      Label label = comparison == Comparison.LAST_YEAR ? Label.YEAR_UNIT : Label.UNIT;
+
+      // the date filter is ignored
+      for(DateSpan filter : new DateSpan[] { null, span("2024-01-01 2024-01-31") }) {
+         assertEquals(new Result(span(value), span(whole), span(other), label,
+                                 !other.equals(wholeOther)),
+                      KpiPeriods.of(today(comparison, unit, true), filter, now, now));
+         assertEquals(new Result(span(whole), span(whole), span(wholeOther), label, false),
+                      KpiPeriods.of(today(comparison, unit, false), filter, now, now));
+      }
+   }
+
    @Test
-   void todayCoversTheWholeUnitAlsoWithRowsAfterToday() {
+   void todayAlwaysEndsTheLastUnits() {
       LocalDateTime now = LocalDateTime.parse("2024-06-10T12:00");
-      Result result = KpiPeriods.of(new Settings(Comparison.PREVIOUS_PERIOD, Period.MONTH, 0,
-         ThisPeriod.TODAY, true, DayOfWeek.SUNDAY), null, now, now);
-      assertEquals(span("2024-06-01 2024-06-30"), result.current());
-      assertEquals(span("2024-05-01 2024-05-10"), result.other());
+
+      for(boolean like : new boolean[] { true, false }) {
+         Settings settings = new Settings(Comparison.LAST_N, Period.MONTH, 3, ThisPeriod.TODAY, like,
+                                          DayOfWeek.SUNDAY);
+         assertEquals(new Result(span("2024-03-11 2024-06-10"), span("2024-03-11 2024-06-10"),
+                                 span("2023-12-11 2024-03-10"), Label.COUNT, false),
+                      KpiPeriods.of(settings, null, now, now));
+      }
    }
 
    @ParameterizedTest
@@ -356,7 +432,8 @@ class KpiPeriodsTest {
             LocalDateTime date = day(newest).plusHours(9);
             Result result = KpiPeriods.of(
                new Settings(Comparison.LAST_N, unit, count, ThisPeriod.FOLLOW, like, start), null, date, date);
-            assertEquals(new Result(span(current), span(other), Label.COUNT, false), result);
+            assertEquals(new Result(span(current), span(current), span(other), Label.COUNT, false),
+                         result);
          }
       }
    }
@@ -372,7 +449,7 @@ class KpiPeriodsTest {
       Settings settings = new Settings(Comparison.LAST_N, unit, count, ThisPeriod.FOLLOW, true,
                                        DayOfWeek.SUNDAY);
       // never cut
-      assertEquals(new Result(span(filter), span(other), Label.RANGE, false),
+      assertEquals(new Result(span(filter), span(filter), span(other), Label.RANGE, false),
                    KpiPeriods.of(settings, span(filter), null, day("2024-06-10")));
    }
 
@@ -444,6 +521,10 @@ class KpiPeriodsTest {
 
    private static Settings settings(Comparison comparison, Period unit, boolean like) {
       return new Settings(comparison, unit, 0, ThisPeriod.FOLLOW, like, DayOfWeek.SUNDAY);
+   }
+
+   private static Settings today(Comparison comparison, Period unit, boolean like) {
+      return new Settings(comparison, unit, 0, ThisPeriod.TODAY, like, DayOfWeek.SUNDAY);
    }
 
    private static LocalDateTime day(String date) {
