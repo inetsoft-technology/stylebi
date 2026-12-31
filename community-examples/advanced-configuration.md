@@ -158,7 +158,7 @@ Use a CA only for one StyleBI cluster. Every certificate that the CA has signed 
 IFS= read -rs CA_PASSWORD && (umask 077; printf '%s' "$CA_PASSWORD" > ca.password); unset CA_PASSWORD
 ```
 
-The command waits until you have typed the password and pressed Enter. It does not show the password, and the password does not get into the history of the shell. It needs Bash, for example Git Bash on Windows. Delete the file when the secret has been created.
+The command waits until you have typed the password and pressed Enter. It does not show the password, and the password does not get into the history of the shell. It needs Bash, for example Git Bash on Windows.
 
 A password in a file that `caKeyPasswordFile` (`INETSOFTCONFIG_CLUSTER_CAKEYPASSWORDFILE`) refers to is not affected: line breaks at the end of the file are ignored.
 
@@ -167,6 +167,8 @@ If your private key is not encrypted yet, encrypt it with this password:
 ```
 openssl pkcs8 -topk8 -v2 aes-256-cbc -v2prf hmacWithSHA256 -in plain.key -out ca.key -passout file:ca.password
 ```
+
+When the CA is stored in the secret or the volume, delete `ca.password` and the unencrypted key `plain.key` from your disk. If you keep a backup, store the encrypted key `ca.key` and its password in different, protected places.
 
 The files must be readable by the user ID 1000, the user of the StyleBI images, and should not be readable by anybody else.
 
