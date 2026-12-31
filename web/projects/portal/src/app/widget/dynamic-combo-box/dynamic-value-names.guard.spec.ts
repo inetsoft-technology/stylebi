@@ -184,7 +184,7 @@ const PAIRING_PANES = ["general-prop-pane", "basic-general-pane", "title-prop-pa
    "title-format-pane", "legend-format-general-pane",
    "date-comparison-standard-periods", "date-comparison-custom-periods", "date-comparison-interval-pane",
    "input-label-pane", "numeric-range-pane", "fill-prop-pane", "line-prop-pane", "text-pane",
-   "data-output-pane", "number-range-pane", "range-pane", "data-input-pane", "dynamic-image-pane",
+   "data-output-pane", "kpi-card-pane", "number-range-pane", "range-pane", "data-input-pane", "dynamic-image-pane",
    "selection-measure-pane", "selection-tree-id-pane", "combo-box-editor",
    "calendar-advanced-pane"];
 
@@ -202,6 +202,7 @@ const PANE_PROPERTIES: Record<string, string[]> = {
    "line-prop-pane": ["lineColor"],
    "text-pane": ["text"],
    "data-output-pane": ["column", "aggregate", "with", "nthOperand"],
+   "kpi-card-pane": ["column", "aggregate", "with", "nthOperand"],
    "number-range-pane": ["min", "max", "minorIncrement", "majorIncrement"],
    "range-pane": ["rangeValues[<i>]", "targetValue"],
    "data-input-pane": ["dataInputPaneModel.columnValue", "dataInputPaneModel.rowValue"],
@@ -509,6 +510,13 @@ function typesOfDialog(d: string): string[] {
 }
 
 const ALLOWLIST: Record<string, { reason: string, usages: [string, string][] }> = {
+   KPI_CARD: {
+      reason: "Not supported yet: the server vocabulary has no name for a card's target or its set date",
+      usages: [
+         ["composer/dialog/vs/kpi-card-pane.component.html", "targetText"],
+         ["composer/dialog/vs/kpi-card-pane.component.html", "date"],
+      ]
+   },
    C_UNPAIRED: {
       reason: "PR C: binding editor combos that never pair. aggregate.percentage shows only for a plain table's summary mode and summarize is value-only unless objectType is the lowercase 'table' (the Composer passes VSTable), and the plugin binds no table summary shelf (get_binding: a table has only details)",
       usages: [

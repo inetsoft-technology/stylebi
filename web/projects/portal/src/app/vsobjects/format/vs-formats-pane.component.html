@@ -320,9 +320,13 @@
           <div class="format-pane__group-title" id="format-group-text">_#(Text)</div>
           <ng-container *ngTemplateOutlet="fontRow"></ng-container>
           <ng-container *ngTemplateOutlet="colorRow"></ng-container>
-          <ng-container *ngTemplateOutlet="alignmentRow"></ng-container>
+          @if (!cardsOnly) {
+            <ng-container *ngTemplateOutlet="alignmentRow"></ng-container>
+          }
           <ng-container *ngTemplateOutlet="formatRow"></ng-container>
-          <ng-container *ngTemplateOutlet="wrapRow"></ng-container>
+          @if (!cardsOnly) {
+            <ng-container *ngTemplateOutlet="wrapRow"></ng-container>
+          }
         </div>
         <div class="format-pane__group" role="group" aria-labelledby="format-group-surface">
           <div class="format-pane__group-title" id="format-group-surface">_#(Surface)</div>
@@ -347,10 +351,14 @@
         <ng-container *ngTemplateOutlet="colorRow"></ng-container>
         <ng-container *ngTemplateOutlet="backgroundRow"></ng-container>
         <ng-container *ngTemplateOutlet="alphaRow"></ng-container>
-        <ng-container *ngTemplateOutlet="alignmentRow"></ng-container>
+        @if (!cardsOnly) {
+          <ng-container *ngTemplateOutlet="alignmentRow"></ng-container>
+        }
         <ng-container *ngTemplateOutlet="borderRow"></ng-container>
         <ng-container *ngTemplateOutlet="roundCornerRow"></ng-container>
-        <ng-container *ngTemplateOutlet="wrapRow"></ng-container>
+        @if (!cardsOnly) {
+          <ng-container *ngTemplateOutlet="wrapRow"></ng-container>
+        }
         <ng-container *ngTemplateOutlet="formatRow"></ng-container>
         <ng-container *ngTemplateOutlet="cssRow"></ng-container>
         <ng-container *ngTemplateOutlet="presenterRow"></ng-container>

@@ -67,6 +67,14 @@ slide-out div.slide-out-content-container {
   min-height: 28rem;
 }
 
+// the form and its preview side by side
+.property-dialog-window.kpi-card-dialog-window {
+  .modal-dialog,
+  .modal-content {
+    max-width: min(980px, 95vw);
+  }
+}
+
 .chart-target-dialog .modal-dialog {
   max-width: 700px;
 }

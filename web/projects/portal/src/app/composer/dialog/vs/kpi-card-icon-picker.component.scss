@@ -1,0 +1,89 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+:host {
+  display: block;
+}
+
+.kpi-card-icon-button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  text-align: start;
+
+  .custom-select-trigger__icon {
+    margin-inline-start: auto;
+  }
+}
+
+.kpi-card-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.kpi-card-icon-list {
+  display: grid;
+  grid-template-columns: repeat(8, 36px);
+  gap: 2px;
+  padding: 6px;
+
+  .kpi-card-icon-none {
+    grid-column: 1 / -1;
+  }
+
+  .kpi-card-icon-option {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+  }
+
+  // !important: the global focus-visible rule removes outlines
+  .dropdown-item:focus-visible {
+    outline: 2px solid var(--inet-focus-ring-color) !important;
+    outline-offset: -2px;
+  }
+
+  // a second mark beside the fill
+  .dropdown-item.selected {
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+}
+
+.kpi-card-icon-list--names {
+  grid-template-columns: repeat(2, max-content);
+  max-height: min(20rem, 40vh);
+  overflow-y: auto;
+
+  .kpi-card-icon-option {
+    justify-content: flex-start;
+    width: auto;
+    height: auto;
+    padding: var(--bs-dropdown-item-padding-y) var(--bs-dropdown-item-padding-x);
+  }
+}
+
+@media (forced-colors: active) {
+  .kpi-card-icon-list .dropdown-item.selected {
+    outline: 2px solid Highlight !important;
+  }
+}

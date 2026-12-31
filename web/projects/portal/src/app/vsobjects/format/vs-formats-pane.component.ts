@@ -578,6 +578,12 @@ export class VSFormatsPane implements OnInit, OnChanges {
          object.objectType == "VSChart" && !this.isNonEditableChartVOSelected(object));
    }
 
+   /** Only drawn cards are selected: the layout places their pieces, so alignment and wrapping do nothing. */
+   get cardsOnly(): boolean {
+      return !!this._focusedAssemblies?.length && this._focusedAssemblies.every(
+         object => object.objectType === "VSText" && !!(<VSTextModel> object).cardLook);
+   }
+
    isAlignDisabled(): boolean {
       if(this.vsObjectFormat.alignEnabled) {
          return false;
@@ -871,7 +877,8 @@ export class VSFormatsPane implements OnInit, OnChanges {
                 (<BaseTableModel> object).firstSelectedColumn >= 0);
          }
          else if(object.objectType == "VSText") {
-            return true;
+            // a card draws no presenter
+            return !(<VSTextModel> object).kpiCard;
          }
 
          return false;

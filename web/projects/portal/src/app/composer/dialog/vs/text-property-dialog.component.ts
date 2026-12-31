@@ -28,6 +28,9 @@ import { PropertyDialog } from "./property-dialog.component";
 import { ApplyButtonComponent } from "../../../widget/slide-out/apply-button.component";
 import { ClickableScriptPane } from "./clickable-script-pane.component";
 import { DataOutputPane } from "./data-output-pane.component";
+import { cardErrors } from "./kpi-card-checks";
+import { newMemory } from "./kpi-card-memory";
+import { KpiCardPane } from "./kpi-card-pane.component";
 import { TextGeneralPane } from "./text-general-pane.component";
 import { NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOutlet } from "@ng-bootstrap/ng-bootstrap";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
@@ -36,11 +39,13 @@ import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.
 import { GuiTool } from "../../../common/util/gui-tool";
 
 const CHECK_TRAP_URI: string = "../api/composer/vs/text-property-dialog-model/checkTrap/";
+// a key of its own: a normal Text has no Card tab to go back to
+const CARD_TAB_KEY: string = "text-property-dialog-card";
 
 @Component({
     selector: "text-property-dialog",
     templateUrl: "text-property-dialog.component.html",
-    imports: [ModalHeaderComponent, EnterSubmitDirective, NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, TextGeneralPane, DataOutputPane, ClickableScriptPane, NgbNavOutlet, ApplyButtonComponent]
+    imports: [ModalHeaderComponent, EnterSubmitDirective, NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, TextGeneralPane, DataOutputPane, KpiCardPane, ClickableScriptPane, NgbNavOutlet, ApplyButtonComponent]
 })
 export class TextPropertyDialog extends PropertyDialog implements OnInit {
    // org-level modern switch: with it off the dialog keeps the main footer order
@@ -53,7 +58,14 @@ export class TextPropertyDialog extends PropertyDialog implements OnInit {
    form: UntypedFormGroup;
    generalTab: string = "text-property-dialog-general-tab";
    scriptTab: string = "text-property-dialog-script-tab";
-   formValid = () => this.form && this.form.valid || this.layoutObject;
+   cardTab: string = "text-property-dialog-card-tab";
+   // opens the Card tab whatever tab was used last
+   openToCard: boolean = false;
+   // the card's settings are being worked out, so what would be sent isn't complete
+   cardBusy: boolean = false;
+   readonly cardMemory = newMemory();
+   formValid = () => this.form && this.form.valid && !this.cardInvalid && !this.cardBusy ||
+      this.layoutObject;
 
    public constructor(protected uiContextService: UIContextService,
                       protected trapService: VSTrapService,
@@ -70,12 +82,29 @@ export class TextPropertyDialog extends PropertyDialog implements OnInit {
    }
 
    get defaultTab(): string {
-      return this.openToScript ? this.scriptTab
-         : this.uiContextService.getDefaultTab("text-property-dialog", this.generalTab);
+      if(this.openToScript) {
+         return this.scriptTab;
+      }
+
+      if(!this.cardMode) {
+         return this.uiContextService.getDefaultTab("text-property-dialog", this.generalTab);
+      }
+
+      // the print layout has nothing but General
+      return this.layoutObject ? this.generalTab : this.openToCard ? this.cardTab :
+         this.uiContextService.getDefaultTab(CARD_TAB_KEY, this.cardTab);
    }
 
    set defaultTab(tab: string) {
-      this.uiContextService.setDefaultTab("text-property-dialog", tab);
+      this.uiContextService.setDefaultTab(this.cardMode ? CARD_TAB_KEY : "text-property-dialog", tab);
+   }
+
+   get cardMode(): boolean {
+      return !!this.model?.cardPaneModel;
+   }
+
+   get cardInvalid(): boolean {
+      return this.cardMode && Object.keys(cardErrors(this.model.cardPaneModel.card)).length > 0;
    }
 
    private checkTrap(isApply: boolean, collapse: boolean = false): void {

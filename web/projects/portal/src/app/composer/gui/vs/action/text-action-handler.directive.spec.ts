@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { EventEmitter } from "@angular/core";
+import { of } from "rxjs";
 import { AssemblyActionEvent } from "../../../../common/action/assembly-action-event";
 import { ComponentTool } from "../../../../common/util/component-tool";
 import { TextActionHandlerDirective } from "./text-action-handler.directive";
@@ -81,5 +82,40 @@ describe("TextActionHandlerDirective card mode", () => {
 
       expect(confirm).toHaveBeenCalledTimes(2);
       expect(socket.sendEvent).not.toHaveBeenCalled();
+   });
+});
+
+describe("TextActionHandlerDirective properties", () => {
+   function open(id: string, event: any, kpiCard: boolean): { dialog: any, options: any } {
+      const dialog: any = {};
+      const data = kpiCard ? { cardPaneModel: {} } : {};
+      const service: any = { getModel: vi.fn(() => of(data)) };
+      const show = vi.spyOn(ComponentTool, "showDialog").mockReturnValue(dialog);
+      const actions: any = { onAssemblyActionEvent: new EventEmitter<any>() };
+      const handler = new TextActionHandlerDirective(
+         service, {} as any, { composer: true } as any, {} as any);
+      const model: any = { absoluteName: "Text1", kpiCard };
+      handler.model = model;
+      handler.vsInfo = { runtimeId: "rt1", socketConnection: {}, vsObjects: [], variableNames: [] } as any;
+      handler.actions = actions;
+      actions.onAssemblyActionEvent.emit(new AssemblyActionEvent(id, model, event));
+      return { dialog, options: show.mock.calls.at(-1)[3] };
+   }
+
+   const double = { type: "dblclick" };
+   const click = { type: "click" };
+
+   it("should open the Card tab with a double click on a card only", () => {
+      expect(open("text properties", double, true).dialog.openToCard).toBe(true);
+      expect(open("text properties", click, true).dialog.openToCard).toBe(false);
+      expect(open("text properties", null, true).dialog.openToCard).toBe(false);
+      expect(open("text properties", double, false).dialog.openToCard).toBe(false);
+      expect(open("text edit-script", double, true).dialog).toMatchObject({ openToCard: false, openToScript: true });
+   });
+
+   it("should give a card's dialog room for the preview", () => {
+      expect(open("text properties", click, true).options.windowClass)
+         .toBe("property-dialog-window kpi-card-dialog-window");
+      expect(open("text properties", click, false).options.windowClass).toBe("property-dialog-window");
    });
 });

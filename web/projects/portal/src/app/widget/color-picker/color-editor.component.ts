@@ -45,6 +45,8 @@ export class ColorEditor {
    // opt-in, forwarded to the color picker (see ColorDropdown)
    @Input() popupAnchor: Element = null;
    @Input() framed: boolean = false;
+   // opt-in: the popup takes the focus as it opens
+   @Input() focusOnOpen: boolean = false;
    @Output() colorChange: EventEmitter<string> = new EventEmitter<string>();
    private firstChange: boolean = true;
 

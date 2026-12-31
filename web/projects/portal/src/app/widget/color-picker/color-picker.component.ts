@@ -47,6 +47,8 @@ export class ColorPicker {
    // with no popupAnchor opens under its own trigger (Bug #84141).
    @Input() popupAnchor: Element = null;
    @Input() framed: boolean = false;
+   // opt-in: the popup takes the focus as it opens
+   @Input() focusOnOpen: boolean = false;
    @Output() colorChanged: EventEmitter<string> = new EventEmitter<string>();
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
    @ViewChild("trigger", { read: ElementRef }) triggerRef: ElementRef<HTMLButtonElement>;

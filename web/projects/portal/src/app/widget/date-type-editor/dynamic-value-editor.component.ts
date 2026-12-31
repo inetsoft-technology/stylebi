@@ -52,6 +52,10 @@ export class DynamicValueEditorComponent implements OnInit, OnChanges {
    @Input() invalid: boolean;
    @Input() supportVariable: boolean = true;
    @Input() task: boolean = false;
+   // see DynamicComboBox
+   @Input() keyboardList: boolean = false;
+   @Input() ariaLabelledby: string = null;
+   @Input() ariaDescribedby: string = null;
    /** See DynamicComboBox: the property, its assembly and the runtime id the inner combo's
     *  Expression editor pairs against. This editor has no vsId, so hosts name them here. */
    @Input() dynamicProperty: string | null = null;
