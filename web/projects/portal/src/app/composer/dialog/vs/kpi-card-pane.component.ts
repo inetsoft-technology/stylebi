@@ -37,7 +37,7 @@ import {
 } from "../../data/vs/kpi-card-model";
 import { TextGeneralPaneModel } from "../../data/vs/text-general-pane-model";
 import {
-   cardErrors, comparisonOn, hasOwnRules, hasOwnText, isCubeTable, isRow, KpiCardBlock, KpiCardErrors,
+   cardErrors, comparisonOn, hasOwnRules, hasOwnText, isCubeTable, isRow, isShown, KpiCardBlock, KpiCardErrors,
    KpiCardField, KpiCardNumber, missingAt, periodBlock, readTarget, rollingUnits, showNumber, targetOn,
    trendUnitOf, usesN, usesSecondColumn
 } from "./kpi-card-checks";
@@ -48,8 +48,8 @@ import {
 import { KpiCardIconPicker } from "./kpi-card-icon-picker.component";
 import { KpiCardLayouts } from "./kpi-card-layouts.component";
 import {
-   changeComparison, changeMode, changeTrendTable, chooseColumn, completeAggregate, enterTable, enterTrendTable,
-   KpiCardMemory, leaveTable, LeftTable, LeftTrend, newMemory, settle
+   awaitsColumns, changeComparison, changeMode, chooseColumn, completeAggregate, finishTable, finishTrendTable,
+   KpiCardMemory, leaveTable, leaveTrendTable, newMemory, settle
 } from "./kpi-card-memory";
 import { KpiCardPreview } from "./kpi-card-preview.component";
 
@@ -106,6 +106,8 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
    @Input() runtimeId: string;
    @Input() assemblyName: string;
    @Input() variableValues: string[] = [];
+   // the card's title is worked out, before Advanced opens or after its OK
+   @Input() busy: boolean = false;
    // Advanced was asked for and could not be opened
    @Input() advancedFailed: boolean = false;
    @Output() openAdvanced = new EventEmitter<void>();
@@ -184,9 +186,6 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
    // what the target's field shows; the text being typed isn't fed back to it
    targetText: string | null = null;
    private seenCard: KpiCardModel = null;
-   // what is waiting for the columns of a table just chosen
-   private left: { old: LeftTable, from: KpiCardColumns | null } | null = null;
-   private leftTrend: LeftTrend | null = null;
 
    // Esc closes an open list or the window above; without this the dialog would close with it
    private escForList: boolean = false;
@@ -231,9 +230,9 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
 
    private readCard(): void {
       this.seenCard = this.pane.card;
+      settle(this.pane, this.memory, this.card);
       this.date = dynamicValue(this.card.date);
       this.targetText = showNumber(this.card.target, this.pane.locale);
-      settle(this.pane, this.memory, this.card);
       this.refresh();
    }
 
@@ -259,6 +258,10 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
    }
 
    // ---- what is shown
+
+   get awaitsColumns(): boolean {
+      return awaitsColumns(this.memory, this.card);
+   }
 
    get comparisonOn(): boolean {
       return comparisonOn(this.card);
@@ -367,6 +370,16 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
       const before = { ...this.card };
       change();
       settle(this.pane, this.memory, before);
+
+      // out of sight, a wrong value was replaced by the last valid one
+      if(!isShown(this.card, "target")) {
+         this.targetText = showNumber(this.card.target, this.pane.locale);
+      }
+
+      if(!isShown(this.card, "date") && this.date.value !== this.card.date) {
+         this.date = dynamicValue(this.card.date);
+      }
+
       this.refresh();
    }
 
@@ -400,10 +413,10 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
 
    setMode(mode: KpiCardMode): void {
       const table = this.data.table;
-      this.left = null;
-      this.edit(() => changeMode(this.card, this.data, this.memory, mode, this.cube));
+      this.moreRows = false;
+      this.edit(() => changeMode(this.card, this.data, this.memory, mode, this.cube, this.calcField));
 
-      if(this.data.table !== table) {
+      if(this.data.table !== table || this.memory.left[mode]) {
          this.loadColumns();
       }
    }
@@ -413,16 +426,9 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
          return;
       }
 
-      const from = this.left ? this.left.from : this.columns;
-      this.edit(() => this.left = {
-         old: leaveTable(this.card, this.data, this.memory, table, this.left?.old), from
-      });
-      const { old } = this.left;
-      this.loadColumns(columns => {
-         this.left = null;
-         enterTable(this.card, this.data, this.memory, old, from, columns);
-         completeAggregate(this.card, this.data, this.cube, columns);
-      });
+      this.moreRows = false;
+      this.edit(() => leaveTable(this.card, this.data, this.memory, table, this.columns));
+      this.loadColumns();
    }
 
    setColumn(column: string | null): void {
@@ -483,12 +489,8 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
          return;
       }
 
-      this.edit(() => this.leftTrend = changeTrendTable(this.card, this.memory, table, this.leftTrend));
-      const old = this.leftTrend;
-      this.loadTrendColumns(columns => {
-         this.leftTrend = null;
-         enterTrendTable(this.card, this.memory, old, columns);
-      });
+      this.edit(() => leaveTrendTable(this.card, this.memory, table));
+      this.loadTrendColumns();
    }
 
    setStripe(side: KpiCardStripe, on: boolean): void {
@@ -506,10 +508,9 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
 
    // ---- lists
 
-   private loadColumns(then?: (columns: KpiCardColumns) => void): void {
+   // goes on when the form is left for another tab, so that a change of table is always finished
+   private loadColumns(): void {
       const table = this.data.table;
-      const mode = this.card.mode;
-      const card = this.card;
       this.columns = null;
       this.cube = isCubeTable(this.data.targetTree, table);
       this.refresh();
@@ -520,8 +521,8 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
 
          this.columns = columns;
 
-         if(then && this.card === card && card.mode === mode) {
-            this.edit(() => then(columns));
+         if(this.memory.left[this.card.mode]) {
+            this.edit(() => finishTable(this.card, this.data, this.memory, this.cube, columns));
             return;
          }
 
@@ -536,7 +537,7 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
       });
    }
 
-   private loadTrendColumns(then?: (columns: KpiCardColumns) => void): void {
+   private loadTrendColumns(): void {
       const table = this.card.trendTable;
       this.trendColumns = null;
       this.refresh();
@@ -547,8 +548,8 @@ export class KpiCardPane implements OnInit, DoCheck, OnDestroy {
 
          this.trendColumns = columns;
 
-         if(then) {
-            this.edit(() => then(columns));
+         if(this.memory.leftTrend) {
+            this.edit(() => finishTrendTable(this.card, this.memory, columns));
          }
          else {
             this.refresh();

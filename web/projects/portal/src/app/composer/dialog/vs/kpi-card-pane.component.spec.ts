@@ -351,6 +351,26 @@ describe("KpiCardPane", () => {
          expect(at("more-rows")).toBeNull();
       });
 
+      it("should not say so of another table, not even when its preview fails", async () => {
+         const more = async () => {
+            fixture.componentRef.setInput("general", newGeneral({ width: 300 + Math.random() }));
+            fixture.detectChanges();
+            await new Promise(resolve => setTimeout(resolve, 420));
+            previews()[0].flush(newPreview("1", { moreRows: true }));
+            await settle();
+            expect(at("more-rows")).not.toBeNull();
+         };
+         await render({ mode: "ROW" }, { table: "KPI Summary", column: "MRR Now", aggregate: "none" });
+         await more();
+         expect(select("table").getAttribute("aria-describedby")).toBe(id("more-rows"));
+         await pick("table", "Copy");
+         expect(at("more-rows")).toBeNull();
+         await more();
+         await check("calculate");
+         await check("row");
+         expect(at("more-rows")).toBeNull();
+      });
+
       it("should take a typed target, or a column, which wins and hides the typed one", async () => {
          await render({ mode: "ROW" }, { table: "KPI Summary", column: "MRR Now", aggregate: "none" });
          expect(select("target-show").disabled).toBe(true);
@@ -427,6 +447,15 @@ describe("KpiCardPane", () => {
          await typeTarget("");
          expect(pane.card.target).toBeNull();
          expect(at("target-error")).toBeNull();
+      });
+
+      it("should not take a point for the decimal mark of an author who may mean thousands", async () => {
+         await render({}, BOUND, { locale: "fr_FR" });
+         await typeTarget("50.000");
+         expect(labelText("target-error")).toBe(K + "invalid.target)");
+         expect(target().value.trim()).toBe("50.000");
+         await typeTarget("50.5");
+         expect([pane.card.target, at("target-error")]).toEqual(["50.5", null]);
       });
 
       it("should not put back text while the target is typed, not even a parameter", async () => {
@@ -537,6 +566,15 @@ describe("KpiCardPane", () => {
          expect([data.table, data.column]).toEqual(["cube:Sales", "[Measures].[Revenue]"]);
       });
 
+      it("should leave a calculated aggregate for a row, and return to it", async () => {
+         await render({}, { ...BOUND, column: "Rate", aggregate: "none" });
+         await check("row");
+         expect(data.column).toBeNull();
+         expect(root().textContent).not.toContain("missing");
+         await check("calculate");
+         expect(data.column).toBe("Rate");
+      });
+
       it("should keep a unit for the calendar and one for the last periods", async () => {
          await render({ dateField: "Signup Date" }, BOUND);
          await pick("comparison", K + "previousPeriod)");
@@ -639,6 +677,46 @@ describe("KpiCardPane", () => {
          await pick("table", "Subscriptions");
          expect([data.column, pane.card.dateField]).toEqual(["Amount", "Signup Date"]);
          expect(requests).toEqual(["Subscriptions"]);
+      });
+
+      it("should try a table again whose columns could not be read, with what the last table had", async () => {
+         await render({ dateField: "Signup Date" }, { ...BOUND, aggregate: "Max" });
+         const complete = ["Amount", "Max", "Signup Date"];
+         const now = () => [data.column, data.aggregate, pane.card.dateField];
+         fixture.componentInstance.setTable("Copy");
+         answer(true);
+         expect(now()).toEqual([null, null, null]);
+         await settle();
+         await pick("table", "Subscriptions");
+         expect(now()).toEqual(complete);
+         await pick("table", "Copy");
+         expect(now()).toEqual(complete);
+      });
+
+      it("should remember what was chosen in spite of a failed read", async () => {
+         await render({ dateField: "Signup Date" }, BOUND);
+         fixture.componentInstance.setTable("Copy");
+         answer(true);
+         fixture.componentInstance.setColumn("$(p)");
+         await settle();
+         await pick("table", "Subscriptions");
+         expect(data.column).toBe("Amount");
+         await pick("table", "Copy");
+         expect(data.column).toBe("$(p)");
+      });
+
+      it("should do so for the trend's table", async () => {
+         await render({ mode: "ROW", trend: "LINE", trendTable: "Subscriptions", trendDateField: "Loaded", trendMeasure: "Seats",
+            trendAggregate: "Max" }, { table: "KPI Summary", column: "MRR Now", aggregate: "none" });
+         fixture.componentInstance.setTrendTable("MRR by Month");
+         answer(true);
+         expect([pane.card.trendDateField, pane.card.trendMeasure]).toEqual([null, null]);
+         fixture.componentInstance.setTrendTable("Subscriptions");
+         expect(pane.card).toMatchObject({ trendDateField: "Loaded", trendMeasure: "Seats", trendAggregate: "Max" });
+         // as if it hadn't failed: neither name exists there, and nothing is guessed
+         fixture.componentInstance.setTrendTable("MRR by Month");
+         answer();
+         expect(pane.card).toMatchObject({ trendDateField: null, trendMeasure: null, trendAggregate: "Max" });
       });
 
       it("should give a chosen column its usual aggregate", async () => {
@@ -908,6 +986,21 @@ describe("KpiCardPane", () => {
             element.getAttribute("aria-describedby").split(" ").forEach(
                name => expect(document.getElementById(name), name).not.toBeNull());
          }
+      });
+
+      it("should tell a table's notes with its field", async () => {
+         await render({ mode: "ROW", trend: "LINE" }, { table: "KPI Summary", column: "MRR Now", aggregate: "none" });
+         expect(select("trend-table").getAttribute("aria-describedby")).toBe(id("trend-from"));
+         fixture.componentInstance.setTrendTable("MRR by Month");
+         fixture.componentInstance.setTable("Copy");
+         answer(true);
+         expect(select("trend-table").getAttribute("aria-describedby")).toBe(id("trend-failed") + " " + id("trend-from"));
+         expect(select("table").getAttribute("aria-describedby")).toBe(id("columns-failed"));
+      });
+
+      it("should call the target as the card does", async () => {
+         await render();
+         expect(labelText("target-label")).toBe(T + "piece.target)");
       });
 
       it("should group its fields, and name the preview and the layouts", async () => {

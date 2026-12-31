@@ -17,7 +17,7 @@
  */
 import { HttpClient, HttpHeaders, HttpResponse } from "@angular/common/http";
 import { Component, DoCheck, EventEmitter, Input, OnDestroy, OnInit, Output } from "@angular/core";
-import { Observable, of, Subject, Subscription, timer } from "rxjs";
+import { EMPTY, Observable, of, Subject, Subscription, timer } from "rxjs";
 import { catchError, map, switchMap } from "rxjs/operators";
 import { Tool } from "../../../../../../shared/util/tool";
 import { SafeFontDirective } from "../../../vsobjects/directives/safe-font.directive";
@@ -53,6 +53,8 @@ export class KpiCardPreview implements OnInit, DoCheck, OnDestroy {
    @Input() general: TextGeneralPaneModel | null = null;
    @Input() runtimeId: string;
    @Input() assemblyName: string;
+   // the form isn't complete for a moment, so nothing is asked and nothing older is shown
+   @Input() paused: boolean = false;
    @Output() answered = new EventEmitter<KpiCardPreviewModel>();
 
    // the last good picture, which stays while a newer one is awaited
@@ -63,7 +65,7 @@ export class KpiCardPreview implements OnInit, DoCheck, OnDestroy {
    waiting: boolean = false;
    private asked: string | null = null;
    private askedTitle: RichTitleDraft | null = null;
-   private queue = new Subject<{ request: KpiCardPreviewRequest, now: boolean }>();
+   private queue = new Subject<{ request: KpiCardPreviewRequest | null, now: boolean }>();
    private subscription: Subscription;
 
    constructor(private http: HttpClient) {
@@ -71,7 +73,7 @@ export class KpiCardPreview implements OnInit, DoCheck, OnDestroy {
 
    ngOnInit(): void {
       this.subscription = this.queue.pipe(
-         switchMap(({ request, now }) => (now ? of(0) : timer(PREVIEW_DELAY)).pipe(
+         switchMap(({ request, now }) => !request ? EMPTY : (now ? of(0) : timer(PREVIEW_DELAY)).pipe(
             switchMap(() => this.ask(request, true))))
       ).subscribe(answer => this.take(answer));
    }
@@ -79,9 +81,21 @@ export class KpiCardPreview implements OnInit, DoCheck, OnDestroy {
    // the fields write into the models without an event
    ngDoCheck(): void {
       this.waiting = Object.keys(cardErrors(this.pane.card)).length > 0;
+
+      if(this.paused) {
+         if(this.asked !== "") {
+            this.asked = "";
+            this.busy = true;
+            this.queue.next({ request: null, now: true });
+         }
+
+         return;
+      }
+
       const draft = this.waiting ? null : draftOf(this.pane, this.data, this.general);
 
       if(!draft) {
+         this.busy = this.busy && this.asked !== "";
          return;
       }
 

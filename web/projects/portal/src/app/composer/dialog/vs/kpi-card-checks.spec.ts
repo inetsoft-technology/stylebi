@@ -112,6 +112,24 @@ describe("numbers as the author writes them", () => {
       }
    });
 
+   it("should refuse a point before three digits where the comma is the decimal mark and the point groups nothing", () => {
+      for(const locale of ["fr_FR", "de_AT", "pl_PL", "sv_SE", "cs_CZ"]) {
+         for(const text of ["50.000", "-5.125", "1.234"]) {
+            expect(parseNumber(text, locale), `${locale} ${text}`).toBeNull();
+            // kept as typed, and still an error
+            expect(readTarget(text, locale).trim()).toBe(text);
+            expect(cardErrors(newCard({ target: readTarget(text, locale) })).target, `${locale} ${text}`).toBeDefined();
+         }
+
+         for(const [text, number] of [["50.5", "50.5"], ["0.125", "0.125"], ["1234.567", "1234.567"], ["50.0000", "50"]]) {
+            expect(readTarget(text, locale), `${locale} ${text}`).toBe(number);
+         }
+      }
+
+      expect(parseNumber("50.000", "en_US")).toBe("50");
+      expect(parseNumber("50.000", "de_DE")).toBe("50000");
+   });
+
    it("should show a stored number so that it reads back as the same one", () => {
       expect(showNumber("50000", "en_US")).toBe("50,000");
       expect(showNumber("50000", "de_DE")).toBe("50.000");

@@ -35,6 +35,13 @@
   background: #fff;
 }
 
+// beside the form a low window leaves room for the layouts below it
+@container kpi-card (min-width: 800px) {
+  .kpi-card-preview__scroll {
+    max-height: clamp(140px, 100vh - 568px, 320px);
+  }
+}
+
 .kpi-card-preview__card {
   position: relative;
   box-sizing: border-box;

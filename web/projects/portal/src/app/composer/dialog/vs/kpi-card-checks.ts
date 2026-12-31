@@ -33,6 +33,8 @@ export type KpiCardField = "value" | "label" | "unit" | "change" | "compareLabel
 
 const PLAIN_NUMBER = /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/;
 const UNSIGNED = /^\d+(\.\d+)?([eE][+-]?\d+)?$/;
+// a point before three digits, which can group thousands
+const POINT_GROUP = /^[1-9]\d{0,2}\.\d{3}$/;
 const ROLLING_UNITS: KpiCardPeriod[] = ["DAY", "WEEK", "MONTH"];
 
 const RANGE_ERRORS: Record<KpiCardNumber, string> = {
@@ -230,7 +232,7 @@ export function parseNumber(text: string, localeName?: string | null): string | 
       }
    }
 
-   return UNSIGNED.test(body) ? plain(sign, body) : null;
+   return UNSIGNED.test(body) && !(decimal === "," && POINT_GROUP.test(body)) ? plain(sign, body) : null;
 }
 
 function plain(sign: string, digits: string): string {
@@ -256,7 +258,13 @@ export function showNumber(value: string | null, localeName?: string | null): st
 /** A target as it is stored; text that can't be read stays as typed and is an error. */
 export function readTarget(text: string | null, locale?: string | null): string | null {
    const trimmed = text?.trim();
-   return !trimmed ? null : isDynamicText(trimmed) ? trimmed : parseNumber(trimmed, locale) ?? trimmed;
+
+   if(!trimmed || isDynamicText(trimmed)) {
+      return trimmed || null;
+   }
+
+   // the blank keeps refused text from passing for a plain number
+   return parseNumber(trimmed, locale) ?? (PLAIN_NUMBER.test(trimmed) ? trimmed + " " : trimmed);
 }
 
 // ---- pieces and marks

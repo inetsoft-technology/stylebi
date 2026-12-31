@@ -51,6 +51,13 @@
     border: 2px solid var(--inet-primary-color);
     font-weight: 600;
   }
+
+  // a quick answer changes nothing in between
+  &[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+    transition: opacity 0s 0.6s;
+  }
 }
 
 .kpi-card-layouts__picture {

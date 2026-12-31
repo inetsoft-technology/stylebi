@@ -28,6 +28,8 @@ import { KpiCardLayout, KpiCardPaneModel } from "../../data/vs/kpi-card-model";
 })
 export class KpiCardLayouts {
    @Input() pane: KpiCardPaneModel;
+   // an answer from Advanced is awaited, whose edits another layout would undo unasked
+   @Input() busy: boolean = false;
    @Output() layoutChange = new EventEmitter<KpiCardLayout>();
    private asking: boolean = false;
 
@@ -52,7 +54,7 @@ export class KpiCardLayouts {
    }
 
    async choose(layout: KpiCardLayout): Promise<void> {
-      if(this.asking || layout === this.pane.card.layout) {
+      if(this.busy || this.asking || layout === this.pane.card.layout) {
          return;
       }
 

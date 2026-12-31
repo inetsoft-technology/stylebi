@@ -41,7 +41,7 @@
           <ng-template ngbNavContent>
             <kpi-card-pane [pane]="model.cardPaneModel" [data]="model.dataOutputPaneModel" [memory]="cardMemory"
               [general]="model.textGeneralPaneModel" [runtimeId]="runtimeId" [assemblyName]="assemblyName"
-              [variableValues]="variableValues" [advancedFailed]="advancedFailed" (openAdvanced)="openAdvanced()">
+              [variableValues]="variableValues" [busy]="cardBusy" [advancedFailed]="advancedFailed" (openAdvanced)="openAdvanced()">
             </kpi-card-pane>
           </ng-template>
         </ng-container>

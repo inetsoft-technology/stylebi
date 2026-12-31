@@ -17,8 +17,8 @@
  */
 import { HttpClient, HttpParams } from "@angular/common/http";
 import { Injectable } from "@angular/core";
-import { Observable, of } from "rxjs";
-import { catchError, map, shareReplay } from "rxjs/operators";
+import { merge, Observable, of, timer } from "rxjs";
+import { catchError, map, shareReplay, takeUntil } from "rxjs/operators";
 import { Tool } from "../../../../../../shared/util/tool";
 import { AggregateFormula } from "../../../binding/util/aggregate-formula";
 import { AssetUtil } from "../../../binding/util/asset-util";
@@ -30,6 +30,8 @@ import { OutputCubeModel } from "../../data/vs/output-cube-model";
 
 const TABLE_COLUMNS_URI = "../vs/dataOutput/table/columns";
 const CUBE_COLUMNS_URI = "../vs/dataOutput/cube/columns";
+// after this the columns count as failed until they do come
+const COLUMNS_LIMIT = 30000;
 
 export interface KpiCardColumn {
    // what is stored
@@ -49,6 +51,7 @@ export interface KpiCardColumns {
 }
 
 export const NO_COLUMNS: KpiCardColumns = { columns: [], sqlProvider: true, failed: false };
+const FAILED_COLUMNS: KpiCardColumns = { ...NO_COLUMNS, failed: true };
 
 /** Reads the columns of a table once per form; a failed read is tried again. */
 @Injectable()
@@ -67,12 +70,13 @@ export class KpiCardColumnLoader {
          this.answers.set(table, this.request(runtimeId, table, cube).pipe(
             catchError(() => {
                this.answers.delete(table);
-               return of({ ...NO_COLUMNS, failed: true });
+               return of(FAILED_COLUMNS);
             }),
             shareReplay(1)));
       }
 
-      return this.answers.get(table);
+      const answer = this.answers.get(table);
+      return merge(answer, timer(COLUMNS_LIMIT).pipe(map(() => FAILED_COLUMNS), takeUntil(answer)));
    }
 
    private request(runtimeId: string, table: string, cube: boolean): Observable<KpiCardColumns> {

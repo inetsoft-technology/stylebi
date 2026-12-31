@@ -34,7 +34,7 @@ import { ClickableScriptPane } from "./clickable-script-pane.component";
 import { DataOutputPane } from "./data-output-pane.component";
 import { cardTitle, keepAdvanced, openCardAdvanced, takeAdvanced, titleKey } from "./kpi-card-advanced";
 import { cardErrors } from "./kpi-card-checks";
-import { newMemory } from "./kpi-card-memory";
+import { awaitsColumns, newMemory } from "./kpi-card-memory";
 import { KpiCardPane } from "./kpi-card-pane.component";
 import { TextGeneralPane } from "./text-general-pane.component";
 import { NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOutlet } from "@ng-bootstrap/ng-bootstrap";
@@ -72,8 +72,8 @@ export class TextPropertyDialog extends PropertyDialog implements OnInit, OnDest
    private cardRequest: Subscription | null = null;
    private readonly injector = inject(Injector);
    readonly cardMemory = newMemory();
-   formValid = () => this.form && this.form.valid && !this.cardInvalid && !this.cardBusy ||
-      this.layoutObject;
+   formValid = () => this.form && this.form.valid && !this.cardInvalid && !this.cardBusy &&
+      !this.awaitsColumns || this.layoutObject;
 
    public constructor(protected uiContextService: UIContextService,
                       protected trapService: VSTrapService,
@@ -98,7 +98,7 @@ export class TextPropertyDialog extends PropertyDialog implements OnInit, OnDest
    openAdvanced(): void {
       const pane = this.model.cardPaneModel;
 
-      if(this.cardBusy || this.cardInvalid || !pane.marked) {
+      if(this.cardBusy || this.cardInvalid || this.awaitsColumns || !pane.marked) {
          return;
       }
 
@@ -108,6 +108,12 @@ export class TextPropertyDialog extends PropertyDialog implements OnInit, OnDest
       this.cardRequest = cardTitle(this.injector.get(HttpClient), pane).subscribe({
          next: answer => {
             this.cardBusy = false;
+
+            // another table was chosen meanwhile
+            if(this.awaitsColumns) {
+               this.advancedFailed = true;
+               return;
+            }
 
             // a field was changed meanwhile
             if(titleKey(pane) !== sent) {
@@ -131,7 +137,7 @@ export class TextPropertyDialog extends PropertyDialog implements OnInit, OnDest
    // the form is worked out anew from what Advanced hands back; nothing is saved yet
    private takeDraft(draft: RichTitleDraft): void {
       const pane = this.model.cardPaneModel;
-      const sent = JSON.parse(JSON.stringify(pane.card));
+      const sent = JSON.parse(JSON.stringify({ card: pane.card, restored: pane.restored }));
       this.cardBusy = true;
       this.cardRequest = cardTitle(this.injector.get(HttpClient), pane, draft).subscribe({
          next: answer => {
@@ -169,6 +175,11 @@ export class TextPropertyDialog extends PropertyDialog implements OnInit, OnDest
 
    get cardInvalid(): boolean {
       return this.cardMode && Object.keys(cardErrors(this.model.cardPaneModel.card)).length > 0;
+   }
+
+   // the card has no value until the columns of its new table are known
+   private get awaitsColumns(): boolean {
+      return this.cardMode && awaitsColumns(this.cardMemory, this.model.cardPaneModel.card);
    }
 
    private checkTrap(isApply: boolean, collapse: boolean = false): void {
