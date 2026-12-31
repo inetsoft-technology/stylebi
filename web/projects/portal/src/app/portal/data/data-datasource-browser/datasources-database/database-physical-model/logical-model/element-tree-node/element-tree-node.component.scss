@@ -29,11 +29,11 @@
 }
 
 // the template marks the selected node .bg-selected; a selected node keeps its selected fill on hover
-.logical-model-tree-node:hover:not(.bg-selected):not(.logical-model-tree-node--selected) {
+.logical-model-tree-node:hover:not(.bg-selected) {
   background: var(--inet-list-hover-bg-color);
 }
 
-.logical-model-tree-node--selected {
+.logical-model-tree-node.bg-selected {
   background: var(--inet-list-selected-bg-color);
 }
 

@@ -44,11 +44,11 @@ physical-model-table-tree-node:first-of-type > .physical-model-table-tree-node {
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.physical-model-table-tree-node__row:hover:not(.disabled):not(.physical-model-table-tree-node__row--selected) {
+.physical-model-table-tree-node__row:hover:not(.disabled):not(.bg-selected) {
   background: var(--inet-list-hover-bg-color);
 }
 
-.physical-model-table-tree-node__row--selected {
+.physical-model-table-tree-node__row.bg-selected {
   background: var(--inet-list-selected-bg-color);
 }
 
