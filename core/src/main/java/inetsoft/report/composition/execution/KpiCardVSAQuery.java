@@ -19,6 +19,7 @@ package inetsoft.report.composition.execution;
 
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.WorksheetService;
+import inetsoft.report.internal.table.TableFormat;
 import inetsoft.uql.ConditionList;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.ConditionUtil;
@@ -868,12 +869,15 @@ class KpiCardVSAQuery extends VSAQuery {
                                         Number percent)
    {
       Catalog catalog = Catalog.getCatalog();
-      Format format = info.getValueFormat();
+      Locale locale = info.getRichTitleLocale();
+      VSCompositeFormat shown = info.getRichTitleFormat();
+      Format format = shown == null ? null :
+         TableFormat.getFormat(shown.getFormat(), shown.getFormatExtent(), locale);
       // a text or a date around the value says nothing about the target
       format = format instanceof NumberFormat ? format : null;
 
       return info.getKpiCard().getTargetDisplay() == KpiCard.TargetDisplay.PROGRESS ?
-         KpiCardTexts.targetPercent(catalog, target, percent, format) :
+         KpiCardTexts.targetPercent(catalog, target, percent, format, locale) :
          change == null ? null : KpiCardTexts.targetDifference(catalog, target, format);
    }
 

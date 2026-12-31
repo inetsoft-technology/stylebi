@@ -112,20 +112,23 @@ class KpiCardTextsTest {
    void targets() throws Exception {
       Catalog en = catalog(CORE, Locale.US);
       Format format = new DecimalFormat("$#,##0", new DecimalFormatSymbols(Locale.US));
-      assertEquals("82% of target $50,000", KpiCardTexts.targetPercent(en, 50000, 0.824, format));
+      assertEquals("82% of target $50,000", KpiCardTexts.targetPercent(
+         en, 50000, 0.824, format, Locale.US));
       assertEquals("vs target $50,000", KpiCardTexts.targetDifference(en, 50000, format));
-      assertNull(KpiCardTexts.targetPercent(en, 0, null, format));
-      assertNull(KpiCardTexts.targetPercent(en, null, null, format));
+      assertNull(KpiCardTexts.targetPercent(en, 0, null, format, Locale.US));
+      assertNull(KpiCardTexts.targetPercent(en, null, null, format, Locale.US));
       assertNull(KpiCardTexts.targetDifference(en, null, format));
 
       Catalog fr = catalog(FR, Locale.FRANCE);
       assertEquals("par rapport \u00e0 l'objectif $50,000", KpiCardTexts.targetDifference(fr, 50000, format));
-      assertTrue(KpiCardTexts.targetPercent(fr, 50000, 0.824, format)
+      assertTrue(KpiCardTexts.targetPercent(fr, 50000, 0.824, format, Locale.FRANCE)
                     .matches("82[\\s\u00a0\u202f]% de l'objectif \\$50,000"));
       assertEquals("\u76ee\u6a19$50,000\u306e82%",
-                   KpiCardTexts.targetPercent(catalog(JA, Locale.JAPAN), 50000, 0.824, format));
+                   KpiCardTexts.targetPercent(
+                      catalog(JA, Locale.JAPAN), 50000, 0.824, format, Locale.JAPAN));
       assertEquals("\u76ee\u6807 $50,000 \u7684 82%",
-                   KpiCardTexts.targetPercent(catalog(ZH, Locale.CHINA), 50000, 0.824, format));
+                   KpiCardTexts.targetPercent(
+                      catalog(ZH, Locale.CHINA), 50000, 0.824, format, Locale.CHINA));
    }
 
    @Test

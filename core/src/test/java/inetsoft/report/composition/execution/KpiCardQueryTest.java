@@ -20,7 +20,10 @@ package inetsoft.report.composition.execution;
 import inetsoft.report.composition.WorksheetService;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.ConditionList;
+import inetsoft.uql.XFormatInfo;
+import inetsoft.uql.XMetaInfo;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.SQLBoundTableAssemblyInfo;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
@@ -28,7 +31,10 @@ import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.*;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCardData;
+import inetsoft.util.ThreadContext;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -1004,6 +1010,63 @@ class KpiCardQueryTest extends KpiCardFixture {
       box.executeView("Card", true);
       assertSame(data, data(card), "nothing new");
       assertEquals(from, SQL.size());
+   }
+
+   /** A card has one locale in all its lines: the viewer's, or that of a format of the data. */
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', value = {
+      // server | viewer | format of the data | value | percent | target
+      "en-US | de-DE | false | 524.287,0 | 50_% of target 1.048.574,0 | 1.048.574,0",
+      "de-DE | en-US | false | 524,287.0 | 50% of target 1,048,574.0 | 1,048,574.0",
+      "en-US | de-DE | true | 524,287.0 | 50% of target 1,048,574.0 | 1,048,574.0",
+      "de-DE | en-US | true | 524.287,0 | 50_% of target 1.048.574,0 | 1.048.574,0" })
+   void theTargetIsInTheLocaleOfTheCard(String server, String viewer, boolean ofData, String value,
+                                        String percent, String target)
+      throws Exception
+   {
+      Locale old = Locale.getDefault();
+      Locale.setDefault(Locale.forLanguageTag(server));
+      ThreadContext.setLocale(Locale.forLanguageTag(viewer));
+
+      try {
+         sheet();
+         KpiCard settings = new KpiCard();
+         settings.setTargetValue("1048574");
+         TextVSAssembly card = card("Card", "orders", settings);
+
+         if(ofData) {
+            XMetaInfo meta = new XMetaInfo();
+            meta.setXFormatInfo(new XFormatInfo("DecimalFormat", "#,##0.0"));
+            SQLBoundTableAssembly table = Arrays.stream(ws.getAssemblies())
+               .filter(SQLBoundTableAssembly.class::isInstance)
+               .map(SQLBoundTableAssembly.class::cast).findFirst().orElseThrow();
+            ((SQLBoundTableAssemblyInfo) table.getTableInfo()).getQuery().getSQLDefinition()
+               .getSelection().setXMetaInfo(3, meta);
+         }
+         else {
+            VSFormat format = info(card).getFormat().getUserDefinedFormat();
+            format.setFormatValue("DecimalFormat");
+            format.setFormatExtentValue("#,##0.0");
+         }
+
+         open();
+         read(card);
+         box.executeView("Card", true);
+         assertEquals(ofData, info(card).getDefaultFormat() != null, "premise");
+         percent = percent.replace('_', '\u00a0');
+         assertEquals(percent, info(card).getCardValue("targetLabel"));
+         String text = info(card).getText();
+         assertTrue(text.contains(value) && text.endsWith(percent), text);
+
+         // the text follows the look without a read
+         settings.setTargetDisplay(TargetDisplay.DIFFERENCE);
+         box.executeView("Card", true);
+         assertEquals("vs target " + target, info(card).getCardValue("targetLabel"));
+      }
+      finally {
+         ThreadContext.setLocale(null);
+         Locale.setDefault(old);
+      }
    }
 
    // ------------------------------------------------------------------ trend
