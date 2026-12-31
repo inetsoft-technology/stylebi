@@ -39,7 +39,7 @@ import { DomService } from "../../../widget/dom-service/dom.service";
 import { TreeNodeModel } from "../../../widget/tree/tree-node-model";
 import { Viewsheet } from "../../data/vs/viewsheet";
 import { ComposerObjectService } from "../vs/composer-object.service";
-import { toolbox, toolboxDeployed } from "./toolbox.config";
+import { toolbox, toolboxDeployed, toolboxWithCard } from "./toolbox.config";
 import { map } from "rxjs/operators";
 import { Subscription } from "rxjs";
 import { TreeTool } from "../../../common/util/tree-tool";
@@ -90,13 +90,7 @@ export class ToolboxPane implements OnChanges, OnInit, DoCheck, OnDestroy {
    }
 
    ngOnInit() {
-      if(this.deployed) {
-         this.toolbox = toolboxDeployed;
-      }
-      else {
-         this.toolbox = toolbox;
-      }
-
+      this.toolbox = this.currentToolbox;
       TreeTool.expandAllNodes(this.toolbox);
 
       try {
@@ -130,9 +124,32 @@ export class ToolboxPane implements OnChanges, OnInit, DoCheck, OnDestroy {
    }
 
    ngDoCheck(): void {
-      if(this.combinationTreeRoot && this.treeBuiltForVizShell !== this.vizShell) {
+      const current = this.currentToolbox;
+      const toolboxChanged = this.toolbox !== current;
+
+      if(toolboxChanged) {
+         this.copyExpanded(this.toolbox, current);
+         this.toolbox = current;
+      }
+
+      if(this.combinationTreeRoot &&
+         (toolboxChanged || this.treeBuiltForVizShell !== this.vizShell))
+      {
          this.treeNodesLoaded(this.bindingRoot);
       }
+   }
+
+   private get currentToolbox(): TreeNodeModel {
+      if(this.deployed) {
+         return toolboxDeployed;
+      }
+
+      return this.focusedViewsheet?.newObjectsModern ? toolboxWithCard : toolbox;
+   }
+
+   private copyExpanded(from: TreeNodeModel, to: TreeNodeModel): void {
+      to.expanded = from.expanded;
+      to.children.forEach((group, i) => group.expanded = from.children[i]?.expanded);
    }
 
    ngOnChanges(changes: SimpleChanges) {

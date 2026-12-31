@@ -262,6 +262,25 @@ describe("VSPane — processSetViewsheetInfoCommand", () => {
       expect(comp.vs.modernizable).toBe(false);
    });
 
+   it.each([[true, true], [false, false], [undefined, false]])(
+      "takes over whether new objects are modern: %s", async (sent, expected) => {
+         const mocks = makeMocks();
+         const { comp } = await renderComponent(mocks);
+         comp.vs.newObjectsModern = !expected;
+
+         mocks.dispatchCommand("SetViewsheetInfoCommand", {
+            assemblyInfo: { name: "VS" },
+            layouts: [],
+            baseEntry: null,
+            info: { viewsheetBackground: "#ffffff", statusText: "", snapGrid: 20,
+                    newObjectsModern: sent },
+            linkUri: null,
+            hasScript: false,
+         });
+
+         expect(comp.vs.newObjectsModern).toBe(expected);
+      });
+
    const modernizeEntry = (comp: any) => comp.menuActions
       .reduce((all: any[], group: any) => all.concat(group.actions), [])
       .find((action: any) => action.id() === "composer vspane modernize");

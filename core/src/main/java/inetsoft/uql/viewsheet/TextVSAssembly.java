@@ -17,8 +17,11 @@
  */
 package inetsoft.uql.viewsheet;
 
-import inetsoft.uql.asset.AssemblyRef;
+import inetsoft.uql.asset.*;
+import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCardLayouts;
 
 import java.util.*;
 
@@ -119,6 +122,11 @@ public class TextVSAssembly extends OutputVSAssembly {
    @Override
    public AssemblyRef[] getDependedWSAssemblies() {
       AssemblyRef[] refs = super.getDependedWSAssemblies();
+      KpiCard card = getTextInfo().getKpiCard();
+
+      if(card != null) {
+         return getCardWSAssemblies(refs, card);
+      }
 
       if(refs.length == 0) {
          List<DynamicValue> dvalues = getViewDynamicValues(true);
@@ -128,6 +136,109 @@ public class TextVSAssembly extends OutputVSAssembly {
       }
 
       return refs;
+   }
+
+   // a card is bound and has expressions and a second table
+   private AssemblyRef[] getCardWSAssemblies(AssemblyRef[] refs, KpiCard card) {
+      Set<AssemblyRef> set = new LinkedHashSet<>(Arrays.asList(refs));
+      Worksheet ws = getWorksheet();
+      VSUtil.getDynamicValueDependeds(getViewDynamicValues(true), set, ws, this);
+
+      if(ws != null && card.isTrendTableUsed() &&
+         ws.getAssembly(card.getTrendTable()) instanceof TableAssembly table)
+      {
+         set.add(new AssemblyRef(AssemblyRef.INPUT_DATA, table.getAssemblyEntry()));
+      }
+
+      return set.toArray(new AssemblyRef[0]);
+   }
+
+   @Override
+   public void getViewDependeds(Set<AssemblyRef> set, boolean self) {
+      super.getViewDependeds(set, self);
+      getTextInfo().getRichTitleDependeds(set);
+   }
+
+   /**
+    * Get the variables of the conditions and the highlights and, for a card, of its pieces'
+    * rules. A card draws no highlight, but a scheduled alert still asks it for them.
+    */
+   @Override
+   public UserVariable[] getAllVariables() {
+      if(!getTextInfo().isCard()) {
+         return super.getAllVariables();
+      }
+
+      List<UserVariable> list = new ArrayList<>(Arrays.asList(super.getAllVariables()));
+
+      if(getTextInfo().getRichTitle() != null) {
+         Viewsheet.mergeVariables(list, getTextInfo().getRichTitle().getAllVariables());
+      }
+
+      return list.toArray(new UserVariable[0]);
+   }
+
+   @Override
+   public void renameBindingCol(String oname, String nname) {
+      super.renameBindingCol(oname, nname);
+
+      if(getTextInfo().isCard()) {
+         KpiCard card = getTextInfo().getKpiCard();
+         card.renameColumn(oname, nname);
+
+         if(card.getTrendTable() != null &&
+            card.getTrendTable().equals(getScalarBindingInfo().getTableName()))
+         {
+            card.renameTrendColumn(oname, nname);
+         }
+      }
+   }
+
+   @Override
+   public void removeBindingCol(String ref) {
+      super.removeBindingCol(ref);
+
+      if(getTextInfo().isCard()) {
+         KpiCard card = getTextInfo().getKpiCard();
+         KpiCard before = card.clone();
+
+         if(card.renameColumn(ref, null) && getTextInfo().getRichTitle() != null) {
+            KpiCardLayouts.update(getTextInfo().getRichTitle(), before, card);
+         }
+      }
+   }
+
+   /**
+    * Get a text that shows a KPI card as plain text, for a format that can't draw cards.
+    * @return this text when it is not a card.
+    */
+   public TextVSAssembly toFlatText() {
+      if(!getTextInfo().isCard()) {
+         return this;
+      }
+
+      String text = getText();
+      TextVSAssembly flat = (TextVSAssembly) clone();
+      TextVSAssemblyInfo info = flat.getTextInfo();
+      // an alert tests it against the text's highlights
+      Object value = info.getValue();
+      // while it is a card, so that no highlight is drawn; the stored ones stay for alerts
+      info.updateHighlight(null, null);
+      info.setKpiCard(null);
+      info.setRichTitle(null);
+      info.setAutoSizeValue(false);
+      info.setShadowValue(false);
+      info.setUrlValue(false);
+      info.setUrl(false);
+      VSFormat format = info.getFormat().getUserDefinedFormat();
+      format.setPresenterValue(null, false);
+      format.setPresenter(null, false);
+      // no design text, or a sentence equal to it would give way to the value
+      info.setTextValue(null);
+      info.setText(text == null ? "" : text);
+      info.setDisplayText(text);
+      info.setValue(value);
+      return flat;
    }
 
    /**

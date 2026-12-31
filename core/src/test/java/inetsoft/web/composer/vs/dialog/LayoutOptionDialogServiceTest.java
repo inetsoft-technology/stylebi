@@ -20,6 +20,10 @@ package inetsoft.web.composer.vs.dialog;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.test.*;
+import inetsoft.uql.asset.AbstractSheet;
+import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.web.composer.model.vs.LayoutOptionDialogModel;
@@ -128,6 +132,33 @@ class LayoutOptionDialogServiceTest {
       verify(groupingService, times(1))
          .groupComponents(eq(rvs), eq(targetAssembly), any(VSAssembly.class), eq(true), isNull(),
                           eq(dispatcher));
+   }
+
+   @Test
+   void aCardDroppedOnAnObjectIsGroupedAsACard() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      vs.getVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
+      TextVSAssembly target = new TextVSAssembly(vs, "Text1");
+      vs.addAssembly(target);
+      when(engine.getViewsheet(any(), any())).thenReturn(rvs);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      LayoutOptionDialogModel drop = new LayoutOptionDialogModel();
+      drop.setTarget("Text1");
+      drop.setSelectedValue(2);
+      drop.setNewObjectType(AbstractSheet.TEXT_ASSET);
+      drop.setKpiCard(true);
+
+      service.setLayoutOptionDialogModel("vs1", drop, principal, null, dispatcher);
+
+      verify(groupingService).groupComponents(
+         eq(rvs), eq(target), argThat(object -> object.getVSAssemblyInfo() instanceof
+         TextVSAssemblyInfo info && info.isCard()), eq(false), isNull(), eq(dispatcher));
+
+      // a classic dashboard gets nothing
+      clearInvocations(groupingService);
+      vs.getVSAssemblyInfo().setVizMark(null);
+      service.setLayoutOptionDialogModel("vs1", drop, principal, null, dispatcher);
+      verifyNoInteractions(groupingService);
    }
 
    @Mock RuntimeViewsheetRef runtimeViewsheetRef;

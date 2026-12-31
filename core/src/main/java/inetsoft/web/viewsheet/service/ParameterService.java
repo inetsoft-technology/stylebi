@@ -160,6 +160,13 @@ public class ParameterService {
 
    private void refreshTextParameters(ViewsheetSandbox box, TextVSAssemblyInfo info) {
       ParameterTool ptool = new ParameterTool();
+
+      if(info.isCard()) {
+         info.setTextParameters(box.getVariableTable());
+         info.setDisplayText(info.getText());
+         return;
+      }
+
       String text = info.getText();
 
       if(ptool.containsParameter(text)) {

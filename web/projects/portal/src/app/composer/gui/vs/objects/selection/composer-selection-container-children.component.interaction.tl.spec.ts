@@ -540,3 +540,29 @@ describe("ComposerSelectionContainerChildren — onDragStart scroll offset (Bug 
       expect(display.left).toBe(140 + 1 - 24 + 30);
    });
 });
+
+// ---------------------------------------------------------------------------
+// A toolbox entry dropped on a selection container
+// ---------------------------------------------------------------------------
+
+describe("ComposerSelectionContainerChildren — KPI card dropped from the toolbox", () => {
+   it.each([["dragkpicard", true], ["dragtext", undefined]])(
+      "should tell a card from a plain text: %s", async (dragName, expected) => {
+         const { comp } = await renderComponent();
+         composerObjectServiceMock.getObjectType.mockReturnValue(AssemblyType.TEXT_ASSET);
+         vi.spyOn(comp as any, "openLayoutOptionDialog").mockReturnValue(new Promise(() => {}));
+         (comp as any).model = {};
+         Object.defineProperty(selectionChildServiceMock, "childWithBorder",
+            { value: 3, writable: true });
+         comp.selectionContainerRef = { dropTarget: 0, updateDropTarget: vi.fn() } as any;
+
+         comp.drop({
+            preventDefault: vi.fn(), stopPropagation: vi.fn(),
+            dataTransfer: { getData: () => JSON.stringify({ dragName: [dragName] }) }
+         });
+
+         const dialog = (comp as any).layoutOptionDialogModel;
+         expect(dialog.newObjectType).toBe(AssemblyType.TEXT_ASSET);
+         expect(dialog.kpiCard).toBe(expected);
+      });
+});

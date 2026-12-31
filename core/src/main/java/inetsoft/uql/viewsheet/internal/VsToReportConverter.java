@@ -247,8 +247,9 @@ public class VsToReportConverter {
             continue;
          }
 
-         if(vsAssembly instanceof TextVSAssembly) {
-            TextVSAssembly text = (TextVSAssembly) vsAssembly;
+         if(vsAssembly instanceof TextVSAssembly text &&
+            !((TextVSAssemblyInfo) text.getVSAssemblyInfo()).isCard())
+         {
             ParameterTool ptool = new ParameterTool();
 
             if(ptool.containsParameter(text.getText())) {
@@ -771,7 +772,7 @@ public class VsToReportConverter {
             addTextBoxElement(assembly, text, sectionName);
             break;
          case AbstractSheet.TEXT_ASSET:
-            addText((TextVSAssembly) assembly, sectionName);
+            addText(toFlatText((TextVSAssembly) assembly), sectionName);
            break;
          case AbstractSheet.IMAGE_ASSET:
             addImage((ImageVSAssembly) assembly, sectionName);
@@ -2753,6 +2754,17 @@ public class VsToReportConverter {
 
       elem.setZIndex(assembly.getZIndex());
       addElement0(bounds, elem, sectionName);
+   }
+
+   // a card as plain text, with the values of the parameters in it
+   private TextVSAssembly toFlatText(TextVSAssembly text) {
+      TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
+
+      if(info.isCard()) {
+         info.setTextParameters(box.getVariableTable());
+      }
+
+      return text.toFlatText();
    }
 
    private void addText(TextVSAssembly assembly, String sectionName) {

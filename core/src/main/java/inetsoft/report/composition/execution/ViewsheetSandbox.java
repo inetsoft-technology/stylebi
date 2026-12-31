@@ -6679,6 +6679,11 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          return;
       }
 
+      // left unmarked, so that the newer request that loads the value runs the view
+      if(isCard(assembly) && !readCardValue(assembly)) {
+         return;
+      }
+
       try {
          if(Thread.currentThread() instanceof GroupedThread) {
            ((GroupedThread) Thread.currentThread())
@@ -6895,7 +6900,41 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
    }
 
-   private static void recordViewFailure(ScriptException failure) {
+   private static boolean isCard(VSAssembly assembly) {
+      return assembly.getVSAssemblyInfo() instanceof TextVSAssemblyInfo info && info.isCard();
+   }
+
+   /**
+    * Read the value of a KPI card. Its pieces show it when the view runs, and nothing may have
+    * read it since the last reset, e.g. when the card was reset through a selection list.
+    * @return false if a newer request loads the value instead.
+    */
+   private boolean readCardValue(VSAssembly card) throws Exception {
+      AssemblyEntry entry = card.getAssemblyEntry();
+
+      try {
+         executeOutput(entry);
+      }
+      catch(ChangeCancelledException ex) {
+         LOG.debug("The view of {} waits for a newer request", card.getName(), ex);
+         return false;
+      }
+      catch(Exception ex) {
+         // e.g. a cancel or lost data, which fails every read alike
+         if(dmap.get(card.getName(), DataMap.NORMAL) == null) {
+            throw ex;
+         }
+
+         // a failed query is kept as no data
+         LOG.warn("Failed to execute output query: {}", card.getName(), ex);
+         recordViewFailure(ex);
+         executeOutput(entry);
+      }
+
+      return true;
+   }
+
+   private static void recordViewFailure(Exception failure) {
       List<Exception> exs = WorksheetService.ASSET_EXCEPTIONS.get();
 
       if(exs != null) {

@@ -17,7 +17,8 @@
  */
 package inetsoft.web.viewsheet.model;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.*;
+import inetsoft.analytic.composition.VSCSSUtil;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.internal.ParameterTool;
@@ -26,6 +27,8 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCardBox;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.web.composer.model.vs.HyperlinkModel;
 import org.springframework.stereotype.Component;
 
@@ -47,13 +50,19 @@ public class VSTextModel extends VSOutputModel<TextVSAssembly> {
       // defensive copy: Insets is mutable, and the assembly's stored instance must not be aliased
       Insets infoPadding = info.getPadding();
       this.padding = infoPadding == null ? null : (Insets) infoPadding.clone();
+
+      if(info.isCard()) {
+         kpiCard = Boolean.TRUE;
+         setCardLook(info);
+      }
+
       expressionText = info.getTextValue() != null && info.getTextValue().startsWith("=");
 
       if("true".equals(SreeEnv.getProperty("text.wordwrap.122"))) {
          breakAll = info.isKeepSpace() || autoSize;
       }
 
-      if(info.isKeepSpace()) {
+      if(info.isKeepSpace() && !info.isCard()) {
          text = replaceSpace(text);
       }
 
@@ -85,6 +94,18 @@ public class VSTextModel extends VSOutputModel<TextVSAssembly> {
                }
             }
          }
+      }
+   }
+
+   // laid out at the size the card is drawn at
+   private void setCardLook(TextVSAssemblyInfo info) {
+      richTitle = info.resolveCardTitle(info.getRichTitleContext().dark, false);
+
+      if(richTitle != null) {
+         KpiCardBox box = info.getCardBox();
+         cardLook = new VSKpiCardLookModel(info.getKpiCard(), box);
+         richTitleSpoken = info.getSpokenTitle();
+         getObjectFormat().setBackground(VSCSSUtil.getBackgroundRGBA(box.fill()));
       }
    }
 
@@ -191,6 +212,40 @@ public class VSTextModel extends VSOutputModel<TextVSAssembly> {
       this.externalUrls = externalUrls;
    }
 
+   /**
+    * True for a KPI card, whatever its mark, else null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public Boolean getKpiCard() {
+      return kpiCard;
+   }
+
+   /**
+    * The stripes and padding of a drawn card, else null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public VSKpiCardLookModel getCardLook() {
+      return cardLook;
+   }
+
+   /**
+    * The pieces of a drawn card laid out at its drawn size, else null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+   public ResolvedRichTitle getRichTitle() {
+      return richTitle;
+   }
+
+   /**
+    * What a screen reader says for a drawn card, else null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+   public String getRichTitleSpoken() {
+      return richTitleSpoken;
+   }
+
    @Override
    protected VSFormatModel createFormatModel(VSCompositeFormat compositeFormat,
                                              VSAssemblyInfo assemblyInfo)
@@ -209,6 +264,10 @@ public class VSTextModel extends VSOutputModel<TextVSAssembly> {
    private boolean expressionText;
    private Map<String, String> externalUrls;
    private List<String> parameters;
+   private Boolean kpiCard;
+   private VSKpiCardLookModel cardLook;
+   private ResolvedRichTitle richTitle;
+   private String richTitleSpoken;
 
    @Component
    public static final class VSTextModelFactory

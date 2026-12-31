@@ -29,6 +29,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCardLayouts;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
@@ -103,7 +104,14 @@ public class ComposerObjectService {
          return null;
       }
 
-      VSAssembly assembly = VSEventUtil.createVSAssembly(rvs, event.getType());
+      VSAssembly assembly = event.isKpiCard() ? KpiCardService.createCard(rvs, event.getType()) :
+         VSEventUtil.createVSAssembly(rvs, event.getType());
+
+      // new objects of a classic dashboard can't be cards
+      if(assembly == null && event.isKpiCard()) {
+         return null;
+      }
+
       assert assembly != null;
 
       assembly.getVSAssemblyInfo().setPixelOffset(position);
@@ -164,6 +172,8 @@ public class ComposerObjectService {
             }
          }
 
+         TextVSAssemblyInfo cardBefore = KpiCardService.beforeEdit((VSAssembly) assembly);
+
          if(info.getLayoutSize() != null) {
             info.setLayoutSize(size);
          }
@@ -173,6 +183,11 @@ public class ComposerObjectService {
          // an author change; Align and Distribute resend sizes unchanged
          if(info.takesDensitySize() && info.isAuthorSizeChange(originalSize, size)) {
             info.setUserSize(true);
+         }
+
+         // a new width can wrap the card's texts
+         if(KpiCardService.afterEdit((VSAssembly) assembly, cardBefore)) {
+            size = new Dimension(info.getPixelSize());
          }
 
          if(assembly instanceof LineVSAssembly) {
@@ -748,9 +763,14 @@ public class ComposerObjectService {
 
       RichTitleAssemblyInfo info = RichTitleAssemblyInfo.of(assembly);
 
-      if(!(info instanceof TitledVSAssemblyInfo titled) || !info.getRichTitleContext().modern) {
+      TitledVSAssemblyInfo titled = info instanceof TitledVSAssemblyInfo t ? t : null;
+      TextVSAssemblyInfo card = info instanceof TextVSAssemblyInfo t ? t : null;
+
+      if(titled == null && card == null || !info.getRichTitleContext().modern) {
          return null;
       }
+
+      TextVSAssemblyInfo cardBefore = KpiCardService.beforeEdit(assembly);
 
       // only a chart has legends and a plot
       ChartVSAssemblyInfo chart = info instanceof ChartVSAssemblyInfo c ? c : null;
@@ -760,7 +780,8 @@ public class ComposerObjectService {
       ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
 
       if(event.isToPlain()) {
-         if(stored == null) {
+         // a card has no plain title
+         if(stored == null || titled == null) {
             return null;
          }
 
@@ -784,12 +805,17 @@ public class ComposerObjectService {
          info.setRichTitle(RichTitleDrafts.toRichTitle(draft));
          RichTitleLocalization.prune(info.getViewsheet(), info.getName(), info.getRichTitle());
 
-         if(stored == null) {
+         if(stored != null) {
+            info.getRichTitle().takeOverrides(stored);
+         }
+         else if(titled != null) {
             titled.setUserTitleHeight(false);
             titled.setTitleHeightValue(titled.getLegacyTitleHeight());
          }
-         else {
-            info.getRichTitle().takeOverrides(stored);
+
+         if(card != null) {
+            KpiCardLayouts.readBack(card.getKpiCard(), info.getRichTitle());
+            KpiCardService.afterEdit(assembly, cardBefore);
          }
 
          if(chart != null && event.isHideColorLegend()) {

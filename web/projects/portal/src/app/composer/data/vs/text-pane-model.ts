@@ -19,4 +19,6 @@ export interface TextPaneModel {
    text: string;
    autoSize: boolean;
    url: boolean;
+   // set for a KPI card only
+   card?: boolean;
 }

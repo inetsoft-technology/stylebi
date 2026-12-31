@@ -27,8 +27,11 @@ import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.CompositeValue;
+import inetsoft.uql.VariableTable;
 import inetsoft.uql.viewsheet.BorderColors;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.TextVSAssembly;
+import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.graph.EGraph;
@@ -38,6 +41,8 @@ import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.element.IntervalElement;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCardLayouts;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import org.mockito.ArgumentCaptor;
 import java.awt.Dimension;
@@ -233,6 +238,40 @@ class VsToReportConverterRichTitleTest {
       assertEquals(frame.getColor("West"), textRun(painter.getTitle(), "West").getAwtColor());
       assertTrue(runs(painter.getTitle()).noneMatch(r -> r.getTooltip() != null),
                  "print leaves the info symbol out");
+   }
+
+   @Test
+   void aParameterInsideACardIsFilledIn() throws Exception {
+      TextVSAssembly text = new TextVSAssembly(new Viewsheet(), "Text1");
+      TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setLayoutPosition(new Point(0, 0));
+      info.setLayoutSize(new Dimension(220, 100));
+      KpiCard card = new KpiCard();
+      card.setLabel("Sales for {parameter.region}");
+      info.setKpiCard(card);
+      info.setRichTitle(KpiCardLayouts.build(card));
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      VariableTable vars = new VariableTable();
+      vars.put("region", "West");
+      when(box.getVariableTable()).thenReturn(vars);
+      VsToReportConverter converter = new VsToReportConverter(null, null, null, null, null);
+      TabularSheet report = new TabularSheet(null, null);
+      set(converter, "report", report);
+      set(converter, "box", box);
+      SectionElementDef section = new SectionElementDef(report);
+      section.setID(SECTION);
+      report.addElement(0, 0, section);
+      Method convert = VsToReportConverter.class.getDeclaredMethod(
+         "convertVSAssembly", VSAssembly.class, String.class);
+      convert.setAccessible(true);
+
+      convert.invoke(converter, text, SECTION);
+
+      SectionBand band = section.getSection().getSectionContent()[0];
+      assertEquals("Sales for West\n\u2014",
+                   text(elements(band, TextBoxElementDef.class).get(0)));
+      assertEquals("text", text.getTextValue());
    }
 
    @Test

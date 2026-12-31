@@ -339,7 +339,8 @@ public final class UpdateDependencyHandler {
                                                  Set<AssetObject> dependencies)
    {
       NodeList list = getChildNodes(doc,
-         "//bindingInfo/table/text() | //assemblyInfo/firstTable/text()");
+         "//bindingInfo/table/text() | //assemblyInfo/firstTable/text() |" +
+         "//assemblyInfo/kpiCard/trend/table/text()");
 
       for(int i = 0; i < list.getLength(); i++) {
          if(!(list.item(i) instanceof CDATASection)) {

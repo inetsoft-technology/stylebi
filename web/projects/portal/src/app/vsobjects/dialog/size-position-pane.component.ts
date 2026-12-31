@@ -86,7 +86,7 @@ export class SizePositionPane implements OnInit {
       ]));
       this.form.addControl("width", new UntypedFormControl({value: this.model.width,
          disabled: (!this.layoutEnabled || this.model.locked ||
-                    this.model.sizeFollowsDensity === true && !this.model.densityHeightOnly)},
+                    this.model.sizeFollowsDensity === true && !this.followsHeightOnly)},
          [Validators.required,
          FormValidators.isInteger(),
          FormValidators.positiveNonZeroIntegerInRange
@@ -173,8 +173,12 @@ export class SizePositionPane implements OnInit {
    sizeFollowChanged(follows: boolean): void {
       this.model.sizeFollowsDensity = follows;
       const enabled = this.layoutEnabled && !this.model.locked;
-      this.setEnabled("width", enabled && (!follows || !!this.model.densityHeightOnly));
+      this.setEnabled("width", enabled && (!follows || this.followsHeightOnly));
       this.setEnabled("height", enabled && !follows);
+   }
+
+   get followsHeightOnly(): boolean {
+      return !!this.model.densityHeightOnly || !!this.model.card;
    }
 
    private setEnabled(name: string, enabled: boolean): void {

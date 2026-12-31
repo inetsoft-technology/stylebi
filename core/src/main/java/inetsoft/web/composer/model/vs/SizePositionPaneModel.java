@@ -18,6 +18,7 @@
 package inetsoft.web.composer.model.vs;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.awt.*;
 import java.io.Serializable;
@@ -139,7 +140,20 @@ public class SizePositionPaneModel implements Serializable {
       this.scaleVertical = scaleVertical;
    }
 
+   /**
+    * True for a KPI card, else null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public Boolean getCard() {
+      return card;
+   }
+
+   public void setCard(Boolean card) {
+      this.card = card;
+   }
+
    private int top;
+   private Boolean card;
    private int left;
    private int width;
    private int height;

@@ -58,6 +58,7 @@ import inetsoft.web.composer.vs.command.AddLayoutObjectCommand;
 import inetsoft.web.composer.vs.command.OfferVizMarkCommand;
 import inetsoft.web.composer.vs.dialog.PresenterPropertySupport;
 import inetsoft.web.composer.vs.objects.command.SetCurrentFormatCommand;
+import inetsoft.web.composer.vs.objects.controller.KpiCardService;
 import inetsoft.web.composer.vs.objects.event.FormatVSObjectEvent;
 import inetsoft.web.composer.vs.objects.event.GetVSObjectFormatEvent;
 import inetsoft.web.graph.handler.ChartRegionHandler;
@@ -577,6 +578,8 @@ public class FormatPainterService {
                                               event.getFormat().getBandFillColor());
             }
 
+            TextVSAssemblyInfo cardBefore =
+               event.isLayout() ? null : KpiCardService.beforeEdit(assembly);
             FormatInfo formatInfo = info.getFormatInfo();
             // read before the change, for the mark switch offer
             Color pageBefore = vs ? pageBackground(formatInfo) : null;
@@ -672,6 +675,7 @@ public class FormatPainterService {
                ((CalendarVSAssemblyInfo) info).setSelectedDateFormat(null);
             }
 
+            KpiCardService.afterEdit(assembly, cardBefore);
             int hint = VSAssembly.VIEW_CHANGED;
 
             if(event.isLayout()) {

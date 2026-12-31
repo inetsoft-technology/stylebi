@@ -17,6 +17,7 @@
  */
 package inetsoft.web.composer.vs.objects.controller;
 
+import inetsoft.web.composer.vs.objects.event.ChangeCardModeEvent;
 import inetsoft.web.composer.vs.objects.event.ChangeVSObjectTextEvent;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.Undoable;
@@ -66,6 +67,26 @@ public class VSTextController {
    {
       String runtimeId = this.runtimeViewsheetRef.getRuntimeId();
       vsTextService.changeText(runtimeId, event, linkUri, principal, dispatcher);
+   }
+
+   /**
+    * Turn a text into a KPI card, or a card into plain text.
+    *
+    * @param event      the event parameters.
+    * @param principal  a principal identifying the current user.
+    * @param dispatcher the command dispatcher.
+    *
+    * @throws Exception if unable to retrieve/edit object.
+    */
+   @Undoable
+   @LoadingMask
+   @MessageMapping("/composer/viewsheet/vsText/changeCardMode")
+   public void changeCardMode(@Payload ChangeCardModeEvent event, @LinkUri String linkUri,
+                              Principal principal, CommandDispatcher dispatcher)
+      throws Exception
+   {
+      vsTextService.changeCardMode(runtimeViewsheetRef.getRuntimeId(), event, linkUri, principal,
+                                   dispatcher);
    }
 
    @Undoable

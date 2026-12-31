@@ -22,6 +22,7 @@ import inetsoft.report.composition.execution.RichTitleTestHost.HostInfo;
 import inetsoft.test.*;
 import inetsoft.uql.CompositeValue;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.kpicard.*;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -66,6 +67,35 @@ class RichTitleAssemblyInfoTest {
       ChartVSAssembly chart = new ChartVSAssembly(vs, "g");
       assertSame(chart.getVSAssemblyInfo(), RichTitleAssemblyInfo.of(chart));
       assertTrue(RichTitleAssemblyInfo.of(chart).isTitleEvaluatedWithData());
+   }
+
+   @Test
+   void aTextIsAHostWhileItIsACard() {
+      TextVSAssembly text = new TextVSAssembly(new Viewsheet(), "a");
+      TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setRichTitle(RichTitleTestHost.title(new TextRun("value", "5")));
+      assertNull(RichTitleAssemblyInfo.of(text), "a title is not enough");
+      assertNull(info.getRichTitle());
+      assertFalse(info.isRichTitleActive());
+
+      info.setKpiCard(new KpiCard());
+      assertSame(info, RichTitleAssemblyInfo.of(text));
+      assertNotNull(info.getRichTitle());
+      assertTrue(info.isRichTitleActive());
+      assertFalse(info.isTitleEvaluatedWithData());
+      assertSame(info.getFormat(), info.getRichTitleFormat());
+      assertEquals(0, info.getRichTitleMinHeight());
+      assertFalse(info.isRichTitleAutoHeight());
+      assertEquals("5", info.getSpokenTitle());
+      assertNotNull(info.resolveRichTitle());
+
+      info.setVizMark(null);
+      assertSame(info, RichTitleAssemblyInfo.of(text), "an unmarked card");
+      assertFalse(info.isRichTitleActive());
+
+      info.setKpiCard(null);
+      assertNull(RichTitleAssemblyInfo.of(text));
    }
 
    @Test
@@ -152,8 +182,8 @@ class RichTitleAssemblyInfoTest {
       assertEquals(60, card.resolveRichTitle().getLaneHeight());
    }
 
-   // a text component with a rich title in its box
-   private static final class CardInfo extends TextVSAssemblyInfo implements RichTitleAssemblyInfo {
+   // a component without a title bar that overrides only what it must
+   private static final class CardInfo extends ImageVSAssemblyInfo implements RichTitleAssemblyInfo {
       @Override
       public RichTitle getRichTitle() {
          return title;

@@ -21,6 +21,7 @@ import inetsoft.uql.XFormatInfo;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.DynamicValue;
 import inetsoft.uql.viewsheet.DynamicValue2;
+import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.Tool;
 import org.w3c.dom.Element;
 
@@ -194,6 +195,15 @@ public class TextRun extends TitleRun {
    public void resetRuntimeValues() {
       super.resetRuntimeValues();
       value.setRValue(null);
+   }
+
+   @Override
+   public void fillSample() {
+      super.fillSample();
+
+      if(source != null || VSUtil.isDynamicValue(value.getDValue())) {
+         showValue("0");
+      }
    }
 
    /**

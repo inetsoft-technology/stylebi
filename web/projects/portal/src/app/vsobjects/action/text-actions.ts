@@ -26,6 +26,9 @@ import { DataTipService } from "../objects/data-tip/data-tip.service";
 import { PopComponentService } from "../objects/data-tip/pop-component.service";
 import { MiniToolbarService } from "../objects/mini-toolbar/mini-toolbar.service";
 
+// a text that is nothing but a parameter
+const PARAMETER_TEXT = /^\$\([^()]*\)$/;
+
 export class TextActions extends AbstractVSActions<VSTextModel> implements AnnotatableActions {
    constructor(model: VSTextModel, contextProvider: ContextProvider,
                securityEnabled: boolean = false,
@@ -76,7 +79,21 @@ export class TextActions extends AbstractVSActions<VSTextModel> implements Annot
             label: () => "_#(js:Highlight)...",
             icon: () => "filter-conditions-icon",
             enabled: () => true,
-            visible: () => this.composer && !this.annotationsSelected
+            visible: () => this.composer && !this.annotationsSelected && !this.model.kpiCard
+         },
+         {
+            id: () => "text turn-into-card",
+            label: () => "_#(js:Turn into a card)",
+            icon: () => "card-text-outline-icon",
+            enabled: () => true,
+            visible: () => this.cardModeEditable && this.canBecomeCard()
+         },
+         {
+            id: () => "text turn-into-plain-text",
+            label: () => "_#(js:Turn into plain text)",
+            icon: () => "text-box-icon",
+            enabled: () => true,
+            visible: () => this.cardModeEditable && !!this.model.kpiCard
          }
       ]));
       groups.push(new AssemblyActionGroup([
@@ -100,6 +117,24 @@ export class TextActions extends AbstractVSActions<VSTextModel> implements Annot
       }
 
       return super.createMenuActions(groups);
+   }
+
+   private get cardModeEditable(): boolean {
+      return this.composer && !this.contextProvider.vsWizard && !this.vsWizardPreview &&
+         !this.model.inEmbeddedViewsheet && !this.annotationsSelected;
+   }
+
+   private canBecomeCard(): boolean {
+      if(!this.model.vizModern || this.model.kpiCard || this.model.expressionText) {
+         return false;
+      }
+
+      if(this.model.emptyBinding === false) {
+         return true;
+      }
+
+      const text = (this.model.text ?? "").replace(/&nbsp;/g, " ").trim();
+      return !!text && !PARAMETER_TEXT.test(text);
    }
 
    protected createClickAction(): AssemblyAction {

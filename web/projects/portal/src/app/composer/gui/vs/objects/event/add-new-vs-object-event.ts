@@ -61,6 +61,10 @@ export class AddNewVSObjectEvent implements ViewsheetEvent {
     */
    public wizardCurrentGridCol: number;
 
+   /**
+    * Whether the new text is a KPI card.
+    */
+   public kpiCard?: boolean;
 
    /**
     * Creates a new instance of <tt>AddNewVSObjectEvent</tt>.

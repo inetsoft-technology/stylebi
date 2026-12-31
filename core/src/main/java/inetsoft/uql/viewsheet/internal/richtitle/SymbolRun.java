@@ -119,6 +119,15 @@ public class SymbolRun extends TitleRun {
    }
 
    @Override
+   public void fillSample() {
+      super.fillSample();
+
+      if(tooltip != null) {
+         tooltip.setRValue("0");
+      }
+   }
+
+   @Override
    protected void writeKindAttributes(PrintWriter writer) {
       writer.print(" shape=\"" + shape.getName() + "\"");
    }

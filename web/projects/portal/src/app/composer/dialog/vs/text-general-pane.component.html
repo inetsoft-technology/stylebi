@@ -32,14 +32,14 @@
         <div class="form-floating">
           <custom-select [options]="popComponentOptions"
                          [(ngModel)]="model.popComponent"
-                         [disabled]="layoutObject || model.textPaneModel.url">
+                         [disabled]="layoutObject || showsUrl">
           </custom-select>
           <label><span>_#(Pop Component)</span></label>
         </div>
       </div>
       <div class="col">
         <div class="form-floating">
-          <alpha-dropdown [disabled]="!model.popComponent || layoutObject || model.textPaneModel.url"
+          <alpha-dropdown [disabled]="!model.popComponent || layoutObject || showsUrl"
                           [(alpha)]="model.alpha" (alphaInvalid)="changeAlphaWarning($event)">
           </alpha-dropdown>
           <label>_#(Alpha)</label>
@@ -51,7 +51,7 @@
         <div class="form-floating">
         <custom-select [options]="popLocationOptions"
                        [(ngModel)]="model.popLocation"
-                       [disabled]="layoutObject || model.textPaneModel.url">
+                       [disabled]="layoutObject || showsUrl">
         </custom-select>
         <label><span>_#(Pop Location)</span></label>
           </div>

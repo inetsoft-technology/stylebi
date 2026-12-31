@@ -16,7 +16,21 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { HyperlinkModel } from "../../../common/data/hyperlink-model";
+import { Insets } from "../../../common/data/insets";
+import { RichTitleModel } from "../rich-title-model";
 import { VSOutputModel } from "./vs-output-model";
+
+export type KpiCardSide = "top" | "left" | "bottom" | "right";
+
+export interface KpiCardLookModel {
+   stripes: KpiCardSide[];
+   stripeWidth: number;
+   stripeColor: string;
+   // the corner radius inside the border
+   innerCorner: number;
+   // stripes and padding, without the border
+   padding: Insets;
+}
 
 export interface VSTextModel extends VSOutputModel {
    text: string;
@@ -30,4 +44,10 @@ export interface VSTextModel extends VSOutputModel {
    expressionText?: boolean;
    externalUrls?: {[name: string]: string};
    parameters?: string[];
+   // a card, also when it is not modern-marked
+   kpiCard?: boolean;
+   // the next three are set for a modern-marked card only
+   cardLook?: KpiCardLookModel;
+   richTitle?: RichTitleModel;
+   richTitleSpoken?: string;
 }

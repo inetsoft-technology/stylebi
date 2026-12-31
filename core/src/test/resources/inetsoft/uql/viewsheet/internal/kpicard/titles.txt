@@ -1,0 +1,429 @@
+### chart
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo" pixelOffX="0" pixelOffY="0" pixelWidth="400" pixelHeight="240" primary="true" paddingTop="12" paddingLeft="12" paddingBottom="12" paddingRight="12" userPadding="false" zIndex="0" scriptEnabled="true" vizMark="modern-light" drillValue="true" editedByWizard="false" dateComparisonEnabled="true" tipOption="0" tipOptionValue="0" flyClick="false" flyClickValue="false" tipClick="false" tipClickValue="false" summarySortCol="-1" summarySortVal="0" userBarCornerRadius="false">
+<name><![CDATA[chart]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[chart]]></absoluteName>
+<embedded embedded="false" /><actionNames><![CDATA[Highlight^D_Sort Column^Condition^Toolbar:fixed]]></actionNames>
+<formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>16384</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="false" align="17" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="6973535" hint="2738" roundCorner="0">
+<foreground><![CDATA[0x6a685f]]></foreground>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="ChartTitle">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-PLAIN-11" font="Default-PLAIN-11" bgColor="16777215" fgColor="0" hint="2656904" roundCorner="6">
+<background><![CDATA[#ffffff]]></background>
+<foreground><![CDATA[0]]></foreground>
+<borderValue top="4097" bottom="4097" left="4097" right="4097"/><border top="4097" bottom="4097" left="4097" right="4097"/><borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Chart">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><titleInfo class="inetsoft.uql.viewsheet.internal.TitleInfo"  titleVisible="true" titleVisibleValue="true" titleHeight="20" titleHeightValue="20" userTitleHeight="false" padding="">
+<title><![CDATA[Chart]]></title>
+<titleValue><![CDATA[Chart]]></titleValue>
+<richTitle>
+<column width="auto" align="start"/>
+<column width="fill" align="end"/>
+<row height="0" vAlign="baseline"/>
+<cell row="0" col="0">
+<text id="title" valueRun="true" font="Arial-BOLD-20">
+<value><![CDATA[=1 + 1]]></value></text>
+<symbol id="r1" shape="auto">
+<driver><![CDATA[5]]></driver><HighlightGroup>
+<level>
+<name><![CDATA[{DEFAULT}]]></name>
+<HighlightAttr type="text" name="Better" fgTone="good" bgTone="good">
+<conditions>
+<condition level="0" class="inetsoft.uql.asset.AssetCondition" type="double" negated="false" operation="4" equal="false">
+<dataRef class="inetsoft.uql.asset.ColumnRef"  dataType="double" dataTypeInferred="false" sqlType="-1"><dataRef class="inetsoft.uql.erm.AttributeRef" attribute="Driver" cubeCalcMember="false" sqlType="-1" ></dataRef></dataRef><condition_data><![CDATA[~_30_~]]></condition_data>
+</condition>
+</conditions>
+</HighlightAttr>
+<HighlightAttr type="text" name="Worse" fgTone="bad" bgTone="bad">
+<conditions>
+<condition level="0" class="inetsoft.uql.asset.AssetCondition" type="double" negated="false" operation="3" equal="false">
+<dataRef class="inetsoft.uql.asset.ColumnRef"  dataType="double" dataTypeInferred="false" sqlType="-1"><dataRef class="inetsoft.uql.erm.AttributeRef" attribute="Driver" cubeCalcMember="false" sqlType="-1" ></dataRef></dataRef><condition_data><![CDATA[~_30_~]]></condition_data>
+</condition>
+</conditions>
+</HighlightAttr>
+</level>
+</HighlightGroup>
+</symbol>
+</cell>
+<cell row="0" col="1">
+<badge id="r2">
+<value><![CDATA[new]]></value></badge>
+<key id="r3"/>
+<progress id="r4">
+<value><![CDATA[3]]></value><target><![CDATA[4]]></target></progress>
+</cell>
+</richTitle>
+</titleInfo><chartFooter>
+<column width="auto" align="start"/>
+<column width="fill" align="end"/>
+<row height="0" vAlign="baseline"/>
+<cell row="0" col="0">
+<text id="title" valueRun="true" font="Arial-BOLD-20">
+<value><![CDATA[=1 + 1]]></value></text>
+<symbol id="r1" shape="auto">
+<driver><![CDATA[5]]></driver><HighlightGroup>
+<level>
+<name><![CDATA[{DEFAULT}]]></name>
+<HighlightAttr type="text" name="Better" fgTone="good" bgTone="good">
+<conditions>
+<condition level="0" class="inetsoft.uql.asset.AssetCondition" type="double" negated="false" operation="4" equal="false">
+<dataRef class="inetsoft.uql.asset.ColumnRef"  dataType="double" dataTypeInferred="false" sqlType="-1"><dataRef class="inetsoft.uql.erm.AttributeRef" attribute="Driver" cubeCalcMember="false" sqlType="-1" ></dataRef></dataRef><condition_data><![CDATA[~_30_~]]></condition_data>
+</condition>
+</conditions>
+</HighlightAttr>
+<HighlightAttr type="text" name="Worse" fgTone="bad" bgTone="bad">
+<conditions>
+<condition level="0" class="inetsoft.uql.asset.AssetCondition" type="double" negated="false" operation="3" equal="false">
+<dataRef class="inetsoft.uql.asset.ColumnRef"  dataType="double" dataTypeInferred="false" sqlType="-1"><dataRef class="inetsoft.uql.erm.AttributeRef" attribute="Driver" cubeCalcMember="false" sqlType="-1" ></dataRef></dataRef><condition_data><![CDATA[~_30_~]]></condition_data>
+</condition>
+</conditions>
+</HighlightAttr>
+</level>
+</HighlightGroup>
+</symbol>
+</cell>
+<cell row="0" col="1">
+<badge id="r2">
+<value><![CDATA[new]]></value></badge>
+<key id="r3"/>
+<progress id="r4">
+<value><![CDATA[3]]></value><target><![CDATA[4]]></target></progress>
+</cell>
+</chartFooter>
+<chartDescriptor applyEffect="false" sparkline="false" sortOthersLast="true" rankPerGroup="true">
+<legendsDescriptor borderColor="^^DEF^^-2698552" border="^^DEF^^0" roundCorners="true" seededComparisonLegend="true" seededNodeLegend="true" option="1" userLayout="false" gap="" padding="" alignment="^^DEF^^1">
+<compositeTextFormat class="inetsoft.uql.viewsheet.graph.CompositeTextFormat"><defaultFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" color ="4934475" bg ="16777215" font ="Default-PLAIN-10" fontDefined="true" colorDefined="true" bgDefined="true" alphaDefined="true" alpha="50">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</defaultFormat>
+<cssFormat><cssTextFormat class="inetsoft.uql.viewsheet.graph.CSSTextFormat" alpha="100" align="-1" cssType="ChartLegendTitle">
+</cssTextFormat>
+</cssFormat>
+<userFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</userFormat>
+</compositeTextFormat><colorLegendDescriptor>
+<legendDescriptor logScale="false"  reversed="false"  visible="true"  maxModeVisible="true"  titleVisible="false"  userTitleVisible="false" notShowNull="false"  includeZero="false"  symbolSize="12"  symbolRoundCorners="true" >
+<compositeTextFormat class="inetsoft.uql.viewsheet.graph.CompositeTextFormat"><defaultFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" color ="4934475" bg ="16777215" font ="Default-PLAIN-10" fontDefined="true" colorDefined="true" bgDefined="true" alphaDefined="true" alpha="50">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</defaultFormat>
+<cssFormat><cssTextFormat class="inetsoft.uql.viewsheet.graph.CSSTextFormat" alpha="100" align="-1" cssType="ChartLegendContent">
+</cssTextFormat>
+</cssFormat>
+<userFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</userFormat>
+</compositeTextFormat><labels></labels></legendDescriptor>
+</colorLegendDescriptor>
+<shapeLegendDescriptor>
+<legendDescriptor logScale="false"  reversed="false"  visible="true"  maxModeVisible="true"  titleVisible="false"  userTitleVisible="false" notShowNull="false"  includeZero="false"  symbolSize="12"  symbolRoundCorners="true" >
+<compositeTextFormat class="inetsoft.uql.viewsheet.graph.CompositeTextFormat"><defaultFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" color ="4934475" bg ="16777215" font ="Default-PLAIN-10" fontDefined="true" colorDefined="true" bgDefined="true" alphaDefined="true" alpha="50">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</defaultFormat>
+<cssFormat><cssTextFormat class="inetsoft.uql.viewsheet.graph.CSSTextFormat" alpha="100" align="-1" cssType="ChartLegendContent">
+</cssTextFormat>
+</cssFormat>
+<userFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</userFormat>
+</compositeTextFormat><labels></labels></legendDescriptor>
+</shapeLegendDescriptor>
+<sizeLegendDescriptor>
+<legendDescriptor logScale="false"  reversed="false"  visible="true"  maxModeVisible="true"  titleVisible="false"  userTitleVisible="false" notShowNull="false"  includeZero="false"  symbolSize="12"  symbolRoundCorners="true" >
+<compositeTextFormat class="inetsoft.uql.viewsheet.graph.CompositeTextFormat"><defaultFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" color ="4934475" bg ="16777215" font ="Default-PLAIN-10" fontDefined="true" colorDefined="true" bgDefined="true" alphaDefined="true" alpha="50">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</defaultFormat>
+<cssFormat><cssTextFormat class="inetsoft.uql.viewsheet.graph.CSSTextFormat" alpha="100" align="-1" cssType="ChartLegendContent">
+</cssTextFormat>
+</cssFormat>
+<userFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</userFormat>
+</compositeTextFormat><labels></labels></legendDescriptor>
+</sizeLegendDescriptor>
+</legendsDescriptor>
+<plotDescriptor  trendLineColor="-5263443"  xGridColor="^^DEF^^-2698552"  yGridColor="^^DEF^^-2698552"  diagonalColor="^^DEF^^-2698552"  quadrantColor="^^DEF^^-2698552"  facetColor="^^DEF^^-2698552"  bgColor=""  emptyColor="^^DEF^^-2698552"  paretoLineColor="^^DEF^^-42443"  borderColor="-1118482"  trendline="0"  trendLineStyle="4097"  trendPerColor="true"  projectTrendLineForward="0"  xGridStyle="^^DEF^^0"  yGridStyle="^^DEF^^4097"  diagonalStyle=""  quadrantStyle=""  facetGrid=""  exploded=""  inPlot="true"  polygonColor="false"  alpha="^^DEF^^-1.0"  rLineVisible="false"  valuesVisible="false"  stackValue="false"  stackMeasures="false"  webMap="false"  pointsVisible="false"  markerSize="0"  fillGap="false"  fillZero="false"  fillGapWithDash="true"  smoothLines="false"  xBandSize="1"  yBandSize="1"  zoom="1.0"  zoomLevel="-1"  panX="0.0"  panY="0.0"  contourLevels="10"  contourBandwidth="20"  contourEdgeAlpha="0.2"  contourCellSize="5"  includeParentLabels="false"  applyAestheticsToSource="false"  wordCloudFontScale=""  pieRatio="0.0"  barCornerRadius="0.08"  barRoundAllCorners="false"  nodeCornerRadius="0.08"  userNodeCornerRadius="false" oneLine="false" >
+<compositeTextFormat class="inetsoft.uql.viewsheet.graph.CompositeTextFormat"><defaultFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" color ="3486767" font ="Default-PLAIN-10" fontDefined="true" colorDefined="true" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</defaultFormat>
+<cssFormat><cssTextFormat class="inetsoft.uql.viewsheet.graph.CSSTextFormat" alpha="100" align="-1" cssType="ChartPlotLabels">
+</cssTextFormat>
+</cssFormat>
+<userFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</userFormat>
+</compositeTextFormat><trendLineExcludedMeasures>
+</trendLineExcludedMeasures>
+</plotDescriptor>
+<titlesDescriptor>
+<XTitleDescriptor>
+<titleDescriptor visible="^^DEF^^false" maxModeVisible="true" labelGap="">
+<compositeTextFormat class="inetsoft.uql.viewsheet.graph.CompositeTextFormat"><defaultFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" color ="2829099" font ="Default-PLAIN-11" fontDefined="true" colorDefined="true" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</defaultFormat>
+<cssFormat><cssTextFormat class="inetsoft.uql.viewsheet.graph.CSSTextFormat" alpha="100" align="-1" cssType="ChartAxisTitle">
+<cssAttributes><cssAttribute><key><![CDATA[axis]]></key>
+<value><![CDATA[x]]></value>
+</cssAttribute>
+</cssAttributes>
+</cssTextFormat>
+</cssFormat>
+<userFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</userFormat>
+</compositeTextFormat></titleDescriptor>
+</XTitleDescriptor>
+<X2TitleDescriptor>
+<titleDescriptor visible="^^DEF^^false" maxModeVisible="true" labelGap="">
+<compositeTextFormat class="inetsoft.uql.viewsheet.graph.CompositeTextFormat"><defaultFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" color ="2829099" font ="Default-PLAIN-11" fontDefined="true" colorDefined="true" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</defaultFormat>
+<cssFormat><cssTextFormat class="inetsoft.uql.viewsheet.graph.CSSTextFormat" alpha="100" align="-1" cssType="ChartAxisTitle">
+<cssAttributes><cssAttribute><key><![CDATA[axis]]></key>
+<value><![CDATA[x2]]></value>
+</cssAttribute>
+</cssAttributes>
+</cssTextFormat>
+</cssFormat>
+<userFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</userFormat>
+</compositeTextFormat></titleDescriptor>
+</X2TitleDescriptor>
+<YTitleDescriptor>
+<titleDescriptor visible="^^DEF^^false" maxModeVisible="true" labelGap="">
+<compositeTextFormat class="inetsoft.uql.viewsheet.graph.CompositeTextFormat"><defaultFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" color ="2829099" font ="Default-PLAIN-11" rotation= "90.0" fontDefined="true" colorDefined="true" rotationDefined="true" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</defaultFormat>
+<cssFormat><cssTextFormat class="inetsoft.uql.viewsheet.graph.CSSTextFormat" alpha="100" align="-1" cssType="ChartAxisTitle">
+<cssAttributes><cssAttribute><key><![CDATA[axis]]></key>
+<value><![CDATA[y]]></value>
+</cssAttribute>
+</cssAttributes>
+</cssTextFormat>
+</cssFormat>
+<userFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</userFormat>
+</compositeTextFormat></titleDescriptor>
+</YTitleDescriptor>
+<Y2TitleDescriptor>
+<titleDescriptor visible="^^DEF^^false" maxModeVisible="true" labelGap="">
+<compositeTextFormat class="inetsoft.uql.viewsheet.graph.CompositeTextFormat"><defaultFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" color ="2829099" font ="Default-PLAIN-11" rotation= "90.0" fontDefined="true" colorDefined="true" rotationDefined="true" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</defaultFormat>
+<cssFormat><cssTextFormat class="inetsoft.uql.viewsheet.graph.CSSTextFormat" alpha="100" align="-1" cssType="ChartAxisTitle">
+<cssAttributes><cssAttribute><key><![CDATA[axis]]></key>
+<value><![CDATA[y2]]></value>
+</cssAttribute>
+</cssAttributes>
+</cssTextFormat>
+</cssFormat>
+<userFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</userFormat>
+</compositeTextFormat></titleDescriptor>
+</Y2TitleDescriptor>
+</titlesDescriptor>
+</chartDescriptor>
+<VSChartInfo
+ class="inetsoft.uql.viewsheet.graph.DefaultVSChartInfo" chartType="0" separated="true" multi="false" adhocEnabled="true" isFacet="true" rtype="0" unitWidthRatio="1.0" unitWidthRatioPercent="0.0" unitHeightRatio="1.0" unitHeightRatioPercent="0.0" currWidthRatio="1.0" currHeightRatio="1.0" widthResized="false" heightResized="false" donut="false"  tooltipVisible="true"  tooltipStyle="AUTO"  snapTooltip="false"  mapType="" ><ainfo>
+<groupInfo crosstab="false">
+<groups>
+</groups>
+<aggregates>
+</aggregates>
+</groupInfo>
+</ainfo>
+<axisDescriptor  lineColor="-1118482"  lineVisible="false"  logScale="false"  reversed="false"  nonull="false"  truncate="true"  labelOnSecondaryAxis="false"  shared="true"  ticksVisible="false"  axisLblVisible="true"  fixedWidth="0.0"  fixedHeight="0.0"  maxModeLabelVisible="true"  maxModeLineVisible="true"  userLineVisible="false" labelGap=""  strictNull="true" >
+<axisLblFmt><compositeTextFormat class="inetsoft.uql.viewsheet.graph.CompositeTextFormat"><defaultFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" color ="4934475" font ="Default-PLAIN-10" fontDefined="true" colorDefined="true" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</defaultFormat>
+<cssFormat><cssTextFormat class="inetsoft.uql.viewsheet.graph.CSSTextFormat" alpha="100" align="-1" cssType="ChartAxisLabels">
+<cssAttributes><cssAttribute><key><![CDATA[axis]]></key>
+<value><![CDATA[y]]></value>
+</cssAttribute>
+</cssAttributes>
+</cssTextFormat>
+</cssFormat>
+<userFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</userFormat>
+</compositeTextFormat></axisLblFmt><titles></titles><formats></formats></axisDescriptor>
+<yaxis2>
+<axisDescriptor  lineColor="-1118482"  lineVisible="false"  logScale="false"  reversed="false"  nonull="false"  truncate="true"  labelOnSecondaryAxis="false"  shared="true"  ticksVisible="false"  axisLblVisible="true"  fixedWidth="0.0"  fixedHeight="0.0"  maxModeLabelVisible="true"  maxModeLineVisible="true"  userLineVisible="false" labelGap=""  strictNull="true" >
+<axisLblFmt><compositeTextFormat class="inetsoft.uql.viewsheet.graph.CompositeTextFormat"><defaultFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" color ="4934475" font ="Default-PLAIN-10" fontDefined="true" colorDefined="true" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</defaultFormat>
+<cssFormat><cssTextFormat class="inetsoft.uql.viewsheet.graph.CSSTextFormat" alpha="100" align="-1" cssType="ChartAxisLabels">
+<cssAttributes><cssAttribute><key><![CDATA[axis]]></key>
+<value><![CDATA[y2]]></value>
+</cssAttribute>
+</cssAttributes>
+</cssTextFormat>
+</cssFormat>
+<userFormat><textFormat class="inetsoft.uql.viewsheet.graph.TextFormat" alpha="100">
+<XFormatInfo></XFormatInfo>
+</textFormat>
+</userFormat>
+</compositeTextFormat></axisLblFmt><titles></titles><formats></formats></axisDescriptor>
+</yaxis2>
+<sizeVisualFrame><legendFrame classname="inetsoft.graph.aesthetic.StaticSizeFrame"  changed="false"  largestSize="30.0" smallestSize="1.0" maxSize="30.0" size="^^DEF^^1.0"></legendFrame>
+</sizeVisualFrame><colorVisualFrame><legendFrame classname="inetsoft.graph.aesthetic.StaticColorFrame"  changed="false" color="-16477953"></legendFrame>
+</colorVisualFrame><shapeVisualFrame><legendFrame classname="inetsoft.graph.aesthetic.StaticShapeFrame"  changed="false" shape="907"></legendFrame>
+</shapeVisualFrame><textureVisualFrame><legendFrame classname="inetsoft.graph.aesthetic.StaticTextureFrame"  changed="false" texture="-1"></legendFrame>
+</textureVisualFrame><lineVisualFrame><legendFrame classname="inetsoft.graph.aesthetic.StaticLineFrame"  changed="false" lineStyle="4097"></legendFrame>
+</lineVisualFrame><geoCols>
+<ColumnSelection>
+</ColumnSelection>
+</geoCols>
+<rDateComparisonRefs>
+</rDateComparisonRefs>
+</VSChartInfo>
+<drill_filters>
+</drill_filters>
+<dateComparison comparisonShareFrom=""></dateComparison></assemblyInfo>
+### table
+<assemblyInfo class="inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo" pixelOffX="0" pixelOffY="0" pixelWidth="400" pixelHeight="240" primary="true" paddingTop="12" paddingLeft="12" paddingBottom="12" paddingRight="12" userPadding="false" zIndex="0" scriptEnabled="true" vizMark="modern-light" drillValue="true" editedByWizard="false" dateComparisonEnabled="true" shrink="false" shrinkValue="false" tipOption="0" tipOptionValue="0" flyClick="false" flyClickValue="false" tipClick="false" tipClickValue="false" enableAdhoc="false" enableAdhocValue="false" explicitTableWidth="false" explicitTableWidthValue="false" headerRowHeights="20" dataRowHeight="20" userHeaderRowHeight="false" userDataRowHeight="false" cellPadding="^^DEF^^4,6,4,6" summary="false" embedded="false" form="false" formValue="false" insert="false" insertValue="false" del="false" delValue="false" edit="false" editValue="false" writeBack="false" writeBackValue="false" maxRow="100000">
+<name><![CDATA[table]]></name><visible value="true" rvalue="show"><![CDATA[show]]></visible>
+<visible2 value="true"/><enabled value="true"><![CDATA[true]]></enabled>
+<absoluteName><![CDATA[table]]></absoluteName>
+<embedded embedded="false" /><actionNames><![CDATA[Highlight^D_Sort Column^Condition^Toolbar:fixed]]></actionNames>
+<formatInfo class="inetsoft.uql.viewsheet.FormatInfo"><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>16384</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="17" wrapValue="false" align="17" wrap="false" alphaValue="100" alpha="100" backgroundDefined="true" fontValue="Default-BOLD-11" font="Default-BOLD-11" fgColor="6973535" hint="2750" roundCorner="0">
+<foreground><![CDATA[0x6a685f]]></foreground>
+<borderValue top="0" bottom="4097" left="0" right="0"/><border top="0" bottom="4097" left="0" right="0"/><borderColorValue><![CDATA[13092027,13092027,13092027,13092027]]></borderColorValue>
+<borderColor><![CDATA[13092027,13092027,13092027,13092027]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="TableTitle">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat><aFormat><tableDataPath>
+<level>-1</level>
+<index>0</index>
+<col>false</col>
+<row>true</row>
+<type>32768</type>
+<dataType>string</dataType>
+<path>
+</path>
+</tableDataPath>
+<VSCompositeFormat class="inetsoft.uql.viewsheet.VSCompositeFormat" runtime="false"><defaultFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fontValue="Default-PLAIN-11" font="Default-PLAIN-11" bgColor="16777215" fgColor="0" hint="2656904" roundCorner="6">
+<background><![CDATA[#ffffff]]></background>
+<foreground><![CDATA[0]]></foreground>
+<borderValue top="4097" bottom="4097" left="4097" right="4097"/><border top="4097" bottom="4097" left="4097" right="4097"/><borderColorValue><![CDATA[14276044,14276044,14276044,14276044]]></borderColorValue>
+<borderColor><![CDATA[14276044,14276044,14276044,14276044]]></borderColor>
+</VSFormat></defaultFormat>
+<cssFormat><VSCSSFormat class="inetsoft.uql.viewsheet.VSCSSFormat"  align="-1" wrap="false" alpha="100" cssType="Table">
+</VSCSSFormat></cssFormat>
+<userFormat><VSFormat class="inetsoft.uql.viewsheet.VSFormat"  alignValue="-1" wrapValue="false" align="9" wrap="false" alphaValue="100" alpha="100" backgroundDefined="false" fgColor="0" hint="0" roundCorner="0">
+<foreground><![CDATA[0]]></foreground>
+</VSFormat></userFormat>
+</VSCompositeFormat></aFormat></formatInfo><titleInfo class="inetsoft.uql.viewsheet.internal.TitleInfo"  titleVisible="true" titleVisibleValue="true" titleHeight="20" titleHeightValue="20" userTitleHeight="false" padding="">
+<title><![CDATA[Table]]></title>
+<titleValue><![CDATA[Table]]></titleValue>
+<richTitle>
+<column width="auto" align="start"/>
+<column width="fill" align="end"/>
+<row height="0" vAlign="baseline"/>
+<cell row="0" col="0">
+<text id="title" valueRun="true" font="Arial-BOLD-20">
+<value><![CDATA[=1 + 1]]></value></text>
+<symbol id="r1" shape="auto">
+<driver><![CDATA[5]]></driver><HighlightGroup>
+<level>
+<name><![CDATA[{DEFAULT}]]></name>
+<HighlightAttr type="text" name="Better" fgTone="good" bgTone="good">
+<conditions>
+<condition level="0" class="inetsoft.uql.asset.AssetCondition" type="double" negated="false" operation="4" equal="false">
+<dataRef class="inetsoft.uql.asset.ColumnRef"  dataType="double" dataTypeInferred="false" sqlType="-1"><dataRef class="inetsoft.uql.erm.AttributeRef" attribute="Driver" cubeCalcMember="false" sqlType="-1" ></dataRef></dataRef><condition_data><![CDATA[~_30_~]]></condition_data>
+</condition>
+</conditions>
+</HighlightAttr>
+<HighlightAttr type="text" name="Worse" fgTone="bad" bgTone="bad">
+<conditions>
+<condition level="0" class="inetsoft.uql.asset.AssetCondition" type="double" negated="false" operation="3" equal="false">
+<dataRef class="inetsoft.uql.asset.ColumnRef"  dataType="double" dataTypeInferred="false" sqlType="-1"><dataRef class="inetsoft.uql.erm.AttributeRef" attribute="Driver" cubeCalcMember="false" sqlType="-1" ></dataRef></dataRef><condition_data><![CDATA[~_30_~]]></condition_data>
+</condition>
+</conditions>
+</HighlightAttr>
+</level>
+</HighlightGroup>
+</symbol>
+</cell>
+<cell row="0" col="1">
+<badge id="r2">
+<value><![CDATA[new]]></value></badge>
+<key id="r3"/>
+<progress id="r4">
+<value><![CDATA[3]]></value><target><![CDATA[4]]></target></progress>
+</cell>
+</richTitle>
+</titleInfo><sortInfo>
+</sortInfo>
+<ColumnSelection>
+</ColumnSelection>
+<ColumnSelection>
+</ColumnSelection>
+</assemblyInfo>

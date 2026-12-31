@@ -115,6 +115,16 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("ComponentsPane — updateRoots", () => {
 
+   it("should offer only a text and an image in a layout's toolbox, no KPI card", async () => {
+      const comp = await renderComponent();
+      comp.layout = makeLayout({ printLayout: true });
+      comp.objectTree = makeObjectTree([]);
+      comp.updateRoots();
+
+      expect(comp.toolBox.children.map(n => n.label)).toEqual(["_#(js:Text)", "_#(js:Image)"]);
+      expect(comp.contentToolBox.children.map(n => n.label)).toEqual(["_#(js:PageBreak)"]);
+   });
+
    it("should set componentRoot and toolBox to null when objectTree is not set", async () => {
       const comp = await renderComponent();
       comp.layout = makeLayout();

@@ -23,6 +23,8 @@ export interface LayoutOptionDialogModel {
    target: string;
    showSelectionContainerOption: boolean;
    newObjectType?: number;
+   // the new text is a KPI card
+   kpiCard?: boolean;
    vsEntry: AssetEntry;
    columns?: any;
    additionalObjects?: string[];

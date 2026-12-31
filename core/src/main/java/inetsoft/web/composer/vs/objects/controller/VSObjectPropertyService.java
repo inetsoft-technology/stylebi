@@ -410,6 +410,11 @@ public class VSObjectPropertyService {
       int hint = 0;
 
       hint = assembly.setVSAssemblyInfo(info);
+
+      if(oinfo instanceof TextVSAssemblyInfo textBefore) {
+         KpiCardService.afterEdit(assembly, textBefore);
+      }
+
       rvs.bumpWriteRevision();
       // if script contains binding change, re-process data
       hint = assembly instanceof SelectionVSAssembly ? (hint | hintScript) : hint;

@@ -18,6 +18,7 @@
 package inetsoft.web.composer.model.vs;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.io.Serializable;
 
@@ -51,7 +52,20 @@ public class TextPaneModel implements Serializable {
       this.url = url;
    }
 
+   /**
+    * True for a KPI card, else null.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public Boolean getCard() {
+      return card;
+   }
+
+   public void setCard(Boolean card) {
+      this.card = card;
+   }
+
    private String text;
+   private Boolean card;
    private boolean autoSize;
    private boolean url;
 }

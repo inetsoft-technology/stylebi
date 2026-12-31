@@ -222,6 +222,16 @@ public abstract class TitleRun implements Cloneable, Serializable {
       seriesPresent = null;
    }
 
+   /**
+    * Puts in values the run shows at its normal height with, to measure a title without its data.
+    * A design text that is neither a variable nor an expression stays.
+    */
+   public void fillSample() {
+      if(hasDriver()) {
+         driver.setRValue(1);
+      }
+   }
+
    public abstract void writeXML(PrintWriter writer);
 
    abstract void parseXML(Element elem) throws Exception;

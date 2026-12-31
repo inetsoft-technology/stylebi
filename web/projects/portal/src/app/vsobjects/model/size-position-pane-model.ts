@@ -29,4 +29,6 @@ export interface SizePositionPaneModel {
    sizeFollowsDensity?: boolean;
    densityHeightOnly?: boolean;
    scaleVertical?: boolean;
+   // set for a KPI card only: its height follows the content, not the density
+   card?: boolean;
 }

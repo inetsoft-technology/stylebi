@@ -69,6 +69,17 @@ public class LayoutOptionDialogModel implements Serializable {
       this.newObjectType = newObjectType;
    }
 
+   /**
+    * Check whether the new text is a KPI card.
+    */
+   public boolean isKpiCard() {
+      return kpiCard;
+   }
+
+   public void setKpiCard(boolean kpiCard) {
+      this.kpiCard = kpiCard;
+   }
+
    public AssetEntry getVsEntry() {
       return vsEntry;
    }
@@ -112,6 +123,7 @@ public class LayoutOptionDialogModel implements Serializable {
    private String target;
    private boolean showSelectionContainerOption;
    private int newObjectType;
+   private boolean kpiCard;
    private AssetEntry vsEntry;
    private List<AssetEntry> columns;
    private List<String> additionalObjects;

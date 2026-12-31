@@ -85,9 +85,7 @@ public abstract class OutputVSAssemblyInfo extends VSAssemblyInfo
     */
    public void updateHighlight(VariableTable vars, Object querySandbox) {
       HighlightGroup highlightGroup = getHighlightGroup();
-      highlightFg = null;
-      highlightBg = null;
-      highlightFont = null;
+      clearHighlight();
 
       if(highlightGroup != null) {
          Object val = getValue();
@@ -107,6 +105,15 @@ public abstract class OutputVSAssemblyInfo extends VSAssemblyInfo
             highlightFont = highlight.getFont();
          }
       }
+   }
+
+   /**
+    * Drop the formats of the last matched highlight.
+    */
+   protected final void clearHighlight() {
+      highlightFg = null;
+      highlightBg = null;
+      highlightFont = null;
    }
 
    /**

@@ -1,0 +1,123 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.report.io.viewsheet;
+
+import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.internal.table.PresenterRef;
+import inetsoft.report.painter.BarPresenter;
+import inetsoft.report.script.viewsheet.TitleRunScriptFixture;
+import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.kpicard.*;
+import inetsoft.uql.viewsheet.vslayout.*;
+
+import java.awt.*;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+/**
+ * A KPI card in an open dashboard, and the normal text a format without cards writes for it.
+ */
+public final class KpiCardExportFixture {
+   public KpiCardExportFixture(TitleRunScriptFixture chart) {
+      this.chart = chart;
+   }
+
+   /**
+    * Adds a card that shows {@link #LABEL} over {@link #VALUE}, with a stored presenter, URL and
+    * auto-size, which a card doesn't use.
+    */
+   public TextVSAssembly card() throws Exception {
+      TextVSAssembly text = text();
+      TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
+      VSFormat format = info.getFormat().getUserDefinedFormat();
+      format.setPresenterValue(new PresenterRef(BarPresenter.class.getName()));
+      info.setAutoSizeValue(true);
+      info.setUrlValue(true);
+      KpiCard card = new KpiCard();
+      card.setLabel(LABEL);
+      info.setKpiCard(card);
+      info.setRichTitle(KpiCardLayouts.build(card));
+      info.setCardData(KpiCardData.builder().value(41200d).build());
+      chart.view(NAME);
+      return text;
+   }
+
+   /**
+    * Adds the normal text that has the card's text, in its place and format.
+    */
+   public TextVSAssembly twin() throws Exception {
+      TextVSAssembly text = text();
+      text.setTextValue(LABEL + "\n" + VALUE);
+      chart.view(NAME);
+      return text;
+   }
+
+   public void remove() {
+      chart.vs().removeAssembly(NAME);
+   }
+
+   /**
+    * Gives the dashboard a print layout that shows only the text.
+    */
+   public void print() {
+      PrintLayout layout = new PrintLayout();
+      PrintInfo page = new PrintInfo();
+      page.setUnit("inches");
+      layout.setPrintInfo(page);
+      layout.setVSAssemblyLayouts(new ArrayList<>(List.of(
+         new VSAssemblyLayout(NAME, new Point(20, 30), new Dimension(220, 100)))));
+      chart.vs().getLayoutInfo().setPrintLayout(layout);
+   }
+
+   /**
+    * Exports a dashboard to no format, for what an export runs.
+    */
+   public static void export(ViewsheetSandbox box) throws Exception {
+      AbstractVSExporter exporter = mock(
+         AbstractVSExporter.class,
+         withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
+      doNothing().when(exporter).writeText(any(VSAssembly.class), any());
+      exporter.export(box, "Current View", 0, null);
+   }
+
+   private TextVSAssembly text() {
+      TextVSAssembly text = new TextVSAssembly(chart.vs(), NAME);
+      TextVSAssemblyInfo info = (TextVSAssemblyInfo) text.getVSAssemblyInfo();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      text.initDefaultFormat();
+      info.setPixelOffset(new Point(20, 700));
+      info.setPixelSize(new Dimension(220, 100));
+      info.setPadding(new Insets(12, 12, 12, 12));
+      VSFormat format = info.getFormat().getUserDefinedFormat();
+      format.setFormatValue("DecimalFormat");
+      format.setFormatExtentValue("$#,##0.00");
+      format.setBackgroundValue("0xffffcc");
+      format.setBordersValue(new Insets(4097, 4097, 4097, 4097));
+      chart.vs().addAssembly(text);
+      return text;
+   }
+
+   public static final String NAME = "Card1";
+   public static final String LABEL = "New MRR";
+   public static final String VALUE = "$41,200.00";
+   private final TitleRunScriptFixture chart;
+}

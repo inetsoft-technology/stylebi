@@ -67,6 +67,16 @@ export class TextGeneralPane implements OnInit {
    ngOnInit(): void {
       this.form.addControl("outputForm", new UntypedFormGroup({}));
       this.form.addControl("sizePositionPaneForm", new UntypedFormGroup({}));
+
+      if(this.model?.textPaneModel?.card) {
+         // a card draws no shadow
+         this.model.outputGeneralPaneModel.generalPropPaneModel.basicGeneralPaneModel
+            .showShadowCheckbox = false;
+      }
+   }
+
+   get showsUrl(): boolean {
+      return this.model.textPaneModel.url && !this.model.textPaneModel.card;
    }
 
    changeAlphaWarning(event) {

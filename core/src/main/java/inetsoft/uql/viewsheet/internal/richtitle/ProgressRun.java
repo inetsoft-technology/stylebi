@@ -148,6 +148,17 @@ public class ProgressRun extends TitleRun {
    }
 
    /**
+    * @return true if the text beside the bar says its percentage; only on a runtime copy.
+    */
+   public boolean isSilent() {
+      return silent;
+   }
+
+   public void setSilent(boolean silent) {
+      this.silent = silent;
+   }
+
+   /**
     * @return value / target, or null when either is no finite number or the target is 0 or less.
     */
    public Double ratio() {
@@ -233,6 +244,13 @@ public class ProgressRun extends TitleRun {
       super.resetRuntimeValues();
       value.setRValue(null);
       target.setRValue(null);
+   }
+
+   @Override
+   public void fillSample() {
+      super.fillSample();
+      value.setRValue(1);
+      target.setRValue(1);
    }
 
    @Override
@@ -365,4 +383,6 @@ public class ProgressRun extends TitleRun {
    private int barHeight = DEFAULT_HEIGHT;
    private RunColor track;
    private String nullText;
+   // only on a runtime copy
+   private transient boolean silent;
 }

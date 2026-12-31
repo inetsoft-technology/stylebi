@@ -20,17 +20,25 @@ package inetsoft.report.script.viewsheet;
 import inetsoft.report.Presenter;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.internal.table.PresenterRef;
+import inetsoft.report.internal.table.TableFormat;
 import inetsoft.report.script.PropertyDescriptor;
+import inetsoft.uql.XFormatInfo;
 import inetsoft.uql.viewsheet.internal.OutputVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.PopVSAssemblyInfo.PopLocation;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCardNames;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.TitleProperty;
 import inetsoft.util.script.JavaScriptEngine;
+import inetsoft.util.script.graal.ScriptFunction;
+import inetsoft.util.script.graal.ScriptScope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.beans.BeanInfo;
 import java.beans.Introspector;
 import java.lang.reflect.Method;
+import java.util.*;
 
 /**
  * The text viewsheet assembly scriptable in viewsheet scope.
@@ -88,6 +96,145 @@ public class TextVSAScriptable extends OutputVSAScriptable {
       }
       catch(Exception ex) {
          LOG.warn("Failed to register the text setPresenter function", ex);
+      }
+   }
+
+   /**
+    * Get a named property. A text is turned into a card and back while its scriptable lives, so
+    * the members only a card has are not registered with the others.
+    */
+   @Override
+   public Object getMember(String name) {
+      if(isCardText(name)) {
+         return getText();
+      }
+
+      if(!isCardMember(name)) {
+         return super.getMember(name);
+      }
+
+      return ALT_TEXT.equals(name) ? getTitleAltText() : cardMembers.get(name);
+   }
+
+   @Override
+   public boolean hasMember(String name) {
+      return isCardMember(name) || super.hasMember(name);
+   }
+
+   @Override
+   public void putMember(String name, Object value) {
+      if(isCardText(name)) {
+         Object text = JavaScriptEngine.unwrap(value);
+
+         // a script's own variable of that name is hidden by the card's object
+         if(text instanceof KpiCardScriptable || text instanceof KpiCardFieldScriptable) {
+            LOG.warn("The script writes the object {} of a KPI card into the text of {}. " +
+                     "Use one of its values, or another name for a variable of the script.",
+                     text instanceof KpiCardScriptable ? KpiCardNames.CARD : KpiCardNames.FIELD,
+                     getAssembly());
+         }
+
+         // a number is written as 5, not as 5.0
+         setText((String) PropertyDescriptor.convert(
+            value instanceof Number ? RichTitleValues.text(value) : value, String.class));
+      }
+      else if(!isCardMember(name)) {
+         super.putMember(name, value);
+      }
+      else if(ALT_TEXT.equals(name)) {
+         setTitleAltText(JavaScriptEngine.unwrap(value));
+      }
+      else {
+         LOG.debug("{} ignores a write to {}", getAssembly(), name);
+      }
+   }
+
+   @Override
+   public Object[] getMemberKeys() {
+      Object[] keys = super.getMemberKeys();
+
+      if(!isCard()) {
+         return keys;
+      }
+
+      Set<Object> ids = new LinkedHashSet<>(Arrays.asList(keys));
+      ids.addAll(cardMembers.keySet());
+      ids.add(ALT_TEXT);
+      return ids.toArray();
+   }
+
+   @Override
+   public String getSuffix(Object prop) {
+      if(!isCardMember(String.valueOf(prop))) {
+         return super.getSuffix(prop);
+      }
+
+      return KpiCardNames.FIELD.equals(prop) ? "[]" :
+         cardMembers.get(prop) instanceof ScriptFunction ? "()" : "";
+   }
+
+   private boolean isCardMember(String name) {
+      return name != null && (cardMembers.containsKey(name) || ALT_TEXT.equals(name)) && isCard();
+   }
+
+   // the text of a normal text is that of the info it was registered with, also in an export
+   private boolean isCardText(String name) {
+      return "text".equals(name) && isCard();
+   }
+
+   private boolean isCard() {
+      return getVSAssemblyInfo() instanceof TextVSAssemblyInfo info && info.isCard();
+   }
+
+   /**
+    * Get the script object of a piece of the card.
+    * @param name the name of the piece.
+    * @return the piece, or null when no piece has the name.
+    */
+   public ScriptScope titleRun(Object name) {
+      return titleHost.titleRun(name);
+   }
+
+   /**
+    * Get the script object of a cell of the card.
+    * @param row the row the cell starts in, from 0.
+    * @param col the column the cell starts in, from 0.
+    * @return the cell, or null when none starts there.
+    */
+   public ScriptScope titleCell(Object row, Object col) {
+      return titleHost.titleCell(row, col);
+   }
+
+   /**
+    * Get what a screen reader says for the card.
+    */
+   public Object getTitleAltText() {
+      return titleHost.getAltText();
+   }
+
+   /**
+    * Set what a screen reader says for the card; null goes back to the design.
+    */
+   public void setTitleAltText(Object value) {
+      titleHost.setAltText(value);
+   }
+
+   // the text of a card, one line per row of its pieces, as the running script reads it
+   private String getText() {
+      TextVSAssemblyInfo info = getInfo();
+      return info.getRichTitle() == null ? null : info.scriptView().getText();
+   }
+
+   // the text of a card's value; null goes back to the value itself
+   private void setText(String text) {
+      TextVSAssemblyInfo info = getInfo();
+      info.setText(text);
+
+      // shown as it is written, as on a normal text; the format would turn '1234' into $1,234.00
+      if(info.getRichTitle() != null) {
+         info.getRichTitle().overrideRun(
+            KpiCardNames.VALUE_RUN, TitleProperty.FORMAT, text == null ? RichTitle.INHERIT :
+            new XFormatInfo(TableFormat.MESSAGE_FORMAT, "{0}"));
       }
    }
 
@@ -181,7 +328,7 @@ public class TextVSAScriptable extends OutputVSAScriptable {
    /**
     * Get the assembly info of current text.
     */
-   private TextVSAssemblyInfo getInfo() {
+   TextVSAssemblyInfo getInfo() {
       if(getVSAssemblyInfo() instanceof TextVSAssemblyInfo) {
          return (TextVSAssemblyInfo) getVSAssemblyInfo();
       }
@@ -189,6 +336,36 @@ public class TextVSAScriptable extends OutputVSAScriptable {
       return new TextVSAssemblyInfo();
    }
 
+   private final RichTitleHost titleHost = new RichTitleHost() {
+      @Override
+      protected RichTitle getRichTitle() {
+         return getInfo().getRichTitle();
+      }
+
+      @Override
+      protected String getName() {
+         return getAssembly();
+      }
+
+      @Override
+      protected boolean isRichTitleActive() {
+         return getInfo().isRichTitleActive();
+      }
+
+      @Override
+      protected String getSpokenTitle() {
+         return getInfo().getScriptSpokenTitle();
+      }
+   };
+   // the objects and functions only a card has, beside titleAltText
+   private final Map<String, Object> cardMembers = Map.of(
+      KpiCardNames.CARD, new KpiCardScriptable(this),
+      KpiCardNames.FIELD, new KpiCardFieldScriptable(this),
+      "titleRun", new ScriptFunction(this, TextVSAScriptable.class, "titleRun", Object.class),
+      "titleCell", new ScriptFunction(this, TextVSAScriptable.class, "titleCell",
+                                      Object.class, Object.class));
+
+   private static final String ALT_TEXT = "titleAltText";
    private static final Logger LOG =
       LoggerFactory.getLogger(TableDataVSAScriptable.class);
 }

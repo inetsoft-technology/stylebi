@@ -40,6 +40,7 @@ import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { Subscription } from "rxjs";
 import { Tool } from "../../../../../../../shared/util/tool";
+import { AssemblyActionEvent } from "../../../../common/action/assembly-action-event";
 import { GuiTool } from "../../../../common/util/gui-tool";
 import { ViewsheetClientService } from "../../../../common/viewsheet-client";
 import { FixedDropdownService } from "../../../../widget/fixed-dropdown/fixed-dropdown.service";
@@ -71,6 +72,7 @@ import { TooltipDirective } from "../../../../widget/tooltip/tooltip.directive";
 import { OutOfZoneDirective } from "../../../../widget/directive/out-of-zone.directive";
 import { VSPopComponentDirective } from "../../data-tip/vs-pop-component.directive";
 import { VSDataTipDirective } from "../../data-tip/vs-data-tip.directive";
+import { VSRichTitle } from "../../title/vs-rich-title.component";
 
 const DEFAULT_WHITESPACE_FORMAT = "normal";
 
@@ -84,7 +86,7 @@ interface ExternalUrlsMessage {
     selector: "vs-text",
     templateUrl: "vs-text.component.html",
     styleUrls: ["vs-text.component.scss"],
-    imports: [VSDataTipDirective, VSPopComponentDirective, OutOfZoneDirective, TooltipDirective, SafeFontDirective, AutoCompleteText, VSHiddenAnnotation, VSAnnotation, VSLoadingDisplay]
+    imports: [VSDataTipDirective, VSPopComponentDirective, OutOfZoneDirective, TooltipDirective, SafeFontDirective, AutoCompleteText, VSHiddenAnnotation, VSAnnotation, VSLoadingDisplay, VSRichTitle]
 })
 export class VSText extends AbstractVSObject<VSTextModel>
    implements OnInit, OnDestroy, OnChanges, AfterViewInit, AfterViewChecked
@@ -195,7 +197,7 @@ export class VSText extends AbstractVSObject<VSTextModel>
 
    @Input() set model(m: VSTextModel) {
       // don't lose edited text after resize
-      if(this.model && m && this.model.editing) {
+      if(this.model && m && this.model.editing && !m.kpiCard) {
          m.text = this.model.text;
       }
 
@@ -281,7 +283,8 @@ export class VSText extends AbstractVSObject<VSTextModel>
 
    getDisplayText() {
       // If not auto size and html text, should using ... show longer content.
-      if(this.viewer && !this.model.autoSize && !this.isHTMLContent(this.htmlText)) {
+      if(this.viewer && !this.model.autoSize && !this.model.cardLook &&
+         !this.isHTMLContent(this.htmlText)) {
          return this.getEllipsisText(this.htmlText,  this.model.objectFormat.font);
       }
 
@@ -505,6 +508,10 @@ export class VSText extends AbstractVSObject<VSTextModel>
             else if(!!this.model.defaultAnnotationContent) {
                this.tooltip = this.model.defaultAnnotationContent;
             }
+            else if(this.model.cardLook) {
+               this.tooltip = this.model.richTitle?.shortened && this.model.text ?
+                  this.model.text.replace(/&nbsp;/g, "") : "";
+            }
             // Otherwise tooltip should be the text when it overflows the container
             else if(this.objectContentTd) {
                const size = this.getContentSize();
@@ -616,7 +623,22 @@ export class VSText extends AbstractVSObject<VSTextModel>
       return amodel;
    }
 
+   textDblClicked(event: MouseEvent): void {
+      if(!this.model.kpiCard) {
+         this.model.editing = !(this.viewer || this.vsWizardPreview);
+      }
+      else if(this.context.composer && !this.vsWizard && !this.vsWizardPreview) {
+         this._actions?.onAssemblyActionEvent.emit(
+            new AssemblyActionEvent<VSTextModel>("text properties", this.model, event));
+      }
+   }
+
    changeText(value: string) {
+      // a card's text is made from its pieces
+      if(this.model.kpiCard) {
+         return;
+      }
+
       this.model.text = value;
 
       if(!this.viewer) {
@@ -770,6 +792,10 @@ export class VSText extends AbstractVSObject<VSTextModel>
     * @param command the command.
     */
    private processForceEditModeCommand(command: ForceEditModeCommand): void {
+      if(this.model.kpiCard) {
+         return;
+      }
+
       this.createdByDblClick = true;
       this.model.editing = true;
       this.vsInfo.selectAssembly(this.model);
