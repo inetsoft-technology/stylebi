@@ -228,7 +228,7 @@ Without TLS, nothing authenticates a node that joins the cluster. Do not expose 
 
 ##### Backup and Expiry
 
-Back up the three files together, in a safe place: who has the private key and its password can join the cluster. The CA does not encrypt stored data, so nothing is lost with it. With the Kubernetes operator or a cloud template, back up the secret that holds the CA. If the CA is lost, create a new one and [replace the CA](#replacing-the-ca).
+Back up all three files, but store the password in a different, protected place than the private key: who has both can join the cluster. The CA does not encrypt stored data, so nothing is lost with it. With the Kubernetes operator or a cloud template, back up the secret that holds the CA. This backup has both the key and the password, so protect it like a password. If the CA is lost, create a new one and [replace the CA](#replacing-the-ca).
 
 After the CA certificate has expired, nodes do not start and cannot connect to each other any more, and scheduled cloud tasks fail. There is no warning when a node starts shortly before that date, so note the date and replace the CA in time. This command shows it:
 
