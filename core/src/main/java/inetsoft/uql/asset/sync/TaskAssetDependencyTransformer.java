@@ -120,7 +120,7 @@ public class TaskAssetDependencyTransformer extends DependencyTransformer {
          return;
       }
 
-      for(RenameInfo info : infos) {
+      for(RenameInfo info : AssetDependencyTransformer.orderTaskRenames(infos)) {
          if(info.isViewsheet()) {
             renameViewsheetAction(doc, info);
          }

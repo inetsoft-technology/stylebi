@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.asset.sync;
 
+import inetsoft.report.CellBinding;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.util.Tool;
 import org.apache.commons.lang3.StringUtils;
@@ -277,6 +278,12 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
 
          super.renameCellBinding(binding, new RenameInfo(oname1, nname1, info.getType(),
             info.getSource(), info.getTable()));
+      }
+      else if(info.isEntity() &&
+         ("" + CellBinding.BIND_COLUMN).equals(Tool.getAttribute(binding, "type")))
+      {
+         renameCellValue(binding, info, name -> name.startsWith(oname + ":") ?
+            nname + name.substring(oname.length()) : name);
       }
       else if(info.isEntity()) {
          Element valueNode = Tool.getChildNodeByTagName(binding, "value");
