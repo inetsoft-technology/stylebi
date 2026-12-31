@@ -65,10 +65,10 @@ const TABULARS = [
    { name: "OData", label: "OData", dataSource: null, exists: false },
 ];
 
-async function setup(init = true) {
+async function setup(init = true, tabulars: any[] = TABULARS) {
    const mocks = makeMocks();
    mocks.modelService.getModel = vi.fn((url: string) => of(
-      url.endsWith("databaseDataSources") ? { dataSources: DATABASES } : TABULARS)) as any;
+      url.endsWith("databaseDataSources") ? { dataSources: DATABASES } : tabulars)) as any;
    const ws = new Worksheet();
    (ws as any).init = init;
    // Classic (no viz-shell): the toolbar draws the Add menu next to the pane under test
@@ -127,6 +127,26 @@ describe("worksheet Insert pane", () => {
       const items = Array.from(menu.querySelectorAll(".new-object-dropdown .dropdown-item")).map(text);
 
       expect(rows().slice(4).map(text)).toEqual(items.slice(4));
+   });
+
+   it("3.a: two sources of one type get a row each, named apart by their source", async () => {
+      const { rows, menu, comp, fixture } = await setup(true, [
+         { name: "Rest.JSON", label: "REST", dataSource: "Weather", exists: true },
+         { name: "Rest.JSON", label: "REST", dataSource: "Stocks", exists: true },
+      ]);
+      const items = Array.from(menu.querySelectorAll(".new-object-dropdown .dropdown-item")).map(text);
+
+      expect(rows().slice(5).map(text)).toEqual(["Weather _#(Query)", "Stocks _#(Query)"]);
+      expect(rows().slice(4).map(text)).toEqual(items.slice(4));
+      // distinct track keys: a second pane, so the Add menu's own NG0955 warning is not counted
+      // (the toolbar fixture is destroyed first, its menu would warn again)
+      fixture.destroy();
+      const warn = vi.spyOn(console, "warn");
+      const second = TestBed.createComponent(WSInsertPane);
+      second.componentInstance.toolbar = comp;
+      second.detectChanges();
+
+      expect(warn.mock.calls.filter(c => String(c[0]).includes("NG0955"))).toEqual([]);
    });
 
    it("3.c: the data sources are loaded each time the pane is shown", async () => {

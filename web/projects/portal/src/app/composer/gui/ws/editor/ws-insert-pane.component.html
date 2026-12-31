@@ -59,7 +59,7 @@
      </span>
    </button>
 }
-@for (type of toolbar.tabularDataSourceTypes; track type.name) {
+@for (type of toolbar.tabularDataSourceTypes; track type.dataSource ?? type.name) {
    @if (type.exists) {
       <button type="button" class="ws-insert-row ws-insert-tabular-query" [disabled]="disabled"
         (click)="toolbar.newTabularQuery(type)">

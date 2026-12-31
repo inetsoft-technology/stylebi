@@ -892,6 +892,13 @@ export class ComposerMainComponent implements OnInit, DoCheck, OnDestroy, AfterV
             this.formatPaneDisabled = isWorksheet;
             this.toolboxDisabled = isWorksheet && !this.hasWorksheetInsert(sheet);
 
+            // a modern worksheet shows the tab bar, so a script or table style editor focused
+            // before it must not leave its tab there (dashboards are not reset here)
+            if(isWorksheet) {
+               this.scriptDisabled = true;
+               this.regionsDisabled = true;
+            }
+
             if(this.wizComposer) {
                this.selectedTab = SidebarTab.VISUALIZATIONS;
             }

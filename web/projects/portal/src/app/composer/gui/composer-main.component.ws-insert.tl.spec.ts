@@ -256,3 +256,23 @@ describe("ComposerMain - the chosen tab of an open worksheet (row 1.e)", () => {
       expect(comp.selectedTab).toBe(SidebarTab.TOOLBOX);
    });
 });
+
+describe("ComposerMain - no tab left over from a library editor", () => {
+   const editors: [string, string][] = [["script", "a script"], ["tableStyle", "a table style"]];
+
+   for(const [type, name] of editors) {
+      it(`1.a-1.c: a worksheet focused after ${name} tab shows Assets and Insert only`, async () => {
+         const { comp, fixture } = await renderComponent({ deployed: false }, makeMocks(), [NgIf]);
+         comp.onFocusedLibraryAssetChanged(<any> { type, id: "lib" }, true);
+
+         comp.focusedSheet = null;
+         comp.onFocusedSheetChanged(worksheet(), true);
+         fixture.detectChanges();
+         const tabs = fixture.nativeElement.querySelectorAll(
+            "ul.composer-bottom-tabs li.nav-item:not(.nav-disabled) > a.nav-link");
+
+         expect(Array.from<HTMLElement>(tabs).map(a => a.textContent.trim()))
+            .toEqual(["_#(Assets)", "_#(Insert)"]);
+      });
+   }
+});
