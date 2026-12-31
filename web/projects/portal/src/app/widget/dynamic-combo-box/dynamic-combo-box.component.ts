@@ -29,6 +29,7 @@ import { GuiTool } from "../../common/util/gui-tool";
 import { ComponentTool } from "../../common/util/component-tool";
 import { FormulaEditorDialogModel } from "../formula-editor/formula-editor-dialog-model";
 import { TreeComponent } from "../tree/tree.component";
+import { ListboxNavDirective } from "../listbox-nav/listbox-nav.directive";
 import { BlockMouseDirective } from "../mouse-event/block-mouse.directive";
 import { FormsModule } from "@angular/forms";
 import { TooltipIfDirective } from "../tooltip/tooltip-if.directive";
@@ -37,6 +38,8 @@ import {
    RegisteredSheetClient, SheetClientRegistry
 } from "../../common/viewsheet-client/sheet-client-registry.service";
 import { WizAvailabilityService } from "../../composer/gui/wiz/services/wiz-availability.service";
+
+let nextTypeToggleId = 0;
 
 @Component({
     selector: "dynamic-combo-box",
@@ -48,7 +51,7 @@ import { WizAvailabilityService } from "../../composer/gui/wiz/services/wiz-avai
     FixedDropdownDirective,
     FormsModule,
     BlockMouseDirective,
-    TreeComponent, CustomSelectComponent]
+    TreeComponent, CustomSelectComponent, ListboxNavDirective]
 })
 export class DynamicComboBox implements OnInit, OnChanges, OnDestroy {
    public ComboMode = ComboMode;
@@ -108,6 +111,8 @@ export class DynamicComboBox implements OnInit, OnChanges, OnDestroy {
    @Input() invalid: boolean;
    @Input() supportVariable: boolean = true;
    @Input() task: boolean = false;
+   // opt-in: the value list and the type menu work with the keyboard; off keeps today's markup
+   @Input() keyboardList: boolean = false;
    @Input() expressionSubmitCallback: (_?: FormulaEditorDialogModel) => Promise<boolean> =
       () => Promise.resolve(true);
    @Output() typeChange: EventEmitter<ComboMode> = new EventEmitter<ComboMode>(true);
@@ -115,8 +120,11 @@ export class DynamicComboBox implements OnInit, OnChanges, OnDestroy {
    @Output() onValueTyping: EventEmitter<any> = new EventEmitter<any>();
 
    valueTree: TreeNodeModel = null;
+   typeListOpen: boolean = false;
+   readonly typeToggleId: string = "dynamic-combo-type-" + (++nextTypeToggleId);
    @ViewChild("dropdownBody") dropdownBody: ElementRef;
    @ViewChild("valueTrigger", { read: ElementRef }) valueTrigger: ElementRef<HTMLElement>;
+   @ViewChild("typeToggle") typeToggle: ElementRef<HTMLButtonElement>;
    @ViewChild("textInput") textInput: ElementRef;
    @ViewChild("numberInput") numberInput: ElementRef;
    @ViewChildren(FixedDropdownDirective) dropdowns: QueryList<FixedDropdownDirective>;
@@ -172,6 +180,19 @@ export class DynamicComboBox implements OnInit, OnChanges, OnDestroy {
       return (this.variables ? [...this.variables].sort() : []).map((variable) => ({
          value: variable,
          label: variable
+      }));
+   }
+
+   get showsValueSelect(): boolean {
+      return this.keyboardList && !this.editable && this.mode == ValueMode.TEXT;
+   }
+
+   get valueSelectOptions(): CustomSelectOption<any>[] {
+      return (this.values || []).filter(choice => this.isValueEnabled(choice)).map(choice => ({
+         value: choice?.value ?? choice,
+         label: choice?.label || String(choice?.value ?? choice),
+         title: choice?.tooltip || choice?.title || null,
+         cssClass: choice?.cssClass || this.getInputClass(choice?.value ?? choice)
       }));
    }
 
@@ -322,6 +343,17 @@ export class DynamicComboBox implements OnInit, OnChanges, OnDestroy {
             this.formulaEditorTimer = setTimeout(() => this.showFormulaEditor(), 0);
          }
       }
+   }
+
+   chooseType(event: MouseEvent, type: ComboMode): void {
+      this.selectType(event, type);
+      this.typeToggle?.nativeElement.focus();
+   }
+
+   // the browser then tabs on from the button
+   leaveTypeList(): void {
+      this.typeToggle?.nativeElement.focus();
+      this.closeDropdowns();
    }
 
    ngOnDestroy(): void {

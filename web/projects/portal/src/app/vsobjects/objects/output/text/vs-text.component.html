@@ -42,33 +42,12 @@
       [style.border-right]="model.objectFormat.border.right"
       [style.border-radius.px]="model.objectFormat.roundCorner">
       @if (model.cardLook; as look) {
-        <div class="kpi-card non-editable-text"
+        <vs-kpi-card class="kpi-card non-editable-text"
           [class.cursor-pointer]="viewer && (model.hyperlinks && model.hyperlinks.length || model.hasOnClick || model.popComponent)"
-          [style.background-color]="model.objectFormat.background"
-          [style.border-radius.px]="look.innerCorner"
+          [look]="look" [background]="model.objectFormat.background"
+          [richTitle]="model.richTitle" [spoken]="model.richTitleSpoken" [interactive]="viewer && !context.binding"
           (click)="clicked($event)"
-          (dblclick)="textDblClicked($event)">
-          @for (side of look.stripes; track side) {
-            <div class="kpi-card__stripe" aria-hidden="true" [attr.data-side]="side"
-              [style.top.px]="side === 'bottom' ? null : 0"
-              [style.left.px]="side === 'right' ? null : 0"
-              [style.bottom.px]="side === 'top' ? null : 0"
-              [style.right.px]="side === 'left' ? null : 0"
-              [style.width.px]="side === 'left' || side === 'right' ? look.stripeWidth : null"
-              [style.height.px]="side === 'top' || side === 'bottom' ? look.stripeWidth : null"
-              [style.background-color]="look.stripeColor"></div>
-          }
-          <div class="kpi-card__content"
-            [style.top.px]="look.padding.top"
-            [style.left.px]="look.padding.left"
-            [style.bottom.px]="look.padding.bottom"
-            [style.right.px]="look.padding.right">
-            @if (model.richTitle) {
-              <vs-rich-title [model]="model.richTitle" [spoken]="model.richTitleSpoken"
-                [interactive]="viewer && !context.binding"></vs-rich-title>
-            }
-          </div>
-        </div>
+          (dblclick)="textDblClicked($event)"></vs-kpi-card>
       }
       @else {
         @let contentSize = getContentSize();

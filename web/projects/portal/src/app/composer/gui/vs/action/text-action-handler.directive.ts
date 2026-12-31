@@ -47,6 +47,7 @@ const CONDITION_URI: string = "composer/vs/vs-condition-dialog-model";
 const HIGHLIGHT_URI: string = "composer/vs/highlight-dialog-model";
 const HYPERLINK_URI: string = "composer/vs/hyperlink-dialog-model";
 const CARD_MODE_URI: string = "/events/composer/viewsheet/vsText/changeCardMode";
+const CARD_WINDOW: string = "property-dialog-window kpi-card-dialog-window";
 
 @Directive({
     selector: "[cTextActionHandler]",
@@ -86,7 +87,7 @@ export class TextActionHandlerDirective extends AbstractActionHandler implements
    private handleEvent(event: AssemblyActionEvent<VSTextModel>): void {
       switch(event.id) {
       case "text properties":
-         this.showPropertyDialog();
+         this.showPropertyDialog(false, !!this.model.kpiCard && event.event?.type === "dblclick");
          break;
       case "text conditions":
          this.showConditionDialog();
@@ -125,7 +126,7 @@ export class TextActionHandlerDirective extends AbstractActionHandler implements
       this.vsInfo.socketConnection.sendEvent(CARD_MODE_URI, new ChangeCardModeEvent(name, card));
    }
 
-   private showPropertyDialog(openToScript: boolean = false): void {
+   private showPropertyDialog(openToScript: boolean = false, openToCard: boolean = false): void {
       const modelUri: string = "../api/" + TEXT_PROPERTY_URI +
          Tool.encodeURIPath(this.model.absoluteName) + "/" +
          Tool.encodeURIPath(this.vsInfo.runtimeId);
@@ -134,7 +135,7 @@ export class TextActionHandlerDirective extends AbstractActionHandler implements
          .set("vsId", this.vsInfo.runtimeId)
          .set("assemblyName", this.model.absoluteName);
        this.modelService.getModel(modelUri).subscribe((data: TextPropertyDialogModel) => {
-         const options = { windowClass: "property-dialog-window",
+         const options = { windowClass: data.cardPaneModel ? CARD_WINDOW : "property-dialog-window",
                            title: this.getTitle(this.model, "_#(js:Properties)"),
                            objectId: this.model.absoluteName, limitResize: false };
          const dialog: TextPropertyDialog = this.showDialog(
@@ -153,6 +154,7 @@ export class TextActionHandlerDirective extends AbstractActionHandler implements
          dialog.socketConnection = this.vsInfo.socketConnection;
          dialog.assemblyName = this.model.absoluteName;
          dialog.openToScript = openToScript;
+         dialog.openToCard = openToCard;
          dialog.scriptTreeModel = loadingScriptTreeModel;
          this.modelService.getModel(scriptUri, params).subscribe(res => dialog.scriptTreeModel = res);
       });

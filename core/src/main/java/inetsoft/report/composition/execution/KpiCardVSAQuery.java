@@ -756,7 +756,7 @@ class KpiCardVSAQuery extends VSAQuery {
       }
 
       baseTable = baseTable || !forced && query.isBaseTable();
-      limited = limited || query.isLimited();
+      limited = limited || query.isCut();
       return query;
    }
 

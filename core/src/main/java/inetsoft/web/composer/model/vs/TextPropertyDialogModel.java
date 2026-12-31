@@ -18,6 +18,8 @@
 package inetsoft.web.composer.model.vs;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import inetsoft.web.composer.vs.kpicard.KpiCardPaneModel;
 
 import java.io.Serializable;
 
@@ -82,6 +84,18 @@ public class TextPropertyDialogModel implements Serializable {
    }
 
    /**
+    * The form of a KPI card, null for any other text. A card saved without one keeps its settings.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public KpiCardPaneModel getCardPaneModel() {
+      return cardPaneModel;
+   }
+
+   public void setCardPaneModel(KpiCardPaneModel cardPaneModel) {
+      this.cardPaneModel = cardPaneModel;
+   }
+
+   /**
     * The write revision this model was read at. See {@link
     * inetsoft.report.composition.RuntimeViewsheet#getWriteRevision()} and
     * 2026-08-17-write-coordination-implementation.md.
@@ -108,5 +122,6 @@ public class TextPropertyDialogModel implements Serializable {
    private TextGeneralPaneModel textGeneralPaneModel;
    private DataOutputPaneModel dataOutputPaneModel;
    private ClickableScriptPaneModel clickableScriptPaneModel;
+   private KpiCardPaneModel cardPaneModel;
    private Integer revision;
 }

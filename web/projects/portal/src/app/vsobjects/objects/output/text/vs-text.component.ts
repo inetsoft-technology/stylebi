@@ -72,7 +72,7 @@ import { TooltipDirective } from "../../../../widget/tooltip/tooltip.directive";
 import { OutOfZoneDirective } from "../../../../widget/directive/out-of-zone.directive";
 import { VSPopComponentDirective } from "../../data-tip/vs-pop-component.directive";
 import { VSDataTipDirective } from "../../data-tip/vs-data-tip.directive";
-import { VSRichTitle } from "../../title/vs-rich-title.component";
+import { VSKpiCard } from "./vs-kpi-card.component";
 
 const DEFAULT_WHITESPACE_FORMAT = "normal";
 
@@ -86,7 +86,7 @@ interface ExternalUrlsMessage {
     selector: "vs-text",
     templateUrl: "vs-text.component.html",
     styleUrls: ["vs-text.component.scss"],
-    imports: [VSDataTipDirective, VSPopComponentDirective, OutOfZoneDirective, TooltipDirective, SafeFontDirective, AutoCompleteText, VSHiddenAnnotation, VSAnnotation, VSLoadingDisplay, VSRichTitle]
+    imports: [VSDataTipDirective, VSPopComponentDirective, OutOfZoneDirective, TooltipDirective, SafeFontDirective, AutoCompleteText, VSHiddenAnnotation, VSAnnotation, VSLoadingDisplay, VSKpiCard]
 })
 export class VSText extends AbstractVSObject<VSTextModel>
    implements OnInit, OnDestroy, OnChanges, AfterViewInit, AfterViewChecked

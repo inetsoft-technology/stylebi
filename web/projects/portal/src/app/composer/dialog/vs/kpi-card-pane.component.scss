@@ -1,0 +1,186 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+:host {
+  display: block;
+  container: kpi-card / inline-size;
+}
+
+.kpi-card-pane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+  gap: 0 1.25rem;
+}
+
+.kpi-card-pane__form {
+  min-width: 0;
+
+  fieldset + fieldset {
+    margin-top: 1rem;
+  }
+
+  // a note under one field doesn't push its neighbour down
+  .shell-form-row--field {
+    align-items: flex-start;
+  }
+
+  .kpi-card-pane__checks {
+    margin-inline: 0;
+  }
+
+  // a floating label hides it elsewhere
+  .form-floating > .form-control::placeholder {
+    color: var(--inet-text-muted-color);
+  }
+}
+
+// stays in view while the form is scrolled
+.kpi-card-pane__side {
+  position: sticky;
+  top: 0;
+  padding-top: 0.5rem;
+  min-width: 0;
+}
+
+.kpi-card-pane__title {
+  margin: 0 0 0.5rem;
+  font-size: 1em;
+  font-weight: bold;
+}
+
+// tells why OK is off, unless it's only for a moment
+.kpi-card-pane__status {
+  margin: 0;
+  font-size: 12px;
+  color: var(--inet-text-muted-color);
+
+  span {
+    display: block;
+    max-height: 0;
+    overflow: hidden;
+    animation: kpi-card-pane-status 0s 0.6s forwards;
+  }
+}
+
+@keyframes kpi-card-pane-status {
+  to {
+    max-height: none;
+    padding-bottom: 0.5rem;
+  }
+}
+
+.kpi-card-pane__layouts {
+  margin-top: 1rem;
+}
+
+.kpi-card-pane__checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+}
+
+.kpi-card-pane__caption {
+  min-width: 5rem;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--inet-text-muted-color);
+}
+
+.kpi-card-pane__note {
+  margin: -0.25rem 0 0.75rem;
+  font-size: 12px;
+  color: var(--inet-text-muted-color);
+}
+
+.col > .kpi-card-pane__note,
+.col > .kpi-card-pane__error {
+  margin: 4px 0 0;
+}
+
+.kpi-card-pane__error {
+  font-size: var(--inet-feedback-font-size);
+  color: var(--inet-dark-danger-text-color, var(--inet-danger-color));
+}
+
+// a quick answer changes nothing in between
+.kpi-card-pane__form [aria-disabled="true"],
+.kpi-card-pane__form [aria-disabled="true"] + .form-check-label {
+  opacity: 0.5;
+  transition: opacity 0s 0.6s;
+}
+
+.kpi-card-pane__accent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.kpi-card-pane__default {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.kpi-card-pane__default.active,
+.kpi-card-pane__color.active {
+  border-radius: var(--inet-radius-md);
+  box-shadow: 0 0 0 2px var(--inet-primary-color);
+}
+
+.kpi-card-pane__swatch {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--inet-default-border-color);
+  border-radius: 3px;
+}
+
+.kpi-card-pane__advanced {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--inet-default-border-color);
+
+  .kpi-card-pane__note,
+  .kpi-card-pane__error {
+    margin: 0.5rem 0 0;
+  }
+}
+
+// one column: the preview stands above the form
+@container kpi-card (max-width: 799.98px) {
+  .kpi-card-pane {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kpi-card-pane__side {
+    position: static;
+    order: -1;
+    padding: 0.5rem calc(var(--bs-gutter-x, 1.5rem) * 0.5) 0;
+    margin-bottom: 1rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .kpi-card-pane__default.active,
+  .kpi-card-pane__color.active {
+    outline: 2px solid Highlight;
+  }
+}

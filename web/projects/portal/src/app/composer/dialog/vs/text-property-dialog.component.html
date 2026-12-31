@@ -15,7 +15,7 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<modal-header [title]="'_#(Text Properties)'" (onCancel)="close()"
+<modal-header [title]="cardMode ? '_#(js:composer.vs.kpiCard.title)' : '_#(Text Properties)'" (onCancel)="close()"
   [cshid]="'TextProperties'">
 </modal-header>
 @if (model) {
@@ -35,10 +35,23 @@
           </text-general-pane>
         </ng-template>
       </ng-container>
-      <ng-container ngbNavItem="dataTab" [disabled]="layoutObject">
-        <a ngbNavLink>_#(Data)</a>
-        <ng-template ngbNavContent><data-output-pane [model]="model.dataOutputPaneModel" [runtimeId]="runtimeId" [assemblyName]="assemblyName" [variableValues]="variableValues"></data-output-pane></ng-template>
-      </ng-container>
+      @if (cardMode) {
+        <ng-container [ngbNavItem]="cardTab" [disabled]="layoutObject">
+          <a ngbNavLink>_#(Card)@if (cardInvalid) {<span class="text-danger ms-1" aria-hidden="true">!</span><span class="visually-hidden"> _#(composer.vs.kpiCard.invalid.tab)</span>}</a>
+          <ng-template ngbNavContent>
+            <kpi-card-pane [pane]="model.cardPaneModel" [data]="model.dataOutputPaneModel" [memory]="cardMemory"
+              [general]="model.textGeneralPaneModel" [runtimeId]="runtimeId" [assemblyName]="assemblyName"
+              [variableValues]="variableValues" [busy]="cardBusy" [advancedFailed]="advancedFailed" (openAdvanced)="openAdvanced()">
+            </kpi-card-pane>
+          </ng-template>
+        </ng-container>
+      }
+      @else {
+        <ng-container ngbNavItem="dataTab" [disabled]="layoutObject">
+          <a ngbNavLink>_#(Data)</a>
+          <ng-template ngbNavContent><data-output-pane [model]="model.dataOutputPaneModel" [runtimeId]="runtimeId" [assemblyName]="assemblyName" [variableValues]="variableValues"></data-output-pane></ng-template>
+        </ng-container>
+      }
       <ng-container [ngbNavItem]="scriptTab" [disabled]="layoutObject">
         <a ngbNavLink>_#(Script)</a>
         <ng-template ngbNavContent>
@@ -53,7 +66,7 @@
   </div>
 }
 <div class="modal-footer">
-  <apply-button (onApply)="apply($event)" [disabled]="!form.valid && !layoutObject"></apply-button>
+  <apply-button (onApply)="apply($event)" [disabled]="!formValid()"></apply-button>
   <button type="button" class="btn btn-default" data-dismiss="modal" (click)="close()">_#(Cancel)</button>
-  <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!form.valid && !layoutObject" #okButton>_#(OK)</button>
+  <button type="button" class="btn btn-primary" (click)="ok()" [disabled]="!formValid()" #okButton>_#(OK)</button>
 </div>

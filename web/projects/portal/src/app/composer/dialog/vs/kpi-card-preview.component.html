@@ -1,0 +1,70 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2026  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<div class="kpi-card-preview" [class.kpi-card-preview--busy]="busy" [class.kpi-card-preview--stale]="waiting"
+  [attr.aria-busy]="busy">
+  @if (preview) {
+    <div class="kpi-card-preview__scroll" [style.background]="preview.backdrop">
+      <div class="kpi-card-preview__card"
+        [style.width.px]="preview.width"
+        [style.height.px]="preview.height"
+        [style.border-top]="preview.format.border?.top"
+        [style.border-left]="preview.format.border?.left"
+        [style.border-bottom]="preview.format.border?.bottom"
+        [style.border-right]="preview.format.border?.right"
+        [style.border-radius.px]="preview.format.roundCorner">
+        @if (preview.look) {
+          <vs-kpi-card class="kpi-card-preview__inside" role="img"
+            [attr.aria-label]="preview.spoken || '_#(js:Preview)'"
+            [look]="preview.look" [background]="preview.format.background"
+            [richTitle]="preview.title" [spoken]="preview.spoken"></vs-kpi-card>
+        }
+        @else {
+          <div class="kpi-card-preview__plain"
+            [style.background-color]="preview.format.background"
+            [style.border-radius.px]="preview.format.roundCorner"
+            [style.color]="preview.format.foreground"
+            [style.text-align]="preview.format.hAlign || 'left'"
+            [style.padding-top.px]="general?.paddingPaneModel?.top"
+            [style.padding-left.px]="general?.paddingPaneModel?.left"
+            [style.padding-bottom.px]="general?.paddingPaneModel?.bottom"
+            [style.padding-right.px]="general?.paddingPaneModel?.right"
+            [safeFont]="preview.format.font">{{preview.unmarkedText}}</div>
+        }
+      </div>
+    </div>
+  }
+  @else {
+    <div class="kpi-card-preview__empty"></div>
+  }
+  @if (busy) {
+    <span class="kpi-card-preview__loading" aria-hidden="true"></span>
+  }
+</div>
+@if (error) {
+  <p class="kpi-card-preview__error" role="alert">{{error}}</p>
+}
+@if (waiting) {
+  <p class="kpi-card-preview__note kpi-card-preview__waiting">_#(composer.vs.kpiCard.hint.waiting)</p>
+}
+@if (preview?.limited) {
+  <p class="kpi-card-preview__note kpi-card-preview__limited">_#(composer.vs.kpiCard.hint.limited)</p>
+}
+@if (preview && !preview.look) {
+  <p class="kpi-card-preview__note kpi-card-preview__unmarked">_#(composer.vs.kpiCard.unmarked)</p>
+}
+<p class="kpi-card-preview__note">_#(composer.vs.kpiCard.hint.composerData)</p>

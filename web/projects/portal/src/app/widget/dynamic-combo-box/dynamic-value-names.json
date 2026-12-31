@@ -259,6 +259,34 @@
     "host": "composer/dialog/vs/data-output-pane.component.html"
   },
   {
+    "name": "column",
+    "assemblyTypes": [
+      "text"
+    ],
+    "host": "composer/dialog/vs/kpi-card-pane.component.html"
+  },
+  {
+    "name": "aggregate",
+    "assemblyTypes": [
+      "text"
+    ],
+    "host": "composer/dialog/vs/kpi-card-pane.component.html"
+  },
+  {
+    "name": "with",
+    "assemblyTypes": [
+      "text"
+    ],
+    "host": "composer/dialog/vs/kpi-card-pane.component.html"
+  },
+  {
+    "name": "nthOperand",
+    "assemblyTypes": [
+      "text"
+    ],
+    "host": "composer/dialog/vs/kpi-card-pane.component.html"
+  },
+  {
     "name": "fillColor",
     "assemblyTypes": [
       "oval",

@@ -40,6 +40,10 @@
   width: 95vw;
 }
 
+:host-context(slide-out) div.property-dialog-window.kpi-card-dialog-window.slide-out-content-container {
+  max-width: min(980px, 95vw);
+}
+
 .right.slide-out-wrapper {
   flex-direction: row-reverse;
 }

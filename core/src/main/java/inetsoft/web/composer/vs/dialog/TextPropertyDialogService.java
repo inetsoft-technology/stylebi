@@ -27,9 +27,12 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleLocalization;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.model.vs.*;
+import inetsoft.web.composer.vs.kpicard.KpiCardForm;
+import inetsoft.web.composer.vs.kpicard.KpiCardPaneModel;
 import inetsoft.web.composer.vs.objects.controller.VSObjectPropertyService;
 import inetsoft.web.composer.vs.objects.controller.VSTrapService;
 import inetsoft.web.portal.controller.database.QueryManagerService;
@@ -148,6 +151,7 @@ public class TextPropertyDialogService {
       if(textAssemblyInfo.isCard()) {
          textPaneModel.setCard(true);
          sizePositionPaneModel.setCard(true);
+         result.setCardPaneModel(KpiCardForm.open(textAssemblyInfo));
       }
 
       tipPaneModel.setTipOption(textAssemblyInfo.getTooltipVisibleValue());
@@ -280,13 +284,57 @@ public class TextPropertyDialogService {
       dialogService.setAssemblyPosition(textAssemblyInfo, sizePositionPaneModel);
       textAssemblyInfo.setScaleVerticalValue(sizePositionPaneModel.isScaleVertical());
 
+      checkReadPermission(queryManagerService, textAssemblyInfo, dataOutputPaneModel,
+                          value.getCardPaneModel(), principal);
+      textAssemblyInfo.setScalarBindingInfo(toBinding(dataOutputPaneModel));
+      KpiCardForm.apply(value.getCardPaneModel(), textAssemblyInfo);
+
+      textAssemblyInfo.setScriptEnabled(clickableScriptPaneModel.scriptEnabled());
+
+      textAssemblyInfo.setOnClick(clickableScriptPaneModel.onClickExpression() == null ? "" : clickableScriptPaneModel.onClickExpression());
+      textAssemblyInfo.setScript(clickableScriptPaneModel.scriptExpression() == null ? "" : clickableScriptPaneModel.scriptExpression());
+
+      boolean accepted = this.vsObjectPropertyService.editObjectProperty(
+         rvs, textAssemblyInfo, objectId, basicGeneralPaneModel.getName(), linkUri, principal,
+         commandDispatcher, true, value.getRevision());
+
+      if(accepted && textAssemblyInfo.isCard()) {
+         // the pieces that are gone need no text IDs
+         RichTitleLocalization.prune(vs, basicGeneralPaneModel.getName(),
+                                     textAssemblyInfo.getRichTitle());
+      }
+
+      return null;
+   }
+
+   /**
+    * Checks the tables that are newly bound, as a cube table is resolved from its data source
+    * without a permission check.
+    */
+   public static void checkReadPermission(QueryManagerService queryManagerService,
+                                          TextVSAssemblyInfo info, DataOutputPaneModel data,
+                                          KpiCardPaneModel card, Principal principal)
+   {
+      if(data != null && data.getTable() != null) {
+         queryManagerService.checkNewCubeTableReadPermission(
+            data.getTable(), getBoundTable(info), principal);
+      }
+
+      if(info.isCard() && card != null && card.card() != null &&
+         card.card().trendTable() != null)
+      {
+         queryManagerService.checkNewCubeTableReadPermission(
+            card.card().trendTable(), info.getKpiCard().getTrendTable(), principal);
+      }
+   }
+
+   /**
+    * Makes the binding of a text from the dialog's data.
+    */
+   public static ScalarBindingInfo toBinding(DataOutputPaneModel dataOutputPaneModel) {
       ScalarBindingInfo info = new ScalarBindingInfo();
 
       if(dataOutputPaneModel.getTable() != null) {
-         // a cube table is resolved from its data source without a permission check, so
-         // check a newly bound one before it is set (Bug #77427)
-         queryManagerService.checkNewCubeTableReadPermission(
-            dataOutputPaneModel.getTable(), getBoundTable(textAssemblyInfo), principal);
          info.setTableName(dataOutputPaneModel.getTable());
          info.setColumnValue(dataOutputPaneModel.getColumn());
          info.setScale(dataOutputPaneModel.getMagnitude());
@@ -311,18 +359,7 @@ public class TextPropertyDialogService {
          }
       }
 
-      textAssemblyInfo.setScalarBindingInfo(info);
-
-      textAssemblyInfo.setScriptEnabled(clickableScriptPaneModel.scriptEnabled());
-
-      textAssemblyInfo.setOnClick(clickableScriptPaneModel.onClickExpression() == null ? "" : clickableScriptPaneModel.onClickExpression());
-      textAssemblyInfo.setScript(clickableScriptPaneModel.scriptExpression() == null ? "" : clickableScriptPaneModel.scriptExpression());
-
-      this.vsObjectPropertyService.editObjectProperty(
-         rvs, textAssemblyInfo, objectId, basicGeneralPaneModel.getName(), linkUri, principal,
-         commandDispatcher, true, value.getRevision());
-
-      return null;
+      return info;
    }
 
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
@@ -344,6 +381,7 @@ public class TextPropertyDialogService {
       TextVSAssemblyInfo newAssemblyInfo =
          (TextVSAssemblyInfo) Tool.clone(textVSAssembly.getVSAssemblyInfo());
       setOutputValues(newAssemblyInfo, model, rvs, principal);
+      KpiCardForm.apply(model.getCardPaneModel(), newAssemblyInfo);
 
       return trapService.checkTrap(rvs, oldAssemblyInfo, newAssemblyInfo);
    }
@@ -356,12 +394,10 @@ public class TextPropertyDialogService {
    {
       ScalarBindingInfo info = new ScalarBindingInfo();
       DataOutputPaneModel dataOutputPaneModel = model.getDataOutputPaneModel();
+      checkReadPermission(queryManagerService, textAssemblyInfo, dataOutputPaneModel,
+                          model.getCardPaneModel(), principal);
 
       if(dataOutputPaneModel.getTable() != null) {
-         // a cube table is resolved from its data source without a permission check, so
-         // check a newly bound one before it is set (Bug #77427)
-         queryManagerService.checkNewCubeTableReadPermission(
-            dataOutputPaneModel.getTable(), getBoundTable(textAssemblyInfo), principal);
          info.setTableName(dataOutputPaneModel.getTable());
          info.setColumnValue(dataOutputPaneModel.getColumn());
          info.setColumnType(dataOutputPaneModel.getColumnType() == null ?

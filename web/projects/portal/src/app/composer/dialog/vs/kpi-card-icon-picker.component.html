@@ -1,0 +1,50 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2026  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<button #trigger type="button" class="custom-select-trigger form-control no-caret kpi-card-icon-button"
+  [attr.id]="buttonId" aria-haspopup="listbox" [attr.aria-expanded]="open"
+  [attr.aria-labelledby]="labelId && buttonId ? labelId + ' ' + buttonId : null"
+  [fixedDropdown]="grid" dropdownPlacement="bottom" [autoClose]="false" [returnFocusOnEsc]="true"
+  [flip]="true" (openChange)="open = $event">
+  @if (path) {
+    <svg class="kpi-card-icon" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="path"></path></svg>
+  }
+  <span class="custom-select-trigger__text">{{icon ? nameOf(icon) : '_#(js:None)'}}</span>
+  <i class="custom-select-trigger__icon dropdown-caret icon-color-default" aria-hidden="true"
+    [class.chevron-up-icon]="open" [class.chevron-down-icon]="!open"></i>
+</button>
+<ng-template #grid>
+  <div class="dropdown-pane kpi-card-icon-list" role="listbox" listboxNav [attr.aria-labelledby]="labelId"
+    [class.kpi-card-icon-list--names]="icons.length > 0 && !icons[0].path" (keydown.tab)="close()">
+    <button type="button" role="option" class="dropdown-item kpi-card-icon-none"
+      [class.selected]="!icon" [attr.aria-selected]="!icon"
+      (keydown)="move($event)" (click)="choose(null)">_#(None)</button>
+    @for (item of icons; track item.name) {
+      <button type="button" role="option" class="dropdown-item kpi-card-icon-option"
+        [class.selected]="item.name === icon" [attr.aria-selected]="item.name === icon"
+        [attr.aria-label]="nameOf(item.name)" [attr.title]="nameOf(item.name)"
+        (keydown)="move($event)" (click)="choose(item.name)">
+        @if (item.path) {
+          <svg class="kpi-card-icon" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.path"></path></svg>
+        }
+        @else {
+          {{nameOf(item.name)}}
+        }
+      </button>
+    }
+  </div>
+</ng-template>

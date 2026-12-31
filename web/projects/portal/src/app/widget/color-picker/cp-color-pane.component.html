@@ -27,7 +27,7 @@
         </button>
         <span>RGB:#</span>
         <label for="color" class="visually-hidden">_#(Color)</label>
-        <input type="text" class="form-control" id="color" name="color"
+        <input #hexInput type="text" class="form-control" id="color" name="color"
           [ngModel]="colorValue" (ngModelChange)="setColorValue($event)" required/>
         @if (clearEnabled) {
           <i class="reset-icon icon-size-small icon-color-default"

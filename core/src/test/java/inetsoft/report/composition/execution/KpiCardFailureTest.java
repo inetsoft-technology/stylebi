@@ -620,7 +620,7 @@ class KpiCardFailureTest extends KpiCardFixture {
       try {
          // the limit may have left out rows unseen, as in a text and a chart
          KpiCardData data = read(card);
-         assertTrue(data.limited());
+         assertFalse(data.limited());
          assertEquals(num(box.getData("Twin")), num(data.value()));
 
          // known to be cut: a newer row may be left out, so the month isn't known

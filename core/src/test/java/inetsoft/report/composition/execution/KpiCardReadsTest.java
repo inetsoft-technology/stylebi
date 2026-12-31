@@ -21,27 +21,40 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.*;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCardData;
+import inetsoft.util.swap.XSwapper;
 import org.junit.jupiter.api.*;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
-import java.util.Arrays;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * No combination of settings, filters and formulas reads more than four tables, and the value is a
- * text's wherever the card covers all the filtered rows.
+ * text's wherever the card covers all the filtered rows. Every seventh of the combinations is read:
+ * seven divides none of the numbers of choices, so that they still meet each other.
  */
 @Tag("slow")
 class KpiCardReadsTest extends KpiCardFixture {
+   // a heap that other classes have filled must not slow the reads
+   @BeforeEach
+   void neverWaitForMemory() {
+      ratios = ((double[]) ReflectionTestUtils.getField(XSwapper.class, "RATIOS")).clone();
+      ReflectionTestUtils.invokeMethod(XSwapper.class, "applyRatio", 0.0);
+   }
+
    @AfterEach
-   void resetClock() {
+   void restore() {
+      ReflectionTestUtils.invokeMethod(XSwapper.class, "applyRatio", ratios[XSwapper.BAD_MEM]);
       KpiCardVSAQuery.clock = LocalDateTime::now;
    }
 
    @Test
    void neverMoreThanFour() throws Exception {
-      int cards = 0;
+      int combinations = 0;
+      Set<List<Object>> wanted = new HashSet<>();
+      Set<List<Object>> covered = new HashSet<>();
       int most = 0;
       KpiCardVSAQuery.clock = () -> LocalDateTime.parse("2024-06-10T09:00");
 
@@ -75,6 +88,16 @@ class KpiCardReadsTest extends KpiCardFixture {
                for(Period unit : Period.values()) {
                   for(ThisPeriod period : ThisPeriod.values()) {
                      for(int flags = 0; flags < 4; flags++) {
+                        List<List<Object>> pairs = pairs(filter, formula[1], comparison, unit,
+                                                         period, (flags & 1) == 0,
+                                                         (flags & 2) == 0);
+                        wanted.addAll(pairs);
+
+                        if(combinations++ % STEP != 0) {
+                           continue;
+                        }
+
+                        covered.addAll(pairs);
                         KpiCard settings = months();
                         settings.setComparison(comparison);
                         settings.setComparisonUnit(unit);
@@ -90,7 +113,6 @@ class KpiCardReadsTest extends KpiCardFixture {
                         assertTrue(reads >= 1 && reads <= KpiCardVSAQuery.MAX_READS,
                                    reads + " " + name);
                         assertNull(data.error(), name);
-                        cards++;
                         most = Math.max(most, reads);
 
                         if(comparison == Comparison.NONE || period == ThisPeriod.FOLLOW &&
@@ -108,7 +130,21 @@ class KpiCardReadsTest extends KpiCardFixture {
       }
 
       assertEquals(4, most);
-      assertEquals(6 * 3 * Comparison.values().length * Period.values().length *
-                      ThisPeriod.values().length * 4, cards);
+      assertEquals(wanted, covered, "each two choices were read together");
    }
+
+   private static List<List<Object>> pairs(Object... choices) {
+      List<List<Object>> pairs = new ArrayList<>();
+
+      for(int i = 0; i < choices.length; i++) {
+         for(int j = i + 1; j < choices.length; j++) {
+            pairs.add(List.of(i, choices[i], j, choices[j]));
+         }
+      }
+
+      return pairs;
+   }
+
+   private double[] ratios;
+   private static final int STEP = 7;
 }

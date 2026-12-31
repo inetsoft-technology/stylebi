@@ -1,0 +1,543 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2026  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<div class="kpi-card-pane">
+<form ngNoForm (submit)="$event.preventDefault()" class="container-fluid kpi-card-pane__form">
+  <fieldset>
+    <legend>_#(Data)</legend>
+    <div class="shell-form-row shell-form-row--checkbox kpi-card-pane__checks" role="radiogroup"
+      [attr.aria-labelledby]="uid + 'source'">
+      <span class="kpi-card-pane__caption" [id]="uid + 'source'">_#(Source)</span>
+      <div class="form-check">
+        <input type="radio" class="form-check-input" [name]="uid + 'mode'" [id]="uid + 'calculate'"
+          [checked]="!row" (change)="setMode('CALCULATE')">
+        <label class="form-check-label" [attr.for]="uid + 'calculate'">_#(Calculate)</label>
+      </div>
+      <div class="form-check">
+        <input type="radio" class="form-check-input" [name]="uid + 'mode'" [id]="uid + 'row'"
+          [checked]="row" (change)="setMode('ROW')">
+        <label class="form-check-label" [attr.for]="uid + 'row'">_#(composer.vs.kpiCard.readRow)</label>
+      </div>
+    </div>
+    <div class="shell-form-row--field row">
+      <div class="col">
+        <div class="form-floating">
+          <custom-select [id]="uid + 'table'" [options]="tables" [ngModel]="data.table"
+            [ariaDescribedby]="describedBy([columns?.failed, 'columns-failed'], [row && moreRows, 'more-rows'])"
+            (selectionChange)="setTable($event)"></custom-select>
+          <label [id]="uid + 'table-label'" [attr.for]="uid + 'table'">_#(Table)</label>
+        </div>
+      </div>
+    </div>
+    @if (columns?.failed) {
+      <p class="kpi-card-pane__note" [id]="uid + 'columns-failed'">_#(composer.vs.kpiCard.hint.columnsFailed)</p>
+    }
+    @if (row && moreRows) {
+      <p class="kpi-card-pane__note" [id]="uid + 'more-rows'">_#(composer.vs.kpiCard.hint.moreRows)</p>
+    }
+    <div class="shell-form-row--field row">
+      <div class="col">
+        <div class="form-floating">
+          <dynamic-combo-box [keyboardList]="true" [ariaLabelledby]="uid + 'value-label'"
+            [variables]="variableValues" [vsId]="runtimeId" [assemblyName]="assemblyName"
+            [wizScopedColumns]="true" dynamicProperty="column"
+            [values]="valueColumns" [value]="data.column" [disable]="!data.table"
+            (valueChange)="setColumn($event)"></dynamic-combo-box>
+          <label [id]="uid + 'value-label'">_#(Value)</label>
+        </div>
+      </div>
+      @if (!row) {
+        <div class="col">
+          <div class="form-floating">
+            <dynamic-combo-box [keyboardList]="true" [ariaLabelledby]="uid + 'aggregate-label'"
+              [variables]="variableValues" [vsId]="runtimeId" [assemblyName]="assemblyName"
+              [wizScopedColumns]="true" dynamicProperty="aggregate"
+              [values]="aggregates" [value]="data.aggregate" [disable]="aggregateDisabled"
+              (valueChange)="setAggregate($event)"></dynamic-combo-box>
+            <label [id]="uid + 'aggregate-label'">_#(Aggregate)</label>
+          </div>
+        </div>
+      }
+    </div>
+    <ng-container *ngTemplateOutlet="deleted; context: {$implicit: missingAt('value')}"></ng-container>
+    @if (secondColumnShown) {
+      <div class="shell-form-row--field row">
+        <div class="col">
+          <div class="form-floating">
+            <dynamic-combo-box [keyboardList]="true" [ariaLabelledby]="uid + 'with-label'"
+              [variables]="variableValues" [vsId]="runtimeId" [assemblyName]="assemblyName"
+              [wizScopedColumns]="true" dynamicProperty="with"
+              [values]="secondColumns" [value]="data.with" (valueChange)="setSecondColumn($event)"></dynamic-combo-box>
+            <label [id]="uid + 'with-label'">_#(With)</label>
+          </div>
+        </div>
+      </div>
+    }
+    @if (numberShown) {
+      <div class="shell-form-row--field row">
+        <div class="col">
+          <div class="form-floating">
+            <dynamic-combo-box [keyboardList]="true" [ariaLabelledby]="uid + 'num-label'"
+              [variables]="variableValues" [vsId]="runtimeId" [assemblyName]="assemblyName"
+              [wizScopedColumns]="true" dynamicProperty="nthOperand" [editable]="true"
+              [invalid]="!numberValid" [ariaDescribedby]="describedBy([!numberValid, 'num-note'])"
+              [value]="data.num" (onValueTyping)="setNum($event, false)"
+              (valueChange)="setNum($event, true)"></dynamic-combo-box>
+            <label [id]="uid + 'num-label'">{{numberLabel}}</label>
+          </div>
+          @if (!numberValid) {
+            <p class="kpi-card-pane__note" [id]="uid + 'num-note'">_#(table.formula.parameterError)</p>
+          }
+        </div>
+      </div>
+    }
+    @if (memory.scale) {
+      <div class="shell-form-row--field row">
+        <div class="col">
+          <div class="form-floating">
+            <custom-select [id]="uid + 'scale'" [options]="scales" [ngModel]="data.magnitude"
+              (selectionChange)="setScale($event)"></custom-select>
+            <label [id]="uid + 'scale-label'" [attr.for]="uid + 'scale'">_#(Scale)</label>
+          </div>
+        </div>
+      </div>
+    }
+    @if (!row) {
+      <div class="shell-form-row--field row">
+        <div class="col">
+          <div class="form-floating">
+            <custom-select [id]="uid + 'date-field'" [options]="dateFields" [ngModel]="card.dateField"
+              [disabled]="!data.table || cube"
+              [ariaDescribedby]="describedBy([noDates, 'no-dates'], [filterHint, 'filter'])"
+              (selectionChange)="set('dateField', $event)"></custom-select>
+            <label [id]="uid + 'date-field-label'" [attr.for]="uid + 'date-field'">_#(composer.vs.kpiCard.dateField)</label>
+          </div>
+        </div>
+      </div>
+      @if (noDates) {
+        <p class="kpi-card-pane__note" [id]="uid + 'no-dates'">_#(composer.vs.kpiCard.hint.noDates)</p>
+      }
+      @if (filterHint) {
+        <p class="kpi-card-pane__note" [id]="uid + 'filter'">_#(composer.vs.kpiCard.hint.filter)</p>
+      }
+    }
+    <div class="shell-form-row--field row">
+      <div class="col">
+        <div class="form-floating">
+          <input type="text" class="form-control" [id]="uid + 'label'" [ngModel]="card.label"
+            [attr.aria-describedby]="describedBy([ownText('label'), 'label-own'])"
+            (ngModelChange)="setText('label', $event)">
+          <label [id]="uid + 'label-label'" [attr.for]="uid + 'label'">_#(Label)</label>
+        </div>
+        @if (ownText('label')) {
+          <p class="kpi-card-pane__note" [id]="uid + 'label-own'">_#(composer.vs.kpiCard.ownText)</p>
+        }
+      </div>
+      <div class="col">
+        <div class="form-floating">
+          <input type="text" class="form-control" [id]="uid + 'unit'" [ngModel]="card.unit"
+            [attr.aria-describedby]="describedBy([ownText('unit'), 'unit-own'])"
+            (ngModelChange)="setText('unit', $event)">
+          <label [id]="uid + 'unit-label'" [attr.for]="uid + 'unit'">_#(Unit)</label>
+        </div>
+        @if (ownText('unit')) {
+          <p class="kpi-card-pane__note" [id]="uid + 'unit-own'">_#(composer.vs.kpiCard.ownText)</p>
+        }
+      </div>
+    </div>
+    <ng-container *ngTemplateOutlet="deleted; context: {$implicit: missingAt('label')}"></ng-container>
+    <ng-container *ngTemplateOutlet="deleted; context: {$implicit: missingAt('unit')}"></ng-container>
+  </fieldset>
+  <fieldset>
+    <legend>_#(composer.vs.kpiCard.compare)</legend>
+    @if (!row) {
+      <div class="shell-form-row--field row">
+        <div class="col">
+          <div class="form-floating">
+            <custom-select [id]="uid + 'comparison'" [options]="comparisons" [ngModel]="card.comparison"
+              [disabled]="comparisonDisabled"
+              [ariaDescribedby]="describedBy([blockHint, 'block'])"
+              (selectionChange)="setComparison($event)"></custom-select>
+            <label [id]="uid + 'comparison-label'" [attr.for]="uid + 'comparison'">_#(composer.vs.kpiCard.compareWith)</label>
+          </div>
+        </div>
+        @if (card.comparison === 'LAST_N') {
+          <div class="col">
+            <div class="form-floating">
+              <number-stepper [id]="uid + 'count'" [ngModel]="card.count"
+                [min]="errors.count ? null : limits.count.min" [max]="errors.count ? null : limits.count.max"
+                [invalid]="!!errors.count" [ariaDescribedby]="describedBy([errors.count, 'count-error'])"
+                (input)="typeNumber('count', $event)" (ngModelChange)="setNumber('count', $event)"></number-stepper>
+              <label [id]="uid + 'count-label'" [attr.for]="uid + 'count'">_#(composer.vs.kpiCard.compareCount)</label>
+            </div>
+            @if (errors.count) {
+              <div class="kpi-card-pane__error" role="alert" [id]="uid + 'count-error'">{{errors.count}}</div>
+            }
+          </div>
+        }
+        @if (comparisonOn) {
+          <div class="col">
+            <div class="form-floating">
+              <custom-select [id]="uid + 'comparison-unit'" [options]="comparisonUnits" [ngModel]="card.comparisonUnit"
+                (selectionChange)="set('comparisonUnit', $event)"></custom-select>
+              <label [id]="uid + 'comparison-unit-label'" [attr.for]="uid + 'comparison-unit'">_#(composer.vs.kpiCard.compareUnit)</label>
+            </div>
+          </div>
+        }
+      </div>
+      @if (blockHint) {
+        <p class="kpi-card-pane__note" [id]="uid + 'block'">{{blockHint}}</p>
+      }
+      @if (comparisonOn) {
+        <div class="shell-form-row--field row">
+          <div class="col">
+            <div class="form-floating">
+              <custom-select [id]="uid + 'this-period'" [options]="thisPeriods" [ngModel]="card.thisPeriod"
+                (selectionChange)="set('thisPeriod', $event)"></custom-select>
+              <label [id]="uid + 'this-period-label'" [attr.for]="uid + 'this-period'">_#(composer.vs.kpiCard.thisPeriod)</label>
+            </div>
+          </div>
+          @if (card.thisPeriod === 'DATE') {
+            <div class="col">
+              <div class="form-floating">
+                <dynamic-value-editor [type]="XSchema.DATE" [valueModel]="date" [variableValues]="variableValues"
+                  [keyboardList]="true" [ariaLabelledby]="uid + 'date-label'"
+                  [ariaDescribedby]="describedBy([errors.date, 'date-error'])" [invalid]="!!errors.date"
+                  (onValueModelChange)="setDate()"></dynamic-value-editor>
+                <label [id]="uid + 'date-label'">_#(Date)</label>
+              </div>
+              @if (errors.date) {
+                <div class="kpi-card-pane__error" role="alert" [id]="uid + 'date-error'">{{errors.date}}</div>
+              }
+            </div>
+          }
+        </div>
+      }
+    }
+    @if (row) {
+      <div class="shell-form-row--field row">
+        <div class="col">
+          <div class="form-floating">
+            <custom-select [id]="uid + 'previous'" [options]="previousColumns" [ngModel]="card.previousColumn"
+              [disabled]="!data.table"
+              (selectionChange)="set('previousColumn', $event)"></custom-select>
+            <label [id]="uid + 'previous-label'" [attr.for]="uid + 'previous'">_#(composer.vs.kpiCard.previousColumn)</label>
+          </div>
+        </div>
+      </div>
+    }
+    @if (comparisonOn) {
+      <div class="shell-form-row--field row">
+        <div class="col">
+          <div class="form-floating">
+            <custom-select [id]="uid + 'show-as'" [options]="changeDisplays" [ngModel]="card.changeDisplay"
+              [ariaDescribedby]="describedBy([ownText('change'), 'show-as-own'])"
+              (selectionChange)="set('changeDisplay', $event)"></custom-select>
+            <label [id]="uid + 'show-as-label'" [attr.for]="uid + 'show-as'">_#(composer.vs.kpiCard.showAs)</label>
+          </div>
+          @if (ownText('change')) {
+            <p class="kpi-card-pane__note" [id]="uid + 'show-as-own'">_#(composer.vs.kpiCard.ownText)</p>
+          }
+        </div>
+        <div class="col">
+          <div class="form-floating">
+            <custom-select [id]="uid + 'better'" [options]="polarities" [ngModel]="card.polarity"
+              [ariaDescribedby]="describedBy([ownRules('polarity'), 'better-own'])"
+              (selectionChange)="set('polarity', $event)"></custom-select>
+            <label [id]="uid + 'better-label'" [attr.for]="uid + 'better'">_#(composer.vs.kpiCard.better)</label>
+          </div>
+          @if (ownRules('polarity')) {
+            <p class="kpi-card-pane__note" [id]="uid + 'better-own'">_#(composer.vs.kpiCard.ownRules)</p>
+          }
+        </div>
+      </div>
+      <ng-container *ngTemplateOutlet="deleted; context: {$implicit: missingAt('change')}"></ng-container>
+      @if (!row) {
+        <div class="shell-form-row shell-form-row--checkbox kpi-card-pane__checks">
+          <div class="form-check">
+            <input type="checkbox" class="form-check-input" [id]="uid + 'like'" [checked]="card.likeWithLike"
+              [disabled]="card.comparison === 'LAST_N'" (change)="set('likeWithLike', $any($event.target).checked)">
+            <label class="form-check-label" [attr.for]="uid + 'like'">_#(composer.vs.kpiCard.likeWithLike)</label>
+          </div>
+        </div>
+      }
+      <div class="shell-form-row--field row">
+        <div class="col">
+          <div class="form-floating">
+            <input type="text" class="form-control" [id]="uid + 'compare-text'" [ngModel]="card.compareLabel"
+              [attr.placeholder]="row || !vizShell ? null : '_#(js:composer.vs.kpiCard.automatic)'"
+              [attr.aria-describedby]="describedBy([ownText('compareLabel'), 'compare-text-own'])"
+              (ngModelChange)="setText('compareLabel', $event)">
+            <label [id]="uid + 'compare-text-label'" [attr.for]="uid + 'compare-text'">_#(composer.vs.kpiCard.compareText)</label>
+          </div>
+          @if (ownText('compareLabel')) {
+            <p class="kpi-card-pane__note" [id]="uid + 'compare-text-own'">_#(composer.vs.kpiCard.ownText)</p>
+          }
+        </div>
+      </div>
+    }
+    <div class="shell-form-row--field row">
+      @if (row) {
+        <div class="col">
+          <div class="form-floating">
+            <custom-select [id]="uid + 'target-column'" [options]="targetColumns" [ngModel]="card.targetColumn"
+              [disabled]="!data.table"
+              (selectionChange)="set('targetColumn', $event)"></custom-select>
+            <label [id]="uid + 'target-column-label'" [attr.for]="uid + 'target-column'">_#(composer.vs.kpiCard.targetColumn)</label>
+          </div>
+        </div>
+      }
+      @if (!row || !card.targetColumn) {
+        <div class="col">
+          <div class="form-floating">
+            <dynamic-combo-box [keyboardList]="true" [ariaLabelledby]="uid + 'target-label'"
+              [variables]="variableValues" [vsId]="runtimeId" [assemblyName]="assemblyName"
+              [editable]="true" [value]="targetText" [promptString]="'_#(js:None)'"
+              [invalid]="!!errors.target" [ariaDescribedby]="describedBy([errors.target, 'target-error'])"
+              (onValueTyping)="typeTarget($event)" (valueChange)="setTarget($event)"></dynamic-combo-box>
+            <label [id]="uid + 'target-label'">_#(composer.vs.kpiCard.piece.target)</label>
+          </div>
+          @if (errors.target) {
+            <div class="kpi-card-pane__error" role="alert" [id]="uid + 'target-error'">{{errors.target}}</div>
+          }
+        </div>
+      }
+    </div>
+    <div class="shell-form-row--field row">
+      <div class="col">
+        <div class="form-floating">
+          <custom-select [id]="uid + 'target-show'" [options]="targetDisplays" [ngModel]="card.targetDisplay"
+            [disabled]="!targetOn"
+            [ariaDescribedby]="describedBy([ownText('targetDisplay'), 'target-show-own'])"
+            (selectionChange)="set('targetDisplay', $event)"></custom-select>
+          <label [id]="uid + 'target-show-label'" [attr.for]="uid + 'target-show'">_#(composer.vs.kpiCard.targetShowAs)</label>
+        </div>
+        @if (ownText('targetDisplay')) {
+          <p class="kpi-card-pane__note" [id]="uid + 'target-show-own'">_#(composer.vs.kpiCard.ownText)</p>
+        }
+      </div>
+      <div class="col">
+        <div class="form-floating">
+          <custom-select [id]="uid + 'target-better'" [options]="polarities" [ngModel]="targetPolarity"
+            [disabled]="!targetOn"
+            [ariaDescribedby]="describedBy([ownRules('targetPolarity'), 'target-better-own'])"
+            (selectionChange)="set('targetPolarity', $event)"></custom-select>
+          <label [id]="uid + 'target-better-label'" [attr.for]="uid + 'target-better'">_#(composer.vs.kpiCard.targetBetter)</label>
+        </div>
+        @if (ownRules('targetPolarity')) {
+          <p class="kpi-card-pane__note" [id]="uid + 'target-better-own'">_#(composer.vs.kpiCard.ownRules)</p>
+        }
+      </div>
+    </div>
+    <ng-container *ngTemplateOutlet="deleted; context: {$implicit: missingAt('targetDisplay')}"></ng-container>
+  </fieldset>
+  <fieldset>
+    <legend>_#(composer.vs.kpiCard.look)</legend>
+    <div class="shell-form-row--field row">
+      <div class="col">
+        <div class="form-floating">
+          <custom-select [id]="uid + 'trend'" [options]="trends" [ngModel]="card.trend"
+            [disabled]="trendDisabled"
+            [ariaDescribedby]="describedBy([blockHint, 'trend-block'], [card.trend !== 'NONE', 'trend-hint'])"
+            (selectionChange)="set('trend', $event)"></custom-select>
+          <label [id]="uid + 'trend-label'" [attr.for]="uid + 'trend'">_#(composer.vs.kpiCard.trend)</label>
+        </div>
+      </div>
+      @if (card.trend !== 'NONE') {
+        <div class="col">
+          <div class="form-floating">
+            <number-stepper [id]="uid + 'points'" [ngModel]="card.trendPoints"
+              [min]="errors.trendPoints ? null : limits.trendPoints.min" [max]="errors.trendPoints ? null : limits.trendPoints.max"
+              [invalid]="!!errors.trendPoints" [ariaDescribedby]="describedBy([errors.trendPoints, 'points-error'])"
+              (input)="typeNumber('trendPoints', $event)" (ngModelChange)="setNumber('trendPoints', $event)"></number-stepper>
+            <label [id]="uid + 'points-label'" [attr.for]="uid + 'points'">_#(composer.vs.kpiCard.trendRange)</label>
+          </div>
+          @if (errors.trendPoints) {
+            <div class="kpi-card-pane__error" role="alert" [id]="uid + 'points-error'">{{errors.trendPoints}}</div>
+          }
+        </div>
+      }
+      @if (card.trend !== 'NONE') {
+        <div class="col">
+          <div class="form-floating">
+            <custom-select [id]="uid + 'trend-unit'" [options]="periods" [ngModel]="trendUnit"
+              (selectionChange)="setTrendUnit($event)"></custom-select>
+            <label [id]="uid + 'trend-unit-label'" [attr.for]="uid + 'trend-unit'">_#(composer.vs.kpiCard.trendUnit)</label>
+          </div>
+        </div>
+      }
+    </div>
+    @if (blockHint) {
+      <p class="kpi-card-pane__note" [id]="uid + 'trend-block'">_#(composer.vs.kpiCard.hint.trendNeeds)</p>
+    }
+    <ng-container *ngTemplateOutlet="deleted; context: {$implicit: missingAt('trend')}"></ng-container>
+    @if (card.trend !== 'NONE') {
+      @if (row) {
+        <div class="shell-form-row--field row">
+          <div class="col">
+            <div class="form-floating">
+              <custom-select [id]="uid + 'trend-table'" [options]="trendTables" [ngModel]="card.trendTable"
+                [ariaDescribedby]="describedBy([trendColumns?.failed, 'trend-failed'], [trendFromIncomplete, 'trend-from'])"
+                (selectionChange)="setTrendTable($event)"></custom-select>
+              <label [id]="uid + 'trend-table-label'" [attr.for]="uid + 'trend-table'">_#(composer.vs.kpiCard.trendTable)</label>
+            </div>
+          </div>
+          <div class="col">
+            <div class="form-floating">
+              <custom-select [id]="uid + 'trend-date'" [options]="trendDates" [ngModel]="card.trendDateField"
+                [disabled]="!card.trendTable"
+                (selectionChange)="set('trendDateField', $event)"></custom-select>
+              <label [id]="uid + 'trend-date-label'" [attr.for]="uid + 'trend-date'">_#(composer.vs.kpiCard.trendDate)</label>
+            </div>
+          </div>
+        </div>
+        <div class="shell-form-row--field row">
+          <div class="col">
+            <div class="form-floating">
+              <custom-select [id]="uid + 'trend-measure'" [options]="trendMeasures" [ngModel]="card.trendMeasure"
+                [disabled]="!card.trendTable"
+                (selectionChange)="set('trendMeasure', $event)"></custom-select>
+              <label [id]="uid + 'trend-measure-label'" [attr.for]="uid + 'trend-measure'">_#(composer.vs.kpiCard.trendMeasure)</label>
+            </div>
+          </div>
+          <div class="col">
+            <div class="form-floating">
+              <custom-select [id]="uid + 'trend-aggregate'" [options]="trendAggregates" [ngModel]="card.trendAggregate"
+                [disabled]="!card.trendMeasure"
+                (selectionChange)="set('trendAggregate', $event)"></custom-select>
+              <label [id]="uid + 'trend-aggregate-label'" [attr.for]="uid + 'trend-aggregate'">_#(composer.vs.kpiCard.trendAggregate)</label>
+            </div>
+          </div>
+        </div>
+        @if (trendColumns?.failed) {
+          <p class="kpi-card-pane__note" [id]="uid + 'trend-failed'">_#(composer.vs.kpiCard.hint.columnsFailed)</p>
+        }
+        @if (trendFromIncomplete) {
+          <p class="kpi-card-pane__note" [id]="uid + 'trend-from'">_#(composer.vs.kpiCard.hint.trendFrom)</p>
+        }
+      }
+      <div class="shell-form-row shell-form-row--checkbox kpi-card-pane__checks">
+        <div class="form-check">
+          <input type="checkbox" class="form-check-input" [id]="uid + 'end-dot'" [checked]="card.trendEndDot"
+            [disabled]="card.trend === 'BARS'" (change)="set('trendEndDot', $any($event.target).checked)">
+          <label class="form-check-label" [attr.for]="uid + 'end-dot'">_#(composer.vs.kpiCard.endDot)</label>
+        </div>
+      </div>
+      <p class="kpi-card-pane__note" [id]="uid + 'trend-hint'">_#(composer.vs.kpiCard.hint.trend)</p>
+    }
+    <div class="kpi-card-pane__accent" role="group" [attr.aria-labelledby]="uid + 'accent'">
+      <span class="kpi-card-pane__caption" [id]="uid + 'accent'">_#(composer.vs.kpiCard.accent)</span>
+      <button type="button" class="btn btn-default kpi-card-pane__default" [class.active]="!card.accent"
+        [attr.aria-pressed]="!card.accent" (click)="setAccent(null)">
+        <span class="kpi-card-pane__swatch" [style.background-color]="pane.defaultAccent" aria-hidden="true"></span>_#(Default)</button>
+      <span #accentField class="kpi-card-pane__color" [class.active]="!!card.accent">
+        <color-editor [color]="accent" [label]="'_#(js:Custom)'" [focusOnOpen]="true" [framed]="vizShell"
+          [popupAnchor]="vizShell ? accentField : null" (colorChange)="setAccent($event)"></color-editor>
+      </span>
+    </div>
+    <div class="shell-form-row shell-form-row--checkbox kpi-card-pane__checks" role="group"
+      [attr.aria-labelledby]="uid + 'stripes'">
+      <span class="kpi-card-pane__caption" [id]="uid + 'stripes'">_#(composer.vs.kpiCard.stripes)</span>
+      @for (side of sides; track side.value) {
+        <div class="form-check">
+          <input type="checkbox" class="form-check-input" [id]="uid + 'stripe-' + side.value"
+            [checked]="card.stripes.includes(side.value)" (change)="setStripe(side.value, $any($event.target).checked)">
+          <label class="form-check-label" [attr.for]="uid + 'stripe-' + side.value">{{side.label}}</label>
+        </div>
+      }
+    </div>
+    <div class="shell-form-row--field row">
+      <div class="col">
+        <div class="form-floating">
+          <number-stepper [id]="uid + 'stripe-width'" [ngModel]="card.stripeWidth"
+            [min]="errors.stripeWidth ? null : limits.stripeWidth.min" [max]="errors.stripeWidth ? null : limits.stripeWidth.max"
+            [invalid]="!!errors.stripeWidth" [ariaDescribedby]="describedBy([errors.stripeWidth, 'stripe-width-error'])"
+            [disabled]="card.stripes.length === 0"
+            (input)="typeNumber('stripeWidth', $event)" (ngModelChange)="setNumber('stripeWidth', $event)"></number-stepper>
+          <label [id]="uid + 'stripe-width-label'" [attr.for]="uid + 'stripe-width'">_#(composer.vs.kpiCard.stripeWidth)</label>
+        </div>
+        @if (errors.stripeWidth) {
+          <div class="kpi-card-pane__error" role="alert" [id]="uid + 'stripe-width-error'">{{errors.stripeWidth}}</div>
+        }
+      </div>
+      <div class="col">
+        <div class="form-floating">
+          <kpi-card-icon-picker [icon]="card.icon" [buttonId]="uid + 'icon'" [labelId]="uid + 'icon-label'"
+            (iconChange)="set('icon', $event)"></kpi-card-icon-picker>
+          <label [id]="uid + 'icon-label'" [attr.for]="uid + 'icon'">_#(composer.vs.kpiCard.icon)</label>
+        </div>
+      </div>
+    </div>
+    <ng-container *ngTemplateOutlet="deleted; context: {$implicit: missingAt('icon')}"></ng-container>
+    <div class="shell-form-row shell-form-row--checkbox kpi-card-pane__checks">
+      <div class="form-check">
+        <input type="checkbox" class="form-check-input" [id]="uid + 'circle'" [checked]="card.iconCircle"
+          [disabled]="!card.icon" (change)="set('iconCircle', $any($event.target).checked)">
+        <label class="form-check-label" [attr.for]="uid + 'circle'">_#(composer.vs.kpiCard.iconCircle)</label>
+      </div>
+      <div class="form-check">
+        <input type="checkbox" class="form-check-input" [id]="uid + 'tinted'" [checked]="card.tinted"
+          (change)="set('tinted', $any($event.target).checked)">
+        <label class="form-check-label" [attr.for]="uid + 'tinted'">_#(composer.vs.kpiCard.tinted)</label>
+      </div>
+    </div>
+  </fieldset>
+  <div class="kpi-card-pane__advanced">
+    <button type="button" class="btn btn-default" [id]="uid + 'advanced'" [disabled]="!pane.marked || invalid"
+      [attr.aria-disabled]="busy || awaitsColumns || null"
+      [attr.aria-describedby]="describedBy([true, 'advanced-note'], [invalid, 'advanced-invalid'])" (click)="openAdvanced.emit()">_#(Advanced)...</button>
+    @if (advancedFailed) {
+      <p class="kpi-card-pane__error" role="alert">_#(composer.vs.kpiCard.advancedFailed)</p>
+    }
+    <p class="kpi-card-pane__note" [id]="uid + 'advanced-note'">{{pane.marked ? '_#(js:composer.vs.kpiCard.advancedNote)' : '_#(js:composer.vs.kpiCard.unmarked)'}}</p>
+    @if (invalid) {
+      <p class="kpi-card-pane__note" [id]="uid + 'advanced-invalid'">_#(composer.vs.kpiCard.hint.advancedInvalid)</p>
+    }
+  </div>
+</form>
+<div class="kpi-card-pane__side">
+  <p class="kpi-card-pane__status" role="status">
+    @if (busy) {<span>_#(composer.vs.kpiCard.hint.working)</span>}
+    @else if (awaitsColumns) {<span>_#(composer.vs.kpiCard.hint.readingColumns)</span>}
+  </p>
+  <section class="kpi-card-pane__preview" [attr.aria-labelledby]="uid + 'preview'">
+    <h2 class="kpi-card-pane__title" [id]="uid + 'preview'">_#(Preview)</h2>
+    <kpi-card-preview [pane]="pane" [data]="data" [general]="general" [runtimeId]="runtimeId"
+      [assemblyName]="assemblyName" [paused]="awaitsColumns" (answered)="moreRows = !!$event.moreRows"></kpi-card-preview>
+  </section>
+  <section class="kpi-card-pane__layouts" [attr.aria-labelledby]="uid + 'layout'">
+    <h2 class="kpi-card-pane__title" [id]="uid + 'layout'">_#(Layout)</h2>
+    <kpi-card-layouts [pane]="pane" [busy]="busy" (layoutChange)="setLayout($event)"></kpi-card-layouts>
+  </section>
+</div>
+</div>
+<ng-template #deleted let-pieces>
+  @if (pieces.length > 0) {
+    <div class="shell-form-row shell-form-row--checkbox kpi-card-pane__checks kpi-card-pane__deleted" role="group"
+      aria-label="_#(composer.vs.kpiCard.deleted)">
+      <span class="kpi-card-pane__caption">_#(composer.vs.kpiCard.deleted)</span>
+      @for (piece of pieces; track piece) {
+        <div class="form-check">
+          <input type="checkbox" class="form-check-input" [id]="uid + 'piece-' + piece"
+            [checked]="pane.restored.includes(piece)" [attr.aria-disabled]="busy || null"
+            (click)="busy ? $event.preventDefault() : null" (change)="restore(piece, $any($event.target).checked)">
+          <label class="form-check-label" [attr.for]="uid + 'piece-' + piece">{{pieceLabel(piece)}}</label>
+        </div>
+      }
+    </div>
+  }
+</ng-template>

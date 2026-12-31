@@ -94,7 +94,7 @@ export class RichTitleCellPane {
 
    get hideHint(): string {
       return this.draft.cells.some(c => c.runs.some(r => r.type === "key"))
-         ? this.hideHintLegend : this.hideHintToday;
+         ? this.hideHintLegend : this.titleCaps().texts.narrow ?? this.hideHintToday;
    }
 
    setWrap(on: boolean): void {

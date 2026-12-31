@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, EventEmitter, Input, Output, OnInit, TemplateRef,
+import { AfterViewInit, Component, ElementRef, EventEmitter, Input, Output, OnInit, TemplateRef,
          ViewChild } from "@angular/core";
 import { NgbModal, NgbModalOptions } from "@ng-bootstrap/ng-bootstrap";
 import { ColorPalette, RecentColorPalette } from "./color-classes";
@@ -34,7 +34,7 @@ import { NgClass } from "@angular/common";
     styleUrls: ["cp-color-pane.component.scss"],
     imports: [BlockMouseDirective, FormsModule, NgClass, ColorEditorDialog]
 })
-export class ColorPane implements OnInit {
+export class ColorPane implements OnInit, AfterViewInit {
    @Input() color: string = "#000000";
    @Input() palette: ColorPalette = DefaultPalette.picker;
 
@@ -52,10 +52,13 @@ export class ColorPane implements OnInit {
    // the Format panel's popups (Bug #84086): a framed card, 316 px wide, with 32 x 24 cells and a
    // visible mark on the current color; modern look only
    @Input() framed: boolean = false;
+   // opt-in: the popup takes the focus as it opens
+   @Input() focusOnOpen: boolean = false;
    @Output() colorChanged: EventEmitter<string> = new EventEmitter<string>();
    // clear and use default (default color emitted)
    @Output() colorCleared: EventEmitter<string> = new EventEmitter<string>();
    @Output() dialogOpened: EventEmitter<boolean> = new EventEmitter<boolean>();
+   @ViewChild("hexInput") hexInput: ElementRef<HTMLInputElement>;
    @ViewChild("colorEditorDialog") colorEditorDialog: TemplateRef<any>;
    colorValue: string;
    hidePane: boolean = false;
@@ -64,6 +67,12 @@ export class ColorPane implements OnInit {
    constructor(private modalService: NgbModal,
                private recentColorService: RecentColorService)
    {
+   }
+
+   ngAfterViewInit(): void {
+      if(this.focusOnOpen) {
+         setTimeout(() => this.hexInput?.nativeElement.focus());
+      }
    }
 
    ngOnInit(): void {

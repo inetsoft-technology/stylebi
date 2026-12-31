@@ -398,20 +398,11 @@ class KpiTableQuery extends OutputVSAQuery {
    }
 
    /**
-    * Check if a row limit is known to have left out rows, the values are then unreliable.
+    * Check if a row limit is known to be reached, the values are then unreliable. A limit below a
+    * condition or a total that the database works out can be reached without the result telling.
     */
    boolean isCut() {
       return cut;
-   }
-
-   /**
-    * Check if a row limit applies. Below a condition or a total it may have left out rows without
-    * the result telling.
-    */
-   boolean isLimited() {
-      Map<?, ?> hints = lens == null ? null : Util.getHintBasedMaxRow(lens);
-      // a join in memory doesn't pass the hints on
-      return cut || hints != null && !hints.isEmpty();
    }
 
    /**

@@ -46,7 +46,7 @@
   </span>
 </div>
 <ng-template #dropdownMenu>
-  <cp-color-pane [color]="color" [palette]="palette" [recent]="recent" [framed]="framed"
+  <cp-color-pane [color]="color" [palette]="palette" [recent]="recent" [framed]="framed" [focusOnOpen]="focusOnOpen"
     (dialogOpened)="dialogOpened($event)"
   (colorChanged)="selectColor($event)"></cp-color-pane>
 </ng-template>
