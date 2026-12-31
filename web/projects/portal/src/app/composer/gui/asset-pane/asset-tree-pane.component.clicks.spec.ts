@@ -118,6 +118,16 @@ describe("AssetTreePane - single click shows, double-click edits", () => {
       expect(folder).toHaveBeenLastCalledWith("dashboard", "User Viewsheet");
    });
 
+   it("should return a root page to its top when the root row is selected", () => {
+      comp.onNodesSelected([node(AssetType.FOLDER, "/")]);
+      expect(folder).toHaveBeenLastCalledWith("worksheet", "");
+      expect(rootPage).toHaveBeenLastCalledWith("worksheet");
+
+      comp.onNodesSelected([node(AssetType.REPOSITORY_FOLDER, "/")]);
+      expect(folder).toHaveBeenLastCalledWith("dashboard", "");
+      expect(rootPage).toHaveBeenLastCalledWith("dashboard");
+   });
+
    it("should show a clicked dashboard in the Info tab and not open it", () => {
       const sheet = vi.spyOn(comp.onOpenSheet, "emit");
       comp.onNodeClicked(node(AssetType.VIEWSHEET, "Examples/Census"));

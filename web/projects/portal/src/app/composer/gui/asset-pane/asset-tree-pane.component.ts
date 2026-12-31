@@ -449,10 +449,10 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       }
       else if(this.isWorksheetRoot(entry)) {
          // a click opens (or focuses) the page and does not expand; the chevron never selects
-         this.onOpenRootPage.emit("worksheet");
+         this.openRootPageAtTop("worksheet");
       }
       else if(this.isDashboardRoot(entry)) {
-         this.onOpenRootPage.emit("dashboard");
+         this.openRootPageAtTop("dashboard");
       }
       else if(this.isLibraryRoot(entry)) {
          this.onOpenRootPage.emit("library");
@@ -586,13 +586,22 @@ export class AssetTreePane implements OnChanges, OnInit, OnDestroy {
       return page ? { row, page } : null;
    }
 
+   /** A root row shows the top of its page, also when the page was left in one of its folders. */
+   private openRootPageAtTop(kind: RootPageKind): void {
+      if(kind === "worksheet" || kind === "dashboard") {
+         this.datasourcesManager.showRootFolder(kind, "");
+      }
+
+      this.onOpenRootPage.emit(kind);
+   }
+
    /** Open the page of a root row by key, or focus its tab; its title takes the focus. */
    private openRootPageByKey(page: string): void {
       if(page === "datasources") {
          this.datasourcesManager.show({ path: "" });
       }
       else {
-         this.onOpenRootPage.emit(<RootPageKind> page.substring(ROOT_PAGE_ID_PREFIX.length));
+         this.openRootPageAtTop(<RootPageKind> page.substring(ROOT_PAGE_ID_PREFIX.length));
       }
 
       this.onFocusPageHeading.emit(page);
