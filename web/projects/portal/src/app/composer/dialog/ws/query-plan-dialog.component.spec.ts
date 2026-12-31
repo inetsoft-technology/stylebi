@@ -116,13 +116,26 @@ describe("QueryPlanDialog", () => {
       expect(element.querySelector(".plan-notes").textContent).toContain("Embedded Data.");
    });
 
+   it("keeps the lines of a message (6)", () => {
+      const {fixture, element, steps} = create(true);
+      const note = "Parameters:\n  year: 2026\n[\n  select {[Measures].[Sales]} on columns\n]";
+      fixture.componentInstance.focusedQueryNode.nodes[2].notes = [note];
+      steps()[3].click();
+      fixture.detectChanges();
+
+      const item = element.querySelector<HTMLElement>(".plan-notes li");
+      expect(item.textContent).toBe(note);
+      expect(getComputedStyle(item).whiteSpace).toBe("pre-wrap");
+   });
+
    it("copies the SQL as the server sent it (4)", () => {
       const {fixture, steps} = create(true);
       steps()[1].click();
       fixture.detectChanges();
 
       const copied: string[] = [];
-      const original = document.execCommand;
+      // jsdom has no execCommand, so there is usually no own property to put back
+      const original = Object.getOwnPropertyDescriptor(document, "execCommand");
       document.execCommand = () => {
          copied.push(fixture.nativeElement.querySelector(".plan-sql textarea").value);
          return true;
@@ -132,7 +145,12 @@ describe("QueryPlanDialog", () => {
          (fixture.nativeElement.querySelector(".plan-copy") as HTMLElement).click();
       }
       finally {
-         document.execCommand = original;
+         if(original) {
+            Object.defineProperty(document, "execCommand", original);
+         }
+         else {
+            delete (document as any).execCommand;
+         }
       }
 
       fixture.detectChanges();

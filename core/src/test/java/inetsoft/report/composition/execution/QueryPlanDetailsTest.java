@@ -252,6 +252,19 @@ class QueryPlanDetailsTest {
                    plan(built, built.table).getOperations());
    }
 
+   // the step runs its query in the database, and its result is post processed
+   @Test
+   void unmergedQueryIsNotSaidToRunWhollyInTheDatabase() throws Exception {
+      Built built = simple("derby");
+      built.table.setSQLMergeable(false);
+
+      QueryNode plan = plan(built, built.table);
+
+      assertEquals("database", plan.getLocation());
+      assertTrue(plan.getOperations().isEmpty());
+      assertEquals("1 database query.", plan.getSummary());
+   }
+
    @Test
    void aTableUsedTwiceIsOneDatabaseQuery() throws Exception {
       Built built = simple("derby");

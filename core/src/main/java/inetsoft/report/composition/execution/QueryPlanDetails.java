@@ -50,7 +50,7 @@ public class QueryPlanDetails {
    public static void annotate(AssetQuery query, QueryNode plan) throws Exception {
       QueryPlanDetails details = new QueryPlanDetails(Catalog.getCatalog());
       details.annotateNode(query, plan);
-      plan.setSummary(details.getSummary(plan));
+      plan.setSummary(details.getSummary(plan, details.isMerged(query)));
    }
 
    private void annotateNode(AssetQuery query, QueryNode node) throws Exception {
@@ -351,13 +351,23 @@ public class QueryPlanDetails {
 
    /**
     * Describe how the result of the plan is produced.
+    *
+    * @param root   the root of the plan.
+    * @param merged true if the query of the root is merged into the query of its source.
     */
-   private String getSummary(QueryNode root) {
+   private String getSummary(QueryNode root, boolean merged) {
       boolean processed = !root.getOperations().isEmpty();
 
       if(DATABASE.equals(root.getLocation())) {
-         return catalog.getString(processed ? "common.plan.summary.databaseProcessed" :
-                                     "common.plan.summary.database");
+         if(processed) {
+            return catalog.getString("common.plan.summary.databaseProcessed");
+         }
+
+         // the result of a query which is not merged is post processed, so the database is not
+         // said to do all of it
+         return merged ? catalog.getString("common.plan.summary.database") :
+            getString("common.plan.summary.single",
+                      catalog.getString("common.plan.source.databaseQuery"));
       }
 
       Map<String, Set<String>> sources = new LinkedHashMap<>();

@@ -110,6 +110,11 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+// a message may have several lines, e.g. the description of a cube query
+.plan-notes li {
+  white-space: pre-wrap;
+}
+
 .plan-parameters {
   font-size: 12px;
   white-space: pre-wrap;
