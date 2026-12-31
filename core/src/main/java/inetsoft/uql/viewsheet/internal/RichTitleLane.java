@@ -47,7 +47,7 @@ final class RichTitleLane {
 
       int author = host.getRichTitleSetHeight();
       VSCompositeFormat titleFormat = host.getRichTitleFormat();
-      RichTitle rt = host.getRuntimeRichTitle();
+      RichTitle rt = host.getDrawnRichTitle(dark);
       Insets insets = host.getRichTitleInsets();
       int minHeight = host.getRichTitleMinHeight();
       Map<String, RunContent> content = RichTitleResolver.content(

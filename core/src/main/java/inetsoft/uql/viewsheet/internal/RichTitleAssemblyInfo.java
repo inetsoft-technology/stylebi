@@ -190,6 +190,16 @@ public interface RichTitleAssemblyInfo {
    }
 
    /**
+    * Get the rich title to draw in a look: the runtime title, which a host may give colours that
+    * can be read on its background.
+    * @param dark true for the dark look.
+    * @return the title, never to be stored, or null when the title is plain text.
+    */
+   default RichTitle getDrawnRichTitle(boolean dark) {
+      return getRuntimeRichTitle();
+   }
+
+   /**
     * Get the translator of the assembly's text IDs for its rich title runs.
     * @return the translator, which leaves every run as it is when the assembly has no text IDs.
     */

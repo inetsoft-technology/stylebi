@@ -324,6 +324,37 @@ class KpiCardScriptTest {
          (TextRun) info().getRuntimeRichTitle().getRun("value"), null));
    }
 
+   // the property is registered once, with the text or with the card
+   @ParameterizedTest
+   @ValueSource(booleans = { true, false })
+   void theTextFollowsTheModeWhileItsScriptObjectLives(boolean cardFirst) throws Exception {
+      text(VizMark.MODERN_LIGHT);
+      TextVSAScriptable script = scriptable();
+
+      if(!cardFirst) {
+         text().setTextValue("plain");
+         run("text = text + '!'");
+         assertEquals("plain!", text().getText());
+         assertEquals("plain!", eval("text"));
+      }
+
+      for(int i = 0; i < 2; i++) {
+         turn(text(), card());
+         info().setCardData(data());
+         run("text = 'x'");
+         assertEquals("New MRR\nx", text().getText());
+         assertEquals("New MRR\nx", eval("text"));
+
+         info().setKpiCard(null);
+         info().setRichTitle(null);
+         run("text = 'back'");
+         assertEquals("back", text().getText());
+         assertEquals("back", eval("text"));
+      }
+
+      assertSame(script, scriptable(), "premise: the script object lives on");
+   }
+
    @Test
    void anEmptyTextLeavesTheLabel() throws Exception {
       turnBound("$41,200.00");

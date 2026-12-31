@@ -64,6 +64,15 @@ public final class PageMarkCheck {
       return null;
    }
 
+   /**
+    * The WCAG contrast ratio of two opaque colours, from 1 to 21.
+    */
+   public static double contrast(Color a, Color b) {
+      double la = luminance(a);
+      double lb = luminance(b);
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+   }
+
    // own copy, not GTool's: loading GTool initializes the report renderer
    private static double luminance(Color c) {
       return 0.2126 * linear(c.getRed()) + 0.7152 * linear(c.getGreen()) +

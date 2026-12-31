@@ -75,7 +75,7 @@ public class TextVSAScriptable extends OutputVSAScriptable {
       addProperty("highlighted", new OutputHighlightedArray(info));
 
       addProperty("text", "getText", "setText", String.class,
-                  getClass(), this);
+                  info.getClass(), info);
       addProperty("wrapping", "isWrapping", "setWrapping", boolean.class,
                   getClass(), this);
       addProperty("autoSize", "isAutoSize", "setAutoSize", boolean.class,
@@ -105,6 +105,10 @@ public class TextVSAScriptable extends OutputVSAScriptable {
     */
    @Override
    public Object getMember(String name) {
+      if(isCardText(name)) {
+         return getText();
+      }
+
       if(!isCardMember(name)) {
          return super.getMember(name);
       }
@@ -119,8 +123,8 @@ public class TextVSAScriptable extends OutputVSAScriptable {
 
    @Override
    public void putMember(String name, Object value) {
-      if(!isCardMember(name)) {
-         Object text = "text".equals(name) ? JavaScriptEngine.unwrap(value) : null;
+      if(isCardText(name)) {
+         Object text = JavaScriptEngine.unwrap(value);
 
          // a script's own variable of that name is hidden by the card's object
          if(text instanceof KpiCardScriptable || text instanceof KpiCardFieldScriptable) {
@@ -131,8 +135,11 @@ public class TextVSAScriptable extends OutputVSAScriptable {
          }
 
          // a number is written as 5, not as 5.0
-         super.putMember(name, "text".equals(name) && value instanceof Number && isCard() ?
-            RichTitleValues.text(value) : value);
+         setText((String) PropertyDescriptor.convert(
+            value instanceof Number ? RichTitleValues.text(value) : value, String.class));
+      }
+      else if(!isCardMember(name)) {
+         super.putMember(name, value);
       }
       else if(ALT_TEXT.equals(name)) {
          setTitleAltText(JavaScriptEngine.unwrap(value));
@@ -168,6 +175,11 @@ public class TextVSAScriptable extends OutputVSAScriptable {
 
    private boolean isCardMember(String name) {
       return name != null && (cardMembers.containsKey(name) || ALT_TEXT.equals(name)) && isCard();
+   }
+
+   // the text of a normal text is that of the info it was registered with, also in an export
+   private boolean isCardText(String name) {
+      return "text".equals(name) && isCard();
    }
 
    private boolean isCard() {
@@ -207,32 +219,19 @@ public class TextVSAScriptable extends OutputVSAScriptable {
       titleHost.setAltText(value);
    }
 
-   /**
-    * Get the text, for a card one line per row of its pieces, as the running script reads it.
-    */
-   public String getText() {
+   // the text of a card, one line per row of its pieces, as the running script reads it
+   private String getText() {
       TextVSAssemblyInfo info = getInfo();
-
-      if(!info.isCard()) {
-         return info.getText();
-      }
-
-      if(info.getRichTitle() == null) {
-         return null;
-      }
-
-      return info.scriptView().getText();
+      return info.getRichTitle() == null ? null : info.scriptView().getText();
    }
 
-   /**
-    * Set the text, for a card that of its value; null goes back to the value itself.
-    */
-   public void setText(String text) {
+   // the text of a card's value; null goes back to the value itself
+   private void setText(String text) {
       TextVSAssemblyInfo info = getInfo();
       info.setText(text);
 
       // shown as it is written, as on a normal text; the format would turn '1234' into $1,234.00
-      if(info.isCard() && info.getRichTitle() != null) {
+      if(info.getRichTitle() != null) {
          info.getRichTitle().overrideRun(
             KpiCardNames.VALUE_RUN, TitleProperty.FORMAT, text == null ? RichTitle.INHERIT :
             new XFormatInfo(TableFormat.MESSAGE_FORMAT, "{0}"));

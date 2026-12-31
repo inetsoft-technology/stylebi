@@ -94,6 +94,10 @@ class KpiCardEvaluationTest {
       WorksheetService.ASSET_EXCEPTIONS.remove();
    }
 
+   /**
+    * A reset drops the data it fetched on its way, before the selections count. A text fetches it
+    * again for its model, a card already for its view.
+    */
    @Test
    void eachValueRunsOnceAView() throws Exception {
       twin("Twin");
@@ -102,14 +106,16 @@ class KpiCardEvaluationTest {
          view again: none
          export values: none
          reset: F
+         model: F
          """, counts("Twin"));
       viewsheet().removeAssembly("Twin");
       card("Card");
       assertEquals("""
-         view: dlvt
+         view: Fdlvt
          view again: none
          export values: dlvt
-         reset: Fdlvt
+         reset: FFdlvt
+         model: none
          """, counts("Card"), "the same reads as a text's");
    }
 
@@ -118,7 +124,7 @@ class KpiCardEvaluationTest {
       TextVSAssembly card = card("Card");
       card.setScript(script("s") + "goal.value;");
       card.getVSAssemblyInfo().setScriptEnabled(true);
-      assertEquals("dlvts", trace.of("Card", () -> box().executeView("Card", true)));
+      assertEquals("Fdlvts", trace.of("Card", () -> box().executeView("Card", true)));
       assertEquals("dlvts", trace.of("Card", () -> box().executeView("Card", true)));
    }
 
@@ -386,7 +392,7 @@ class KpiCardEvaluationTest {
       ((TextRun) info.getRichTitle().getRun("label")).setValue("=nosuch.thing");
       WorksheetService.ASSET_EXCEPTIONS.remove();
       WorksheetService.ASSET_EXCEPTIONS.set(new java.util.ArrayList<>());
-      assertEquals("dvt", trace.of("Card", () -> box().executeView("Card", true)));
+      assertEquals("Fdvt", trace.of("Card", () -> box().executeView("Card", true)));
       assertEquals(1, WorksheetService.ASSET_EXCEPTIONS.get().size());
       assertEquals("\u2014\n" + shown(card.getValue()), info.getText());
 
@@ -414,6 +420,8 @@ class KpiCardEvaluationTest {
       count(counts, "export values", name, () -> box().executeViewDynamicValues(
          name, viewsheet().getAssembly(name)));
       count(counts, "reset", name, () -> box().reset(new ChangedAssemblyList()));
+      // what the request does last for the object
+      count(counts, "model", name, () -> box().getData(name));
       return counts.toString();
    }
 

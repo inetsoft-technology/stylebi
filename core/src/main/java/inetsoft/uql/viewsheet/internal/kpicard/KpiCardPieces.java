@@ -92,6 +92,53 @@ public final class KpiCardPieces {
    }
 
    /**
+    * Gives the texts and symbols in the muted tone, which includes an info symbol without a
+    * colour, another colour. Those in a box with its own background stay.
+    * @param title a runtime copy of the pieces, changed in place.
+    */
+   public static void replaceMuted(RichTitle title, RunColor color) {
+      for(TitleCell cell : title.getCells()) {
+         CellBox box = cell.getBox();
+         RunHighlight boxRule = box == null ? null : box.getMatch();
+
+         if(box != null && box.getBackground() != null ||
+            boxRule != null && boxRule.getRunBackground() != null)
+         {
+            continue;
+         }
+
+         if(box != null && isMuted(box.getForeground())) {
+            box.setForeground(color);
+         }
+
+         if(boxRule != null && isMuted(boxRule.getRunForeground())) {
+            boxRule.setRunForeground(color);
+         }
+
+         for(TitleRun run : cell.getRuns()) {
+            boolean info = run instanceof SymbolRun symbol && symbol.getShape() == SymbolShape.INFO;
+
+            // a badge has its own fill, and a bar is not text
+            if(run instanceof BadgeRun || !(run instanceof TextRun || run instanceof SymbolRun)) {
+               continue;
+            }
+
+            if(isMuted(run.getForeground()) || info && run.getForeground() == null) {
+               run.setForeground(color);
+            }
+
+            if(run.getMatch() != null && isMuted(run.getMatch().getRunForeground())) {
+               run.getMatch().setRunForeground(color);
+            }
+         }
+      }
+   }
+
+   private static boolean isMuted(RunColor color) {
+      return color != null && color.getTone() == Tone.MUTED;
+   }
+
+   /**
     * @param vars the values of the parameters, or null to leave those as written.
     * @return the translator with the parameters inside its texts replaced and no line breaks.
     */

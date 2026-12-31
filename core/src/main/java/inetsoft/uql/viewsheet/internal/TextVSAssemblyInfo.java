@@ -1146,6 +1146,42 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    }
 
    /**
+    * Get the pieces to draw. On a tinted card the muted tone is darkened, or lightened, until it
+    * can be read on the tint; a colour the author chose stays.
+    */
+   @Override
+   public RichTitle getDrawnRichTitle(boolean dark) {
+      RichTitle rich = getRuntimeRichTitle();
+
+      if(rich == null || !kpiCard.isTinted()) {
+         return rich;
+      }
+
+      Color ink = Tone.MUTED.ink(dark);
+      Color readable = KpiCardBox.readable(ink, getDrawnFill(dark));
+
+      if(!readable.equals(ink)) {
+         KpiCardPieces.replaceMuted(rich, RunColor.fixed(readable));
+      }
+
+      return rich;
+   }
+
+   // the opaque colour behind the pieces, over the page of the dashboard
+   private Color getDrawnFill(boolean dark) {
+      Color page = VSObjectChromeDefaults.pageBackground(
+         VizContext.of(dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT));
+      VSCompositeFormat sheet =
+         getViewsheet() == null ? null : getViewsheet().getVSAssemblyInfo().getFormat();
+
+      if(sheet != null && sheet.getBackground() != null) {
+         page = VSObjectChromeDefaults.flattenOver(sheet.getBackground(), page);
+      }
+
+      return VSObjectChromeDefaults.flattenOver(getCardBox(getCardSize(), dark).fill(), page);
+   }
+
+   /**
     * Get the card as the script running on this thread sees it.
     */
    public TextVSAssemblyInfo scriptView() {

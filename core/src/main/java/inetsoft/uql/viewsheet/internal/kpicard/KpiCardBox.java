@@ -19,6 +19,8 @@ package inetsoft.uql.viewsheet.internal.kpicard;
 
 import inetsoft.analytic.composition.VSCSSUtil;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
+import inetsoft.uql.viewsheet.internal.PageMarkCheck;
+import inetsoft.uql.viewsheet.internal.VSObjectChromeDefaults;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.Side;
 
 import java.awt.*;
@@ -83,6 +85,26 @@ public record KpiCardBox(Dimension size, Insets border, int corner, int innerCor
          card.isTinted() ? tint(accent, dark ? DARK_TINT : LIGHT_TINT, background) : background);
    }
 
+   /**
+    * Get the colour nearest to an ink that small text can be read in.
+    * @param background the opaque colour behind the text.
+    * @return the ink itself if it can be read, else the ink mixed with black or white.
+    */
+   public static Color readable(Color ink, Color background) {
+      Color end = PageMarkCheck.isDark(background) ? Color.WHITE : Color.BLACK;
+
+      for(int percent = 0; percent < 100; percent++) {
+         Color shown = VSObjectChromeDefaults.flattenOver(
+            new Color(end.getRed(), end.getGreen(), end.getBlue(), percent * 255 / 100), ink);
+
+         if(PageMarkCheck.contrast(shown, background) >= READABLE) {
+            return shown;
+         }
+      }
+
+      return end;
+   }
+
    private static Rectangle inside(Dimension size, Insets insets) {
       return new Rectangle(insets.left, insets.top,
                            Math.max(0, size.width - insets.left - insets.right),
@@ -119,4 +141,6 @@ public record KpiCardBox(Dimension size, Insets border, int corner, int innerCor
 
    private static final double LIGHT_TINT = 0.12;
    private static final double DARK_TINT = 0.18;
+   // 4.5 with a margin, as a browser rounds a translucent fill in its own way
+   private static final double READABLE = 4.6;
 }

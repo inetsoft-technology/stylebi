@@ -3512,8 +3512,9 @@ public class VSInputService {
             box.updateAssembly(assembly.getAbsoluteName());
          }
          else {
-            // the pieces of a KPI card read its new value
+            // the data of a KPI card may read the input, and its pieces read the data
             if(assembly instanceof OutputVSAssembly) {
+               box.resetDataMap(assembly.getAbsoluteName());
                box.executeOutput(assembly.getAssemblyEntry());
             }
 
