@@ -286,7 +286,7 @@
                  [designLastModified]="getParentSocketConnection(asViewsheet(_tab))?.lastModified"
                  [designSaved]="designSaved"
                  [isIframe]="isIframe()"
-                 (closeClicked)="closePreview(i, $event)"
+                 (closeClicked)="closePreview(asViewsheet(_tab), $event)"
                  (onAnnotationChanged)="asViewsheet(_tab).annotationChanged = $event"
                  (socket)="asViewsheet(_tab).socketConnection = $event"
                  (onOpenViewsheet)="openViewsheet($event)"
