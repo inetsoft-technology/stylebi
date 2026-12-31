@@ -152,7 +152,73 @@ Requirements:
 
 Use a CA only for one StyleBI cluster. Every certificate that the CA has signed gives access to the cluster.
 
+**No line break at the end of the password.** A password in `caKeyPassword` (`INETSOFTCONFIG_CLUSTER_CAKEYPASSWORD`) is used as it is. A line break at its end is a part of the password, and the node does not start because the password is wrong. This happens easily if you store the password in a Kubernetes secret, Azure Key Vault, AWS Secrets Manager or Google Secret Manager from a file, because `echo` and most editors add a line break. Create the file like this:
+
+```
+printf '%s' '<password>' > ca.password
+```
+
+A password in a file that `caKeyPasswordFile` (`INETSOFTCONFIG_CLUSTER_CAKEYPASSWORDFILE`) refers to is not affected: line breaks at the end of the file are ignored.
+
+If your private key is not encrypted yet, encrypt it with this password:
+
+```
+openssl pkcs8 -topk8 -v2 aes-256-cbc -v2prf hmacWithSHA256 -in plain.key -out ca.key -passout file:ca.password
+```
+
 The files must be readable by the user ID 1000, the user of the StyleBI images, and should not be readable by anybody else.
+
+##### Cluster TLS in the Example Docker Compose File
+
+TLS is on by default. There is nothing to do.
+
+###### How the CA is created and used
+
+1. The `cluster_ca` service runs before the other StyleBI containers. It uses the StyleBI image and runs the script `/usr/local/inetsoft/bin/create-cluster-ca.sh`. The script creates the CA certificate, an encrypted RSA key and a random password, or keeps the files if they exist.
+2. The files `cluster-ca.crt`, `cluster-ca.key` and `cluster-ca.password` are in the volume `inetsoft_ca`. The storage, server and scheduler containers mount it read-only at `/var/lib/inetsoft/cluster-ca`.
+3. The variables `INETSOFTCONFIG_CLUSTER_CACERTIFICATEFILE`, `INETSOFTCONFIG_CLUSTER_CAKEYFILE` and `INETSOFTCONFIG_CLUSTER_CAKEYPASSWORDFILE` in the shared configuration at the top of `docker-compose.yaml` refer to the files. Each node signs its own certificate with the CA when it starts.
+
+`docker compose down` keeps the volume. `docker compose down -v` deletes it together with all data, and the next start creates a new CA.
+
+To check it, open "Monitoring" > "Summary" in Enterprise Manager: the row "Cluster TLS" shows the state. If TLS is off, this page and the page "Cluster" show a warning.
+
+###### Using your own CA
+
+1. Put your files in a directory `my-ca` next to `docker-compose.yaml`, with the names `cluster-ca.crt` (certificate), `cluster-ca.key` (encrypted private key) and `cluster-ca.password` (password of the key). See the requirements above.
+2. Stop the containers if they run. Do not add `-v`, which deletes the data:
+
+   ```shell
+   docker compose down
+   ```
+
+3. Copy the files to the volume. The command uses the `storage_perms` service, which has the volume. It replaces the files of a CA that is already there, and makes the user ID 1000 the owner:
+
+   ```shell
+   docker compose run --rm --no-deps -v "$PWD/my-ca:/my-ca:ro" storage_perms sh -c "cp /my-ca/cluster-ca.* /tmp/inetsoft_ca/ && chown 1000:1000 /tmp/inetsoft_ca/cluster-ca.* && chmod 600 /tmp/inetsoft_ca/cluster-ca.*"
+   ```
+
+4. Start the containers. The `cluster_ca` service finds the three files and keeps them:
+
+   ```shell
+   docker compose up -d
+   ```
+
+###### Turning TLS off and on
+
+To turn TLS off, add this line to the shared configuration at the top of `docker-compose.yaml`. The CA settings can stay, they are ignored:
+
+```yaml
+INETSOFTCONFIG_CLUSTER_TLSDISABLED: "true"
+```
+
+To turn TLS on again, remove the line. In both cases all containers must be stopped, because nodes with and without TLS cannot run in one cluster:
+
+```shell
+docker compose down
+docker compose up -d
+```
+
+Without TLS, nothing authenticates a node that joins the cluster. Do not expose the cluster ports then.
 
 ##### Backup and Expiry
 
