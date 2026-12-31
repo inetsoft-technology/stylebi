@@ -495,6 +495,18 @@ public interface AuthenticationProvider extends JsonConfigurableProvider, Cachab
    default void checkParameters() throws SRSecurityException {
    }
 
+   /**
+    * Determines if the directory that owns a user reports the account as disabled. This is not
+    * the same as {@code !User.isActive()}: a user deactivated in the application is not reported.
+    *
+    * @param userIdentity the identity of the user.
+    *
+    * @return {@code true} if the owning directory reports the account as disabled.
+    */
+   default boolean isDirectoryDisabled(IdentityID userIdentity) {
+      return false;
+   }
+
    default boolean isSystemAdministratorRole(IdentityID roleIdentity) {
       return "Administrator".equals(roleIdentity.name);
    }

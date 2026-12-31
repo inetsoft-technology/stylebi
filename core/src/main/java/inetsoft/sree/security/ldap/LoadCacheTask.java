@@ -34,6 +34,23 @@ public class LoadCacheTask implements SingletonCallableTask<Long> {
       return getProvider().getCache(false).load(force).get();
    }
 
+   /**
+    * Determines if an instance is one of the providers that authenticate users, as opposed to a
+    * replaced provider or one created to test a configuration.
+    */
+   static boolean isActiveProvider(LdapAuthenticationProvider provider) {
+      try {
+         return new LoadCacheTask(provider.getProviderName(), false).getProvider() == provider;
+      }
+      catch(IllegalStateException e) {
+         return false;
+      }
+      catch(Exception e) {
+         // unknown, keep reloading
+         return true;
+      }
+   }
+
    private LdapAuthenticationProvider getProvider() {
       SecurityProvider root = SecurityEngine.getSecurity().getSecurityProvider();
 

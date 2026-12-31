@@ -127,6 +127,27 @@ class GenericLdapAuthenticationProviderTest {
       assertFalse(actual);
    }
 
+   // Bug #85881, the directory accepts the password, the attribute marks the account disabled
+   @Test
+   @Order(2)
+   void testDisabledUser() throws Exception {
+      IdentityID uid = new IdentityID("candacegriffin", "host-org");
+      DefaultTicket ticket = new DefaultTicket(uid, "secret");
+      provider.setDisabledAttribute("sn");
+      provider.setDisabledValue("Candace");
+      provider.getCache(false).load(true).get();
+
+      assertFalse(provider.getUser(uid).isActive());
+      assertTrue(provider.isDirectoryDisabled(uid));
+      assertFalse(provider.authenticate(uid, ticket));
+
+      // no longer matching takes effect at the next sign in
+      provider.setDisabledValue("nobody");
+
+      assertTrue(provider.authenticate(uid, ticket));
+      assertTrue(provider.getUser(uid).isActive());
+   }
+
    @Test
    @Order(3)
    void testGetUser() {

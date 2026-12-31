@@ -253,6 +253,10 @@ public final class AuditRecordUtils {
       User user = provider.getUser(name);
 
       if(provider instanceof AuthenticationChain) {
+         if(name != null && provider.isDirectoryDisabled(name)) {
+            return false;
+         }
+
          boolean activeUser = ((AuthenticationChain) provider).stream()
             .anyMatch(p -> p.getUser(name) != null && (p instanceof LdapAuthenticationProvider ||
                p instanceof DatabaseAuthenticationProvider));

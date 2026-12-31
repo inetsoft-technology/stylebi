@@ -43,4 +43,6 @@ export interface LdapAuthenticationProviderModel {
    searchTree: boolean;
    sysAdminRoles: string[];
    startTls?: boolean;
+   disabledAttr?: string;
+   disabledValue?: string;
 }

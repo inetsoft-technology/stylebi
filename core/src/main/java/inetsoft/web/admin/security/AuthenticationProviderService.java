@@ -171,6 +171,7 @@ public class AuthenticationProviderService extends BaseSubscribeChangeHandler {
 
       AuthenticationProvider newProvider = getProviderFromModel(model)
          .orElseThrow(() -> new MessageException("Failed to create new authentication provider"));
+      requireEditorStaysEnabled(newProvider, chain.getProviders(), principal);
 
       // Read, add and save under the cluster lock, after reloading the file: another node's
       // concurrent edit would otherwise be overwritten by this node's stale list (Bug #79127)
@@ -245,6 +246,7 @@ public class AuthenticationProviderService extends BaseSubscribeChangeHandler {
                checkProviderTypeLicensed(model.providerType(), provider);
                AuthenticationProvider newProvider = getProviderFromModel(model).orElseThrow(
                   () -> new MessageException("Failed to edit authentication provider"));
+               requireEditorStaysEnabled(newProvider, providerList.subList(0, i), principal);
                providerList.set(i, newProvider);
 
                if(Objects.equals(name, newProvider.getProviderName())) {
@@ -269,6 +271,43 @@ public class AuthenticationProviderService extends BaseSubscribeChangeHandler {
       // outside the locks: loading the cache can be slow
       if(refresh[0] != null) {
          refresh[0].clearCache();
+      }
+   }
+
+   /**
+    * Refuses a generic LDAP disabled user setting that would mark the user saving it as disabled,
+    * which would end their session and refuse their next sign in.
+    *
+    * @param provider  the provider being saved.
+    * @param preceding the providers asked before it. A user owned by one of them is not affected.
+    * @param principal the user saving the provider.
+    */
+   private void requireEditorStaysEnabled(AuthenticationProvider provider,
+                                          List<AuthenticationProvider> preceding,
+                                          Principal principal)
+   {
+      if(!(provider instanceof GenericLdapAuthenticationProvider ldap) || principal == null) {
+         return;
+      }
+
+      boolean disabled;
+
+      try {
+         IdentityID user = IdentityID.getIdentityIDFromKey(principal.getName());
+         disabled = Organization.getDefaultOrganizationID().equals(user.getOrgID()) &&
+            preceding.stream().allMatch(p -> p.getUser(user) == null) &&
+            ldap.isDisabledInSource(user.getName());
+      }
+      catch(Exception e) {
+         // a directory that can't be read disables nobody
+         LOG.warn("Failed to check the disabled user setting against the current user", e);
+         return;
+      }
+
+      if(disabled) {
+         provider.tearDown();
+         throw new MessageException(Catalog.getCatalog().getString(
+            "em.security.ldap.disabledSettingLocksOut"));
       }
    }
 
@@ -879,6 +918,8 @@ public class AuthenticationProviderService extends BaseSubscribeChangeHandler {
          genericProvider.setRoleRolesSearch(model.roleRoleFilter());
          genericProvider.setGroupRolesSearch(model.groupRoleFilter());
          genericProvider.setStartTls(Boolean.TRUE.equals(model.startTls()));
+         genericProvider.setDisabledAttribute(model.disabledAttr());
+         genericProvider.setDisabledValue(model.disabledValue());
          break;
       default:
          return null;
