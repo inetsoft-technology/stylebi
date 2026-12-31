@@ -25,6 +25,7 @@ import { NgIf } from "@angular/common";
 import { Viewsheet } from "../data/vs/viewsheet";
 import { Worksheet } from "../data/ws/worksheet";
 import { SidebarTab } from "./composer-main.component";
+import { ComposerTabModel } from "./composer-tab-model";
 import { makeMocks, renderComponent } from "./composer-main.spec-helpers";
 
 beforeEach(() => {
@@ -37,9 +38,10 @@ afterEach(() => {
    vi.restoreAllMocks();
 });
 
-function worksheet(composite = false): Worksheet {
+function worksheet(composite = false, id = 1): Worksheet {
    const ws = new Worksheet();
-   ws.runtimeId = "ws1";
+   ws.localId = id;
+   ws.runtimeId = "ws" + id;
    ws.isCompositeView = () => composite;
    return ws;
 }
@@ -174,5 +176,83 @@ describe("ComposerMain - worksheet Insert tab", () => {
       const { comp } = await renderComponent({ deployed: true }, makeMocks(), [NgIf]);
 
       expect(comp.addFromInsertTab).toBe(false);
+   });
+});
+
+describe("ComposerMain - the chosen tab of an open worksheet (row 1.e)", () => {
+   // a worksheet open in a tab, with Assets chosen
+   async function onAssets() {
+      const ws = worksheet();
+      const result = await open(ws);
+      result.comp.sheets.push(ws);
+      result.comp.openedTabs.push(new ComposerTabModel("worksheet", ws));
+      result.comp.onTabClick(SidebarTab.ASSET_TREE);
+      result.fixture.detectChanges();
+
+      return { ...result, ws };
+   }
+
+   it("1.e: an update of the same worksheet (drop, move, Undo, save) keeps Assets", async () => {
+      const { comp, fixture, insert, ws } = await onAssets();
+      const update = new Worksheet(ws);
+      update.runtimeId = "ws1-saved";
+
+      comp.updateSheet([ws, update]);
+      fixture.detectChanges();
+
+      expect(comp.focusedSheet).toBe(update);
+      expect(comp.selectedTab).toBe(SidebarTab.ASSET_TREE);
+      expect(insert()).toBeNull();
+   });
+
+   it("1.e: navigating to the worksheet already shown (another tab closed) keeps Assets", async () => {
+      const { comp, ws } = await onAssets();
+
+      comp.onFocusedSheetChanged(ws, true);
+
+      expect(comp.selectedTab).toBe(SidebarTab.ASSET_TREE);
+   });
+
+   it("1.e: an update leaves Insert selected when Insert was chosen", async () => {
+      const { comp, ws } = await onAssets();
+      comp.onTabClick(SidebarTab.TOOLBOX);
+
+      comp.updateSheet([ws, new Worksheet(ws)]);
+
+      expect(comp.selectedTab).toBe(SidebarTab.TOOLBOX);
+   });
+
+   it("1.c: switching to another worksheet and back selects Insert", async () => {
+      const { comp, ws } = await onAssets();
+
+      comp.onFocusedSheetChanged(worksheet(false, 2));
+      expect(comp.selectedTab).toBe(SidebarTab.TOOLBOX);
+
+      comp.onTabClick(SidebarTab.ASSET_TREE);
+      comp.onFocusedSheetChanged(ws);
+      expect(comp.selectedTab).toBe(SidebarTab.TOOLBOX);
+   });
+
+   it("1.c: returning from a page tab selects Insert", async () => {
+      const { comp, ws } = await onAssets();
+
+      comp.onFocusedLibraryAssetChanged(<any> { type: "rootPage", id: "root-page:worksheet" }, true);
+      comp.focusedSheet = null;
+      comp.onFocusedSheetChanged(ws);
+
+      expect(comp.selectedTab).toBe(SidebarTab.TOOLBOX);
+   });
+
+   it("5.a/1.c: leaving the join view selects Insert, and an update inside it keeps its sidebar", async () => {
+      const { comp, ws } = await onAssets();
+      ws.isCompositeView = () => true;
+      comp.worksheetCompositionChanged(ws);
+      comp.onFocusedSheetChanged(ws, true);
+      expect(comp.selectedTab).toBe(SidebarTab.WORKSHEET_COMPOSITE_TABLE_SIDEBAR);
+
+      ws.isCompositeView = () => false;
+      comp.worksheetCompositionChanged(ws);
+
+      expect(comp.selectedTab).toBe(SidebarTab.TOOLBOX);
    });
 });

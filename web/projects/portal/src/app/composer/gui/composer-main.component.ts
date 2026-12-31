@@ -416,6 +416,9 @@ export class ComposerMainComponent implements OnInit, DoCheck, OnDestroy, AfterV
    wizardModel: VsWizardModel;
    importDialogOpen = false;
    private modernTabsSeen = false;
+   // localId of the worksheet whose Insert tab the left panel offers now, so that an update of
+   // that worksheet keeps the tab the user chose
+   private insertSheetId: number = null;
    tabContentEleToChild: ElementRef;
    openedTabs: ComposerTabModel[] = [];
    private readonly datasourceEditorService = inject(DatasourceEditorService);
@@ -899,7 +902,11 @@ export class ComposerMainComponent implements OnInit, DoCheck, OnDestroy, AfterV
                   this.selectedTab = SidebarTab.WORKSHEET_COMPOSITE_TABLE_SIDEBAR;
                }
                else {
-                  this.selectedTab = this.hasWorksheetInsert(sheet)
+                  // Insert when the worksheet is opened or switched to. Every edit replaces
+                  // the worksheet object and comes through here: Assets stays if chosen.
+                  const keepAssets = worksheet.localId === this.insertSheetId &&
+                     this.selectedTab === SidebarTab.ASSET_TREE;
+                  this.selectedTab = this.hasWorksheetInsert(sheet) && !keepAssets
                      ? SidebarTab.TOOLBOX : SidebarTab.ASSET_TREE;
                }
             }
@@ -922,6 +929,7 @@ export class ComposerMainComponent implements OnInit, DoCheck, OnDestroy, AfterV
 
       this.navTabHidden = this.toolboxDisabled && this.componentsPaneDisabled &&
          this.formatPaneDisabled;
+      this.insertSheetId = this.hasWorksheetInsert(sheet) ? sheet.localId : null;
    }
 
    /**
@@ -957,6 +965,8 @@ export class ComposerMainComponent implements OnInit, DoCheck, OnDestroy, AfterV
    }
 
    private updatelibrarySidebar(library: LibraryAsset) {
+      this.insertSheetId = null;
+
       if(library && library.type === "script") {
          this.componentsPaneDisabled = true;
          this.toolboxDisabled = true;
