@@ -193,11 +193,11 @@ class KpiFilterDatesTest extends KpiCardFixture {
       ConditionList from = compare(DATE, XCondition.GREATER_THAN, true,
                                    Timestamp.valueOf("2024-06-10 00:00:00"));
       KpiFilterDates dates = read(selection(from));
-      assertEquals(new KpiFilterDates(Kind.GAPS, null, time("2024-06-10"), null), dates);
+      assertEquals(new KpiFilterDates(Kind.OPEN, null, time("2024-06-10"), null), dates);
 
       ConditionList to = compare(DATE, XCondition.LESS_THAN, false,
                                  Timestamp.valueOf("2024-06-10 00:00:00"));
-      assertEquals(new KpiFilterDates(Kind.GAPS, null, null, time("2024-06-10")), read(selection(to)));
+      assertEquals(new KpiFilterDates(Kind.OPEN, null, null, time("2024-06-10")), read(selection(to)));
 
       // an open end of one, closed by another
       range("2024-06-10 2024-06-30", selection(from), level(MONTH, "2024-06-01"));
@@ -214,7 +214,7 @@ class KpiFilterDatesTest extends KpiCardFixture {
       range("2024-04-01 2024-06-30", selection(list));
 
       list = compare(month, XCondition.GREATER_THAN, true, Timestamp.valueOf("2024-04-10 00:00:00"));
-      assertEquals(Kind.GAPS, read(selection(list)).kind());
+      assertEquals(Kind.OPEN, read(selection(list)).kind());
    }
 
    @Test

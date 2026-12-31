@@ -25,7 +25,7 @@ import inetsoft.uql.util.QueryManager;
 import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.kpicard.DateSpan;
-import inetsoft.uql.viewsheet.internal.kpicard.KpiPeriods.Unit;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.Period;
 import inetsoft.util.*;
 import inetsoft.util.stall.LockStallException;
 import inetsoft.util.swap.SwapFileReadException;
@@ -67,7 +67,7 @@ class KpiTableQueryFailureTest extends KpiCardFixture {
 
          for(boolean base : new boolean[] { false, true }) {
             KpiTableQuery both = query(filters).during(date(filters), JUNE_2024, MAY_2024)
-               .groupBy(date(filters), Unit.MONTH).onBaseTable(base);
+               .groupBy(date(filters), Period.MONTH).onBaseTable(base);
             assertReads(both, base ? 0 : 1, base ? 1 : 0);
             assertEquals(test[2], num(both.getValue(JUNE_2024)), test[1] + " " + base);
             assertEquals(test[3], num(both.getValue(MAY_2024)), test[1] + " " + base);
@@ -337,7 +337,7 @@ class KpiTableQueryFailureTest extends KpiCardFixture {
       try {
          AssetDataCache.getCache().clearCache();
          assertTrue(query(filters).read().isCut());
-         KpiTableQuery groups = query(filters).groupBy(date(filters), Unit.MONTH);
+         KpiTableQuery groups = query(filters).groupBy(date(filters), Period.MONTH);
          AssetDataCache.getCache().clearCache();
          assertTrue(groups.read().isCut());
 

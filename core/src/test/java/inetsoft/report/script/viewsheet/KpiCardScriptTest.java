@@ -142,7 +142,7 @@ class KpiCardScriptTest {
    @Test
    void theCardObjectReadsEveryValue() throws Exception {
       turn(text(VizMark.MODERN_LIGHT), card());
-      info().setCardData(data());
+      chart.cardData(TEXT, data());
 
       assertEquals("41200,38800,2400,0.062,50000,-8800,0.824,Sep 2024,vs Aug,of target",
                    eval(VALUES + ".map(function(n) { return card[n]; }).join(',')"));
@@ -150,7 +150,7 @@ class KpiCardScriptTest {
       assertEquals(41200.0, eval("Text1.card.value"));
       assertEquals(41200.0, eval("this.card.value"));
 
-      info().setCardData(KpiCardData.EMPTY);
+      chart.cardData(TEXT, KpiCardData.EMPTY);
       assertEquals(true, eval(VALUES + ".every(function(n) { return card[n] === null; })"));
       assertEquals(KpiCardNames.VALUES,
                    Arrays.asList(((KpiCardScriptable) scriptable().getMember("card"))
@@ -180,7 +180,7 @@ class KpiCardScriptTest {
    @Test
    void nothingReplacesAValueOrAnObject() throws Exception {
       turn(text(VizMark.MODERN_LIGHT), card());
-      info().setCardData(data());
+      chart.cardData(TEXT, data());
       String xml = xml(text());
 
       run("card.value = 1; field['Total'] = 2; card = 3; field = 4; titleRun = 5; titleCell = 6;");
@@ -196,11 +196,11 @@ class KpiCardScriptTest {
    void aFieldReadsTheRowAndAnUnknownOneIsNullWithOneWarning() throws Exception {
       turn(text(VizMark.MODERN_LIGHT), card());
       assertEquals(true, eval("field['Total'] === null"), "before the first run");
-      info().setCardData(KpiCardData.EMPTY);
+      chart.cardData(TEXT, KpiCardData.EMPTY);
       assertEquals(true, eval("field['Total'] === null"), "after a failed query");
       assertEquals(List.of(), warnings(), "no row, so no column is unknown");
 
-      info().setCardData(data());
+      chart.cardData(TEXT, data());
       assertEquals(8.0, eval("field['Total'] + 1"));
       assertEquals("East", eval("field[\"it's\"]"));
       assertEquals(true, eval("field['Empty'] === null"));
@@ -216,7 +216,7 @@ class KpiCardScriptTest {
    @Test
    void theTitleFunctionsWorkAsOnAChart() throws Exception {
       turn(text(VizMark.MODERN_LIGHT), card());
-      info().setCardData(data());
+      chart.cardData(TEXT, data());
       run("");
       String xml = xml(text());
 
@@ -412,7 +412,7 @@ class KpiCardScriptTest {
       format.setFormatValue("DecimalFormat");
       format.setFormatExtentValue("$#,##0.00");
       turn(text, card());
-      info().setCardData(data());
+      chart.cardData(TEXT, data());
       run("");
       assertEquals("New MRR\n" + expected, text.getText(), "premise");
    }

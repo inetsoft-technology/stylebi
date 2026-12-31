@@ -21,6 +21,8 @@ import inetsoft.report.composition.WorksheetWrapper;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.ConditionList;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
@@ -43,14 +45,16 @@ class KpiCardFilters {
    KpiCardFilters(ViewsheetSandbox box, String table, String date) throws Exception {
       Worksheet ws = box.getWorksheet();
       Assembly assembly = ws == null || table == null ? null : ws.getAssembly(table);
-      this.cube = assembly instanceof CubeTableAssembly;
-
+      // a dashboard reads the worksheet's cube through a mirror
+      this.cube = assembly instanceof TableAssembly base && AssetUtil.isCubeTable(base);
       this.read = assembly instanceof TableAssembly && !cube;
 
       // the members of a cube are no dates
       if(!read) {
          columns = new ColumnSelection();
          dateColumn = null;
+         levels = columns;
+         dateLevel = null;
          dates = KpiFilterDates.of(List.of(), null, columns);
          return;
       }
@@ -62,6 +66,8 @@ class KpiCardFilters {
       DataRef ref = date == null ? null : KpiFilterDates.findColumn(columns, date);
       dateColumn = ref instanceof ColumnRef column && (XSchema.DATE.equals(ref.getDataType()) ||
          XSchema.TIME_INSTANT.equals(ref.getDataType())) ? column : null;
+      levels = resolveLevels(copy, columns);
+      dateLevel = dateColumn == null ? null : KpiFilterDates.findColumn(levels, date);
       List<SelectionVSAssembly> selections = Arrays.asList(box.getSelectionVSAssemblies(table));
       // the update can change a selection again, so what each is gets decided once
       Set<SelectionVSAssembly> own = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -82,7 +88,7 @@ class KpiCardFilters {
 
          return selection;
       });
-      dates = KpiFilterDates.of(ownDates, dateColumn, columns);
+      dates = KpiFilterDates.of(ownDates, dateLevel, levels);
       wide = own.isEmpty() ? strict : box.getMergedConditionList(
          selections, true, selection -> own.contains(selection) ? null : restorePicks(selection));
       hidden = author.isEmpty() ? null : !viewer ? strict : box.getMergedConditionList(
@@ -161,6 +167,13 @@ class KpiCardFilters {
    }
 
    /**
+    * Check if the conditions were read. They aren't for a cube or a table that isn't there.
+    */
+   boolean isRead() {
+      return read;
+   }
+
+   /**
     * Check if all the fields of a selection are the date field or levels of it, and the viewer can
     * change it.
     */
@@ -175,7 +188,83 @@ class KpiCardFilters {
       }
 
       return Arrays.stream(refs)
-         .allMatch(ref -> KpiFilterDates.getLevel(ref, dateColumn, columns) >= 0);
+         .allMatch(ref -> KpiFilterDates.getLevel(ref, dateLevel, levels) >= 0);
+   }
+
+   /**
+    * Get the columns of a table with its date levels as such. A dashboard reads each worksheet
+    * table through a mirror, where a level is a column like any other.
+    */
+   private static ColumnSelection resolveLevels(TableAssembly table, ColumnSelection columns) {
+      ColumnSelection resolved = new ColumnSelection();
+      List<Source> sources = columns.stream().map(ref -> Source.of(ref, table)).toList();
+
+      for(int i = 0; i < sources.size(); i++) {
+         DataRef column = columns.getAttribute(i);
+
+         if(sources.get(i).ref() instanceof DateRangeRef level && sources.get(i).table() != table) {
+            Source base = Source.of(level.getDataRef(), sources.get(i).table());
+
+            // the column of this table that the level is made of
+            for(int j = 0; j < sources.size(); j++) {
+               if(j != i && sources.get(j).isSame(base)) {
+                  DateRangeRef range = new DateRangeRef(
+                     column.getAttribute(), KpiFilterDates.unwrap(columns.getAttribute(j)),
+                     level.getDateOption());
+                  range.setOriginalType(columns.getAttribute(j).getDataType());
+                  ColumnRef found = new ColumnRef(range);
+                  found.setDataType(column.getDataType());
+                  found.setAlias(((ColumnRef) column).getAlias());
+                  column = found;
+                  break;
+               }
+            }
+         }
+
+         resolved.addAttribute(column);
+      }
+
+      return resolved;
+   }
+
+   /**
+    * Where a column comes from, through mirrors and joins.
+    */
+   private record Source(DataRef ref, TableAssembly table) {
+      static Source of(DataRef column, TableAssembly table) {
+         DataRef ref = KpiFilterDates.unwrap(column);
+
+         while(ref instanceof AttributeRef && (table instanceof MirrorTableAssembly ||
+            table instanceof AbstractJoinTableAssembly))
+         {
+            TableAssembly below = null;
+
+            for(TableAssembly each : ((ComposedTableAssembly) table).getTableAssemblies(false)) {
+               if(table instanceof MirrorTableAssembly || each.getName().equals(ref.getEntity())) {
+                  below = each;
+               }
+            }
+
+            DataRef found = below == null ? null :
+               KpiFilterDates.findColumn(below.getColumnSelection(true), ref.getAttribute());
+
+            if(found == null) {
+               break;
+            }
+
+            ref = KpiFilterDates.unwrap(found);
+            table = below;
+         }
+
+         return new Source(ref, table);
+      }
+
+      boolean isSame(Source source) {
+         return table == source.table && ref != null && source.ref != null &&
+            !(ref instanceof DateRangeRef) && ref.isExpression() == source.ref.isExpression() &&
+            Objects.equals(ref.getEntity(), source.ref.getEntity()) &&
+            Objects.equals(ref.getAttribute(), source.ref.getAttribute());
+      }
    }
 
    /**
@@ -234,6 +323,9 @@ class KpiCardFilters {
    private final boolean read;
    private final ColumnSelection columns;
    private final ColumnRef dateColumn;
+   // the columns with the date levels that the tables below define
+   private final ColumnSelection levels;
+   private final DataRef dateLevel;
    private final KpiFilterDates dates;
    private ConditionList strict;
    private ConditionList wide;

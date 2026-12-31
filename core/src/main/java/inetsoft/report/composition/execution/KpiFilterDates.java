@@ -25,6 +25,7 @@ import inetsoft.uql.viewsheet.CalendarVSAssembly;
 import inetsoft.uql.viewsheet.SelectionVSAssembly;
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.kpicard.DateSpan;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiPeriods;
 import inetsoft.util.Tool;
 
@@ -47,7 +48,9 @@ record KpiFilterDates(Kind kind, DateSpan span, LocalDateTime start, LocalDateTi
       NONE,
       /** one range of dates */
       RANGE,
-      /** dates with gaps, two compared ranges, an open end, or dates that can't be told */
+      /** one range without a start or without an end */
+      OPEN,
+      /** dates with gaps, two compared ranges, or dates that can't be told */
       GAPS,
       /** the selections leave no date */
       EMPTY
@@ -69,13 +72,25 @@ record KpiFilterDates(Kind kind, DateSpan span, LocalDateTime start, LocalDateTi
          ConditionList list = selection.getConditionList();
 
          if(list != null && !list.isEmpty()) {
-            lists.add(list);
+            lists.add(selection instanceof CalendarVSAssembly calendar ?
+               getPickedDates(calendar, list) : list);
             comparing = comparing || isComparing(selection);
          }
       }
 
       return lists.isEmpty() ? new KpiFilterDates(Kind.NONE, null, null, null) :
          new Reader(date, columns).read(lists, comparing);
+   }
+
+   /**
+    * Get the conditions of a calendar without the limits of the data. They leave out no row, but
+    * a month in which the data ends would no longer be one.
+    */
+   private static ConditionList getPickedDates(CalendarVSAssembly calendar, ConditionList limited) {
+      CalendarVSAssembly copy = (CalendarVSAssembly) calendar.clone();
+      copy.setRange(null);
+      ConditionList list = copy.getConditionList();
+      return list == null || list.isEmpty() ? limited : list;
    }
 
    private static boolean isComparing(SelectionVSAssembly selection) {
@@ -150,7 +165,7 @@ record KpiFilterDates(Kind kind, DateSpan span, LocalDateTime start, LocalDateTi
       return ref == null ? columns.getAttribute(name, true) : ref;
    }
 
-   private static DataRef unwrap(DataRef ref) {
+   static DataRef unwrap(DataRef ref) {
       while(ref instanceof ColumnRef column) {
          ref = column.getDataRef();
       }
@@ -287,10 +302,10 @@ record KpiFilterDates(Kind kind, DateSpan span, LocalDateTime start, LocalDateTi
             return new KpiFilterDates(Kind.EMPTY, null, null, null);
          }
 
-         boolean range = dates.exact() && !dates.parts() && !comparing &&
-            dates.spans().size() == 1 && dates.start() != null && dates.end() != null;
+         boolean one = dates.exact() && !dates.parts() && !comparing && dates.spans().size() == 1;
+         boolean range = one && dates.start() != null && dates.end() != null;
 
-         return new KpiFilterDates(range ? Kind.RANGE : Kind.GAPS,
+         return new KpiFilterDates(range ? Kind.RANGE : one ? Kind.OPEN : Kind.GAPS,
                                    range ? dates.spans().get(0) : null, dates.start(), dates.end());
       }
 
@@ -459,12 +474,12 @@ record KpiFilterDates(Kind kind, DateSpan span, LocalDateTime start, LocalDateTi
        * Get the unit of a level that holds a date, null for a level that has no dates.
        */
       private static DateSpan getUnit(LocalDateTime value, int level) {
-         KpiPeriods.Unit unit = switch(level) {
-            case DateRangeRef.YEAR_INTERVAL -> KpiPeriods.Unit.YEAR;
-            case DateRangeRef.QUARTER_INTERVAL -> KpiPeriods.Unit.QUARTER;
-            case DateRangeRef.MONTH_INTERVAL -> KpiPeriods.Unit.MONTH;
-            case DateRangeRef.WEEK_INTERVAL -> KpiPeriods.Unit.WEEK;
-            case DateRangeRef.DAY_INTERVAL -> KpiPeriods.Unit.DAY;
+         KpiCard.Period unit = switch(level) {
+            case DateRangeRef.YEAR_INTERVAL -> KpiCard.Period.YEAR;
+            case DateRangeRef.QUARTER_INTERVAL -> KpiCard.Period.QUARTER;
+            case DateRangeRef.MONTH_INTERVAL -> KpiCard.Period.MONTH;
+            case DateRangeRef.WEEK_INTERVAL -> KpiCard.Period.WEEK;
+            case DateRangeRef.DAY_INTERVAL -> KpiCard.Period.DAY;
             default -> null;
          };
 

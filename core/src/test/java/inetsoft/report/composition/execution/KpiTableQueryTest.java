@@ -26,7 +26,7 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.OutputVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.kpicard.DateSpan;
-import inetsoft.uql.viewsheet.internal.kpicard.KpiPeriods.Unit;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.Period;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiPeriods;
 import inetsoft.util.*;
 import org.junit.jupiter.api.Tag;
@@ -63,7 +63,7 @@ class KpiTableQueryTest extends KpiCardFixture {
 
       // both in one read
       KpiTableQuery both = query(filters.getWide()).during(date(filters), JUNE_2024, MAY_2024)
-         .groupBy(date(filters), Unit.MONTH);
+         .groupBy(date(filters), Period.MONTH);
       assertEquals(1, count(both));
       assertEquals(126976, num(both.getValue(JUNE_2024)));
       assertEquals(4032, num(both.getValue(MAY_2024)));
@@ -81,18 +81,18 @@ class KpiTableQueryTest extends KpiCardFixture {
       SelectionListVSAssembly region = list("Regions", col("Region"), "orders");
       open();
       assertEquals(Arrays.asList(null, null, null, null, 262144, null, 2, 4, 8, 48, 4032, 126976),
-                   trend("Text1", Unit.MONTH, 12, JUNE_2024));
-      assertEquals(Arrays.asList(262144, 14, 131056), trend("Text1", Unit.QUARTER, 3, JUNE_2024));
-      assertEquals(Arrays.asList(262145, 131070), trend("Text1", Unit.YEAR, 2, JUNE_2024));
+                   trend("Text1", Period.MONTH, 12, JUNE_2024));
+      assertEquals(Arrays.asList(262144, 14, 131056), trend("Text1", Period.QUARTER, 3, JUNE_2024));
+      assertEquals(Arrays.asList(262145, 131070), trend("Text1", Period.YEAR, 2, JUNE_2024));
       assertEquals(Arrays.asList(16384, null, null, null, null, 32768, null, null, null, null, 65536),
-                   trend("Text1", Unit.DAY, 11, JUNE_2024));
+                   trend("Text1", Period.DAY, 11, JUNE_2024));
       // weeks from 2, 9, 16, 23 and 30 June
       assertEquals(Arrays.asList(4096, 8192, 16384, 32768, 65536),
-                   trend("Text1", Unit.WEEK, 5, JUNE_2024));
+                   trend("Text1", Period.WEEK, 5, JUNE_2024));
 
       click(region, "East"::equals);
       assertEquals(Arrays.asList(null, null, null, null, null, null, 2, null, 8, 16, 576, 53248),
-                   trend("Text1", Unit.MONTH, 12, JUNE_2024));
+                   trend("Text1", Period.MONTH, 12, JUNE_2024));
    }
 
    @Test
@@ -147,7 +147,7 @@ class KpiTableQueryTest extends KpiCardFixture {
          open();
          KpiCardFilters filters = filters();
          KpiTableQuery both = query(filters.getWide()).during(date(filters), JUNE_2024, MAY_2024)
-            .groupBy(date(filters), Unit.MONTH);
+            .groupBy(date(filters), Period.MONTH);
          String name = test[1] + " of " + test[0];
          assertEquals(1, count(both), name);
 
@@ -267,7 +267,7 @@ class KpiTableQueryTest extends KpiCardFixture {
 
          // the periods, together and alone
          KpiTableQuery both = query(filters.getWide()).during(date, JUNE_2024, MAY_2024)
-            .groupBy(date, Unit.MONTH).read();
+            .groupBy(date, Period.MONTH).read();
          assertEquals(leak ? 2224128 : 126976, num(both.getValue(JUNE_2024)), how);
          assertEquals(leak ? 1052608 : 4032, num(both.getValue(MAY_2024)), how);
          assertEquals(leak ? 1052608 : 4032, num(query(filters.getWide()).during(date, MAY_2024)
@@ -282,10 +282,10 @@ class KpiTableQueryTest extends KpiCardFixture {
 
          // the trend
          List<LocalDateTime> units = KpiPeriods.trendUnits(
-            LocalDateTime.parse("2024-07-01T00:00"), Unit.MONTH, 6, DayOfWeek.SUNDAY);
+            LocalDateTime.parse("2024-07-01T00:00"), Period.MONTH, 6, DayOfWeek.SUNDAY);
          KpiTableQuery trend = query(filters.getWide())
             .during(date, new DateSpan(units.get(0), units.get(5).plusMonths(1)))
-            .groupBy(date, Unit.MONTH).read();
+            .groupBy(date, Period.MONTH).read();
          assertEquals(leak ? Arrays.asList(4194308, 8, 48, 1052608, 2224128, 524288) :
                          Arrays.asList(4, 8, 48, 4032, 126976, null),
                       trend.getValues(units).stream().map(KpiCardFixture::num).toList(), how);
@@ -329,10 +329,10 @@ class KpiTableQueryTest extends KpiCardFixture {
             box, KpiTableQuery.bind(text, "orders", date, "Max"), null).withoutViewerFilters()
             .read().getValue()), how);
          KpiTableQuery both = query(filters.getWide()).during(date, JUNE_2024, MAY_2024)
-            .groupBy(date, Unit.MONTH).read();
+            .groupBy(date, Period.MONTH).read();
          assertEquals(28672, num(both.getValue(JUNE_2024)), how);
          assertEquals(3968, num(both.getValue(MAY_2024)), how);
-         assertEquals(Arrays.asList(null, 3968, 28672), trend("Text1", Unit.MONTH, 3, JUNE_2024), how);
+         assertEquals(Arrays.asList(null, 3968, 28672), trend("Text1", Period.MONTH, 3, JUNE_2024), how);
          tearDown();
          setUp();
       }
@@ -435,7 +435,7 @@ class KpiTableQueryTest extends KpiCardFixture {
       click(region, "East"::equals);
       filters = filters();
       KpiTableQuery both = query(filters.getWide()).during(date(filters), JUNE_2024, MAY_2024)
-         .groupBy(date(filters), Unit.MONTH).read();
+         .groupBy(date(filters), Period.MONTH).read();
       assertEquals(53248, num(both.getValue(JUNE_2024)));
       assertEquals(576, num(both.getValue(MAY_2024)));
    }
@@ -462,7 +462,7 @@ class KpiTableQueryTest extends KpiCardFixture {
       open();
       KpiCardFilters filters = new KpiCardFilters(box, "M1", "Odate");
       KpiTableQuery both = query(filters.getWide()).during(date(filters), JUNE_2024, MAY_2024)
-         .groupBy(date(filters), Unit.MONTH);
+         .groupBy(date(filters), Period.MONTH);
       assertEquals(1, count(both));
       assertEquals(126976, num(both.getValue(JUNE_2024)));
       assertEquals(4032, num(both.getValue(MAY_2024)));
@@ -486,7 +486,7 @@ class KpiTableQueryTest extends KpiCardFixture {
       KpiCardFilters filters = new KpiCardFilters(box, "J", "Odate");
       assertEquals(JUNE_2024, filters.getDates().span());
       KpiTableQuery both = query(filters.getWide()).during(date(filters), JUNE_2024, MAY_2024)
-         .groupBy(date(filters), Unit.MONTH).read();
+         .groupBy(date(filters), Period.MONTH).read();
       assertEquals(126976, num(both.getValue(JUNE_2024)));
       // G, H, J, L
       assertEquals(2752, num(both.getValue(MAY_2024)));
@@ -523,12 +523,12 @@ class KpiTableQueryTest extends KpiCardFixture {
          assertEquals(JUNE_2024, filters.getDates().span());
          KpiTableQuery both = query(filters.getWide())
             .during(date(filters), JUNE_2024, days("2024-05-10", "2024-05-20"))
-            .groupBy(date(filters), Unit.MONTH);
+            .groupBy(date(filters), Period.MONTH);
          assertEquals(1, count(both));
          assertEquals(126976, num(both.getValue(JUNE_2024)));
          assertEquals(896, num(both.getValue(days("2024-05-10", "2024-05-20"))));
          assertEquals(Arrays.asList(48, 4032, 126976),
-                      trend("Text1", "dayorders", Unit.MONTH, 3, JUNE_2024));
+                      trend("Text1", "dayorders", Period.MONTH, 3, JUNE_2024));
 
          // a part of a day keeps the day
          assertRead(256, query(filters.getWide()).during(date(filters), new DateSpan(
@@ -613,7 +613,7 @@ class KpiTableQueryTest extends KpiCardFixture {
       assertRead(1344, query(filters.getWide()).during(date(filters), MAY_2024));
       query(filters.getWide()).during(date(filters), JUNE_2024, days("2024-02-01", "2024-02-29"))
          .groupByPeriods().read();
-      trend("Text1", Unit.MONTH, 12, JUNE_2024);
+      trend("Text1", Period.MONTH, 12, JUNE_2024);
       query(null).withoutViewerFilters().read();
       assertEquals(before, tables(true));
       assertEquals(conditions, "" + region.getConditionList() + both.getConditionList());
@@ -653,7 +653,7 @@ class KpiTableQueryTest extends KpiCardFixture {
       KpiTableQuery query = new KpiTableQuery(box, text, null).read();
       assertNull(query.getTable());
       assertNull(query.getValue());
-      assertNull(new KpiTableQuery(box, text, null).groupBy(col("Odate"), Unit.MONTH).read()
+      assertNull(new KpiTableQuery(box, text, null).groupBy(col("Odate"), Period.MONTH).read()
                     .getValue(MAY_2024));
    }
 
@@ -689,11 +689,11 @@ class KpiTableQueryTest extends KpiCardFixture {
       assertFalse(query.isCut());
    }
 
-   private List<Integer> trend(String text, Unit unit, int count, DateSpan last) throws Exception {
+   private List<Integer> trend(String text, Period unit, int count, DateSpan last) throws Exception {
       return trend(text, "orders", unit, count, last);
    }
 
-   private List<Integer> trend(String text, String table, Unit unit, int count, DateSpan last)
+   private List<Integer> trend(String text, String table, Period unit, int count, DateSpan last)
       throws Exception
    {
       KpiCardFilters filters = new KpiCardFilters(box, table, "Odate");

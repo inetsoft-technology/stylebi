@@ -41,7 +41,7 @@ import java.util.*;
 public record KpiCardData(Object value, Number previous, Number change, Number percentChange,
                           Number target, Number targetChange, Number targetPercent, String period,
                           String compareLabel, String targetLabel, Map<String, Object> fields,
-                          List<Double> trend, boolean moreRows, String error)
+                          List<Double> trend, boolean moreRows, boolean limited, String error)
 {
    public KpiCardData {
       fields = fields == null ? Map.of() :
@@ -83,7 +83,8 @@ public record KpiCardData(Object value, Number previous, Number change, Number p
       return new Builder().value(value).previous(previous).change(change)
          .percentChange(percentChange).target(target).targetChange(targetChange)
          .targetPercent(targetPercent).period(period).compareLabel(compareLabel)
-         .targetLabel(targetLabel).fields(fields).trend(trend).moreRows(moreRows).error(error);
+         .targetLabel(targetLabel).fields(fields).trend(trend).moreRows(moreRows)
+         .limited(limited).error(error);
    }
 
    /**
@@ -179,6 +180,11 @@ public record KpiCardData(Object value, Number previous, Number change, Number p
          return this;
       }
 
+      public Builder limited(boolean limited) {
+         this.limited = limited;
+         return this;
+      }
+
       public Builder error(String error) {
          this.error = error;
          return this;
@@ -187,7 +193,7 @@ public record KpiCardData(Object value, Number previous, Number change, Number p
       public KpiCardData build() {
          return new KpiCardData(value, previous, change, percentChange, target, targetChange,
                                 targetPercent, period, compareLabel, targetLabel, fields, trend,
-                                moreRows, error);
+                                moreRows, limited, error);
       }
 
       private Object value;
@@ -203,6 +209,7 @@ public record KpiCardData(Object value, Number previous, Number change, Number p
       private Map<String, Object> fields;
       private List<Double> trend;
       private boolean moreRows;
+      private boolean limited;
       private String error;
    }
 }

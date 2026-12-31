@@ -35,13 +35,17 @@ import inetsoft.uql.viewsheet.internal.kpicard.*;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.util.XUtil;
+import inetsoft.util.CancelledException;
+import inetsoft.util.ChangeCancelledException;
 import inetsoft.util.script.ScriptException;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.binding.handler.VSColumnHandler;
 import inetsoft.web.binding.service.DataRefModelFactoryService;
 import inetsoft.web.composer.vs.objects.controller.*;
 import inetsoft.web.portal.controller.database.QueryManagerService;
+import inetsoft.web.viewsheet.command.AddVSObjectCommand;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
+import inetsoft.web.viewsheet.model.VSTextModel;
 import inetsoft.web.viewsheet.service.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,12 +53,15 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.text.DecimalFormat;
 import java.util.List;
 
 import static inetsoft.report.composition.execution.RichTitleRequestTrace.script;
@@ -113,8 +120,8 @@ class KpiCardEvaluationTest {
       assertEquals("""
          view: Fdlvt
          view again: none
-         export values: dlvt
-         reset: FFdlvt
+         export values: lvt
+         reset: FdFdlvt
          model: none
          """, counts("Card"), "the same reads as a text's");
    }
@@ -125,7 +132,7 @@ class KpiCardEvaluationTest {
       card.setScript(script("s") + "goal.value;");
       card.getVSAssemblyInfo().setScriptEnabled(true);
       assertEquals("Fdlvts", trace.of("Card", () -> box().executeView("Card", true)));
-      assertEquals("dlvts", trace.of("Card", () -> box().executeView("Card", true)));
+      assertEquals("lvts", trace.of("Card", () -> box().executeView("Card", true)));
    }
 
    @Test
@@ -137,7 +144,7 @@ class KpiCardEvaluationTest {
       Object value = card.getValue();
       assertInstanceOf(Number.class, value, "premise: the bound value");
       assertEquals(value, info.getCardValue("value"));
-      assertEquals("New MRR\n" + shown(value), info.getText());
+      assertEquals("New MRR\n" + lines(value), info.getText());
       assertEquals("Hot", info.getRichTitle().getRun("value").getMatchName());
       assertEquals(50d, info.getCardValue("target"));
    }
@@ -170,19 +177,19 @@ class KpiCardEvaluationTest {
       }
 
       box().reset(new ChangedAssemblyList());
-      assertEquals("New MRR\n" + shown(text.getValue()), info(card).getText());
+      assertEquals("New MRR\n" + lines(text.getValue()), info(card).getText());
       Object before = text.getValue();
 
       submit("100000");
-      assertEquals("New MRR\n" + shown(text.getValue()), info(card).getText());
+      assertEquals("New MRR\n" + lines(text.getValue()), info(card).getText());
       submit("4");
-      assertEquals("New MRR\n" + shown(text.getValue()), info(card).getText());
+      assertEquals("New MRR\n" + lines(text.getValue()), info(card).getText());
       assertInstanceOf(Number.class, text.getValue());
       submit("100000");
 
       assertNotEquals(before, text.getValue(), "premise: the condition reads the input");
       assertInstanceOf(Number.class, before);
-      assertEquals("New MRR\n" + shown(text.getValue()), info(card).getText());
+      assertEquals("New MRR\n" + lines(text.getValue()), info(card).getText());
    }
 
    @Test
@@ -196,7 +203,7 @@ class KpiCardEvaluationTest {
       viewsheet().addAssembly(list);
       box().reset(new ChangedAssemblyList());
       Object before = text.getValue();
-      assertEquals("New MRR\n" + shown(before), info(card).getText());
+      assertEquals("New MRR\n" + lines(before), info(card).getText());
 
       list.setStateSelectionList(new SelectionList());
       SelectionValue value = new SelectionValue("USA East", "USA East");
@@ -208,7 +215,7 @@ class KpiCardEvaluationTest {
          viewer.getRuntimeViewsheet(), "Regions", "", changed, mock(CommandDispatcher.class), true);
 
       assertNotEquals(before, text.getValue(), "premise: the selection filters");
-      assertEquals("New MRR\n" + shown(text.getValue()), info(card).getText());
+      assertEquals("New MRR\n" + lines(text.getValue()), info(card).getText());
    }
 
    private ConditionList over(String input) {
@@ -218,13 +225,10 @@ class KpiCardEvaluationTest {
       condition.setOperation(XCondition.GREATER_THAN);
       condition.addValue(variable);
       ConditionList list = new ConditionList();
+      ChartVSAssembly chart = (ChartVSAssembly) viewsheet().getAssembly("Chart1");
       list.append(new ConditionItem(new AttributeRef(
-         null, info(card0()).getScalarBindingInfo().getColumnValue()), condition, 0));
+         null, chart.getVSChartInfo().getYField(0).getName()), condition, 0));
       return list;
-   }
-
-   private TextVSAssembly card0() {
-      return (TextVSAssembly) viewsheet().getAssembly("Card");
    }
 
    @Test
@@ -257,7 +261,7 @@ class KpiCardEvaluationTest {
 
       assertEquals(text.replace("none", ""), letters.replaceAll("[dlvt]|none", ""),
                    "the same reads as a text's");
-      assertEquals("New MRR\n" + shown(card.getValue()), info(card).getText());
+      assertEquals("New MRR\n" + lines(card.getValue()), info(card).getText());
    }
 
    // an input's value or a parameter's, as a normal text shows them
@@ -327,7 +331,7 @@ class KpiCardEvaluationTest {
       box().executeOutput(card.getAssemblyEntry());
       box().executeView("Card", true);
 
-      assertEquals("Goal 3\n" + shown(card.getValue()), info.getText());
+      assertEquals("Goal 3\n" + lines(card.getValue(), 30), info.getText());
       assertEquals(30d, info.getCardValue("target"));
       assertEquals("Hot", info.getRichTitle().getRun("value").getMatchName(), "the threshold");
       assertEquals(java.awt.Color.YELLOW, info.getFormat().getBackground(), "the script");
@@ -337,28 +341,37 @@ class KpiCardEvaluationTest {
       assertFalse(info.isVisible());
    }
 
+   /** What they gave stays until the next read, whose failure clears it. */
    @Test
    void aTargetThatFailsNowKeepsNoOldNumber() throws Exception {
       TextInputVSAssembly goal = (TextInputVSAssembly) viewsheet().getAssembly("goal");
       TextVSAssembly card = card("Card");
+      card.setScript("background = 'yellow';");
+      info(card).setScriptEnabled(true);
       KpiCard settings = info(card).getKpiCard();
+      settings.setComparison(KpiCard.Comparison.PREVIOUS_PERIOD);
+      settings.setThisPeriod(KpiCard.ThisPeriod.DATE);
       settings.setTargetValue("=goal.value > 5 ? nosuch.thing : 50");
       settings.setDateValue("=goal.value > 5 ? nosuch.day : '2026-01-01'");
       box().executeOutput(card.getAssemblyEntry());
-      box().executeView("Card", true);
-      assertEquals(50d, info(card).getCardValue("target"), "premise");
-      assertEquals("2026-01-01", settings.getDate().getRValue(), "premise");
 
-      goal.setSelectedObject(9.0);
-      box().executeView("Card", true);
+      for(int i = 0; i < 2; i++) {
+         box().executeView("Card", true);
+         assertEquals(50d, info(card).getCardValue("target"));
+         assertEquals(50, ((Number) settings.getTarget().getRValue()).intValue(), "view " + i);
+         assertEquals("2026-01-01", settings.getDate().getRValue(), "view " + i);
+      }
+
+      submit("9");
 
       assertNull(info(card).getCardValue("target"));
+      assertNull(settings.getTarget().getRValue());
       assertNull(settings.getDate().getRValue());
       assertEquals("New MRR\n" + shown(card.getValue()), info(card).getText());
 
-      goal.setSelectedObject(3.0);
-      box().executeView("Card", true);
+      submit("3");
       assertEquals(50d, info(card).getCardValue("target"));
+      assertEquals("2026-01-01", settings.getDate().getRValue());
    }
 
    @Test
@@ -385,6 +398,79 @@ class KpiCardEvaluationTest {
       }
    }
 
+   /** A card whose read was cancelled isn't sent as missing, and the rest of the request goes on. */
+   @Test
+   void aCancelledCardIsNotSent() throws Exception {
+      TextVSAssembly card = card("Card");
+      TextVSAssembly text = twin("Twin");
+      ViewsheetSandbox box = box();
+      ViewsheetSandbox spy = Mockito.spy(box);
+      ReflectionTestUtils.setField(viewer.getRuntimeViewsheet(), "box", spy);
+
+      try {
+         for(CancelledException cancel : List.of(
+            new ChangeCancelledException(new CancelledException("a")), new CancelledException("b")))
+         {
+            info(card).setCardData(null);
+            doThrow(cancel).when(spy).getData(eq("Card"), anyBoolean(), eq(DataMap.CARD), any());
+            assertEquals(List.of("Twin"), sent(card, text), cancel.toString());
+            assertNull(info(card).getCardData());
+
+            // the numbers it has are no missing ones
+            info(card).setCardData(KpiCardData.builder().value(7).build());
+            assertEquals(List.of("Card", "Twin"), sent(card, text), cancel.toString());
+         }
+
+         // as the refresh of a changed object does it, which reads the data itself
+         info(card).setCardData(null);
+         doThrow(new ChangeCancelledException(new CancelledException("a")))
+            .when(spy).getData(eq("Card"), anyBoolean(), eq(DataMap.CARD), any());
+         ChangedAssemblyList changed = new ChangedAssemblyList();
+         changed.getDataList().add(card.getAssemblyEntry());
+         changed.getDataList().add(text.getAssemblyEntry());
+         CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+         coreLifecycleService.execute(
+            viewer.getRuntimeViewsheet(), "goal", "", changed, dispatcher, true);
+         assertEquals(List.of("Twin"), names(dispatcher));
+      }
+      finally {
+         ReflectionTestUtils.setField(viewer.getRuntimeViewsheet(), "box", box);
+      }
+   }
+
+   private List<String> sent(TextVSAssembly... texts) throws Exception {
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+
+      for(TextVSAssembly text : texts) {
+         coreLifecycleService.addDeleteVSObject(viewer.getRuntimeViewsheet(), text, dispatcher);
+      }
+
+      return names(dispatcher);
+   }
+
+   private static List<String> names(CommandDispatcher dispatcher) {
+      return Mockito.mockingDetails(dispatcher).getInvocations().stream()
+         .flatMap(call -> java.util.Arrays.stream(call.getArguments()))
+         .filter(AddVSObjectCommand.class::isInstance)
+         .map(command -> ((AddVSObjectCommand) command).getName()).distinct().toList();
+   }
+
+   /** Data read only for the model reaches the pieces that the model shows. */
+   @Test
+   void theModelShowsTheNewestData() throws Exception {
+      TextVSAssembly card = card("Card");
+      box().reset(new ChangedAssemblyList());
+      assertEquals("New MRR\n" + lines(card.getValue()), info(card).getText());
+      info(card).getKpiCard().setTargetValue("80");
+      box().resetDataMap("Card");
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+      coreLifecycleService.addDeleteVSObject(viewer.getRuntimeViewsheet(), card, dispatcher);
+      ArgumentCaptor<AddVSObjectCommand> command = ArgumentCaptor.forClass(AddVSObjectCommand.class);
+      verify(dispatcher).sendCommand(command.capture());
+      assertEquals("New MRR\n" + lines(card.getValue(), 80),
+                   ((VSTextModel) command.getValue().getModel()).getText());
+   }
+
    @Test
    void aFailingPieceCostsOnlyItself() throws Exception {
       TextVSAssembly card = card("Card");
@@ -394,7 +480,7 @@ class KpiCardEvaluationTest {
       WorksheetService.ASSET_EXCEPTIONS.set(new java.util.ArrayList<>());
       assertEquals("Fdvt", trace.of("Card", () -> box().executeView("Card", true)));
       assertEquals(1, WorksheetService.ASSET_EXCEPTIONS.get().size());
-      assertEquals("\u2014\n" + shown(card.getValue()), info.getText());
+      assertEquals("\u2014\n" + lines(card.getValue()), info.getText());
 
       twin("Twin");
       box().reset(new ChangedAssemblyList());
@@ -452,6 +538,16 @@ class KpiCardEvaluationTest {
       info.setKpiCard(card);
       info.setRichTitle(title);
       return text;
+   }
+
+   // the value and its target
+   private static String lines(Object value) {
+      return lines(value, 50);
+   }
+
+   private static String lines(Object value, int target) {
+      return shown(value) + (value instanceof Number number ? "\n" + new DecimalFormat("#,##0%")
+         .format(number.doubleValue() / target) + " of target " + target : "");
    }
 
    private static String shown(Object value) {

@@ -41,6 +41,7 @@ import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.kpicard.*;
 import inetsoft.util.*;
 import inetsoft.util.credential.CredentialService;
 import inetsoft.util.script.graal.pool.PoolConfig;
@@ -352,6 +353,7 @@ abstract class KpiCardFixture {
    Worksheet ws;
    Viewsheet vs;
    ViewsheetSandbox box;
+   int reads;
    private Principal oldPrincipal;
    private VpmProcessor oldProcessor;
 
@@ -466,6 +468,65 @@ abstract class KpiCardFixture {
       text.setScalarBindingInfo(binding(table, column, formula));
       vs.addAssembly(text);
       return text;
+   }
+
+   /** A card with a date field that compares months. */
+   static KpiCard months() {
+      KpiCard card = new KpiCard();
+      card.setDateField("Odate");
+      card.setComparison(KpiCard.Comparison.PREVIOUS_PERIOD);
+      return card;
+   }
+
+   static KpiCard withTrend(KpiCard card) {
+      card.setTrend(KpiCard.Trend.LINE);
+      return card;
+   }
+
+   TextVSAssembly card(String name, String table, KpiCard settings) {
+      return turn(text(name, table), settings);
+   }
+
+   static TextVSAssembly turn(TextVSAssembly text, KpiCard settings) {
+      TextVSAssemblyInfo info = info(text);
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setKpiCard(settings);
+      info.setRichTitle(KpiCardLayouts.build(settings));
+      return text;
+   }
+
+   static TextVSAssemblyInfo info(TextVSAssembly text) {
+      return (TextVSAssemblyInfo) text.getVSAssemblyInfo();
+   }
+
+   static KpiCardData data(TextVSAssembly card) {
+      return info(card).getCardData();
+   }
+
+   /** Reads the data of a card again, and counts its statements in {@link #reads}. */
+   KpiCardData read(TextVSAssembly card) throws Exception {
+      AssetDataCache.getCache().clearCache();
+      box.resetDataMap(card.getName());
+      int from = SQL.size();
+      box.executeOutput(card.getAssemblyEntry());
+      reads = SQL.size() - from;
+      return data(card);
+   }
+
+   static void assertValues(Object value, Object previous, KpiCardData data) {
+      assertEquals(value + " " + previous, num(data.value()) + " " + num(data.previous()),
+                   data.toString());
+   }
+
+   static List<Integer> points(KpiCardData data) {
+      return data.trend().stream().map(KpiCardFixture::num).toList();
+   }
+
+   /** The rows up to the end of a day, and those without a date. */
+   static Object[][] until(String day) {
+      return Arrays.stream(ORDERS)
+         .filter(row -> row[0] == null || row[0].toString().substring(0, 10).compareTo(day) <= 0)
+         .toArray(Object[][]::new);
    }
 
    static ScalarBindingInfo binding(String table, String column, String formula) {

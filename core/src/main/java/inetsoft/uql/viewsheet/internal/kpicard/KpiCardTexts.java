@@ -42,7 +42,7 @@ public final class KpiCardTexts {
     * @param unit  the unit of the comparison.
     * @param count the N of the last N units.
     */
-   public static String compareLabel(Catalog catalog, KpiPeriods.Label label, KpiPeriods.Unit unit,
+   public static String compareLabel(Catalog catalog, KpiPeriods.Label label, KpiCard.Period unit,
                                      int count)
    {
       if(label == null) {
@@ -57,7 +57,7 @@ public final class KpiCardTexts {
             catalog.getString(COMPARE + "lastN." + name, count);
          case RANGE -> catalog.getString(COMPARE + "previous.period");
          case YEAR_UNIT -> catalog.getString(
-            COMPARE + (unit == KpiPeriods.Unit.YEAR ? "previous.year" : "lastYear." + name));
+            COMPARE + (unit == KpiCard.Period.YEAR ? "previous.year" : "lastYear." + name));
          case YEAR_RANGE -> catalog.getString(COMPARE + "lastYear.period");
       };
    }
@@ -121,7 +121,7 @@ public final class KpiCardTexts {
    }
 
    private static final String COMPARE = "kpiCard.compare.";
-   private static final KpiPeriods.Unit[] WHOLE_UNITS = {
-      KpiPeriods.Unit.MONTH, KpiPeriods.Unit.QUARTER, KpiPeriods.Unit.YEAR };
+   private static final KpiCard.Period[] WHOLE_UNITS = {
+      KpiCard.Period.MONTH, KpiCard.Period.QUARTER, KpiCard.Period.YEAR };
    private static final String[] PATTERNS = { "yMMMM", "yQQQ", "y" };
 }

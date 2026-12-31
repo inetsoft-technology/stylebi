@@ -18,7 +18,7 @@
 package inetsoft.uql.viewsheet.internal.kpicard;
 
 import inetsoft.uql.viewsheet.internal.kpicard.KpiPeriods.Label;
-import inetsoft.uql.viewsheet.internal.kpicard.KpiPeriods.Unit;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.Period;
 import inetsoft.util.Catalog;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -42,43 +42,43 @@ class KpiCardTextsTest {
    @Test
    void labelsOfUnits() throws Exception {
       Catalog en = catalog(CORE, Locale.US);
-      assertEquals("vs previous day", label(en, Label.UNIT, Unit.DAY));
-      assertEquals("vs previous week", label(en, Label.UNIT, Unit.WEEK));
-      assertEquals("vs previous month", label(en, Label.UNIT, Unit.MONTH));
-      assertEquals("vs previous quarter", label(en, Label.UNIT, Unit.QUARTER));
-      assertEquals("vs previous year", label(en, Label.UNIT, Unit.YEAR));
-      assertEquals("vs previous period", label(en, Label.RANGE, Unit.MONTH));
-      assertEquals("vs same day last year", label(en, Label.YEAR_UNIT, Unit.DAY));
-      assertEquals("vs same week last year", label(en, Label.YEAR_UNIT, Unit.WEEK));
-      assertEquals("vs same month last year", label(en, Label.YEAR_UNIT, Unit.MONTH));
-      assertEquals("vs same quarter last year", label(en, Label.YEAR_UNIT, Unit.QUARTER));
-      assertEquals("vs previous year", label(en, Label.YEAR_UNIT, Unit.YEAR));
-      assertEquals("vs same period last year", label(en, Label.YEAR_RANGE, Unit.MONTH));
-      assertNull(KpiCardTexts.compareLabel(en, null, Unit.MONTH, 1));
+      assertEquals("vs previous day", label(en, Label.UNIT, Period.DAY));
+      assertEquals("vs previous week", label(en, Label.UNIT, Period.WEEK));
+      assertEquals("vs previous month", label(en, Label.UNIT, Period.MONTH));
+      assertEquals("vs previous quarter", label(en, Label.UNIT, Period.QUARTER));
+      assertEquals("vs previous year", label(en, Label.UNIT, Period.YEAR));
+      assertEquals("vs previous period", label(en, Label.RANGE, Period.MONTH));
+      assertEquals("vs same day last year", label(en, Label.YEAR_UNIT, Period.DAY));
+      assertEquals("vs same week last year", label(en, Label.YEAR_UNIT, Period.WEEK));
+      assertEquals("vs same month last year", label(en, Label.YEAR_UNIT, Period.MONTH));
+      assertEquals("vs same quarter last year", label(en, Label.YEAR_UNIT, Period.QUARTER));
+      assertEquals("vs previous year", label(en, Label.YEAR_UNIT, Period.YEAR));
+      assertEquals("vs same period last year", label(en, Label.YEAR_RANGE, Period.MONTH));
+      assertNull(KpiCardTexts.compareLabel(en, null, Period.MONTH, 1));
    }
 
    @Test
    void labelsOfCounts() throws Exception {
       Catalog en = catalog(EN, Locale.US);
-      assertEquals("vs previous 7 days", KpiCardTexts.compareLabel(en, Label.COUNT, Unit.DAY, 7));
-      assertEquals("vs previous 13 weeks", KpiCardTexts.compareLabel(en, Label.COUNT, Unit.WEEK, 13));
-      assertEquals("vs previous 3 months", KpiCardTexts.compareLabel(en, Label.COUNT, Unit.MONTH, 3));
-      assertEquals("vs previous day", KpiCardTexts.compareLabel(en, Label.COUNT, Unit.DAY, 1));
-      assertEquals("vs previous week", KpiCardTexts.compareLabel(en, Label.COUNT, Unit.WEEK, 1));
-      assertEquals("vs previous month", KpiCardTexts.compareLabel(en, Label.COUNT, Unit.MONTH, 1));
+      assertEquals("vs previous 7 days", KpiCardTexts.compareLabel(en, Label.COUNT, Period.DAY, 7));
+      assertEquals("vs previous 13 weeks", KpiCardTexts.compareLabel(en, Label.COUNT, Period.WEEK, 13));
+      assertEquals("vs previous 3 months", KpiCardTexts.compareLabel(en, Label.COUNT, Period.MONTH, 3));
+      assertEquals("vs previous day", KpiCardTexts.compareLabel(en, Label.COUNT, Period.DAY, 1));
+      assertEquals("vs previous week", KpiCardTexts.compareLabel(en, Label.COUNT, Period.WEEK, 1));
+      assertEquals("vs previous month", KpiCardTexts.compareLabel(en, Label.COUNT, Period.MONTH, 1));
    }
 
    @Test
    void labelsInOtherLanguages() throws Exception {
       Catalog fr = catalog(FR, Locale.FRANCE);
       assertEquals("par rapport aux 13 semaines pr\u00e9c\u00e9dentes",
-                   KpiCardTexts.compareLabel(fr, Label.COUNT, Unit.WEEK, 13));
+                   KpiCardTexts.compareLabel(fr, Label.COUNT, Period.WEEK, 13));
       // read without parameters: one apostrophe
-      assertEquals("par rapport \u00e0 l'ann\u00e9e pr\u00e9c\u00e9dente", label(fr, Label.UNIT, Unit.YEAR));
+      assertEquals("par rapport \u00e0 l'ann\u00e9e pr\u00e9c\u00e9dente", label(fr, Label.UNIT, Period.YEAR));
       assertEquals("\u524d\u306e13\u9031\u9593\u3068\u306e\u6bd4\u8f03",
-                   KpiCardTexts.compareLabel(catalog(JA, Locale.JAPAN), Label.COUNT, Unit.WEEK, 13));
+                   KpiCardTexts.compareLabel(catalog(JA, Locale.JAPAN), Label.COUNT, Period.WEEK, 13));
       assertEquals("\u4e0e\u524d 13 \u5468\u76f8\u6bd4",
-                   KpiCardTexts.compareLabel(catalog(ZH, Locale.CHINA), Label.COUNT, Unit.WEEK, 13));
+                   KpiCardTexts.compareLabel(catalog(ZH, Locale.CHINA), Label.COUNT, Period.WEEK, 13));
    }
 
    @Test
@@ -89,8 +89,8 @@ class KpiCardTextsTest {
       Catalog core = catalog(CORE, Locale.US);
 
       for(Label label : Label.values()) {
-         for(Unit unit : Unit.values()) {
-            if(label == Label.COUNT && (unit == Unit.QUARTER || unit == Unit.YEAR)) {
+         for(Period unit : Period.values()) {
+            if(label == Label.COUNT && (unit == Period.QUARTER || unit == Period.YEAR)) {
                continue;
             }
 
@@ -157,7 +157,7 @@ class KpiCardTextsTest {
       }
    }
 
-   private static String label(Catalog catalog, Label label, Unit unit) {
+   private static String label(Catalog catalog, Label label, Period unit) {
       return KpiCardTexts.compareLabel(catalog, label, unit, 0);
    }
 

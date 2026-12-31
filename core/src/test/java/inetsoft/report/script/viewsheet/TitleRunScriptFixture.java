@@ -19,6 +19,7 @@ package inetsoft.report.script.viewsheet;
 
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetService;
+import inetsoft.report.composition.execution.DataMap;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.test.RuntimeViewsheetExtension;
 import inetsoft.uql.XCondition;
@@ -26,9 +27,12 @@ import inetsoft.uql.XFormatInfo;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCardData;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.awt.Color;
 import java.io.PrintWriter;
@@ -243,6 +247,14 @@ public class TitleRunScriptFixture {
    private static String withoutScript(String xml) {
       return xml.replaceAll("(?s)<script>.*?</script>", "")
          .replaceAll("scriptEnabled=\"\\w+\"", "");
+   }
+
+   /**
+    * Gives a KPI card its data as if its query had just read it.
+    */
+   public void cardData(String name, KpiCardData data) {
+      ((DataMap) ReflectionTestUtils.getField(box(), "dmap")).put(name, data, DataMap.CARD);
+      ((TextVSAssemblyInfo) vs().getAssembly(name).getInfo()).setCardData(data);
    }
 
    public ViewsheetSandbox box() {

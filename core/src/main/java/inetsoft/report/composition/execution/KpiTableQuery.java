@@ -23,16 +23,19 @@ import inetsoft.report.TableFilter;
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.WorksheetWrapper;
 import inetsoft.report.internal.Util;
+import inetsoft.report.internal.XNodeMetaTable;
 import inetsoft.report.lens.TextSizeLimitTableLens;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.util.QueryManager;
 import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.DatePeriod;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.uql.viewsheet.internal.kpicard.DateSpan;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiPeriods;
 import inetsoft.util.*;
 import inetsoft.util.script.graal.ScriptTimeoutGuard;
@@ -102,7 +105,7 @@ class KpiTableQuery extends OutputVSAQuery {
    /**
     * Group the rows by the unit of their date.
     */
-   KpiTableQuery groupBy(ColumnRef date, KpiPeriods.Unit unit) {
+   KpiTableQuery groupBy(ColumnRef date, KpiCard.Period unit) {
       this.date = date;
       this.unit = unit;
       return this;
@@ -144,6 +147,32 @@ class KpiTableQuery extends OutputVSAQuery {
     */
    KpiTableQuery withoutViewerFilters() {
       viewerFilters = false;
+      return this;
+   }
+
+   /**
+    * Read the table that all outputs share, with the conditions it has now. A cube's conditions
+    * aren't read apart.
+    */
+   KpiTableQuery ofSharedTable() {
+      sharedTable = true;
+      return this;
+   }
+
+   /**
+    * Warn the viewer if a row limit is reached, as the query of any output does.
+    */
+   KpiTableQuery warnOfLimit() {
+      warnOfLimit = true;
+      return this;
+   }
+
+   /**
+    * Track the query by another name than the output's, so that it neither cancels the queries of
+    * the output nor is cancelled by them.
+    */
+   KpiTableQuery trackAs(String name) {
+      queryName = name;
       return this;
    }
 
@@ -288,8 +317,23 @@ class KpiTableQuery extends OutputVSAQuery {
          return;
       }
 
+      // in place of a failed query, also of a joined one
+      List<XTable> samples = new ArrayList<>();
+      Util.listNestedTable(table, XNodeMetaTable.class, samples);
+
+      for(XTable sample : samples) {
+         if(((XNodeMetaTable) sample).isFailedQueryDefault()) {
+            String message = ((XNodeMetaTable) sample).getFailedQueryMessage();
+            throw new IllegalStateException(message == null ? "Query failed: " + vname : message);
+         }
+      }
+
       if(AssetDataCache.isStopped(table)) {
          throw new IllegalStateException("A formula of the table was stopped: " + vname);
+      }
+
+      if(warnOfLimit) {
+         checkMaxRowLimit(table);
       }
 
       cut = isCut(table);
@@ -369,6 +413,14 @@ class KpiTableQuery extends OutputVSAQuery {
    }
 
    /**
+    * Get the value of the first row, null if there are no rows.
+    */
+   Object getFirstValue() {
+      return lens == null || !lens.moreRows(lens.getHeaderRowCount()) ? null :
+         getValue(lens.getHeaderRowCount());
+   }
+
+   /**
     * Get the value of a period, null if it has no rows.
     */
    Object getValue(DateSpan period) {
@@ -420,11 +472,20 @@ class KpiTableQuery extends OutputVSAQuery {
       return output;
    }
 
+   @Override
+   protected QueryManager getQueryManager() {
+      return queryName == null ? super.getQueryManager() : box.getQueryManager(queryName);
+   }
+
    /**
     * Get a private worksheet whose copy of the table has the conditions of this query.
     */
    @Override
    protected Worksheet getWorksheet() {
+      if(sharedTable) {
+         return super.getWorksheet();
+      }
+
       if(worksheet == null && box.getWorksheet() != null) {
          // lists only its own copies, a condition is else set in a subquery of a shared table
          worksheet = new WorksheetWrapper(box.getWorksheet());
@@ -571,11 +632,14 @@ class KpiTableQuery extends OutputVSAQuery {
    private final ConditionList selections;
    private ColumnRef date;
    private List<DateSpan> periods = List.of();
-   private KpiPeriods.Unit unit;
+   private KpiCard.Period unit;
    private boolean byPeriod;
    private boolean baseTable;
    private boolean viewerFilters = true;
    private boolean cancelRunning;
+   private boolean sharedTable;
+   private boolean warnOfLimit;
+   private String queryName;
    private int maxRows;
    private WorksheetWrapper worksheet;
    private String groupName;

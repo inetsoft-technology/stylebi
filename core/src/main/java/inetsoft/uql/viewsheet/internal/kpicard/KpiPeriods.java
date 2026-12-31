@@ -17,6 +17,10 @@
  */
 package inetsoft.uql.viewsheet.internal.kpicard;
 
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.Comparison;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.Period;
+import inetsoft.uql.viewsheet.internal.kpicard.KpiCard.ThisPeriod;
+
 import java.time.*;
 import java.time.temporal.*;
 import java.util.*;
@@ -26,22 +30,8 @@ import java.util.*;
  * with, and the units of its trend. It reads no data, no clock and no default time zone.
  */
 public final class KpiPeriods {
-   /**
-    * The most units a trend has.
-    */
-   public static final int MAX_TREND_UNITS = 366;
-
    private KpiPeriods() {
    }
-
-   public enum Comparison { PREVIOUS_PERIOD, LAST_N, LAST_YEAR }
-
-   public enum Unit { DAY, WEEK, MONTH, QUARTER, YEAR }
-
-   /**
-    * What sets the card's period: the dashboard, today, or a date.
-    */
-   public enum Rule { FOLLOW, TODAY, DATE }
 
    /**
     * The kind of the period compared with.
@@ -63,7 +53,7 @@ public final class KpiPeriods {
     * @param count        the N of LAST_N.
     * @param likeWithLike true to end the earlier period where an unfinished one ends.
     */
-   public record Settings(Comparison comparison, Unit unit, int count, Rule rule,
+   public record Settings(Comparison comparison, Period unit, int count, ThisPeriod rule,
                           boolean likeWithLike, DayOfWeek weekStart)
    {
    }
@@ -91,8 +81,8 @@ public final class KpiPeriods {
                            LocalDateTime newest)
    {
       Comparison comparison = settings.comparison();
-      Unit unit = settings.unit();
-      boolean filtered = settings.rule() == Rule.FOLLOW && filter != null;
+      Period unit = settings.unit();
+      boolean filtered = settings.rule() == ThisPeriod.FOLLOW && filter != null;
 
       if(!filtered && anchor == null) {
          return null;
@@ -104,7 +94,7 @@ public final class KpiPeriods {
             lastUnits(anchor, unit, Math.max(1, settings.count()));
       }
 
-      DateSpan current = filtered ? filter : settings.rule() == Rule.TODAY ?
+      DateSpan current = filtered ? filter : settings.rule() == ThisPeriod.TODAY ?
          todaysPeriod(anchor, settings) : unitOf(anchor, unit, settings.weekStart());
       // not longer than a unit, wherever it begins
       boolean fits = !current.end().isAfter(plus(current.start(), unit, 1));
@@ -141,7 +131,7 @@ public final class KpiPeriods {
          cut = back.moveLast(newest.toLocalDate()).plusDays(1).atStartOfDay();
       }
       // only the clock tells that a day isn't over
-      else if(settings.rule() == Rule.TODAY && unit == Unit.DAY) {
+      else if(settings.rule() == ThisPeriod.TODAY && unit == Period.DAY) {
          cut = back.move(newest);
       }
       else {
@@ -168,7 +158,7 @@ public final class KpiPeriods {
    /**
     * Get the unit that holds a date.
     */
-   public static DateSpan unitOf(LocalDateTime time, Unit unit, DayOfWeek weekStart) {
+   public static DateSpan unitOf(LocalDateTime time, Period unit, DayOfWeek weekStart) {
       LocalDate date = time.toLocalDate();
       LocalDateTime start = (switch(unit) {
          case DAY -> date;
@@ -185,15 +175,16 @@ public final class KpiPeriods {
     * Get the starts of a trend's units, oldest first.
     *
     * @param last  an instant in the last unit.
-    * @param count the number of units, at most {@link #MAX_TREND_UNITS} are returned.
+    * @param count the number of units, at most
+    *              {@link KpiCard#MAX_TREND_POINTS} are returned.
     */
-   public static List<LocalDateTime> trendUnits(LocalDateTime last, Unit unit, int count,
+   public static List<LocalDateTime> trendUnits(LocalDateTime last, Period unit, int count,
                                                 DayOfWeek weekStart)
    {
       LocalDateTime start = unitOf(last, unit, weekStart).start();
       List<LocalDateTime> starts = new ArrayList<>();
 
-      for(int i = Math.clamp(count, 1, MAX_TREND_UNITS) - 1; i >= 0; i--) {
+      for(int i = Math.clamp(count, 1, KpiCard.MAX_TREND_POINTS) - 1; i >= 0; i--) {
          starts.add(plus(start, unit, -i));
       }
 
@@ -205,8 +196,8 @@ public final class KpiPeriods {
     *
     * @return the unit, or null if there is none.
     */
-   public static Unit separatingUnit(DateSpan span1, DateSpan span2, DayOfWeek weekStart) {
-      for(Unit unit : Unit.values()) {
+   public static Period separatingUnit(DateSpan span1, DateSpan span2, DayOfWeek weekStart) {
+      for(Period unit : Period.values()) {
          DateSpan unit1 = unitOf(span1.start(), unit, weekStart);
          DateSpan unit2 = unitOf(span2.start(), unit, weekStart);
 
@@ -218,7 +209,7 @@ public final class KpiPeriods {
       return null;
    }
 
-   private static Result lastUnits(LocalDateTime anchor, Unit unit, int count) {
+   private static Result lastUnits(LocalDateTime anchor, Period unit, int count) {
       // both borders count from the end, so that a short month doesn't move them
       LocalDateTime end = anchor.toLocalDate().plusDays(1).atStartOfDay();
       LocalDateTime middle = plus(end, unit, -count);
@@ -233,7 +224,7 @@ public final class KpiPeriods {
          new Back(0, Duration.between(span.start(), span.end()));
    }
 
-   private static LocalDateTime plus(LocalDateTime time, Unit unit, int count) {
+   private static LocalDateTime plus(LocalDateTime time, Period unit, int count) {
       return switch(unit) {
          case DAY -> time.plusDays(count);
          case WEEK -> time.plusWeeks(count);
@@ -247,7 +238,7 @@ public final class KpiPeriods {
     * A way back in time, by months or by a length.
     */
    private record Back(int months, Duration length) {
-      static Back of(Unit unit) {
+      static Back of(Period unit) {
          return switch(unit) {
             case DAY -> new Back(0, Duration.ofDays(1));
             case WEEK -> new Back(0, Duration.ofDays(7));

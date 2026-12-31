@@ -17,7 +17,9 @@
  */
 package inetsoft.report.composition;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.test.*;
+import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
@@ -83,6 +85,61 @@ class KpiCardCheckpointTest {
       assertTrue(rvs.redo(new ChangedAssemblyList()));
       assertEquals(edited, xml(rvs));
       assertTrue(info(rvs, "Card").isCard());
+   }
+
+   /** Undo and a restored session bring back the settings only, and the card reads its data. */
+   @Test
+   void theDataComesBackToo() throws Exception {
+      RuntimeViewsheet rvs = composer.getRuntimeViewsheet();
+      rvs.getViewsheet().getViewsheetInfo().setMetadata(false);
+      ChartVSAssembly chart = (ChartVSAssembly) rvs.getViewsheet().getAssembly("Chart1");
+      TextVSAssembly text = new TextVSAssembly(rvs.getViewsheet(), "Card");
+      ScalarBindingInfo binding = new ScalarBindingInfo();
+      binding.setType(SourceInfo.ASSET);
+      binding.setTableName(chart.getTableName());
+      binding.setColumnValue(chart.getVSChartInfo().getYField(0).getName());
+      binding.setAggregateValue("Sum");
+      text.setScalarBindingInfo(binding);
+      text.getVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
+      text.initDefaultFormat();
+      KpiCard card = new KpiCard();
+      card.setTargetValue("50");
+      rvs.getViewsheet().addAssembly(text);
+      info(rvs, "Card").setKpiCard(card);
+      info(rvs, "Card").setRichTitle(KpiCardLayouts.build(card));
+      rvs.addCheckpoint(rvs.getViewsheet().prepareCheckpoint());
+      KpiCardData first = view(rvs);
+      assertEquals(50d, first.target());
+      assertInstanceOf(Number.class, first.value());
+
+      info(rvs, "Card").getKpiCard().setTargetValue("80");
+      rvs.getViewsheetSandbox().orElseThrow().resetDataMap("Card");
+      assertEquals(80d, view(rvs).target());
+      rvs.addCheckpoint(rvs.getViewsheet().prepareCheckpoint());
+
+      assertTrue(rvs.undo(new ChangedAssemblyList()));
+      reset(rvs);
+      assertEquals(first, view(rvs));
+      assertTrue(info(rvs, "Card").getText().endsWith("of target 50"));
+      assertTrue(rvs.redo(new ChangedAssemblyList()));
+      reset(rvs);
+      assertEquals(80d, view(rvs).target());
+
+      ObjectMapper mapper = RuntimeSheetCache.createObjectMapper();
+      RuntimeViewsheet restored = new RuntimeViewsheet(rvs.saveState(mapper), mapper);
+      assertNull(info(restored, "Card").getCardData(), "premise: not saved");
+      assertEquals(info(rvs, "Card").getCardData(), view(restored));
+      assertEquals(info(rvs, "Card").getText(), info(restored, "Card").getText());
+   }
+
+   private static void reset(RuntimeViewsheet rvs) {
+      rvs.getViewsheetSandbox().orElseThrow().reset(
+         null, rvs.getViewsheet().getAssemblies(), new ChangedAssemblyList(), true, true, null);
+   }
+
+   private static KpiCardData view(RuntimeViewsheet rvs) throws Exception {
+      rvs.getViewsheetSandbox().orElseThrow().executeView("Card", true);
+      return info(rvs, "Card").getCardData();
    }
 
    @Test

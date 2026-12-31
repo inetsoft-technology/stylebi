@@ -1754,6 +1754,16 @@ public class CoreLifecycleService {
 
             try {
                data = box.getData(assembly.getName());
+               refreshCard(box, assembly, outputInfo);
+            }
+            catch(CancelledException e) {
+               // a missing value would be wrong, a newer request sends the card
+               if(isCard(assembly)) {
+                  LOG.debug("The card {} is not sent, its query was cancelled", name, e);
+                  return;
+               }
+
+               LOG.warn("Failed to get data", e);
             }
             catch(ScriptException e) {
                // ScriptException should be logged at appropriate level when created
@@ -1832,6 +1842,27 @@ public class CoreLifecycleService {
          }
          else {
             dispatcher.sendCommand(command);
+         }
+      }
+   }
+
+   private static boolean isCard(VSAssembly assembly) {
+      return assembly != null && assembly.getVSAssemblyInfo() instanceof TextVSAssemblyInfo info &&
+         info.isCard();
+   }
+
+   /**
+    * Run the pieces of a KPI card again if its data is newer than what its copy shows.
+    */
+   private static void refreshCard(ViewsheetSandbox box, VSAssembly assembly,
+                                   OutputVSAssemblyInfo copy) throws Exception
+   {
+      if(isCard(assembly) && copy instanceof TextVSAssemblyInfo shown) {
+         TextVSAssemblyInfo card = (TextVSAssemblyInfo) assembly.getVSAssemblyInfo();
+
+         if(card.getCardData() != shown.getCardData()) {
+            box.executeView(assembly.getName(), true);
+            shown.copyCardState(card);
          }
       }
    }
@@ -3029,7 +3060,20 @@ public class CoreLifecycleService {
          // set link uri to output assembly info
          OutputVSAssemblyInfo oinfo = (OutputVSAssemblyInfo) assembly.getInfo();
          oinfo.setLinkURI(uri);
-         box.get().executeOutput(entry);
+
+         try {
+            box.get().executeOutput(entry);
+         }
+         catch(ChangeCancelledException e) {
+            if(!isCard(assembly)) {
+               throw e;
+            }
+
+            LOG.debug("The card {} is not sent, cancelled by a newer request",
+                      entry.getAbsoluteName(), e);
+            return;
+         }
+
          Object data = oinfo.getValue();
 
          if(data != null) {
