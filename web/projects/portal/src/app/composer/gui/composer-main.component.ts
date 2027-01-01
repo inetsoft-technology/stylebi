@@ -391,7 +391,8 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    splitPaneSize: number = this.INIT_SPLIT_PANE_SIZE;
    scriptFontSize: number = 14;
    viewChecked: boolean = false;
-   originalText: string;
+   /** The text each script was last saved with, which its editor compares edits against. */
+   readonly savedScriptText = new WeakMap<ScriptModel, string>();
    vsScroll: Point = new Point();
    designSaved: boolean = false;
    queryParameters: Map<string, string[]>;
@@ -2758,12 +2759,15 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                }
             }
             else {
+               const savedText = script.text;
+
                this.http.post(URI_SAVE_SCRIPT, script).subscribe((data) => {
                   if(data != "" && data.toString().length > 0) {
                      ComponentTool.showMessageDialog(
                         this.modalService, "_#(js:Error)", data.toString());
                   }
                   else {
+                     this.savedScriptText.set(script, savedText);
                      script.isModified = false;
                      this.scriptEditPaneComponent?.showNotifications();
 
@@ -2775,9 +2779,9 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                   ComponentTool.showHttpError("_#(js:Error)", error, this.modalService);
                });
             }
+         }, (error) => {
+            ComponentTool.showHttpError("_#(js:Error)", error, this.modalService);
          });
-
-      this.originalText = script.text;
    }
 
    saveScriptAs(script: ScriptModel, close: boolean = false) {
@@ -2804,12 +2808,15 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                saveModel: result,
             };
 
+            const savedText = script.text;
+
             this.http.post(URI_SAVE_AS_SCRIPT, scriptRequestModel).subscribe((scriptId) => {
                // only now: a failed save must leave the tab, its edits and its unsaved state
                if(close) {
                   this.closeLibTab(script);
                }
 
+               this.savedScriptText.set(script, savedText);
                script.newAsset = false;
                script.isModified = false;
                script.id = scriptId.toString();

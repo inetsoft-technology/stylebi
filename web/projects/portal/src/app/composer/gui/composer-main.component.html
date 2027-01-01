@@ -302,7 +302,7 @@
                  <script-edit-pane #scriptEditPaneComponent class="library-editor-body"
                          [model]="asScript(_tab)"
                          [scriptTreePaneModel]="scriptTreePaneModel"
-                         [originalText]="originalText"
+                         [originalText]="savedScriptText.get(asScript(_tab))"
                          [scriptFontSize]="scriptFontSize"
                          [viewChecked]="viewChecked">
                  </script-edit-pane>

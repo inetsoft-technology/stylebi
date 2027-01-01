@@ -30,7 +30,8 @@ describe("A save from a tab that no longer has the focus (save on close)", () =>
 
    function page(focused: any, extra: any): any {
       // no editor pane: the focused tab is the Library page
-      return { openedTabs: [focused], focusedTab: focused, closeLibTab: vi.fn(), ...extra };
+      return { openedTabs: [focused], focusedTab: focused, closeLibTab: vi.fn(),
+         savedScriptText: new WeakMap(), ...extra };
    }
 
    it("should rename the table style, not the focused tab", async () => {
@@ -94,7 +95,7 @@ describe("A save on close that fails", () => {
       const asset: any = { label: "Untitled-1", newAsset: true, isModified: true,
          id: "16^524288^__NULL__^Table Style/Untitled-1^host-org",
          currentIndex: 0, undoRedoList: [{}] };
-      const page: any = { openedTabs: [], closeLibTab: vi.fn(),
+      const page: any = { openedTabs: [], closeLibTab: vi.fn(), savedScriptText: new WeakMap(),
          modalService: { open: () => ({ result: Promise.resolve(answer) }) },
          http: { post: failure } };
       proto[method].call(page, asset, true);
@@ -127,3 +128,51 @@ describe("A save on close that fails", () => {
    });
 });
 
+
+describe("The text a script editor compares edits against", () => {
+   const script = (): any => ({ type: "script", label: "kept", isModified: true,
+      id: "4^4194305^__NULL__^kept^host-org", text: "edited" });
+   const failure = () => throwError(() => new Error("offline"));
+
+   function page(...answers: any[]): any {
+      return { closeLibTab: vi.fn(), savedScriptText: new WeakMap(),
+         http: { post: () => answers.shift() } };
+   }
+
+   afterEach(() => vi.restoreAllMocks());
+
+   it("should be the text that was sent, set only once it is stored", () => {
+      const asset = script();
+      const answer = new Subject<string>();
+      const target = page(of({}), answer);
+      proto.saveScript.call(target, asset);
+      expect(target.savedScriptText.has(asset)).toBe(false);
+
+      asset.text = "edited while saving";
+      answer.next("");
+      expect(target.savedScriptText.get(asset)).toBe("edited");
+   });
+
+   it.each([
+      ["the permission check request fails", () => [failure()]],
+      ["the save request fails", () => [of({}), failure()]]
+   ])("should stay unset and show the error when %s", (name, answers) => {
+      const shown = vi.spyOn(ComponentTool, "showHttpError").mockImplementation(() => null);
+      const asset = script();
+      const target = page(...answers());
+      proto.saveScript.call(target, asset, true);
+
+      expect(shown).toHaveBeenCalled();
+      expect(target.savedScriptText.has(asset)).toBe(false);
+      expect(asset.isModified).toBe(true);
+      expect(target.closeLibTab).not.toHaveBeenCalled();
+   });
+
+   it("should follow a Save As", async () => {
+      const asset = script();
+      const target = { ...page(of("4^4194305^__NULL__^Copy^host-org")), openedTabs: [],
+         modalService: { open: () => ({ result: Promise.resolve({ name: "Copy" }) }) } };
+      proto.saveScriptAs.call(target, asset);
+      await vi.waitFor(() => expect(target.savedScriptText.get(asset)).toBe("edited"));
+   });
+});
