@@ -576,7 +576,8 @@ public class SummaryFilter extends AbstractGroupedTable
    }
 
    /**
-    * Initialize header.
+    * Initialize the header, on the worker or on a reading thread. A failed read of the base
+    * header leaves the header to the next read, which fails again or adds it.
     * @param pass the pass whose rows get the header rows.
     */
    private void initHeader(Pass pass) {
@@ -585,13 +586,11 @@ public class SummaryFilter extends AbstractGroupedTable
          return;
       }
 
-      pass.hinited = true;
-
       // if a column appears more than once, append a suffix to the column
       // header to distinguish the two columns
       String[] headerSuffix = new String[sums.length];
       int[] cnts = new int[table.getColCount()];
-      pass.gvals = new Object[cols.length];
+      List<Object[]> header = new ArrayList<>();
 
       // prepare headers
       for(int i = 0; i < sums.length; i++) {
@@ -609,7 +608,9 @@ public class SummaryFilter extends AbstractGroupedTable
 
       // process header rows
       for(int i = 0; i < hcount; i++) {
-         Object[] vals = getGroupValues(pass, i);
+         // not pass.gvals, the worker may be using it
+         Object[] vals = new Object[cols.length];
+         copyGroupValuesToArray(i, cols.length, vals);
          Hashtable<Object, Integer> valscnts = new Hashtable<>();
 
          for(int j = 0; j < vals.length; j++) {
@@ -651,28 +652,10 @@ public class SummaryFilter extends AbstractGroupedTable
             }
          }
 
-         // add header row
-         pass.addRow(hvals);
+         header.add(hvals);
       }
-   }
 
-   /**
-    * Initialize the header on the reading thread. A failed read of the base header leaves
-    * the header to the next read, which fails again or adds it. A header that is never added
-    * would be waited for forever (bug #77875).
-    * @param pass the pass whose rows get the header rows.
-    */
-   private void initReaderHeader(Pass pass) {
-      try {
-         initHeader(pass);
-      }
-      catch(RuntimeException ex) {
-         if(getRowCount(pass.rows) == 0) {
-            pass.hinited = false;
-         }
-
-         throw ex;
-      }
+      pass.addHeader(header);
    }
 
    /**
@@ -2181,7 +2164,7 @@ public class SummaryFilter extends AbstractGroupedTable
    @Override
    public boolean moreRows(int row) {
       if(row < hcount) {
-         initReaderHeader(pass);
+         initHeader(pass);
          return true;
       }
 
@@ -2476,7 +2459,7 @@ public class SummaryFilter extends AbstractGroupedTable
                checkInit();
             }
             else if(!pass.hinited) {
-               initReaderHeader(pass);
+               initHeader(pass);
             }
          }
 
@@ -2525,6 +2508,12 @@ public class SummaryFilter extends AbstractGroupedTable
          // a failed pass as the end of the table (bug #78011)
          synchronized(this) {
             throwStallFailure(pass);
+         }
+
+         // the worker ended without a header, read it here rather than return null
+         if(r < hcount && !pass.hinited) {
+            initHeader(pass);
+            continue;
          }
 
          return null;
@@ -4075,6 +4064,16 @@ public class SummaryFilter extends AbstractGroupedTable
       }
 
       /**
+       * Add all header rows at once, unless another thread added them.
+       */
+      synchronized void addHeader(List<Object[]> header) {
+         if(!hinited) {
+            header.forEach(this::addRow);
+            hinited = true;
+         }
+      }
+
+      /**
        * Add a row and keep the base rows it aggregates.
        */
       synchronized void addRow(Object[] row, List<Object> key, BitSet included) {
@@ -4152,7 +4151,7 @@ public class SummaryFilter extends AbstractGroupedTable
       }
 
       final XSwappableTable rows;
-      boolean hinited; // flag indicates header initialized or not
+      volatile boolean hinited; // set once the header rows are in
       volatile boolean completed;
       UserMessage userMsg;
       final BitSet grpset = new BitSet(); // group row set
@@ -4166,7 +4165,7 @@ public class SummaryFilter extends AbstractGroupedTable
       transient Formula[] grand; // grand total formulae of the pass
       transient XSwappableObjectList<Formula[]> formulas;
       transient FormulaAgent[] fagents; // formula agent
-      transient Object[] gvals;
+      transient Object[] gvals; // used by the worker only
       transient Map<Integer, GroupNodeComparer> compmap; // topn comparator map
       transient Map<Object, GroupNodeComparer> sortByValCompMap; // sort by value compara map
       transient int minSpecialOrder = Integer.MAX_VALUE;
