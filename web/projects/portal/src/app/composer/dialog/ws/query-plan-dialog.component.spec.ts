@@ -74,6 +74,20 @@ describe("QueryPlanDialog", () => {
       return {fixture, element, steps};
    }
 
+   it("shows a table rather than a question mark for a step without a type of its own", () => {
+      const {fixture, element} = create(true);
+      const icons = () => Array.from(element.querySelectorAll(".plan-step-icon"), e => e.classList);
+      expect(icons().every(c => c.contains("table-icon"))).toBe(true);
+
+      const path = "/inetsoft/report/gui/composition/images/";
+      fixture.componentInstance.focusedQueryNode = node({name: "U", iconPath: path + "unpivot.png",
+         nodes: [node({name: "B", iconPath: path + "physical.png"})]});
+      fixture.componentInstance.ngOnInit();
+      fixture.detectChanges();
+      expect(icons()[0].contains("unpivot-icon")).toBe(true);
+      expect(icons()[1].contains("data-block-type-bound-icon")).toBe(true);
+   });
+
    it("shows the summary and every step with its kind and tag (1, 2, 3)", () => {
       const {element, steps} = create(true);
 

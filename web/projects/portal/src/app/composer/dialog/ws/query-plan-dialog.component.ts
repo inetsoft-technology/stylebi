@@ -134,8 +134,21 @@ export class QueryPlanDialog implements OnInit {
    }
 
    private addSteps(node: QueryNode, level: number): void {
-      this.steps.push({node, level, icon: this.convertNodeIcon(node)});
+      this.steps.push({node, level, icon: this.getStepIcon(node)});
       node.nodes.forEach(child => this.addSteps(child, level + 1));
+   }
+
+   /**
+    * The icon of a step in the modern list. A table without a type of its own, such as a query
+    * on a logical model, gets a table rather than the question mark of the Classic tree.
+    */
+   private getStepIcon(node: QueryNode): string {
+      if(node.iconPath?.indexOf("unpivot.png") > 0) {
+         return "unpivot-icon";
+      }
+
+      const icon = this.convertNodeIcon(node);
+      return icon === "data-block-type-query-icon" ? "table-icon" : icon;
    }
 
    private getNodeLabel(node: QueryNode): string {
