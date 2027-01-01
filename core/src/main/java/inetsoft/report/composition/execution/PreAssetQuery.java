@@ -397,6 +397,20 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
+    * Reject a condition, which is not merged into the sql, on a column that the sql doesn't
+    * select because a vpm hides it.
+    */
+   private void checkHiddenConditionColumn(ColumnRef column, VariableTable vars)
+      throws Exception
+   {
+      if(this instanceof AssetQuery query && column != null && !column.isExpression() &&
+         !isColumnExists(column) && query.isVpmHidingColumns(vars))
+      {
+         throw new HiddenColumnConditionException(column);
+      }
+   }
+
+   /**
     * Merge where clause.
     * @return <tt>true</tt> if fully merged, <tt>false</tt> otherwise.
     */
@@ -515,16 +529,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
       // a condition on a column hidden by vpm can't be applied later either, a parent query
       // may merge this query's sql, which doesn't contain the condition
-      if(this instanceof AssetQuery query) {
-         for(int i = 0; i < newConds.getSize(); i += 2) {
-            ColumnRef column = findColumn(newConds.getConditionItem(i).getAttribute());
-
-            if(column != null && !column.isExpression() && !isColumnExists(column) &&
-               query.isVpmHidingColumns(vars))
-            {
-               throw new HiddenColumnConditionException(column);
-            }
-         }
+      for(int i = 0; i < newConds.getSize(); i += 2) {
+         checkHiddenConditionColumn(
+            findColumn(newConds.getConditionItem(i).getAttribute()), vars);
       }
 
       // add required columns for post process
@@ -952,6 +959,8 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             }
 
             ColumnRef column = findColumn(ref);
+            // a parent query may merge this query's sql, which doesn't contain the condition
+            checkHiddenConditionColumn(column, vars);
             addUsedColumn(column, columns);
          }
 
