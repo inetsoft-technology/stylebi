@@ -127,6 +127,19 @@ textarea {
   color: var(--inet-text-muted-color);
 }
 
+// A custom theme makes the warning fill a saturated mid tone, on which its text may not be
+// readable. The box then keeps its border only, with the text colour of the dialog (86314).
+:host-context(:root.custom-theme) {
+  .plan-why {
+    background-color: transparent;
+    color: inherit;
+  }
+
+  .plan-why-suggestion {
+    color: inherit;
+  }
+}
+
 .plan-notes,
 .plan-operations ul {
   padding-left: 18px;
