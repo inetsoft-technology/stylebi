@@ -1327,8 +1327,8 @@ $default-hover-panel-containers: (
 @supports selector(:has(*)) {
   #{$cool-gate} {
     .tab-body .data-tree-pane:not(.portal-task-list-items *), .data-model-left-top-pane,
-    simple-query-pane, database-query, edit-field-dialog, browse-field-values-dialog, auto-drill-dialog,
-    vpm-condition-dialog, #{$default-hover-panel-containers} {
+    simple-query-pane, database-query, edit-field-dialog, browse-field-values-dialog, data-auto-drill-dialog,
+    select-worksheet-dialog, vpm-condition-dialog, #{$default-hover-panel-containers} {
       &#{$outside-content} {
         --inet-list-selected-bg-color: #{$cool-selected-bg};
         // tables select like lists (#86326)
