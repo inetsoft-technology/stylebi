@@ -1483,6 +1483,67 @@ $zoom-cue-gutter: 1.25rem;
   --bs-table-bg-state: var(--inet-table-selected-bg-color);
 }
 
+// A selected row's accent bar (#86386): a non-fill cue, 3:1 or better on the selected fill. Its colour is the
+// shell's focus-ring colour under its own name, because dashboard content and content popups re-declare
+// --inet-focus-ring-color at 28% alpha. Web-component embeds put the shell classes on their host, not on
+// body, so none of these rules reach them.
+:root:where(:has(> body.viz-shell):not(.custom-theme)) {
+  --inet-table-selected-cue-color: #B4610F;
+}
+
+:root:where(:has(> body.viz-shell):not(.custom-theme)).shell-dark {
+  --inet-table-selected-cue-color: #F0A75A;
+}
+
+// The opted-in tables' first column is 12px from the left, header and every row, so selecting moves
+// nothing. The token is for the component rules that outrank this one (value range, auto drill,
+// connection pool), which read it with their own padding as the fallback.
+:where(:root:not(.custom-theme)) body.viz-shell .table.table-selected-cue tr > :first-child {
+  --inet-table-selected-cue-first-padding: var(--inet-space-5);
+  padding-left: var(--inet-space-5);
+}
+
+// The bar is a ::before, not a cell box-shadow, which would replace Bootstrap's state shadow. The worksheet
+// data grid marks its first column's cell, as columns out of view are not rendered.
+:where(:root:not(.custom-theme)) body.viz-shell .table.table-selected-cue tbody tr.selected > :first-child,
+:where(:root:not(.custom-theme)) body.viz-shell .table.table-selected-cue.filters-table tbody td.selected,
+:where(:root:not(.custom-theme)) body.viz-shell .table-data__row.highlighted > .table-data__cell--first-column {
+  position: relative;
+}
+
+:where(:root:not(.custom-theme)) body.viz-shell .table.table-selected-cue tbody tr.selected > :first-child::before,
+:where(:root:not(.custom-theme)) body.viz-shell .table.table-selected-cue.filters-table tbody td.selected::before,
+:where(:root:not(.custom-theme)) body.viz-shell .table-data__row.highlighted > .table-data__cell--first-column::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 1px;
+  width: 3px;
+  border-radius: 2px;
+  background-color: var(--inet-table-selected-cue-color);
+  pointer-events: none;
+}
+
+// the grid's rows are 21px
+:where(:root:not(.custom-theme)) body.viz-shell .table-data__row.highlighted > .table-data__cell--first-column::before {
+  top: 3px;
+  bottom: 3px;
+}
+
+// the alias table's sticky header has no z-index, so a positioned cell would paint over it
+:where(:root:not(.custom-theme)) body.viz-shell .alias-pane-table-container .table.table-selected-cue thead {
+  z-index: 1;
+}
+
+@media (forced-colors: active) {
+  :where(:root:not(.custom-theme)) body.viz-shell .table.table-selected-cue tbody tr.selected > :first-child::before,
+  :where(:root:not(.custom-theme)) body.viz-shell .table.table-selected-cue.filters-table tbody td.selected::before,
+  :where(:root:not(.custom-theme)) body.viz-shell .table-data__row.highlighted > .table-data__cell--first-column::before {
+    background-color: Highlight;
+  }
+}
+
 .table-bordered {
   border: $table-border-width solid var(--inet-table-border-color);
 

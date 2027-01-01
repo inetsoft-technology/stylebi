@@ -15,7 +15,7 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<table class="table table-bordered table-sm value-range-table-header">
+<table class="table table-bordered table-sm value-range-table-header table-selected-cue">
   <thead>
     <tr>
       <th>_#(Label)</th>
@@ -24,7 +24,7 @@
   </thead>
 </table>
 <div class="value-range-table-shell">
-  <table class="table table-bordered table-hover table-sm table-layout-fixed w-100 value-range-table">
+  <table class="table table-bordered table-hover table-sm table-layout-fixed w-100 value-range-table table-selected-cue">
     <tbody>
       @for (_range of rangeList; track $index; let _i = $index) {
         <tr (click)="select(_i)"

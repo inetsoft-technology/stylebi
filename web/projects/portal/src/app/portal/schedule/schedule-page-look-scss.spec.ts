@@ -48,7 +48,10 @@ describe("Schedule page look scss", () => {
    it("the selected task row gets a 3px accent bar and weight 600 under the modern gate", () => {
       expect(modernList).toContain("tr.task-row--selected > td.select-container");
       expect(modernList).toContain("width: 3px");
-      expect(modernList).toContain("background: var(--inet-primary-color)");
+      // #86386 criteria D10, 15b, 17b: the shared cue colour, the theme primary where the token is unset
+      expect(modernList).toContain("background: var(--inet-table-selected-cue-color, var(--inet-primary-color))");
+      expect(modernList).toMatch(
+         /@media \(forced-colors: active\) \{\s+&:where\(:not\(:root\.custom-theme \*\)\)::before \{\s+background: Highlight;/);
       expect(modernList).toContain("td.tasks-container {\n        font-weight: 600;");
    });
 

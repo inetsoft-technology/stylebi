@@ -22,7 +22,7 @@
       <div class="container-fluid">
         <w-shuffle-list class="unhighlightable" leftTitle="_#(Filters)" rightTitle="_#(Shared Filters)">
           <div shuffleLeft>
-            <table class="table table-bordered table-sm table-hover filters-table" wScrollableTable>
+            <table class="table table-bordered table-sm table-hover filters-table table-selected-cue" wScrollableTable>
               <thead>
                 <tr>
                   <th class="filters-col">_#(Filter)</th>
@@ -51,7 +51,7 @@
             </button>
           </ng-container>
           <div shuffleRight>
-            <table class="table table-bordered table-sm table-hover filters-table"
+            <table class="table table-bordered table-sm table-hover filters-table table-selected-cue"
               wScrollableTable [fixedWidths]="[0.6, 0.4]">
               <thead>
                 <tr class="active">

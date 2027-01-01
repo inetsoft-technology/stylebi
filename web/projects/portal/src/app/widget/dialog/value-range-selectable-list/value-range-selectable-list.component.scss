@@ -30,6 +30,11 @@
   padding: var(--inet-space-3) var(--inet-space-4);
 }
 
+// the padding above outranks the global first-column rule, whose token is set only in the modern shell (#86386)
+.value-range-table-header thead th:first-child {
+  padding-left: var(--inet-table-selected-cue-first-padding, var(--inet-space-4));
+}
+
 .value-range-table {
   table-layout: fixed;
   width: 100%;
@@ -40,6 +45,10 @@
   width: 50%;
   padding: var(--inet-space-3) var(--inet-space-4);
   border-top-color: var(--inet-table-border-color);
+}
+
+.value-range-table tbody td:first-child {
+  padding-left: var(--inet-table-selected-cue-first-padding, var(--inet-space-4));
 }
 
 .value-range-table tbody tr.selected td {
