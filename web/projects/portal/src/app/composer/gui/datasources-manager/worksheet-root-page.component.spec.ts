@@ -267,11 +267,59 @@ describe("WorksheetRootPageComponent", () => {
          create();
          click(rowOf("ws-plain"));
          const labels = Array.from(el.querySelectorAll(".dsm-details dt")).map(d => d.textContent);
-         expect(labels).toEqual(["_#(Name)", "_#(Folder)", "_#(Created by)", "_#(Created)", "_#(js:Modified)".replace("js:", ""),
-            "_#(Description)"].map(l => l));
+         expect(labels).toEqual(["_#(Created by)", "_#(Created)", "_#(Modified)", "_#(Description)"]);
          const buttons = Array.from(el.querySelectorAll(".dsm-panel-buttons .btn"));
          expect(buttons.map(b => b.textContent.trim())).toEqual(["_#(Open)", "_#(Show Info)"]);
          expect(buttons.every(b => b.classList.contains("btn-default") && !b.classList.contains("btn-primary"))).toBe(true);
+      });
+
+      const summaryRequest = () => http.expectOne(r => r.url.endsWith("worksheet/root-table-assemblies"));
+
+      it("should load once and show who uses the worksheet and its first fields", () => {
+         create();
+         click(rowOf("ws-plain"));
+         const request = summaryRequest();
+         expect(request.request.params.get("path")).toBe("ws-plain");
+         expect(request.request.params.get("scope")).toBe("1");
+         expect(el.querySelector(".dsm-summary-loading")).not.toBeNull();
+
+         request.flush({
+            usedBy: [{ name: "Sales", path: "Sales", type: "viewsheet" }],
+            primaryTableAssembly: { fields: ["a", "b", "c", "d", "e", "f", "g"]
+               .map(name => ({ name, type: "integer" })) }
+         });
+         fixture.detectChanges();
+         const labels = Array.from(el.querySelectorAll(".dsm-panel .dsm-section-label"))
+            .map(l => l.textContent.trim());
+         expect(labels).toEqual(["_#(Used by) (1)", "_#(Fields) (7)", "_#(DETAILS)"]);
+         expect(el.querySelector(".dsm-used-by").textContent.trim()).toBe("Sales");
+         expect(el.querySelectorAll(".dsm-fields li").length).toBe(6);
+         expect(el.querySelector(".dsm-fields .dsm-summary-type").textContent).toBe("_#(js:Number)");
+
+         click(rowOf("ws-var"));
+         summaryRequest();
+         click(rowOf("ws-plain"));
+         http.expectNone(r => r.url.endsWith("worksheet/root-table-assemblies"));
+      });
+
+      it("should say when no dashboard uses the worksheet and leave out empty fields", () => {
+         create();
+         click(rowOf("ws-plain"));
+         summaryRequest().flush({ usedBy: [], primaryTableAssembly: null });
+         fixture.detectChanges();
+         expect(el.querySelector(".dsm-used-by").textContent.trim())
+            .toBe("_#(Not used by any dashboard you can open)");
+         expect(el.querySelector(".dsm-fields")).toBeNull();
+      });
+
+      it("should show the details and buttons only when the summary cannot be read", () => {
+         create();
+         click(rowOf("ws-plain"));
+         summaryRequest().flush("", { status: 500, statusText: "Server Error" });
+         fixture.detectChanges();
+         expect(el.querySelector(".dsm-used-by")).toBeNull();
+         expect(el.querySelector(".dsm-summary-loading")).toBeNull();
+         expect(el.querySelector(".dsm-panel-open")).not.toBeNull();
       });
 
       it("should leave out the description when there is none", () => {

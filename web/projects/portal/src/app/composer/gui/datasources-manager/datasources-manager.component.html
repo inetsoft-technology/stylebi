@@ -101,6 +101,21 @@
   </div>
 </ng-template>
 
+<ng-template #assetButtons let-row>
+  <div class="dsm-panel-buttons">
+    <button type="button" class="btn btn-default dsm-btn dsm-panel-open"
+            (click)="edit(row)">_#(Open)</button>
+    @if(profile.kind === 'dashboard') {
+      <button type="button" class="btn btn-default dsm-btn dsm-panel-meta"
+              (click)="openAlternate(row)">_#(Open in Metadata mode)</button>
+    }
+    @else {
+      <button type="button" class="btn btn-default dsm-btn dsm-panel-info"
+              (click)="showInfo(row)">_#(Show Info)</button>
+    }
+  </div>
+</ng-template>
+
 <div #page class="dsm" [class.dsm--narrow]="narrow" [class.dsm--inline]="inline"
      role="region" [attr.aria-label]="rootPage ? texts.title : '_#(Data Sources)'">
   <header class="dsm-header">
@@ -554,10 +569,44 @@
                 <i [class]="typeIcon(panelRow) + ' dsm-panel-icon'" aria-hidden="true"></i>
                 <h3 #panelHeading class="dsm-panel-name" tabindex="-1">{{panelRow.info.name}}</h3>
               </div>
+              @if(hasSummary) {
+                <ng-container *ngTemplateOutlet="assetButtons; context: {$implicit: panelRow}"></ng-container>
+                @if(panelSummary; as summary) {
+                  @if(summary.loading) {
+                    <div class="dsm-summary-loading" role="status">_#(Loading)...</div>
+                  }
+                  @else {
+                    <div class="dsm-section-label">_#(Used by) ({{summary.usedBy.length}})</div>
+                    <ul class="dsm-summary-list dsm-used-by">
+                      @for(user of summary.usedBy.slice(0, 3); track user.path) {
+                        <li><i [class]="user.icon + ' dsm-summary-icon'" aria-hidden="true"></i><span>{{user.name}}</span></li>
+                      }
+                      @empty {
+                        <li class="dsm-summary-muted">_#(Not used by any dashboard you can open)</li>
+                      }
+                    </ul>
+                    @if(summary.fieldCount) {
+                      <div class="dsm-section-label">_#(Fields) ({{summary.fieldCount}})</div>
+                      <ul class="dsm-summary-list dsm-fields">
+                        @for(field of summary.fields; track $index) {
+                          <li><span>{{field.name}}</span><span class="dsm-summary-type">{{field.type}}</span></li>
+                        }
+                        @if(summary.fieldCount > summary.fields.length) {
+                          <li class="dsm-summary-muted">+ {{moreFieldsLabel(summary)}}</li>
+                        }
+                      </ul>
+                    }
+                  }
+                }
+              }
               <div class="dsm-section-label">_#(DETAILS)</div>
               <dl class="dsm-details">
-                <div class="dsm-detail"><dt>_#(Name)</dt><dd>{{panelRow.info.name}}</dd></div>
-                <div class="dsm-detail"><dt>_#(Folder)</dt><dd>{{folderOf(panelRow)}}</dd></div>
+                @if(!hasSummary) {
+                  <div class="dsm-detail"><dt>_#(Name)</dt><dd>{{panelRow.info.name}}</dd></div>
+                }
+                @if(!hasSummary || searching) {
+                  <div class="dsm-detail"><dt>_#(Folder)</dt><dd>{{folderOf(panelRow)}}</dd></div>
+                }
                 <div class="dsm-detail"><dt>_#(Created by)</dt><dd>{{panelRow.info.createdBy}}</dd></div>
                 <div class="dsm-detail"><dt>_#(Created)</dt><dd>{{createdLabel(panelRow)}}</dd></div>
                 <div class="dsm-detail"><dt>_#(Modified)</dt><dd>{{dateLabel(panelRow)}}</dd></div>
@@ -565,18 +614,9 @@
                   <div class="dsm-detail dsm-detail--description"><dt>_#(Description)</dt><dd class="dsm-description">{{panelRow.info.description}}</dd></div>
                 }
               </dl>
-              <div class="dsm-panel-buttons">
-                <button type="button" class="btn btn-default dsm-btn dsm-panel-open"
-                        (click)="edit(panelRow)">_#(Open)</button>
-                @if(profile.kind === 'dashboard') {
-                  <button type="button" class="btn btn-default dsm-btn dsm-panel-meta"
-                          (click)="openAlternate(panelRow)">_#(Open in Metadata mode)</button>
-                }
-                @else {
-                  <button type="button" class="btn btn-default dsm-btn dsm-panel-info"
-                          (click)="showInfo(panelRow)">_#(Show Info)</button>
-                }
-              </div>
+              @if(!hasSummary) {
+                <ng-container *ngTemplateOutlet="assetButtons; context: {$implicit: panelRow}"></ng-container>
+              }
             }
             @else {
             <div class="dsm-panel-head">
