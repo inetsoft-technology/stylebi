@@ -2012,8 +2012,13 @@ public class AssetDependencyTransformer extends DependencyTransformer {
 
    // To be override by logic model, query and ws, only change column value and view data.
    protected void renameVSBinding(Element binding, RenameInfo info) {
-      String oname = info.getOldName().replace(".", ":");
-      String nname = info.getNewName().replace(".", ":");
+      String oname = info.getOldName();
+      String nname = info.getNewName();
+
+      // an empty column2Value would otherwise match a missing old name
+      if(oname == null || nname == null) {
+         return;
+      }
 
       // for query and model, change source name, for ws, change table name.
       if(info.isSource() || info.isTable()) {
@@ -2031,7 +2036,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          Element col2 = Tool.getChildNodeByTagName(binding, "column2Value");
          String val2 = Tool.getValue(col2);
 
-         if(Tool.equals(cval, oname)) {
+         if(Tool.equals(val2, oname)) {
             replaceCDATANode(col2, nname);
          }
       }

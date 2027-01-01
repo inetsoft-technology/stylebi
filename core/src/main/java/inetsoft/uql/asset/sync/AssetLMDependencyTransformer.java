@@ -350,7 +350,15 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
       String oname = info.getOldName();
       String nname = info.getNewName();
 
-      if(info.isColumn() || info.isSource()) {
+      if(info.isColumn()) {
+         // a binding names a model column entity:attribute, and an attribute may contain dots
+         String entity = info.getTable();
+         String oentity = info.getOldEntity() == null ? entity : info.getOldEntity();
+
+         super.renameVSBinding(binding, new RenameInfo(toBindingName(oname, oentity),
+            toBindingName(nname, entity), info.getType(), info.getSource()));
+      }
+      else if(info.isSource()) {
          super.renameVSBinding(binding, info);
       }
       else if(info.isEntity()) {
@@ -375,6 +383,15 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
             replaceCDATANode(col2, val2.replace(oname, nname));
          }
       }
+   }
+
+   // convert entity.attribute to entity:attribute
+   private static String toBindingName(String name, String entity) {
+      if(name == null || entity == null || !name.startsWith(entity + ".")) {
+         return name;
+      }
+
+      return entity + ":" + name.substring(entity.length() + 1);
    }
 
    @Override
