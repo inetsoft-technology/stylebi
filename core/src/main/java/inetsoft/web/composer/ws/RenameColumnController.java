@@ -187,7 +187,7 @@ public class RenameColumnController extends WorksheetController {
             }
          }
          else {
-            renameExpression(exp, ocolumn.getName(), nref, acceptFunc);
+            renameExpression(exp, ocolumn.getName(), nref, acceptFunc, tcolumn.isSQL());
          }
       }
 
@@ -673,13 +673,13 @@ public class RenameColumnController extends WorksheetController {
 
          if(ref instanceof ExpressionRef) {
             renameTableColumnExpression((ExpressionRef) ref, namedColtable.getName(), ocolumn,
-               ncolumn);
+               ncolumn, ((ColumnRef) column).isSQL());
          }
       }
    }
 
    private static void renameTableColumnExpression(ExpressionRef ref, String changedTable,
-                                              ColumnRef ocolumn, ColumnRef ncolumn)
+                                              ColumnRef ocolumn, ColumnRef ncolumn, boolean sql)
    {
       final StringBuilder sb = new StringBuilder();
 
@@ -687,7 +687,8 @@ public class RenameColumnController extends WorksheetController {
          if(pref != null && Tool.equals(pref.val, changedTable) && token.isRef() &&
             token.val.equals(ocolumn.getName()) && (cref == null || !"[".equals(cref.val)))
          {
-            sb.append(new ScriptIterator.Token(token.type, ncolumn.getName(), token.length));
+            // Bug #86280: keep the script valid JS when the new name has a quote
+            ScriptRefQuoting.appendRenamedRef(sb, token, pref, ncolumn.getName(), sql);
          }
          // Bug #78234: the former TEXT-token "['x']" substring branch is retired. A real
          // field['x'] access is tokenized as a ref (never TEXT), so that branch only ever fired on
@@ -889,7 +890,7 @@ public class RenameColumnController extends WorksheetController {
 
                renameExpression((ExpressionRef) col.getDataRef(),
                   base.getName() + "." + oldName,
-                  base.getName() + "." + newName, null);
+                  base.getName() + "." + newName, null, col.isSQL());
             }
          }
       }
@@ -1313,12 +1314,13 @@ public class RenameColumnController extends WorksheetController {
     * @param column the specified expression column.
     * @param oname  the specified original name.
     * @param nname  the specified new name.
+    * @param sql    true if the expression column is a SQL expression.
     */
    private static void renameExpression(ExpressionRef column, String oname, String nname,
-                                        Function<String, Boolean> acceptFunc)
+                                        Function<String, Boolean> acceptFunc, boolean sql)
    {
       String exp = column.getExpression();
-      column.setExpression(Util.renameScriptRefDepended(oname, nname, exp, acceptFunc));
+      column.setExpression(Util.renameScriptRefDepended(oname, nname, exp, acceptFunc, sql));
    }
 
    private final RenameColumnServiceProxy renameColumnService;

@@ -29,6 +29,7 @@ import inetsoft.sree.store.port.TransformerUtil;
 import inetsoft.uql.XQueryWrapper;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.uql.asset.internal.ScriptRefQuoting;
 import inetsoft.uql.erm.XLogicalModel;
 import inetsoft.uql.erm.XPartition;
 import inetsoft.uql.erm.vpm.VirtualPrivateModel;
@@ -1865,10 +1866,23 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       // for expression:
       // vs: field['Customer:Region']
       // ws: field['Order.Discount']
+      // A script expression gets the quote that keeps it valid JS, field["Customer's Total"].
+      // A SQL expression keeps field['...'], the only form the SQL push-down reads (Bug #86280).
+      boolean script = !entity && isScriptExpression(elem);
       field = "field['" + oname + (entity ? "" : "']");
-      nfield = "field['" + nname + (entity ? "" : "']");
+      nfield = script ? "field" + ScriptRefQuoting.bracket(nname, '\'') :
+         "field['" + nname + (entity ? "" : "']");
 
       if(content.indexOf(field) != -1) {
+         content = Tool.replaceAll(content, field, nfield);
+         changed = true;
+      }
+
+      // the formula editor writes field["Customer's Total"] for a name with a single quote
+      field = "field[\"" + oname + (entity ? "" : "\"]");
+      nfield = entity ? "field[\"" + nname : "field" + ScriptRefQuoting.bracket(nname, '"');
+
+      if(!oname.equals(nname) && content.indexOf(field) != -1) {
          content = Tool.replaceAll(content, field, nfield);
          changed = true;
       }
@@ -1876,6 +1890,17 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       if(changed) {
          replaceCDATANode(elem, content);
       }
+   }
+
+   /**
+    * Check if an expression element is a script expression, i.e. the column or calculated field
+    * that holds it has the sql option off. The option is written only when it is off.
+    */
+   private static boolean isScriptExpression(Element elem) {
+      Node parent = elem.getParentNode();
+
+      return parent instanceof Element && "dataRef".equals(((Element) parent).getTagName()) &&
+         "false".equals(((Element) parent).getAttribute("sql"));
    }
 
    // To be override by logic model, query and ws, only change attribute and view data.
