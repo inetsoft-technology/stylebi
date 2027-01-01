@@ -505,6 +505,13 @@ public class AssetSQLTableDependencyTransformer extends AssetDependencyTransform
    protected void renameTablePath(Element apath, RenameInfo info) {
    }
 
+   // no column is renamed
+   @Override
+   protected void renameHyperlinkFields(Element assembly, RenameInfo info,
+                                        Map<Element, List<String>> cellNames)
+   {
+   }
+
    @Override
    protected void renameVSTable(Element table, RenameInfo info) {
       renameVSColumns(table, info);

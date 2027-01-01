@@ -20,6 +20,8 @@ package inetsoft.uql.asset.sync;
 import inetsoft.mv.MVDef;
 import inetsoft.mv.MVManager;
 import inetsoft.report.CellBinding;
+import inetsoft.report.TableCellBinding;
+import inetsoft.report.TableLayout;
 import inetsoft.report.XSessionManager;
 import inetsoft.report.composition.execution.AssetDataCache;
 import inetsoft.sree.security.OrganizationManager;
@@ -41,6 +43,8 @@ import org.w3c.dom.*;
 import java.io.File;
 import java.util.*;
 import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * AssetDependencyTransformer is a class to rename dependenies for vs/ws binding query/lm/ws:
@@ -1319,14 +1323,260 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          return;
       }
 
+      // the names of the freehand cells before the cell bindings are renamed
+      Map<Element, List<String>> cellNames = getLinkedCellNames(assembly);
+
       renameDataRefs(assembly, info);
       renameBindingInfos(assembly, info);
       renameCellBindings(assembly, info);
+      renameHyperlinkFields(assembly, info, cellNames);
       renameTablePaths(assembly, info);
       renameSelectionMeasureValue(assembly, info);
       renameVSFieldValue(assembly, info);
       renameSelectionColumnValue(assembly, info);
       renameChoiceQueryValue(assembly, info);
+   }
+
+   /**
+    * Rename the fields that the hyperlink parameters take their values from. The values of the
+    * constant parameters (ParameterField2) are not names and are kept.
+    *
+    * @param cellNames the cell names of the freehand tables before the rename, by assembly info.
+    */
+   protected void renameHyperlinkFields(Element assembly, RenameInfo info,
+                                        Map<Element, List<String>> cellNames)
+   {
+      NodeList list = getChildNodes(assembly, ".//Hyperlink/ParameterField");
+
+      if(list.getLength() == 0) {
+         return;
+      }
+
+      UnaryOperator<String> rename = getColumnRename(info);
+      Map<Element, Map<String, String>> cellRenames = new HashMap<>();
+      cellNames.forEach((assemblyInfo, names) ->
+         cellRenames.put(assemblyInfo, getCellRenames(assemblyInfo, names)));
+
+      for(int i = 0; i < list.getLength(); i++) {
+         Element param = (Element) list.item(i);
+         String field = Tool.getAttribute(param, "Field");
+
+         if(field == null) {
+            continue;
+         }
+
+         Map<String, String> cells = getCellRenamesOf(param, cellRenames);
+         // a field of a freehand table is the name of a cell, not of a column
+         String nfield = cells != null ?
+            cells.getOrDefault(field, field) : renameFullName(param, info, field, rename);
+
+         if(!nfield.equals(field)) {
+            if(field.equals(Tool.getAttribute(param, "Label"))) {
+               param.setAttribute("Label", nfield);
+            }
+
+            param.setAttribute("Field", nfield);
+         }
+      }
+   }
+
+   private static Map<String, String> getCellRenamesOf(Node node,
+                                                       Map<Element, Map<String, String>> renames)
+   {
+      while(node != null) {
+         Map<String, String> cells = renames.get(node);
+
+         if(cells != null) {
+            return cells;
+         }
+
+         node = node.getParentNode();
+      }
+
+      return null;
+   }
+
+   /**
+    * Get the runtime names of the cells of the freehand tables which have hyperlink parameters.
+    */
+   private Map<Element, List<String>> getLinkedCellNames(Element assembly) {
+      NodeList list = getChildNodes(assembly, ".//assemblyInfo[tableLayout]");
+      Map<Element, List<String>> names = new LinkedHashMap<>();
+
+      for(int i = 0; i < list.getLength(); i++) {
+         Element assemblyInfo = (Element) list.item(i);
+
+         if(getChildNodes(assemblyInfo, ".//Hyperlink/ParameterField").getLength() > 0) {
+            TableLayout layout = parseTableLayout(assemblyInfo);
+
+            // without the names of the cells no field of the table can be renamed
+            names.put(assemblyInfo, layout == null ? List.of() : getCellNames(layout));
+         }
+      }
+
+      return names;
+   }
+
+   /**
+    * Get the cell names which were changed by the renames of the cell bindings. A name given to
+    * a cell by the user is not changed, even if it is the name of the renamed column.
+    */
+   private Map<String, String> getCellRenames(Element assemblyInfo, List<String> onames) {
+      if(onames.isEmpty()) {
+         return Map.of();
+      }
+
+      TableLayout layout = parseTableLayout(assemblyInfo);
+      List<String> nnames = layout == null ? onames : getCellNames(layout);
+      Map<String, String> renames = new HashMap<>();
+      Set<String> found = new HashSet<>();
+
+      for(int i = 0; i < Math.min(onames.size(), nnames.size()); i++) {
+         String oname = onames.get(i);
+
+         // the first cell of a name is the one that is read
+         if(oname != null && nnames.get(i) != null && found.add(oname)) {
+            renames.put(oname, nnames.get(i));
+         }
+      }
+
+      // a header text is read before a cell of the same name
+      for(int c = 0; layout != null && layout.getRowCount() > 0 && c < layout.getColCount(); c++) {
+         CellBinding binding = layout.getCellBinding(0, c);
+
+         if(binding != null && binding.getType() == CellBinding.BIND_TEXT) {
+            renames.remove(binding.getValue());
+         }
+      }
+
+      return renames;
+   }
+
+   private static List<String> getCellNames(TableLayout layout) {
+      List<String> names = new ArrayList<>();
+
+      for(int r = 0; r < layout.getRowCount(); r++) {
+         for(int c = 0; c < layout.getColCount(); c++) {
+            TableCellBinding binding = (TableCellBinding) layout.getCellBinding(r, c);
+            names.add(binding == null ? null : layout.getRuntimeCellName(binding));
+         }
+      }
+
+      return names;
+   }
+
+   private TableLayout parseTableLayout(Element assemblyInfo) {
+      try {
+         TableLayout layout = new TableLayout();
+         layout.parseXML(Tool.getChildNodeByTagName(assemblyInfo, "tableLayout"));
+         return layout;
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to read a freehand table layout of {}, its hyperlink parameters " +
+                     "are not renamed", asset, e);
+         return null;
+      }
+   }
+
+   /**
+    * Get the function that gives a column its new name, or the same name if it is not renamed.
+    */
+   protected UnaryOperator<String> getColumnRename(RenameInfo info) {
+      String oname = info.getOldName();
+      String nname = info.getNewName();
+
+      return oname == null || nname == null ?
+         UnaryOperator.identity() : name -> name.equals(oname) ? nname : name;
+   }
+
+   /**
+    * Rename the column in a name like column, Sum(column), Year(column), DataGroup(column), the
+    * name of a measure with a calculator like "Running Sum: Sum(column)", or of a measure used
+    * twice like Sum(column).1. A real column or a calculated field with the whole name is not
+    * taken for a wrapped column.
+    */
+   private String renameFullName(Element elem, RenameInfo info, String name,
+                                 UnaryOperator<String> rename)
+   {
+      String nname = rename.apply(name);
+
+      if(!nname.equals(name)) {
+         return nname;
+      }
+
+      nname = renameWrappedColumn(name, rename);
+      return nname.equals(name) || !isAggregateOfRenamed(elem, info, name) ? name : nname;
+   }
+
+   private static String renameWrappedColumn(String name, UnaryOperator<String> rename) {
+      Matcher duplicate = DUPLICATE_NAME.matcher(name);
+
+      if(duplicate.matches()) {
+         String base = duplicate.group(1);
+         String nbase = renameWrappedColumn(base, rename);
+         return nbase.equals(base) ? name : nbase + duplicate.group(2);
+      }
+
+      if(CALCULATOR_NAME.matcher(name).lookingAt()) {
+         return renameCalculatedColumn(name, rename);
+      }
+
+      int left = name.indexOf('(');
+
+      if(left <= 0 || !name.endsWith(")")) {
+         return name;
+      }
+
+      String function = name.substring(0, left);
+      String args = name.substring(left + 1, name.length() - 1);
+      AggregateFormula formula = AggregateFormula.getFormula(function);
+      String nargs = args;
+
+      if(formula == null) {
+         boolean grouped = DATE_GROUP_NAMES.contains(function) ||
+            !NamedRangeRef.getBaseName(name).equals(name);
+         nargs = grouped ? rename.apply(args) : args;
+      }
+      else if(formula.isTwoColumns() && args.contains(", ")) {
+         // a column name may have a comma, so try every place
+         for(int i = args.indexOf(", "); i >= 0 && nargs.equals(args); i = args.indexOf(", ", i + 1))
+         {
+            String first = args.substring(0, i);
+            String second = args.substring(i + 2);
+            nargs = rename.apply(first) + ", " + rename.apply(second);
+         }
+      }
+      else if(formula.hasN() && args.matches("(?s).*, \\d+")) {
+         int comma = args.lastIndexOf(", ");
+         nargs = rename.apply(args.substring(0, comma)) + args.substring(comma);
+      }
+      else {
+         nargs = rename.apply(args);
+      }
+
+      return nargs.equals(args) ? name : function + "(" + nargs + ")";
+   }
+
+   /**
+    * Rename the measure after the prefix of a calculator. The prefix is kept as it is, also a
+    * dimension in it, because the calculator keeps its own dimension name in a rename.
+    */
+   private static String renameCalculatedColumn(String name, UnaryOperator<String> rename) {
+      // the dimension in the prefix may have a colon too, so try every place
+      for(int i = name.indexOf(": "); i >= 0; i = name.indexOf(": ", i + 1)) {
+         String measure = name.substring(i + 2);
+         String nmeasure = rename.apply(measure);
+
+         if(nmeasure.equals(measure)) {
+            nmeasure = renameWrappedColumn(measure, rename);
+         }
+
+         if(!nmeasure.equals(measure)) {
+            return name.substring(0, i + 2) + nmeasure;
+         }
+      }
+
+      return name;
    }
 
    private void renameSelectionColumnValue(Element assembly, RenameInfo info) {
@@ -1933,6 +2183,26 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       replaceChildValue(binding, "colGroup", odname, ndname, true);
    }
 
+   @Override
+   protected void renameTablePath(Element apath, RenameInfo info) {
+      renameTablePath(apath, info, getColumnRename(info));
+   }
+
+   /**
+    * Rename in a table data path, which may have names like Sum(column) or Year(column).
+    */
+   protected void renameTablePath(Element apath, RenameInfo info, UnaryOperator<String> rename) {
+      String value = Tool.getValue(apath);
+
+      if(value != null) {
+         String nvalue = renameFullName(apath, info, value, rename);
+
+         if(!nvalue.equals(value)) {
+            replaceCDATANode(apath, nvalue);
+         }
+      }
+   }
+
    /**
     * Rename the columns in the value and formula of a cell bound to a column. A table converted
     * from a crosstab has the aggregate in the value too, like Sum(column). A real column of that
@@ -2147,6 +2417,19 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    public static final String ASSET_DEPEND_ELEMENTS = "./assemblies/oneAssembly/assembly |" +
       " ./assemblies/oneAssembly/assembly/oneAssembly/assembly";
 
+   // the functions in the names of date groups, see DateRangeRef.getRangeValue()
+   private static final Set<String> DATE_GROUP_NAMES = Set.of(
+      "Year", "Quarter", "Month", "Week", "Day", "Hour", "Minute", "Second", "QuarterOfYear",
+      "MonthOfYear", "WeekOfYear", "DayOfMonth", "DayOfWeek", "HourOfDay", "MinuteOfHour",
+      "SecondOfMinute", "None", "DayOfYear", "DayOfQuarter", "WeekOfMonth", "WeekOfQuarter",
+      "MonthOfQuarter", "MonthOfQuarterOfWeek", "MonthOfWeek", "MonthOfWeekN", "QuarterOfWeek",
+      "QuarterOfWeekN", "YearOfWeek");
+   // how the prefixes of the calculators start, see AbstractCalc.getPrefix0()
+   private static final Pattern CALCULATOR_NAME = Pattern.compile(
+      "(?:% of |(?:% )?Change from |Compound Growth|Moving |Running |Value of )");
+   // a name like Sum(column).1 of a measure which is used more than once
+   private static final Pattern DUPLICATE_NAME =
+      Pattern.compile("(.*\\))(\\.\\d+)", Pattern.DOTALL);
    // the letters for the temporary names of columns
    private static final char TEMP_FIRST = '\uA000';
    private static final char TEMP_LAST = '\uA48C';

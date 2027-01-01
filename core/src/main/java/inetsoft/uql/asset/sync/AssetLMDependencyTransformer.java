@@ -26,6 +26,7 @@ import org.w3c.dom.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 
 /**
  * AssetLMDependencyTransformer is a class to rename dependenies for ws/vs binding logic model
@@ -316,12 +317,27 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
             info.getSource(), info.getTable()));
       }
       else if(info.isEntity()) {
-         String val = Tool.getValue(apath);
-
-         if(val != null && val.startsWith(oname + ":")) {
-            replaceCDATANode(apath, val.replace(oname, nname));
-         }
+         renameTablePath(apath, info, getColumnRename(info));
       }
+   }
+
+   @Override
+   protected UnaryOperator<String> getColumnRename(RenameInfo info) {
+      String oname = info.getOldName();
+      String nname = info.getNewName();
+
+      if(oname == null || nname == null) {
+         return UnaryOperator.identity();
+      }
+
+      if(info.isEntity()) {
+         return name -> name.startsWith(oname + ":") ?
+            nname + name.substring(oname.length()) : name;
+      }
+
+      // a viewsheet has Entity:attribute for Entity.attribute
+      return super.getColumnRename(new RenameInfo(replaceLast(oname, ".", ":"),
+                                                  replaceLast(nname, ".", ":"), info.getType()));
    }
 
    @Override

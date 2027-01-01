@@ -23,6 +23,9 @@ import inetsoft.util.Tool;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * AssetLMDependencyTransformer is a class to rename dependenies for ws/vs binding logic model
  *
@@ -204,6 +207,13 @@ public class AssetPhyTableDependencyTransformer extends AssetDependencyTransform
 
    @Override
    protected void renameTablePath(Element apath, RenameInfo info) {
+   }
+
+   // no column is renamed
+   @Override
+   protected void renameHyperlinkFields(Element assembly, RenameInfo info,
+                                        Map<Element, List<String>> cellNames)
+   {
    }
 
    @Override
