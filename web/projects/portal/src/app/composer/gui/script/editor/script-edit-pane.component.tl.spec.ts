@@ -37,9 +37,7 @@
  *   Group 7  [Risk 2] — ngOnInit: sets _originalText from model.text.
  *   Group 8  [Risk 1] — getScriptStyle: returns correct font-size from scriptFontSize input.
  *   Group 9  [Risk 1] — showNotifications: calls notifications.success.
- *   Group 10 [Memory leak] — subscription to scriptService.getClickedNode() is not
- *                        cleaned up in ngOnDestroy — after fixture.destroy(), events
- *                        still reach the component (demonstrates leak).
+ *   Group 10 [Memory leak] — the function tree subscription ends with the component.
  */
 
 import { NO_ERRORS_SCHEMA } from "@angular/core";
@@ -507,22 +505,13 @@ describe("ScriptEditPaneComponent — showNotifications", () => {
 
 describe("ScriptEditPaneComponent — memory leak", () => {
 
-   // Documents that the subscription to scriptService.getClickedNode() in ngOnInit
-   // is NOT unsubscribed on destroy because the component has no ngOnDestroy.
-   // After fixture.destroy(), pushing to the subject still invokes itemClicked.
-   it("should not invoke itemClicked after destroy (expected to fail due to memory leak)", async () => {
-      const { comp, fixture, scriptSubject, codemirrorMock } = await renderComponent();
-      // Spy on itemClicked before destroy
+   it("should not invoke itemClicked after destroy", async () => {
+      const { comp, fixture, scriptSubject } = await renderComponent();
       const itemClickedSpy = vi.spyOn(comp as any, "itemClicked");
 
       fixture.destroy();
-
-      // Push a node-click event after destroy
       scriptSubject.next({ node: { leaf: false }, target: "columnTree" });
 
-      // Due to the memory leak, itemClicked IS invoked even after destroy.
-      // This test documents the existing bug: change to .not.toHaveBeenCalled()
-      // once the leak is fixed with proper ngOnDestroy cleanup.
-      expect(itemClickedSpy).toHaveBeenCalled();
+      expect(itemClickedSpy).not.toHaveBeenCalled();
    });
 });

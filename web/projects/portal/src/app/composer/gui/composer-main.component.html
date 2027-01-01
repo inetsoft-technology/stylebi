@@ -308,6 +308,7 @@
                          [model]="asScript(_tab)"
                          [scriptTreePaneModel]="scriptTreePaneModel"
                          [originalText]="savedScriptText.get(asScript(_tab))"
+                         [active]="isActive(_tab)"
                          [scriptFontSize]="scriptFontSize"
                          [viewChecked]="viewChecked">
                  </script-edit-pane>

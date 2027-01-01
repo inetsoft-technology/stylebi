@@ -19,6 +19,7 @@ import {
    Component,
    Input,
    OnChanges,
+   OnDestroy,
    OnInit,
    Output, SimpleChanges, ViewChild,
 } from "@angular/core";
@@ -31,6 +32,7 @@ import { Tool } from "../../../../../../../shared/util/tool";
 import { ScriptPane } from "../../../../widget/dialog/script-pane/script-pane.component";
 import { HttpClient, HttpParams } from "@angular/common/http";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { Subscription } from "rxjs";
 import { ScriptService } from "../script.service";
 import { NotificationsComponent } from "../../../../widget/notifications/notifications.component";
 import { ScriptTreePaneModel } from "../../../data/script/script-tree-pane-model";
@@ -52,13 +54,16 @@ import { NgStyle } from "@angular/common";
         NotificationsComponent,
     ]
 })
-export class ScriptEditPaneComponent implements OnInit, OnChanges {
+export class ScriptEditPaneComponent implements OnInit, OnChanges, OnDestroy {
    @Input() model: ScriptModel;
    @Input() scriptTreePaneModel: ScriptTreePaneModel;
    @Input() scriptFontSize: number;
    @Input() viewChecked: boolean = false;
+   /** Whether this is the script being edited: the function tree is shared by all of them. */
+   @Input() active: boolean = true;
    expression: string;
    private codemirrorInstance: any;
+   private clickedNodeSubscription: Subscription;
    private _originalText: string;
    cursor: {line: number, ch: number};
    @ViewChild("notifications") notifications: NotificationsComponent;
@@ -86,9 +91,15 @@ export class ScriptEditPaneComponent implements OnInit, OnChanges {
 
    ngOnInit(): void {
       this._originalText = this.model.text;
-      this.scriptService.getClickedNode().subscribe(event => {
-         this.itemClicked(event.node, event.target);
+      this.clickedNodeSubscription = this.scriptService.getClickedNode().subscribe(event => {
+         if(this.active) {
+            this.itemClicked(event.node, event.target);
+         }
       });
+   }
+
+   ngOnDestroy(): void {
+      this.clickedNodeSubscription?.unsubscribe();
    }
 
    getAssemblyName(): string {
@@ -111,12 +122,9 @@ export class ScriptEditPaneComponent implements OnInit, OnChanges {
             to: this.codemirrorInstance.getCursor("to")
          }
       });
-
-      this.model.isModified = false;
    }
 
    public expressionChange(event: any): void {
-      this.model.isModified = true;
       this.expression = event.expression || "";
       const node: TreeNodeModel = event.node;
 
@@ -240,10 +248,7 @@ export class ScriptEditPaneComponent implements OnInit, OnChanges {
       }
 
       this.model.text = this.expression;
-
-      if(this.expression == this._originalText) {
-         this.model.isModified = false;
-      }
+      this.model.isModified = this.expression != this._originalText;
    }
 
    codemirrorInstanceEmitter(codemirrorInstance: any) {
