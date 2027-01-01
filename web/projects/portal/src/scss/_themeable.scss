@@ -3739,3 +3739,12 @@ wizard-main {
   margin: 1px var(--inet-space-2);
   border-radius: var(--inet-radius-xl);
 }
+
+// Some of these trees get .action-color from the server, which paints the row in the icon color.
+// That is too faint on the selected and hover fills, so those rows take the text color.
+:where(:root:not(.custom-theme)) body.viz-shell :is(fields-pane, query-fields-pane, edit-field-dialog,
+   query-link-pane, vpm-hidden-columns, choose-table-dialog, datasources-xmla, physical-table-joins,
+   select-worksheet-dialog) .tree-node:is(.bg-node-selected, :hover)
+{
+  color: var(--inet-text-color);
+}
