@@ -781,6 +781,8 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
                      InputStream in = new ByteArrayInputStream(out.toByteArray());
                      Document doc = Tool.parseXML(in);
                      Element element = doc.getDocumentElement();
+                     // the calc fields of the old copy may be stale, e.g. after a rename
+                     removeCalcState(element);
                      tvs.parseState(element);
                      copyMaxModeState(otvs, tvs);
                      updateVSAssembly((VSAssembly) assemblies.get(i), tvs);
@@ -813,6 +815,25 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       }
 
       return true;
+   }
+
+   /**
+    * Remove the calculated fields from the state of an embedded viewsheet and of the viewsheets
+    * embedded in it, so that the ones read from the embedded assets are kept.
+    */
+   private static void removeCalcState(Element elem) {
+      Element calcNode = Tool.getChildNodeByTagName(elem, "state_viewsheet_calc");
+
+      // remove the element, parseState clears the calc fields if it is present but empty
+      if(calcNode != null) {
+         elem.removeChild(calcNode);
+      }
+
+      NodeList nodes = Tool.getChildNodesByTagName(elem, "assembly");
+
+      for(int i = 0; i < nodes.getLength(); i++) {
+         removeCalcState((Element) nodes.item(i));
+      }
    }
 
    public void repopulateWorksheet(AssetRepository rep, Principal user) {
