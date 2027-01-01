@@ -1322,11 +1322,13 @@ $default-hover-panel-containers: (
 
 // Panels whose hover is as dark as the list rows' selected fill, so a selected row takes the shared,
 // stronger one: the grey panels with selectable rows (#86327, hover #E1E5E9), the SQL query dialog's
-// two panes (#86327) and the white left panels with the default hover (#86388, #E3E6EB).
+// two panes (#86327) and the dialogs with rows that they open, which attach to body, and the white left
+// panels with the default hover (#86388, #E3E6EB).
 @supports selector(:has(*)) {
   #{$cool-gate} {
     .tab-body .data-tree-pane:not(.portal-task-list-items *), .data-model-left-top-pane,
-    simple-query-pane, database-query, #{$default-hover-panel-containers} {
+    simple-query-pane, database-query, edit-field-dialog, browse-field-values-dialog, data-auto-drill-dialog,
+    select-worksheet-dialog, vpm-condition-dialog, #{$default-hover-panel-containers} {
       &#{$outside-content} {
         --inet-list-selected-bg-color: #{$cool-selected-bg};
         // tables select like lists (#86326)
