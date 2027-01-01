@@ -109,13 +109,42 @@
   white-space: nowrap;
 }
 
+// Bug #86431: a deeper search hit, two lines; the icon sits beside the name
+.ws-insert-row__label {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.ws-insert-location {
+  overflow: hidden;
+  color: var(--inet-text-muted-color);
+  font-size: 0.92em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-insert-list .ws-insert-row--hit {
+  font-weight: 400;
+
+  > i {
+    align-self: flex-start;
+    display: flex;
+    align-items: center;
+    // the name's line
+    height: calc(var(--inet-font-size-base, 13px) * 1.5);
+  }
+}
+
 // the query button is beside the row's button, so hovering it must keep the row filled
 .ws-insert-item:hover > .ws-insert-step {
   background-color: var(--inet-ui-neutral-hover-bg-color);
 }
 
 // room for the query button, which sits left of the chevron and is not inside the row's button
-.ws-insert-list .ws-insert-step--query .ws-insert-name {
+.ws-insert-list .ws-insert-step--query .ws-insert-row__label {
   margin-right: 28px;
 }
 
@@ -206,7 +235,9 @@
 // !important beats the AI assistant bundle's button:focus-visible outline removal (Bug #85041)
 .ws-insert-back:focus-visible,
 .ws-insert-query:focus-visible,
-.ws-insert-search input:focus-visible {
+.ws-insert-search input:focus-visible,
+.ws-insert-clear:focus-visible,
+.ws-insert-note:focus-visible {
   outline: 2px solid var(--inet-focus-ring-color) !important;
   outline-offset: -2px;
 }
@@ -229,6 +260,90 @@
     font-size: var(--inet-font-size-base, 13px);
     text-overflow: ellipsis;
   }
+}
+
+// Bug #86431
+.ws-insert-search--filled > input {
+  padding-right: 32px;
+
+  @media (pointer: coarse) {
+    padding-right: 42px;
+  }
+}
+
+.ws-insert-clear {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  transform: translateY(-50%);
+  background: transparent;
+  border: 0;
+  border-radius: var(--inet-border-radius, 4px);
+  color: var(--inet-text-muted-color);
+  cursor: pointer;
+
+  @media (pointer: coarse) {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+// the notes after the rows, under one line
+.ws-insert-notes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 4px 12px;
+  padding-top: 4px;
+  border-top: 1px solid var(--inet-default-border-color);
+  font-size: var(--inet-font-size-base, 13px);
+}
+
+.ws-insert-note {
+  color: var(--inet-text-muted-color);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+// a text button
+.ws-insert-link {
+  display: block;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--inet-text-color);
+  font-size: 0.92em;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+
+  // !important beats the AI assistant bundle's button:focus-visible outline removal (Bug #85041)
+  &:focus-visible {
+    outline: 2px solid var(--inet-focus-ring-color) !important;
+    outline-offset: 1px;
+  }
+
+  &[aria-disabled="true"] {
+    color: var(--inet-text-muted-color);
+    text-decoration: none;
+    cursor: default;
+  }
+
+  @media (pointer: coarse) {
+    min-height: 44px;
+  }
+}
+
+.ws-insert-search-all {
+  margin-top: 6px;
+  font-size: var(--inet-font-size-base, 13px);
 }
 
 .ws-insert-retry {

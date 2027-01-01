@@ -33,6 +33,7 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.sync.*;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.jdbc.JDBCDataSource;
+import inetsoft.uql.jdbc.SQLHelper;
 import inetsoft.uql.jdbc.util.SQLTypes;
 import inetsoft.uql.schema.XTypeNode;
 import inetsoft.uql.util.*;
@@ -52,6 +53,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 
 /**
@@ -810,6 +812,159 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          LOG.warn("Failed to get sub-entries for " + entry, ex);
          return new AssetEntry[0];
       }
+   }
+
+   /** Reads a database meta data node, <tt>null</tt> when it is not available. */
+   public interface PhysicalMetaData {
+      XNode get(Object session, XDataSource xds, XNode mtype) throws Exception;
+   }
+
+   /**
+    * Bug #86431, visits every physical folder and table of a database, built as the level listings
+    * build them, from the meta data that <tt>metaData</tt> supplies. The permission checks are the
+    * ones of {@link #getPhysicalEntries}.
+    *
+    * @param dataSource a data source entry that the user may list.
+    * @param held       <tt>true</tt> if the meta data is only what is already held.
+    * @param visitor    gets each entry with the folders between the data source and it.
+    *
+    * @return <tt>false</tt> if some meta data was not available, so entries may be missing.
+    */
+   public boolean walkPhysicalEntries(AssetEntry dataSource, Principal user, boolean held,
+                                      PhysicalMetaData metaData,
+                                      BiConsumer<AssetEntry, List<AssetEntry>> visitor)
+      throws Exception
+   {
+      if(!checkPermission(user, ResourceType.PHYSICAL_TABLE, "*",
+                          EnumSet.of(ResourceAction.ACCESS)))
+      {
+         return true;
+      }
+
+      String source = dataSource.getProperty("prefix");
+      XDataSource xds = XRepository.getRepository().getDataSource(source);
+
+      if(!(xds instanceof JDBCDataSource jdbc) ||
+         jdbc.getDatabaseType() == JDBCDataSource.JDBC_HIVE &&
+         !Drivers.getInstance().isHiveEnabled())
+      {
+         return true;
+      }
+
+      Object session = getSession();
+      XNode properties = new XNode();
+      properties.setAttribute("type", "DBPROPERTIES");
+
+      // building a table entry reads these, which must not connect either
+      if(held && (metaData.get(session, xds, properties) == null ||
+                  needsProductVersion(jdbc) && metaData.get(session, xds, scalarQuery()) == null))
+      {
+         return false;
+      }
+
+      XNode types = new XNode();
+      types.setAttribute("type", "TABLETYPES");
+      XNode root = metaData.get(session, xds, types);
+
+      if(root == null) {
+         return false;
+      }
+
+      boolean complete = true;
+
+      for(int i = 0; i < root.getChildCount(); i++) {
+         XNode type = root.getChild(i);
+
+         if(type.getName().equalsIgnoreCase("PROCEDURE")) {
+            continue;
+         }
+
+         XNode query = new XNode();
+         query.setAttribute("type", "SCHEMAS");
+         XNode schemas = metaData.get(session, xds, query);
+
+         if(schemas == null) {
+            complete = false;
+            continue;
+         }
+
+         copyChildren(schemas, type);
+         AssetEntry typeEntry = createPhysicalEntry(type, user, xds);
+
+         if(typeEntry == null) {
+            continue;
+         }
+
+         typeEntry.setProperty("prefix", source);
+         copyQueryEntryProperties(new AssetEntry[] { typeEntry });
+         visitor.accept(typeEntry, List.of());
+         complete &= walkPhysicalFolder(type, type.getName(), List.of(typeEntry), source, xds,
+                                        user, session, metaData, visitor);
+      }
+
+      return complete;
+   }
+
+   private boolean walkPhysicalFolder(XNode folder, String type, List<AssetEntry> ancestors,
+                                      String source, XDataSource xds, Principal user,
+                                      Object session, PhysicalMetaData metaData,
+                                      BiConsumer<AssetEntry, List<AssetEntry>> visitor)
+      throws Exception
+   {
+      // a folder without schema folders holds the tables
+      if(folder.getChildCount() == 0) {
+         XNode query = new XNode();
+         query.setAttribute("type", "SCHEMATABLES_" + type);
+         query.setAttribute("tableType", type);
+         copyAttribute(folder, query, "supportCatalog");
+         copyAttribute(folder, query, "catalog");
+         copyAttribute(folder, query, "catalogSep");
+         copyAttribute(folder, query, "schema");
+         XNode tables = metaData.get(session, xds, query);
+
+         if(tables == null) {
+            return false;
+         }
+
+         copyChildren(tables, folder);
+      }
+
+      boolean complete = true;
+
+      for(int i = 0; i < folder.getChildCount(); i++) {
+         XNode child = folder.getChild(i);
+         AssetEntry entry = createPhysicalEntry(child, user, xds);
+
+         if(entry == null) {
+            continue;
+         }
+
+         entry.setProperty("prefix", source);
+         copyQueryEntryProperties(new AssetEntry[] { entry });
+         visitor.accept(entry, ancestors);
+
+         if(entry.isPhysicalFolder()) {
+            List<AssetEntry> path = new ArrayList<>(ancestors);
+            path.add(entry);
+            complete &= walkPhysicalFolder(child, type, path, source, xds, user, session,
+                                           metaData, visitor);
+         }
+      }
+
+      return complete;
+   }
+
+   // SQLHelper queries the version of these databases when it builds a qualified table name
+   private static boolean needsProductVersion(JDBCDataSource xds) {
+      String product = String.valueOf(SQLHelper.getProductName(xds)).toLowerCase();
+      return xds.getProductVersion() == null &&
+         (product.contains("derby") || product.contains("mysql") || product.contains("oracle"));
+   }
+
+   private static XNode scalarQuery() {
+      XNode query = new XNode();
+      query.setAttribute("type", "scalar");
+      return query;
    }
 
    /**

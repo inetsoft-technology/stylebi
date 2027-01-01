@@ -78,6 +78,9 @@ beforeEach(() => {
          .map(name => url.searchParams.get(name)).join()});
       return HttpResponse.json({treeNodeModel: {children: LEVELS[target] || []}, parameters: null});
    }));
+   // #86431: these tests look at the open level, so nothing is found below it
+   server.use(http.post("*/api/composer/ws/insert/search", () => HttpResponse.json(
+      {hits: [], more: false, tablesMissing: false, signIn: [], notConnected: [], timedOut: false})));
 });
 
 function makeToolbar(over: any = {}) {
@@ -251,7 +254,12 @@ describe("worksheet Insert list", () => {
       expect(t.names()).toEqual(["Order Model"]);
       t.search("nothing");
       expect(t.names()).toEqual([]);
-      expect(t.status().textContent.trim()).toBe("_#(js:composer.ws.insert.noMatch)");
+      // #86431 11b: no "No matches" while the levels below are searched
+      expect(t.status().textContent.trim()).toBe("_#(composer.ws.insert.searchingFolders)");
+      await waitFor(() => {
+         t.fixture.detectChanges();
+         expect(t.status().textContent).toContain("_#(js:composer.ws.insert.noMatchForIn)");
+      });
       t.search("");
       expect(t.names()).toEqual(ORDERS_LEVEL);
       t.search("order");
