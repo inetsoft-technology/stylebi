@@ -1211,7 +1211,7 @@ public abstract class AssetQuery extends PreAssetQuery {
       if(vars == null || !"true".equals(vars.get("calc_metadata"))) {
          // get pre condition table lens
          ConditionList preconds = getPreConditionList();
-         checkHiddenConditionColumns(base, vars, preconds, false);
+         checkHiddenConditionColumns(base, vars, preconds, false, false);
          base = getConditionTableLens(base, vars, preconds);
       }
 
@@ -1232,6 +1232,10 @@ public abstract class AssetQuery extends PreAssetQuery {
 
       if(!group.isEmpty()) {
          int gcount = group.getGroupCount();
+         // grouping in memory drops a hidden group or aggregate, and then applies the post
+         // conditions without it, so check them against the ungrouped data
+         checkHiddenConditionColumns(
+            base, vars, getPostConditionList().getConditionList(), true, true);
 
          // summary?
          if(gcount > 0) {
@@ -1252,7 +1256,9 @@ public abstract class AssetQuery extends PreAssetQuery {
       // get post condition list for crosstab and rotated table lens
       ConditionListWrapper wrapper = getPostConditionList();
       ConditionList conds = wrapper.getConditionList();
-      checkHiddenConditionColumns(base, vars, conds, true);
+      // without any grouping the base is still the detail data
+      checkHiddenConditionColumns(
+         base, vars, conds, true, !gmerged && getAggregateInfo().isEmpty());
       base = getConditionTableLens(base, vars, conds);
       conds.removeAllItems();
 
@@ -2423,9 +2429,12 @@ public abstract class AssetQuery extends PreAssetQuery {
    /**
     * Reject a condition on a column that is missing from the data because a VPM hides it.
     * The condition group would treat it as true, or test it against the only column left.
+    *
+    * @param detail true if the base table is not grouped yet, so the column of an aggregate
+    *               in a post condition must be in it.
     */
    private void checkHiddenConditionColumns(TableLens base, VariableTable vars,
-                                            ConditionList conds, boolean post)
+                                            ConditionList conds, boolean post, boolean detail)
       throws Exception
    {
       // the post conditions of a crosstab or rotated table are not on the columns of the lens
@@ -2438,8 +2447,16 @@ public abstract class AssetQuery extends PreAssetQuery {
       for(int i = 0; i < conds.getSize(); i += 2) {
          DataRef column = conds.getConditionItem(i).getAttribute();
 
-         if(post && column instanceof AggregateRef) {
+         if(post && column instanceof CompositeAggregateRef) {
             continue;
+         }
+
+         if(post && column instanceof AggregateRef aggregate) {
+            if(!detail) {
+               continue;
+            }
+
+            column = aggregate.getDataRef();
          }
 
          // only ask the vpm when the column is missing

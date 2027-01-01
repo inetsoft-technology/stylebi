@@ -3149,12 +3149,17 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          // consistent
          // don't silently drop a condition (or move it to another column of the same name)
          // if its column is gone from the selection because a vpm hides it
-         if(!post && attr != null && !columns.containsAttribute(attr) &&
-            (attr.getEntity() != null ||
-               columns.getAttribute(attr.getAttribute(), true) == null) &&
-            isVpmHiddenSourceColumn(getTable(), attr))
+         // the column of an aggregate in a post condition is the aggregated column
+         DataRef source = attr instanceof AggregateRef aggregate &&
+            !(attr instanceof CompositeAggregateRef) ? aggregate.getDataRef() : attr;
+
+         if(source != null && !(source instanceof CompositeAggregateRef) &&
+            !(source instanceof CalculateRef) && !columns.containsAttribute(source) &&
+            (source.getEntity() != null ||
+               columns.getAttribute(source.getAttribute(), true) == null) &&
+            isVpmHiddenSourceColumn(getTable(), source))
          {
-            throw new HiddenColumnConditionException(attr);
+            throw new HiddenColumnConditionException(source);
          }
 
          if(!columns.containsAttribute(attr)) {
