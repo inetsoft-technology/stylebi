@@ -2608,6 +2608,14 @@ public class LayoutTool {
     * for the JavaScript literal.
     */
    private static String escapeColNameInLiteral(String name) {
+      return Tool.escapeJavascript(escapeColNameInRange(name));
+   }
+
+   /**
+    * Escape a column name for NamedCellRange, the first half of escapeColNameInLiteral(): the
+    * special markers, the backslash and the ^ of the ^_^ colon marker get a backslash.
+    */
+   public static String escapeColNameInRange(String name) {
       StringBuilder buf = new StringBuilder();
 
       for(int i = 0; i < name.length(); i++) {
@@ -2620,7 +2628,7 @@ public class LayoutTool {
          buf.append(c);
       }
 
-      return Tool.escapeJavascript(buf.toString());
+      return buf.toString();
    }
 
    /**

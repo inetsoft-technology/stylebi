@@ -2285,10 +2285,107 @@ public class AssetDependencyTransformer extends DependencyTransformer {
 
    protected void renameCellBindings(Element doc, RenameInfo info) {
       NodeList list = getChildNodes(doc, ".//cellBinding");
+      // only a formula can refer to a cell by name
+      boolean named = false;
+
+      for(int i = 0; i < list.getLength() && !named; i++) {
+         Element binding = (Element) list.item(i);
+         String value = Tool.getChildValueByTagName(binding, "value");
+         named = ("" + CellBinding.BIND_FORMULA).equals(Tool.getAttribute(binding, "type")) &&
+            value != null && value.indexOf('$') >= 0;
+      }
+
+      if(!named) {
+         for(int i = 0; i < list.getLength(); i++) {
+            renameCellBinding((Element) list.item(i), info);
+         }
+
+         return;
+      }
+
+      // the runtime names of the cells of each layout, before and after the rename
+      Map<Node, Map<String, Set<String>>> cellNames = new HashMap<>();
+      Map<Node, Set<String>> keptNames = new HashMap<>();
 
       for(int i = 0; i < list.getLength(); i++) {
          Element binding = (Element) list.item(i);
+         Node layout = getTableLayout(binding);
+         String oname = getRuntimeCellName(binding);
          renameCellBinding(binding, info);
+         String nname = getRuntimeCellName(binding);
+
+         if(oname != null && nname != null && !oname.equals(nname)) {
+            cellNames.computeIfAbsent(layout, k -> new HashMap<>())
+               .computeIfAbsent(oname, k -> new HashSet<>()).add(nname);
+         }
+         else if(nname != null) {
+            keptNames.computeIfAbsent(layout, k -> new HashSet<>()).add(nname);
+         }
+      }
+
+      if(cellNames.isEmpty()) {
+         return;
+      }
+
+      for(int i = 0; i < list.getLength(); i++) {
+         Element binding = (Element) list.item(i);
+
+         if(("" + CellBinding.BIND_FORMULA).equals(Tool.getAttribute(binding, "type"))) {
+            Node layout = getTableLayout(binding);
+            renameCellNames(binding, cellNames.getOrDefault(layout, Map.of()),
+                            keptNames.getOrDefault(layout, Set.of()));
+         }
+      }
+   }
+
+   /**
+    * Rename the $name references of a formula cell to the cells whose default names changed.
+    * A name that is still the name of another cell, or that changed to two names, is kept.
+    */
+   private void renameCellNames(Element binding, Map<String, Set<String>> names,
+                                Set<String> kept)
+   {
+      Map<String, String> cells = new HashMap<>();
+
+      names.forEach((oname, nnames) -> {
+         if(nnames.size() == 1 && !kept.contains(oname)) {
+            cells.put(oname, nnames.iterator().next());
+         }
+      });
+
+      Element valueNode = Tool.getChildNodeByTagName(binding, "value");
+      String value = Tool.getValue(valueNode);
+      String nvalue = CellFormulaRenamer.renameCells(value, cells);
+
+      if(value != null && !value.equals(nvalue)) {
+         replaceCDATANode(valueNode, nvalue);
+      }
+   }
+
+   /**
+    * Get the layout of a freehand table that a cell belongs to.
+    */
+   private static Node getTableLayout(Element binding) {
+      Node node = binding.getParentNode();
+
+      while(node != null && !"tableLayout".equals(node.getNodeName())) {
+         node = node.getParentNode();
+      }
+
+      return node == null ? binding.getOwnerDocument() : node;
+   }
+
+   /**
+    * Get the name that a script uses for a cell, see TableCellBinding.getRuntimeCellName().
+    */
+   private static String getRuntimeCellName(Element binding) {
+      try {
+         TableCellBinding cell = new TableCellBinding();
+         cell.parseXML(binding);
+         return cell.getRuntimeCellName();
+      }
+      catch(Exception e) {
+         return null;
       }
    }
 
@@ -2296,12 +2393,26 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    // model should change oname's . to :
    // ws should check source table name.
    protected void renameCellBinding(Element binding, RenameInfo info) {
+      String oname = info.getOldName();
+      String nname = info.getNewName();
+
+      if(("" + CellBinding.BIND_FORMULA).equals(Tool.getAttribute(binding, "type"))) {
+         Element level = getSheetLevel(binding);
+
+         // a calculated field of the old name is read instead of the column
+         if(level == null ||
+            !isCalcField(level, VSBookmarkRenamer.getColumnSource(info), oname))
+         {
+            renameCellFormula(binding, name -> name.equals(oname) ? nname : name);
+         }
+
+         return;
+      }
+
       if(!("" + CellBinding.BIND_COLUMN).equals(Tool.getAttribute(binding, "type"))) {
          return;
       }
 
-      String oname = info.getOldName();
-      String nname = info.getNewName();
       renameCellValue(binding, info, name -> name.equals(oname) ? nname : name);
 
       // For freehand table, its cell name can be used default cell name, it will create according
@@ -2400,6 +2511,21 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       }
 
       return formula;
+   }
+
+   /**
+    * Rename the columns that the formula of a formula cell reads from the data of its table.
+    *
+    * @param rename gets the new name of a column, or the same name if it is not renamed.
+    */
+   protected void renameCellFormula(Element binding, UnaryOperator<String> rename) {
+      Element valueNode = Tool.getChildNodeByTagName(binding, "value");
+      String value = Tool.getValue(valueNode);
+      String nvalue = CellFormulaRenamer.renameColumns(value, rename);
+
+      if(value != null && !value.equals(nvalue)) {
+         replaceCDATANode(valueNode, nvalue);
+      }
    }
 
    /**

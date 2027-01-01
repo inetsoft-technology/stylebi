@@ -290,7 +290,12 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
          Element valueNode = Tool.getChildNodeByTagName(binding, "value");
          String val = Tool.getValue(valueNode);
 
-         if(val != null && val.startsWith(oname + ":")) {
+         // a formula reads the attributes as Entity:attribute from data[...] keys
+         if(("" + CellBinding.BIND_FORMULA).equals(Tool.getAttribute(binding, "type"))) {
+            renameCellFormula(binding, name -> name.startsWith(oname + ":") ?
+               nname + name.substring(oname.length()) : name);
+         }
+         else if(val != null && val.startsWith(oname + ":")) {
             replaceCDATANode(valueNode, val.replace(oname + ":", nname + ":"));
          }
 
