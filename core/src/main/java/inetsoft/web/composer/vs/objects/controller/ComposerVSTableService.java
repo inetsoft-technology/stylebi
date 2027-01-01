@@ -41,6 +41,7 @@ import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.command.SetVSBindingModelCommand;
+import inetsoft.web.binding.handler.ClearTableHeaderAliasHandler;
 import inetsoft.web.binding.handler.SetTableHeaderAliasHandler;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.binding.model.BindingModel;
@@ -151,6 +152,12 @@ public class ComposerVSTableService {
 
             FormatInfo finfo = table.getFormatInfo();
             FormatInfo nfinfo = new FormatInfo();
+
+            // a header text override on this column would otherwise hide the new name
+            ClearTableHeaderAliasHandler.clearAliasAt(
+               Collections.singletonList(new TableDataPath(
+                  -1, TableDataPath.HEADER, XSchema.STRING, new String[]{ oname })),
+               finfo);
 
             for(TableDataPath path : finfo.getPaths()) {
                String[] pathArr = path.getPath();
