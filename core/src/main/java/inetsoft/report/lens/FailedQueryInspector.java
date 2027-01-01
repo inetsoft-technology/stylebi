@@ -84,18 +84,6 @@ public final class FailedQueryInspector {
          if(cause != null) {
             return cause;
          }
-
-         // a set operation keeps its third and later members outside its left and right tables,
-         // the only ones listed above
-         if(t instanceof SetTableLens set) {
-            for(int i = 2; i < set.getTableCount(); i++) {
-               cause = findFailedQueryCause(set.getTable(i));
-
-               if(cause != null) {
-                  return cause;
-               }
-            }
-         }
       }
 
       return null;

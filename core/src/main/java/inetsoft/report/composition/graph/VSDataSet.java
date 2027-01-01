@@ -32,6 +32,7 @@ import inetsoft.report.composition.graph.data.ScaleRouter;
 import inetsoft.report.filter.*;
 import inetsoft.report.internal.*;
 import inetsoft.report.internal.binding.ExpertNamedGroupInfo;
+import inetsoft.report.internal.table.ConcatTableLens;
 import inetsoft.report.lens.AbstractTableLens;
 import inetsoft.report.lens.xnode.XNodeTableLens;
 import inetsoft.uql.*;
@@ -467,6 +468,28 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
    }
 
    /**
+    * Check if the data is aggregated, and so already sorted. Only the left and right tables of a
+    * set operation are checked, unlike Util.listNestedTable: an aggregated third or later member
+    * says nothing about the order of the combined rows.
+    */
+   private static boolean isSortedBySummary(XTable table) {
+      if(table instanceof SummaryFilter) {
+         return true;
+      }
+
+      if(table instanceof ConcatTableLens concat) {
+         return Arrays.stream(concat.getTables()).anyMatch(VSDataSet::isSortedBySummary);
+      }
+
+      if(table instanceof BinaryTableFilter binary) {
+         return isSortedBySummary(binary.getLeftTable()) ||
+            isSortedBySummary(binary.getRightTable());
+      }
+
+      return table instanceof TableFilter filter && isSortedBySummary(filter.getTable());
+   }
+
+   /**
     * If dimension specifies original order, fix the ordering here.
     */
    private void fixOrder() {
@@ -506,12 +529,9 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
       SummaryFilter summary = (SummaryFilter) Util.getNestedTable(data, SummaryFilter.class);
 
       if(origcols.size() == 0) {
-         List<XTable> summaryTbls = new ArrayList<>();
-         Util.listNestedTable(data, SummaryFilter.class, summaryTbls);
-
          // if project forward, we assume the data is sorted on the time dimension. if data
          // is not aggregated (and sorted), we explicitly sort it here. (59602)
-         if(timeseries >= 0 && summaryTbls.isEmpty()) {
+         if(timeseries >= 0 && !isSortedBySummary(data)) {
             data = new SortFilter(data, new int[] {timeseries});
          }
 

@@ -498,15 +498,16 @@ public class Util implements inetsoft.report.StyleConstants {
          return getAppliedMaxRows(base);
       }
       else if(table instanceof BinaryTableFilter) {
-         XTable lbase = ((BinaryTableFilter) table).getLeftTable();
-         int lmax = getAppliedMaxRows(lbase);
+         // a set operation has more members than its left and right tables
+         for(XTable base : ((BinaryTableFilter) table).getTables()) {
+            int max = getAppliedMaxRows(base);
 
-         if(lmax > 0) {
-            return lmax;
+            if(max > 0) {
+               return max;
+            }
          }
 
-         XTable rbase = ((BinaryTableFilter) table).getRightTable();
-         return getAppliedMaxRows(rbase);
+         return 0;
       }
       else if(table instanceof RowLimitableTable) {
          return ((RowLimitableTable) table).getAppliedMaxRows();
@@ -601,15 +602,14 @@ public class Util implements inetsoft.report.StyleConstants {
          return isTimeoutTable(base);
       }
       else if(table instanceof BinaryTableFilter) {
-         XTable lbase = ((BinaryTableFilter) table).getLeftTable();
-         boolean lmax = isTimeoutTable(lbase);
-
-         if(lmax) {
-            return lmax;
+         // a set operation has more members than its left and right tables
+         for(XTable base : ((BinaryTableFilter) table).getTables()) {
+            if(isTimeoutTable(base)) {
+               return true;
+            }
          }
 
-         XTable rbase = ((BinaryTableFilter) table).getRightTable();
-         return isTimeoutTable(rbase);
+         return false;
       }
 
       return false;
@@ -741,9 +741,10 @@ public class Util implements inetsoft.report.StyleConstants {
          }
       }
       else if(lens instanceof BinaryTableFilter) {
-         BinaryTableFilter blens = (BinaryTableFilter) lens;
-         listNestedTable(blens.getLeftTable(), cls, arr);
-         listNestedTable(blens.getRightTable(), cls, arr);
+         // a set operation has more members than its left and right tables
+         for(XTable table : ((BinaryTableFilter) lens).getTables()) {
+            listNestedTable(table, cls, arr);
+         }
       }
       else if(lens instanceof TableFilter) {
          listNestedTable(((TableFilter) lens).getTable(), cls, arr);
