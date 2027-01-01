@@ -51,6 +51,7 @@ import { waitFor } from "@testing-library/angular";
 import { http, HttpResponse as MswHttpResponse } from "msw";
 import { XSchema } from "../../../../../../../../common/data/xschema";
 import { ComponentTool } from "../../../../../../../../common/util/component-tool";
+import { GuiTool } from "../../../../../../../../common/util/gui-tool";
 
 import { server } from "@test-mocks/server";
 import {
@@ -332,3 +333,34 @@ describe("AutoDrillDialog — drillLabel, getDisplayParam, changeLinkTarget", ()
       expect(comp.autoDrillModel.paths[0].targetFrame).toBe("_blank");
    });
 });
+
+// ---------------------------------------------------------------------------
+// Drill list: the selected rows are marked in the modern shell only
+// ---------------------------------------------------------------------------
+
+describe("AutoDrillDialog — drill list selection highlight", () => {
+   const paths = () => [makeDrillPath({ name: "DrillA" }), makeDrillPath({ name: "DrillB" })];
+   const marked = (root: HTMLElement) =>
+      Array.from(root.querySelectorAll(".auto-drill-panel__list > li"))
+         .map(li => li.classList.contains("active"));
+
+   // Remove deletes every selected drill, so every one of them has to be marked
+   it("should mark each selected drill in the modern shell", async () => {
+      vi.spyOn(GuiTool, "isVizShell").mockReturnValue(true);
+      const { comp, fixture } = await renderComp({ model: makeModel(paths()) });
+      fixture.detectChanges();
+      expect(marked(fixture.nativeElement)).toEqual([true, false]);
+
+      comp.selectDrill({ ctrlKey: true } as MouseEvent, 1);
+      fixture.detectChanges();
+      expect(marked(fixture.nativeElement)).toEqual([true, true]);
+   });
+
+   it("should leave the classic list unmarked", async () => {
+      vi.spyOn(GuiTool, "isVizShell").mockReturnValue(false);
+      const { fixture } = await renderComp({ model: makeModel(paths()) });
+      fixture.detectChanges();
+      expect(marked(fixture.nativeElement)).toEqual([false, false]);
+   });
+});
+

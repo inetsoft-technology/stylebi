@@ -37,7 +37,8 @@
           @for (drill of autoDrillModel.paths; track drill.name; let i = $index) {
             <li
               (click)="selectDrill($event, i)"
-              class="list-group-item d-flex justify-content-between align-items-center no-shrink">
+              class="list-group-item d-flex justify-content-between align-items-center no-shrink"
+              [class.active]="vizShell && selectedDrills.includes(i)">
               <span>{{ drill.name }}</span>
               <div class="toolbar-button-group">
                 <button type="button" class="btn btn-sm btn-light-no-bg chevron-circle-arrow-up-icon"
