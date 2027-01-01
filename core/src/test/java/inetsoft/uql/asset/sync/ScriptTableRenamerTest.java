@@ -496,6 +496,27 @@ class ScriptTableRenamerTest {
       assertEquals(script, renameColumn(script, "Sales", "amount", nname));
    }
 
+   /**
+    * An old name that a cell range writes with <code>^_^</code> or an escape, a group value with
+    * an escaped <code>;</code>, comments around a sub-table and a function called in a template
+    * string after the query is assigned.
+    */
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', quoteCharacter = '~', textBlock = """
+      Sales['a^_^b@region:E']                          | a:b    | c     | Sales['c@region:E']
+      Sales['a\\\\:b@region:E']                        | a:b    | c     | Sales['c@region:E']
+      Sales['a\\\\@b@region:E']                        | a@b    | c     | Sales['c@region:E']
+      Sales['amount@region:E\\\\;F;qty:1']             | amount | money | Sales['money@region:E\\\\;F;qty:1']
+      Sales['amount@region:E\\\\;F;qty:1']             | qty    | q2    | Sales['amount@region:E\\\\;F;q2:1']
+      Sales['amount@region:E\\\\;F;qty:1']             | F;qty  | zz    | Sales['amount@region:E\\\\;F;qty:1']
+      Sales /* x */ ['*'] /* y */ ['amount']           | amount | money | Sales /* x */ ['*'] /* y */ ['money']
+      `${Sales['*@region:E'][0]['amount']}`            | amount | money | `${Sales['*@region:E'][0]['money']}`
+      q = runQuery('W:Sales'); `${f()}`; function f() { return q[1]['amount']; } | amount | money | q = runQuery('W:Sales'); `${f()}`; function f() { return q[1]['money']; }
+      """)
+   void escapedNameInACellRange(String script, String oname, String nname, String expected) {
+      assertEquals(expected, renameColumn(script, "Sales", oname, nname));
+   }
+
    @Test
    void columnOfAQueryOverSeveralLines() {
       String script = "var q = runQuery('W:Sales')\nvar p = runQuery('X:Sales')\n" +
