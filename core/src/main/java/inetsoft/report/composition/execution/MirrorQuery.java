@@ -546,9 +546,7 @@ public class MirrorQuery extends AssetQuery {
       // maxrows in live mode is not defined by user, and can be ignored if the
       // pushdown should happen (e.g. contains sql expressions)
       if(maxrows > 0 && (runtime || userMaxRows) && !maxRowsSupported) {
-         return notMergeable(new MergeReason(
-            "mirror.maxRows", userMaxRows ? "mirror.removeMaxRows" : null,
-            query.getTable().getName()));
+         return notMergeable(MergeReason.ofMaxRows("mirror", query.getTable(), false));
       }
 
       ColumnSelection cols = getTable().getColumnSelection(true);

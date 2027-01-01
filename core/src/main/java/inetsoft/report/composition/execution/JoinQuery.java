@@ -169,7 +169,7 @@ public class JoinQuery extends AssetQuery {
       String source = table.getSource();
 
       if(source == null) {
-         return notMergeable(MergeReason.ofSources(tables, "join"));
+         return notMergeable(MergeReason.ofSources(tables, queries, "join"));
       }
 
       Object datasource0 = null;
@@ -226,10 +226,8 @@ public class JoinQuery extends AssetQuery {
             boolean tableLimit = queries[i].getDefinedMaxRows(false) > 0;
 
             if(tableLimit || joinMaxrows > 0) {
-               String name = tables[i].getName();
-               String suggestion = tables[i].getMaxRows() > 0 ? "join.removeMaxRows" : null;
                return notMergeable(tableLimit ?
-                  new MergeReason("join.maxRows", suggestion, name) :
+                  MergeReason.ofMaxRows("join", tables[i], joinMaxrows > 0) :
                   new MergeReason("join.serverMaxRows", null));
             }
          }

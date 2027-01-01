@@ -410,7 +410,7 @@ public class ConcatenatedQuery extends AssetQuery {
       String source = table.getSource();
 
       if(source == null) {
-         return notMergeable(MergeReason.ofSources(tables, "concat"));
+         return notMergeable(MergeReason.ofSources(tables, queries, "concat"));
       }
 
       Object datasource0 = null;
@@ -466,9 +466,7 @@ public class ConcatenatedQuery extends AssetQuery {
          final boolean maxRowsSupported = helper.supportsOperation(SQLHelper.MAXROWS, info);
 
          if(!maxRowsSupported && queries[i].getDefinedMaxRows(false) > 0) {
-            String suggestion = tables[i].getMaxRows() > 0 ? "concat.removeMaxRows" : null;
-            return notMergeable(
-               new MergeReason("concat.maxRows", suggestion, tables[i].getName()));
+            return notMergeable(MergeReason.ofMaxRows("concat", tables[i], false));
          }
       }
 

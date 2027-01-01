@@ -191,12 +191,14 @@ public class QueryPlanDetails {
       pairs.sort(Comparator.<String[]>comparingInt(pair -> names.indexOf(pair[0]))
                     .thenComparingInt(pair -> names.indexOf(pair[1])));
       List<String> lines = new ArrayList<>();
+      // tables joined in different ways are only called a join, so an outer pair is marked
+      boolean markOuter = "join".equals(getJoinType(table));
 
       for(String[] pair : pairs) {
          TableAssemblyOperator top = table.getOperator(pair[0], pair[1]);
 
          for(TableAssemblyOperator.Operator operator : top.getOperators()) {
-            String symbol = getSymbol(operator.getOperation());
+            String symbol = getSymbol(operator.getOperation(), markOuter);
 
             if(symbol == null || operator.getLeftAttribute() == null ||
                operator.getRightAttribute() == null)
@@ -219,12 +221,15 @@ public class QueryPlanDetails {
 
    /**
     * @return the symbol of a join on columns, null for the other operations. An outer join is
-    * written as equal, the kind of its step says that it is an outer join.
+    * written as equal where the kind of its step names it, otherwise with the symbol of the
+    * join editor.
     */
-   private static String getSymbol(int operation) {
+   private static String getSymbol(int operation, boolean markOuter) {
       return switch(operation) {
-         case TableAssemblyOperator.INNER_JOIN, TableAssemblyOperator.LEFT_JOIN,
-              TableAssemblyOperator.RIGHT_JOIN, TableAssemblyOperator.FULL_JOIN -> "=";
+         case TableAssemblyOperator.INNER_JOIN -> "=";
+         case TableAssemblyOperator.LEFT_JOIN -> markOuter ? "*=" : "=";
+         case TableAssemblyOperator.RIGHT_JOIN -> markOuter ? "=*" : "=";
+         case TableAssemblyOperator.FULL_JOIN -> markOuter ? "*=*" : "=";
          case TableAssemblyOperator.NOT_EQUAL_JOIN -> "\u2260";
          case TableAssemblyOperator.GREATER_JOIN -> ">";
          case TableAssemblyOperator.GREATER_EQUAL_JOIN -> "\u2265";
