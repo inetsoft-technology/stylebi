@@ -3725,6 +3725,53 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Check if a vpm hides a column that a selection with a selected value is bound to. Such a
+    * selection must not be refreshed, which would drop what is selected and show unfiltered
+    * data. It's kept, so the condition made from it fails the queries on the hidden column.
+    */
+   private boolean keepHiddenSelection(SelectionVSAssembly assembly) throws Exception {
+      ConditionList conditions = assembly.getConditionList();
+
+      if(conditions == null || conditions.isEmpty() ||
+         !(VSAQuery.createVSAQuery(this, (VSAssembly) assembly, DataMap.NORMAL)
+            instanceof AbstractSelectionVSAQuery query))
+      {
+         return false;
+      }
+
+      Object data = null;
+
+      try {
+         data = getData(assembly.getName());
+      }
+      catch(ConfirmException | CancelledException ex) {
+         throw ex;
+      }
+      catch(Exception ex) {
+         LOG.debug("Failed to get the data of {}", assembly.getName(), ex);
+      }
+
+      HiddenColumnConditionException error = query.findHiddenColumn(data);
+
+      if(error == null) {
+         return false;
+      }
+
+      // a scheduled task must fail rather than produce partially filtered data
+      if(XSessionManager.isScheduler(getVariableTable())) {
+         throw error;
+      }
+
+      // don't show values of the column, which may have been saved with the viewsheet
+      if(assembly instanceof AssociatedSelectionVSAssembly associated) {
+         associated.setSelectionList(null);
+      }
+
+      addAssetException((VSAssembly) assembly, error);
+      return true;
+   }
+
+   /**
     * Clear the value of an output, so a value computed before a failure is not shown as the
     * result of the current conditions.
     */
@@ -4671,7 +4718,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          return;
       }
 
-      if(!(sassembly instanceof AssociatedSelectionVSAssembly)) {
+      if(!(sassembly instanceof AssociatedSelectionVSAssembly) ||
+         keepHiddenSelection(sassembly))
+      {
          return;
       }
 
@@ -5885,7 +5934,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          // Note: Non AssociatedSelectionVSAssembly processing is deferred.
          for(SelectionVSAssembly sassembly : selectionAssemblies) {
             if(sassembly instanceof TimeSliderVSAssembly &&
-               clist.getSelectionList().contains(sassembly.getAssemblyEntry()))
+               clist.getSelectionList().contains(sassembly.getAssemblyEntry()) &&
+               !keepHiddenSelection(sassembly))
             {
                TimeSliderVSAssembly tsassembly = (TimeSliderVSAssembly) sassembly;
 
@@ -6142,7 +6192,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                ((TimeSliderVSAssembly) assembly).getTimeInfo() instanceof SingleTimeInfo)
             {
                TimeSliderVSAQuery tquery = (TimeSliderVSAQuery) query;
-               tquery.refreshSelectionValue(tquery.getData());
+
+               if(!keepHiddenSelection((SelectionVSAssembly) assembly)) {
+                  tquery.refreshSelectionValue(tquery.getData());
+               }
             }
          }
          else if(assembly instanceof ListInputVSAssembly) {

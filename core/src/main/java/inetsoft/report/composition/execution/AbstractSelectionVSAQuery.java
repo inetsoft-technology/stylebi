@@ -40,6 +40,7 @@ import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.xmla.XMLAUtil;
+import inetsoft.util.CancelledException;
 import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.ExecutionBreakDownRecord;
@@ -363,6 +364,79 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
 
       // only selection tree has multiple refs
       XMLAUtil.sortRefsByLevel(refs, info.getPrefix(), info.getSource());
+   }
+
+   /**
+    * Get the error of a selection which can't be refreshed because a vpm hides a column it is
+    * bound to.
+    *
+    * @param data the data of the selection, or null if there is none.
+    *
+    * @return the error, or null if no bound column is hidden.
+    */
+   public HiddenColumnConditionException findHiddenColumn(Object data) throws Exception {
+      SelectionVSAssembly assembly = (SelectionVSAssembly) getAssembly();
+      DataRef[] refs = assembly.getDataRefs();
+
+      // the data has all of the bound columns
+      if(refs == null || data != null &&
+         !(data instanceof XTable table && table.getColCount() < refs.length))
+      {
+         return null;
+      }
+
+      for(String tname : assembly.getTableNames()) {
+         TableAssembly vsTable = getVSTableAssembly(tname);
+
+         if(vsTable == null || vsTable instanceof CubeTableAssembly) {
+            continue;
+         }
+
+         for(DataRef ref : refs) {
+            if(ref == null) {
+               continue;
+            }
+
+            // a condition on the column fails if the column is hidden, and is ignored if the
+            // column doesn't exist
+            TableAssembly table = box.getBoundTable(vsTable, vname, isDetail());
+            normalizeTable(table);
+            Condition condition = new Condition(ref.getDataType());
+            condition.setOperation(XCondition.NULL);
+            ConditionList conditions = new ConditionList();
+            conditions.append(new ConditionItem((DataRef) ref.clone(), condition, 0));
+            table.setPreRuntimeConditionList(conditions);
+            table.setMaxRows(1);
+            Worksheet ws = getWorksheet();
+            Assembly previous = ws.getAssembly(table.getName());
+            ws.addAssembly(table);
+
+            try {
+               getTableLens(table);
+            }
+            catch(HiddenColumnConditionException ex) {
+               return ex;
+            }
+            catch(ConfirmException | CancelledException ex) {
+               throw ex;
+            }
+            catch(Exception ex) {
+               // not about a hidden column, the refresh of the selection reports it
+               LOG.debug("Failed to check the column {} of {}", ref, tname, ex);
+            }
+            finally {
+               // don't leave the table with the check condition in the worksheet
+               if(previous == null) {
+                  ws.removeAssembly(table.getName());
+               }
+               else {
+                  ws.addAssembly((WSAssembly) previous);
+               }
+            }
+         }
+      }
+
+      return null;
    }
 
    /**
