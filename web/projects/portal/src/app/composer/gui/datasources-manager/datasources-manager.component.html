@@ -578,7 +578,7 @@
                   @else {
                     <div class="dsm-section-label">_#(Used by) ({{summary.usedBy.length}})</div>
                     <ul class="dsm-summary-list dsm-used-by">
-                      @for(user of summary.usedBy.slice(0, 3); track user.path) {
+                      @for(user of summary.usedBy.slice(0, 3); track $index) {
                         <li><i [class]="user.icon + ' dsm-summary-icon'" aria-hidden="true"></i><span>{{user.name}}</span></li>
                       }
                       @empty {

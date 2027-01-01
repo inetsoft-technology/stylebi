@@ -302,6 +302,17 @@ describe("WorksheetRootPageComponent", () => {
          http.expectNone(r => r.url.endsWith("worksheet/root-table-assemblies"));
       });
 
+      it("should list two dashboards of one name without a duplicate key warning", () => {
+         const warn = vi.spyOn(console, "warn");
+         create();
+         click(rowOf("ws-plain"));
+         const user = { name: "Sales", path: "Sales", type: "viewsheet" };
+         summaryRequest().flush({ usedBy: [user, user] });
+         fixture.detectChanges();
+         expect(el.querySelectorAll(".dsm-used-by li").length).toBe(2);
+         expect(warn.mock.calls.filter(c => String(c[0]).includes("NG0955"))).toEqual([]);
+      });
+
       it("should say when no dashboard uses the worksheet and leave out empty fields", () => {
          create();
          click(rowOf("ws-plain"));
