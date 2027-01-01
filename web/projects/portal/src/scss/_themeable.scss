@@ -3748,3 +3748,9 @@ wizard-main {
 {
   color: var(--inet-text-color);
 }
+
+// The SQL query dialog's simple mode: the tree's rail takes the dialog's own background, as advanced
+// mode's tree does, so its selected and hovered rows stand out (#86327).
+:where(:root:not(.custom-theme)) body.viz-shell simple-query-pane .sqp-left-rail {
+  background: transparent;
+}
