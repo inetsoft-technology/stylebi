@@ -1755,80 +1755,14 @@ public class LocalDependencyHandler implements DependencyHandler {
    private void updateRunQueryDependencies(Viewsheet vs, AssetEntry entry, boolean add,
                                            boolean cache)
    {
-      ViewsheetInfo vsInfo = vs.getViewsheetInfo();
-      List<AssetEntry> list = new ArrayList<>();
-      // runQuery command generally be placed in the onInit,
-      // here check both onInit and onLoad to be more secure
-      collectRunQueryDependencies(vsInfo.getOnInit(), list);
-      collectRunQueryDependencies(vsInfo.getOnLoad(), list);
-
-      list.stream()
-         .filter(val -> val != null)
-         .forEach(val -> {
-            if(add) {
-               addDependencyToFile(val.toIdentifier(), entry, cache);
-            }
-            else {
-               removeDependencyFromFile(val.toIdentifier(), entry);
-            }
-         });
-   }
-
-   private void collectRunQueryDependencies(String script, List<AssetEntry> list) {
-      if(StringUtils.isEmpty(script)) {
-         return;
-      }
-
-      FunctionIterator iterator = new FunctionIterator(script);
-      ScriptIterator.ScriptListener listener = new ScriptIterator.ScriptListener() {
-         @Override
-         public void nextElement(ScriptIterator.Token token, ScriptIterator.Token pref,
-                                 ScriptIterator.Token cref)
-         {
-            if(token.isRef() && pref != null && "runQuery".equals(pref.val) )
-            {
-               list.add(createAssetEntry(token.val));
-            }
+      for(AssetEntry worksheet : ViewsheetScripts.getQueryWorksheets(vs, entry.getOrgID())) {
+         if(add) {
+            addDependencyToFile(worksheet.toIdentifier(), entry, cache);
          }
-      };
-
-      iterator.addScriptListener(listener);
-      iterator.iterate();
-      iterator.removeScriptListener(listener);
-   }
-
-   /**
-    * @param wsPath used in runQuery script, like "ws:global:path" or "ws:global:path:tableName"
-    * @return AssetEntry
-    */
-   private AssetEntry createAssetEntry(String wsPath) {
-      if(StringUtils.isEmpty(wsPath) || !wsPath.startsWith("ws:")) {
-         return null;
+         else {
+            removeDependencyFromFile(worksheet.toIdentifier(), entry);
+         }
       }
-
-      String[] arr = wsPath.split(":");
-
-      if(arr.length < 3) {
-         return null;
-      }
-
-
-      int scope = Tool.equals(arr[1], "global") ?
-         AssetRepository.GLOBAL_SCOPE : AssetRepository.USER_SCOPE;
-      IdentityID user = scope == AssetRepository.USER_SCOPE ? new IdentityID(arr[1], OrganizationManager.getInstance().getCurrentOrgID()) : null;
-      String path = arr[2]; // {Folder1/Folder 2/.../}datasetName
-      path = path.replace("{", "");
-      path = path.replace("}", "");
-
-      Principal principal = ThreadContext.getContextPrincipal();
-      String orgId;
-      if (principal instanceof XPrincipal) {
-         orgId = ((XPrincipal) principal).getOrgId();
-      } else {
-         orgId = OrganizationManager.getInstance().getCurrentOrgID();
-      }
-
-      return new AssetEntry(scope, AssetEntry.Type.WORKSHEET, path, user, orgId);
    }
 
    private void updateEmbedDependencies(Viewsheet embed, AssetEntry entry,

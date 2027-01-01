@@ -184,12 +184,20 @@ class VSBookmarkRenamer {
       else if(info.isScriptFunction()) {
          transformer.renameScript(state, info);
       }
+      else if(AssetDependencyTransformer.isWorksheetMove(info)) {
+         // a script names its worksheet, so the base doesn't matter
+         transformer.renameQueryWorksheet(state, info);
+      }
       else if(isNamedGroupRename(info)) {
          // the group names its own worksheet
          transformer.renameVSCalcTableCellAssetNamedGroup(state, info);
       }
       else {
          renameSheetState(state, sources, info);
+
+         if(info.isWorksheet() && info.isTable()) {
+            transformer.renameOtherScripts(state, info);
+         }
       }
    }
 
@@ -446,6 +454,7 @@ class VSBookmarkRenamer {
       return info.getOldName() != null && info.getNewName() != null &&
          (info.isHyperlink() || info.isBookmark() || info.isScriptFunction() ||
           isColumnRename(info) || isCubeRename(info) || isPrefixRename(info) ||
+          AssetDependencyTransformer.isWorksheetMove(info) ||
           info.isWorksheet() && info.isTable() || info.isLogicalModel() && info.isSource());
    }
 

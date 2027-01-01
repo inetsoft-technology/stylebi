@@ -95,6 +95,39 @@ final class ScriptTableRenamer {
    }
 
    /**
+    * Get the values of the string literals of a script.
+    */
+   static List<String> getLiterals(String script) {
+      return parse(script).tokens.stream()
+         .filter(token -> token.type == Type.LITERAL)
+         .map(Token::value)
+         .toList();
+   }
+
+   /**
+    * Replace the string literals of a script.
+    *
+    * @param value gets the new value of a literal, or null to keep it.
+    */
+   static String replaceLiterals(String script, UnaryOperator<String> value) {
+      ScriptTableRenamer renamer = parse(script);
+
+      for(Token token : renamer.tokens) {
+         String nvalue = token.type == Type.LITERAL ? value.apply(token.value) : null;
+
+         if(nvalue != null) {
+            renamer.replaceLiteral(token, nvalue);
+         }
+      }
+
+      return renamer.applyEdits();
+   }
+
+   private static ScriptTableRenamer parse(String script) {
+      return new ScriptTableRenamer(script, new Table("", false, Set.of(), text -> null));
+   }
+
+   /**
     * Get the names that a script assigns or declares, which other scripts of the viewsheet see.
     */
    static Set<String> getAssignedNames(String script) {
@@ -102,8 +135,7 @@ final class ScriptTableRenamer {
          return Set.of();
       }
 
-      ScriptTableRenamer renamer =
-         new ScriptTableRenamer(script, new Table("", false, Set.of(), text -> null));
+      ScriptTableRenamer renamer = parse(script);
       Set<String> names = new HashSet<>(renamer.assignments.keySet());
       names.addAll(renamer.declared);
       return names;

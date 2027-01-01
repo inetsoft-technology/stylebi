@@ -36,6 +36,7 @@ import inetsoft.uql.erm.vpm.VirtualPrivateModel;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.xmla.Domain;
 import inetsoft.util.*;
+import inetsoft.web.RecycleUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -552,6 +553,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          boolean renamed = isRenamedLevel(doc, info);
          renameLevel(doc, info, renamed);
          renameScripts(doc, info, renamed);
+         renameOtherScripts(doc, info);
 
          return new ArrayList<>();
       }
@@ -564,6 +566,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          // rename sourceinfo/selectiontable/bindinginfo for query/lm
          if(info.isSource() || info.isDataSource() || info.isDataSourceFolder()) {
             renameVSSource(doc, info);
+
+            if(isWorksheetMove(info)) {
+               renameQueryWorksheet(doc, info);
+            }
 
             return new ArrayList<>();
          }
@@ -676,6 +682,104 @@ public class AssetDependencyTransformer extends DependencyTransformer {
     * @param renamed <tt>true</tt> if the viewsheet is based on the renamed worksheet.
     */
    protected void renameScripts(Element doc, RenameInfo info, boolean renamed) {
+   }
+
+   /**
+    * Rename a worksheet table in the <code>runQuery</code> calls of the scripts that
+    * {@link #renameScripts} leaves out: onClick, calculated fields, formula cells and dynamic
+    * values.
+    */
+   protected void renameOtherScripts(Element doc, RenameInfo info) {
+   }
+
+   /**
+    * Check if a rename moves a worksheet to a name that its scripts must follow. A worksheet in
+    * the recycle bin is deleted, and a new one may take its name.
+    */
+   static boolean isWorksheetMove(RenameInfo info) {
+      if(!info.isWorksheet() || !info.isSource() || info.getOldName() == null ||
+         info.getNewName() == null)
+      {
+         return false;
+      }
+
+      AssetEntry entry = AssetEntry.createAssetEntry(info.getNewName());
+      return entry != null && entry.isWorksheet() &&
+         !RecycleUtils.isInRecycleBin(entry.getPath());
+   }
+
+   /**
+    * Point the <code>runQuery</code> calls of all scripts at the new name of a worksheet.
+    */
+   void renameQueryWorksheet(Element doc, RenameInfo info) {
+      AssetEntry oentry = AssetEntry.createAssetEntry(info.getOldName());
+      AssetEntry nentry = AssetEntry.createAssetEntry(info.getNewName());
+
+      if(oentry == null || nentry == null) {
+         return;
+      }
+
+      for(ViewsheetScripts.Script script : ViewsheetScripts.getScripts(doc)) {
+         String text = script.getText();
+
+         if(!text.contains("ws:")) {
+            continue;
+         }
+
+         String ntext = ScriptTableRenamer.replaceLiterals(
+            text, query -> getMovedQuery(query, oentry, nentry));
+
+         if(!ntext.equals(text)) {
+            script.setText(ntext);
+         }
+      }
+   }
+
+   /**
+    * Get the <code>runQuery</code> argument for the new name of a worksheet, or null if the
+    * argument doesn't name the worksheet or the new name can't be written in one.
+    */
+   private static String getMovedQuery(String query, AssetEntry oentry, AssetEntry nentry) {
+      AssetEntry entry = ViewsheetScripts.getWorksheet(query, oentry.getOrgID());
+
+      if(entry == null || !isSameEntry(entry, oentry)) {
+         return null;
+      }
+
+      // ws:scope:path or ws:scope:path:table, a part with a colon is quoted
+      String[] parts = Tool.splitWithDelim(query, ":", (char) 0);
+
+      if(parts.length < 3) {
+         return null;
+      }
+
+      String scope = parts[1];
+
+      if(entry.getScope() != nentry.getScope() ||
+         !Tool.equals(getUserName(entry), getUserName(nentry)))
+      {
+         scope = nentry.getScope() == AssetRepository.GLOBAL_SCOPE ?
+            "global" : nentry.getUser().getName();
+      }
+
+      String path = parts[2];
+      String quote = path.startsWith("\"") ? "\"" : path.startsWith("'") ? "'" : "";
+      String table = parts.length > 3 ? query.substring(
+         parts[0].length() + parts[1].length() + parts[2].length() + 2) : "";
+
+      // quote the new name only if it is not read back without it
+      for(String q : new String[] { quote, "", "'", "\"" }) {
+         String nquery = parts[0] + ":" + scope + ":" + q + nentry.getPath() + q + table;
+         AssetEntry result = ViewsheetScripts.getWorksheet(nquery, nentry.getOrgID());
+
+         if(result != null && isSameEntry(result, nentry) &&
+            Tool.equals(result.getProperty("table.name"), entry.getProperty("table.name")))
+         {
+            return nquery;
+         }
+      }
+
+      return null;
    }
 
    /**
