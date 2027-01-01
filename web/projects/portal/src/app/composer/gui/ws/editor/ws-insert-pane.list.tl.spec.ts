@@ -353,6 +353,40 @@ describe("worksheet Insert list", () => {
       expect(sent).toBe(true);
    });
 
+   // rework 1: the focus the pane moves after a mouse click must not open a tooltip
+   it("9.2/7.5: going back with the mouse opens no tooltip, with the keyboard it does", async () => {
+      const t = setup();
+      await inOrders(t);
+      const cut = {configurable: true, get() {
+         return (this as HTMLElement).classList.contains("ws-insert-name") ? 200 : 0;
+      }};
+      const saved = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
+      Object.defineProperty(HTMLElement.prototype, "scrollWidth", cut);
+
+      try {
+         await t.step("Order Model", ["Customer"]);
+         fireEvent.click(t.back(), {detail: 1});
+         await t.listed(ORDERS_LEVEL);
+         expect(document.activeElement).toBe(t.row("Order Model"));
+         expect(document.querySelector("ngb-tooltip-window")).toBeNull();
+
+         await t.step("Order Model", ["Customer"]);
+         fireEvent.click(t.back(), {detail: 0});
+         await t.listed(ORDERS_LEVEL);
+         expect(document.activeElement).toBe(t.row("Order Model"));
+         expect(document.querySelector("ngb-tooltip-window").textContent.trim())
+            .toBe("Order Model");
+      }
+      finally {
+         if(saved) {
+            Object.defineProperty(HTMLElement.prototype, "scrollWidth", saved);
+         }
+         else {
+            delete (HTMLElement.prototype as any).scrollWidth;
+         }
+      }
+   });
+
    it("9.2: a cut name is shown in full in a tooltip", async () => {
       const t = setup();
       await t.listed(TOP);

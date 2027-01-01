@@ -129,6 +129,7 @@
 }
 
 .ws-insert-handle {
+  flex: 0 0 auto; // a cut name must not squeeze it
   fill: currentColor;
 }
 
@@ -151,6 +152,10 @@
   font-weight: 600;
   text-align: left;
   cursor: pointer;
+
+  > i {
+    flex: 0 0 auto;
+  }
 
   &:hover {
     background-color: var(--inet-ui-neutral-hover-bg-color);

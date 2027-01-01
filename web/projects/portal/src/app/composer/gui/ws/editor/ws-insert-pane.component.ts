@@ -88,6 +88,8 @@ export class WSInsertPane implements OnInit, OnChanges, OnDestroy {
    private loadId = 0;
    private sheetId: number;
    private started = false;
+   // set while the pane moves the focus after a pointer action, which must not open a tooltip
+   private quietFocus = false;
 
    // the pane is created each time the tab is shown, so a data source added meanwhile appears
    ngOnInit(): void {
@@ -152,15 +154,18 @@ export class WSInsertPane implements OnInit, OnChanges, OnDestroy {
       this.search = value;
    }
 
-   open(item: WSInsertItem): void {
+   // a keyboard or assistive technology click has no pointer (detail 0)
+   open(event: MouseEvent, item: WSInsertItem): void {
+      const pointer = event.detail > 0;
       this.show([...this.path, {entry: item.node.data, label: item.label}]);
-      this.focus(".ws-insert-back");
+      this.focus(".ws-insert-back", pointer);
    }
 
-   back(): void {
+   back(event: MouseEvent): void {
+      const pointer = event.detail > 0;
       const left = this.level.entry.identifier;
-      this.show(this.path.slice(0, -1), left);
-      this.focus(this.level ? ".ws-insert-back" : ".ws-insert-search input");
+      this.show(this.path.slice(0, -1), left, pointer);
+      this.focus(this.level ? ".ws-insert-back" : ".ws-insert-search input", pointer);
    }
 
    /** Add with the keyboard or assistive technology, which click without a pointer. */
@@ -187,6 +192,12 @@ export class WSInsertPane implements OnInit, OnChanges, OnDestroy {
       this.dragService.put(dragName, JSON.stringify(entries));
    }
 
+   focusName(tooltip: NgbTooltip, name: HTMLElement): void {
+      if(!this.quietFocus) {
+         this.showName(tooltip, name);
+      }
+   }
+
    /** Show the full name of a row whose name is cut. */
    showName(tooltip: NgbTooltip, name: HTMLElement): void {
       if(name.scrollWidth > name.clientWidth) {
@@ -203,7 +214,7 @@ export class WSInsertPane implements OnInit, OnChanges, OnDestroy {
       this.show(this.worksheet?.insertPath || []);
    }
 
-   private show(path: WSInsertLevel[], focusEntry?: string): void {
+   private show(path: WSInsertLevel[], focusEntry?: string, pointer?: boolean): void {
       this.path = path;
 
       if(this.worksheet) {
@@ -211,10 +222,10 @@ export class WSInsertPane implements OnInit, OnChanges, OnDestroy {
       }
 
       this.search = "";
-      this.load(focusEntry);
+      this.load(focusEntry, pointer);
    }
 
-   private load(focusEntry?: string): void {
+   private load(focusEntry?: string, pointer?: boolean): void {
       const loadId = ++this.loadId;
       const level = this.level;
       this.subscription.unsubscribe();
@@ -225,7 +236,7 @@ export class WSInsertPane implements OnInit, OnChanges, OnDestroy {
       this.subscription = (level ? this.requestLevel() : this.requestTop()).subscribe({
          next: result => {
             if(result.parameters?.length) {
-               this.askParameters(result, loadId, focusEntry);
+               this.askParameters(result, loadId, focusEntry, pointer);
                return;
             }
 
@@ -233,7 +244,7 @@ export class WSInsertPane implements OnInit, OnChanges, OnDestroy {
             this.items = toInsertItems(
                result.treeNodeModel.children, level, this.worksheet?.id);
             this.changeDetector.detectChanges();
-            this.focusRow(focusEntry);
+            this.focusRow(focusEntry, pointer);
          },
          error: () => this.fail()
       });
@@ -295,7 +306,7 @@ export class WSInsertPane implements OnInit, OnChanges, OnDestroy {
 
    /** A data source that needs a login or variables: the asset tree's dialog, then load again. */
    private askParameters(result: LoadAssetTreeNodesValidator, loadId: number,
-                         focusEntry: string): void
+                         focusEntry: string, pointer: boolean): void
    {
       this.dialogData = {varInfos: result.parameters};
       this.modalService.open(this.variableInputDialog, {backdrop: "static"}).result.then(
@@ -305,7 +316,7 @@ export class WSInsertPane implements OnInit, OnChanges, OnDestroy {
                   .setConnectionVariables(new CollectParametersOverEvent(model.varInfos))
                   .subscribe({
                      error: () => this.fail(),
-                     complete: () => this.load(focusEntry)
+                     complete: () => this.load(focusEntry, pointer)
                   });
             }
          },
@@ -317,20 +328,28 @@ export class WSInsertPane implements OnInit, OnChanges, OnDestroy {
    }
 
    // keep the focus inside the list when the level changes
-   private focus(selector: string): void {
+   private focus(selector: string, pointer: boolean): void {
       this.changeDetector.detectChanges();
-      this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus();
+      this.moveFocus(this.host.nativeElement.querySelector<HTMLElement>(selector), pointer);
+   }
+
+   private moveFocus(element: HTMLElement, pointer: boolean): void {
+      this.quietFocus = pointer;
+      element?.focus();
+      this.quietFocus = false;
    }
 
    // back on a level, return the focus to the row that was stepped into
-   private focusRow(entry: string): void {
+   private focusRow(entry: string, pointer: boolean): void {
       const active = document.activeElement;
 
       if(entry && active?.matches(".ws-insert-back, .ws-insert-search input") &&
          this.host.nativeElement.contains(active))
       {
-         Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>("[data-entry]"))
-            .find(row => row.getAttribute("data-entry") === entry)?.focus();
+         const row = Array.from(
+            this.host.nativeElement.querySelectorAll<HTMLElement>("[data-entry]"))
+            .find(element => element.getAttribute("data-entry") === entry);
+         this.moveFocus(row, pointer);
       }
    }
 }

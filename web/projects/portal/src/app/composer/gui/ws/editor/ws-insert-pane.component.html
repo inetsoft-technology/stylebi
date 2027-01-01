@@ -52,8 +52,8 @@
    <div class="ws-insert-level">
      <button type="button" class="ws-insert-back" [ngbTooltip]="level.label" #backTip="ngbTooltip" triggers="manual"
        container="body" tooltipClass="ws-insert-tip" (mouseenter)="showName(backTip, backName)"
-       (focus)="showName(backTip, backName)" (mouseleave)="backTip.close()" (blur)="backTip.close()"
-       (click)="back()">
+       (focus)="focusName(backTip, backName)" (mouseleave)="backTip.close()" (blur)="backTip.close()"
+       (click)="backTip.close(); back($event)">
        <i class="chevron-left-icon" aria-hidden="true"></i>
        <span class="visually-hidden">_#(Back)</span>&ngsp;
        <span class="ws-insert-name" #backName>{{level.label}}</span>
@@ -79,7 +79,7 @@
           <div class="ws-insert-row ws-insert-draggable" role="button" tabindex="0" [attr.data-entry]="item.node.data.identifier"
             [attr.draggable]="!disabled" [attr.aria-disabled]="disabled ? true : null"
             [ngbTooltip]="item.label" #tip="ngbTooltip" triggers="manual" container="body" tooltipClass="ws-insert-tip"
-            (mouseenter)="showName(tip, name)" (focus)="showName(tip, name)" (mouseleave)="tip.close()"
+            (mouseenter)="showName(tip, name)" (focus)="focusName(tip, name)" (mouseleave)="tip.close()"
             (blur)="tip.close()" (dragstart)="tip.close(); dragStart($event, item)" (click)="click($event, item)"
             (keydown.enter)="add($event, item)" (keydown.space)="add($event, item)">
             <i class="{{item.icon}} icon-size-medium" aria-hidden="true"></i>
@@ -95,8 +95,8 @@
           <button type="button" class="ws-insert-row ws-insert-step" [attr.data-entry]="item.node.data.identifier"
             [class.ws-insert-step--query]="queryDataSource(item.node.data)"
             [ngbTooltip]="item.label" #tip="ngbTooltip" triggers="manual" container="body" tooltipClass="ws-insert-tip"
-            (mouseenter)="showName(tip, name)" (focus)="showName(tip, name)" (mouseleave)="tip.close()"
-            (blur)="tip.close()" (click)="tip.close(); open(item)">
+            (mouseenter)="showName(tip, name)" (focus)="focusName(tip, name)" (mouseleave)="tip.close()"
+            (blur)="tip.close()" (click)="tip.close(); open($event, item)">
             <i class="{{item.icon}} icon-size-medium" aria-hidden="true"></i>
             <span class="ws-insert-name" #name>{{item.label}}</span>
             <i class="chevron-right-icon ws-insert-chevron" aria-hidden="true"></i>
@@ -125,7 +125,7 @@
   @for (type of tabularTypes; track type.dataSource ?? type.name) {
      <button type="button" class="ws-insert-row ws-insert-tabular-query" [disabled]="disabled"
        [ngbTooltip]="toolbar.getTabularLabel(type)" #tip="ngbTooltip" triggers="manual" container="body"
-       tooltipClass="ws-insert-tip" (mouseenter)="showName(tip, name)" (focus)="showName(tip, name)"
+       tooltipClass="ws-insert-tip" (mouseenter)="showName(tip, name)" (focus)="focusName(tip, name)"
        (mouseleave)="tip.close()" (blur)="tip.close()" (click)="toolbar.newTabularQuery(type)">
        <i class="tabular-subquery-icon icon-size-medium" aria-hidden="true"></i>
        <span class="ws-insert-name" #name>{{toolbar.getTabularLabel(type)}} _#(Query)</span>

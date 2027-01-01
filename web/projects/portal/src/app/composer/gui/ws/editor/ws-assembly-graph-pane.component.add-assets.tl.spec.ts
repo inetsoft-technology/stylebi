@@ -63,6 +63,37 @@ describe("worksheet graph pane: addAssets", () => {
       expect(mocks.wsClient.sendEvent).not.toHaveBeenCalled();
    });
 
+   // rework 1: a keyboard add must not cover a block
+   it("goes to a free place, also while an earlier add has not arrived", () => {
+      const {comp, mocks} = setup(null);
+      const block = (left: number, top: number) => ({left, top, width: 150, height: 80} as any);
+      (comp as any).jspContainerMain = {
+         nativeElement: {scrollTop: 0, scrollLeft: 0, clientWidth: 400}
+      };
+      vi.spyOn(mocks.worksheet, "assemblies").mockReturnValue([block(30, 30)]);
+
+      comp.addAssets([ENTRY]);
+      comp.addAssets([ENTRY]);
+      vi.mocked(mocks.worksheet.assemblies)
+         .mockReturnValue([block(30, 30), block(200, 30), block(30, 130)]);
+      comp.addAssets([ENTRY]);
+
+      expect(mocks.wsClient.sendEvent.mock.calls.map(c => [c[1].left, c[1].top]))
+         .toEqual([[200, 30], [30, 130], [200, 130]]);
+   });
+
+   it("looks for the free place in the visible part of the canvas", () => {
+      const {comp, mocks} = setup(null);
+      (comp as any).jspContainerMain = {
+         nativeElement: {scrollTop: 500, scrollLeft: 100, clientWidth: 400}
+      };
+
+      comp.addAssets([ENTRY]);
+
+      const event = mocks.wsClient.sendEvent.mock.calls[0][1];
+      expect([event.left, event.top]).toEqual([130, 530]);
+   });
+
    it("refuses the worksheet itself", () => {
       const {comp, mocks, modelService} = setup(null);
       vi.spyOn(console, "warn").mockImplementation(() => {});
