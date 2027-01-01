@@ -92,14 +92,18 @@ describe("table rows select like list rows (#86326)", () => {
    });
 
    // dashboard content, the dark-marked calendar and any later scope
-   it("never declares one selected token without the same value for the other", () => {
-      const scopes = rules().filter(([, d]) => d.has(TABLE_SELECTED) || d.has(LIST_SELECTED));
+   it.each([
+      ["selected", TABLE_SELECTED, LIST_SELECTED],
+      ["hover", TABLE_HOVER, LIST_HOVER],
+   ])("never declares one %s token without the same value for the other", (_, tableToken, listToken) => {
+      const scopes = rules().filter(([, d]) => d.has(tableToken) || d.has(listToken));
       expect(scopes.length).toBeGreaterThan(2);
 
       for(const [selectors, decls] of scopes) {
-         const table = decls.get(TABLE_SELECTED);
-         const list = decls.get(LIST_SELECTED);
-         expect(table === list || table === `var(${LIST_SELECTED})`,
+         const table = decls.get(tableToken);
+         const list = decls.get(listToken);
+         // the alias counts only where the list token is declared beside it
+         expect(list != null && (table === list || table === `var(${listToken})`),
             `${selectors.join(", ")}: table ${table}, list ${list}`).toBe(true);
       }
    });
