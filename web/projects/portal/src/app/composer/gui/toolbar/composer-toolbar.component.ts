@@ -154,6 +154,7 @@ const COMPOSER_WIZARD_STATUS_URI: string = "../api/composer/wizard/status";
 export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestroy, DoCheck {
    _sheet: Sheet;
    @Input() deployed: boolean = false;
+   @Input() leftPaneCollapsed: boolean = false;
    @Input() homeVisible: boolean = false;
    @Input() homeLink: string = "..";
    @Input() customLogo: boolean = false;
@@ -1494,6 +1495,12 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
    // the product mark leads the compact band, as it leads the Portal bar. Static: Home is its own button.
    get logoOnBar(): boolean {
       return this.modernBand && !this.deployed;
+   }
+
+   // Bug #86265: in the modern look the worksheet's Insert tab replaces Add. A collapsed left panel
+   // hides that tab, so Add returns; the Wiz composer has no Insert tab and keeps it.
+   get addButtonOnBar(): boolean {
+      return !this.modernBand || this.wizComposer || this.leftPaneCollapsed;
    }
 
    get modernBand(): boolean {

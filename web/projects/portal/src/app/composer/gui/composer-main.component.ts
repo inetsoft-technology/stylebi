@@ -20,6 +20,7 @@ import {
    AfterViewInit,
    ChangeDetectorRef,
    Component,
+   DoCheck,
    ElementRef,
    EventEmitter,
    HostListener,
@@ -138,6 +139,7 @@ import { ComposerAgentState, ComposerClientService } from "./composer-client.ser
 import { ComposerRecentService } from "./composer-recent.service";
 import { ComposerTabModel } from "./composer-tab-model";
 import { isModernLeftPanel } from "./modern-left-panel";
+import { WSInsertPane } from "./ws/editor/ws-insert-pane.component";
 import { ResizeHandlerService } from "./resize-handler.service";
 import { ScriptEditPaneComponent } from "./script/editor/script-edit-pane.component";
 import { ScriptService } from "./script/script.service";
@@ -301,10 +303,10 @@ interface TableStyleSaveResult {
             deps: [FontService, NgbModal, HttpClient]
         }
     ],
-    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, DatasourceEditorTabComponent, DatasourcesManagerComponent, WorksheetRootPageComponent, DashboardRootPageComponent, LibraryRootPageComponent, LibraryEditorHeaderComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe, WizComponentsPane, NewVisualizationDialog, SaveWizVisualizationDialog],
+    imports: [NgStyle, ComposerToolbarComponent, SplitPane, AssetTreePane, ToolboxPane, NgIf, ScriptTreePane, ComponentsPane, StyleTreePane, VSFormatsPane, WSCompositeTableSidebarPane, WSInsertPane, NgFor, WSPaneComponent, VSPane, ViewerAppComponent, ScriptEditPaneComponent, StylePaneComponent, DatasourceEditorTabComponent, DatasourcesManagerComponent, WorksheetRootPageComponent, DashboardRootPageComponent, LibraryRootPageComponent, LibraryEditorHeaderComponent, ComposerEmptyEditor, SheetTabSelectorComponent, VSBindingPane, VsWizardComponent, NotificationsComponent, SaveViewsheetDialog, SaveTableStyleDialog, SaveWorksheetDialog, SaveScriptDialog, ScriptPropertyDialogComponent, EditCustomPatternsDialog, ViewsheetPropertyDialog, AsyncPipe, WizComponentsPane, NewVisualizationDialog, SaveWizVisualizationDialog],
     schemas: [CUSTOM_ELEMENTS_SCHEMA]
 })
-export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
+export class ComposerMainComponent implements OnInit, DoCheck, OnDestroy, AfterViewInit {
    @Input() initialSheet: string;
    @Input() baseWS: string; // used from test drive, create a vs with baseWS (id) on open
    @Input() deployed: boolean = false;
@@ -413,6 +415,10 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
    currentWizVisualization: WizDashboard = null;
    wizardModel: VsWizardModel;
    importDialogOpen = false;
+   private modernTabsSeen = false;
+   // localId of the worksheet whose Insert tab the left panel offers now, so that an update of
+   // that worksheet keeps the tab the user chose
+   private insertSheetId: number = null;
    tabContentEleToChild: ElementRef;
    openedTabs: ComposerTabModel[] = [];
    private readonly datasourceEditorService = inject(DatasourceEditorService);
@@ -884,7 +890,14 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
             const isWorksheet = sheet.type === "worksheet";
             this.componentsPaneDisabled = true;
             this.formatPaneDisabled = isWorksheet;
-            this.toolboxDisabled = isWorksheet;
+            this.toolboxDisabled = isWorksheet && !this.hasWorksheetInsert(sheet);
+
+            // a modern worksheet shows the tab bar, so a script or table style editor focused
+            // before it must not leave its tab there (dashboards are not reset here)
+            if(isWorksheet) {
+               this.scriptDisabled = true;
+               this.regionsDisabled = true;
+            }
 
             if(this.wizComposer) {
                this.selectedTab = SidebarTab.VISUALIZATIONS;
@@ -896,7 +909,12 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
                   this.selectedTab = SidebarTab.WORKSHEET_COMPOSITE_TABLE_SIDEBAR;
                }
                else {
-                  this.selectedTab = SidebarTab.ASSET_TREE;
+                  // Insert when the worksheet is opened or switched to. Every edit replaces
+                  // the worksheet object and comes through here: Assets stays if chosen.
+                  const keepAssets = worksheet.localId === this.insertSheetId &&
+                     this.selectedTab === SidebarTab.ASSET_TREE;
+                  this.selectedTab = this.hasWorksheetInsert(sheet) && !keepAssets
+                     ? SidebarTab.TOOLBOX : SidebarTab.ASSET_TREE;
                }
             }
             else {
@@ -918,9 +936,44 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
 
       this.navTabHidden = this.toolboxDisabled && this.componentsPaneDisabled &&
          this.formatPaneDisabled;
+      this.insertSheetId = this.hasWorksheetInsert(sheet) ? sheet.localId : null;
+   }
+
+   /**
+    * Bug #86265: whether the Insert tab holds this sheet's create rows (a worksheet in the modern
+    * look). A deployed or Wiz composer and the join/concatenation view keep their own panel.
+    */
+   private hasWorksheetInsert(sheet: Sheet): boolean {
+      return this.modernTabs && !this.deployed && !this.wizComposer && sheet?.type === "worksheet" &&
+         !(<Worksheet> sheet).isCompositeView();
+   }
+
+   get worksheetInsertShown(): boolean {
+      return this.hasWorksheetInsert(this.focusedSheet);
+   }
+
+   // whether a new worksheet's hint points at the Insert tab: the toolbar Add button is shown
+   // instead in Classic, custom themes, the Wiz composer and while the left panel is collapsed
+   get addFromInsertTab(): boolean {
+      return this.modernTabs && !this.deployed && !this.wizComposer && !this.splitPaneCollapsed;
+   }
+
+   // viz-shell arrives with the portal model, which can be after a worksheet was opened
+   ngDoCheck(): void {
+      const modern = this.modernTabs;
+
+      if(modern !== this.modernTabsSeen) {
+         this.modernTabsSeen = modern;
+
+         if(this.focusedSheet?.type === "worksheet") {
+            this.updateSidebar(this.focusedSheet);
+         }
+      }
    }
 
    private updatelibrarySidebar(library: LibraryAsset) {
+      this.insertSheetId = null;
+
       if(library && library.type === "script") {
          this.componentsPaneDisabled = true;
          this.toolboxDisabled = true;

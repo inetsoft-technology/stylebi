@@ -190,6 +190,7 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
    }
 
    @Input() pasteEnabled: boolean;
+   @Input() addFromInsertTab: boolean = false;
    @Input() set active(active: boolean) {
       if(active) {
          this.changeDetector.reattach();
