@@ -139,6 +139,8 @@ export class WSAssemblyGraphPaneComponent
 {
    @Input() worksheet: Worksheet;
    @Input() pasteEnabled: boolean;
+   // Bug #86265: the toolbar has no Add button, the left panel's Insert tab adds instead
+   @Input() addFromInsertTab: boolean = false;
    @Input() sqlEnabled = true;
    @Input() freeFormSqlEnabled = true;
    @Input() columnSourceTable: AbstractTableAssembly | null;
