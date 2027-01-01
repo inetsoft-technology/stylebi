@@ -26,6 +26,8 @@ import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
+import inetsoft.uql.asset.SourceInfo;
+import inetsoft.uql.erm.ExpressionRef;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -96,6 +98,57 @@ class CalcTableVSAssemblyTest {
       TableLayout layout = assembly.getTableLayout();
       assertEquals("NetRevenue", layout.getCellBinding(0, 0).getValue());
       assertEquals("NetRevenue2", layout.getCellBinding(0, 1).getValue());
+   }
+
+   @Test
+   void renameBindingColRewritesAggregateAndSecondColumn() {
+      TableCellBinding sum = cell(CellBinding.BIND_COLUMN, CellBinding.SUMMARY, "Sum(CF)");
+      sum.setFormula("Sum<4>");
+      TableCellBinding second = cell(CellBinding.BIND_COLUMN, CellBinding.SUMMARY, "amount");
+      second.setFormula("Correlation(CF)");
+      TableCellBinding text = cell(CellBinding.BIND_TEXT, CellBinding.DETAIL, "Sum(CF)");
+      CalcTableVSAssembly assembly = calcTable(
+         sum, second, text, cell(CellBinding.BIND_COLUMN, CellBinding.SUMMARY, "Other(CF)"));
+
+      assembly.renameBindingCol("CF", "CFnew");
+
+      TableLayout layout = assembly.getTableLayout();
+      assertEquals("Sum(CFnew)", layout.getCellBinding(0, 0).getValue());
+      assertEquals("Sum<4>", ((TableCellBinding) layout.getCellBinding(0, 0)).getFormula());
+      assertEquals("amount", layout.getCellBinding(0, 1).getValue());
+      assertEquals("Correlation(CFnew)",
+                   ((TableCellBinding) layout.getCellBinding(0, 1)).getFormula());
+      assertEquals("Sum(CF)", layout.getCellBinding(0, 2).getValue());
+      assertEquals("Other(CF)", layout.getCellBinding(0, 3).getValue());
+   }
+
+   // the number of an N formula is not a column, also with a calculated field of that name
+   @Test
+   void renameBindingColLeavesNumberOfNFormula() {
+      TableCellBinding nth = cell(CellBinding.BIND_COLUMN, CellBinding.SUMMARY, "amount");
+      nth.setFormula("NthLargest(2)");
+      CalcTableVSAssembly assembly = calcTable(nth);
+
+      assembly.renameBindingCol("2", "two");
+
+      assertEquals("NthLargest(2)",
+                   ((TableCellBinding) assembly.getTableLayout().getCellBinding(0, 0)).getFormula());
+   }
+
+   // a calculated field of the whole name is what the cell reads
+   @Test
+   void renameBindingColKeepsCalcFieldNamedAsAggregate() {
+      CalcTableVSAssembly assembly = calcTable(
+         cell(CellBinding.BIND_COLUMN, CellBinding.SUMMARY, "Sum(CF)"));
+      assembly.setSourceInfo(new SourceInfo(SourceInfo.ASSET, null, "T"));
+      CalculateRef calc = new CalculateRef();
+      calc.setDataRef(new ExpressionRef(null, "Sum(CF)"));
+      calc.setName("Sum(CF)");
+      assembly.getViewsheet().addCalcField("T", calc);
+
+      assembly.renameBindingCol("CF", "CFnew");
+
+      assertEquals("Sum(CF)", assembly.getTableLayout().getCellBinding(0, 0).getValue());
    }
 
    @Test
