@@ -217,7 +217,7 @@ class ChainedColumnRenameTest extends RenameTestSupport {
       assertEquals(Map.of("Chart1", "T Max(\uA000)"), describe(restore(entry, ALICE)));
    }
 
-   // the renames of a model are not split, so what a worksheet passes on must not be either
+   // Bug #86267: the renames of a model are split too, and what the worksheet passes on follows
    @Test
    void modelChainThroughWorksheet() throws Exception {
       Worksheet ws = new Worksheet();
@@ -242,10 +242,12 @@ class ChainedColumnRenameTest extends RenameTestSupport {
 
       columns = ((TableAssembly) ((Worksheet) loadSheet(wsEntry)).getAssembly("Q"))
          .getColumnSelection(false);
-      assertEquals("qty_old", columns.getAttribute(1).getAttribute());
+      assertEquals("qty", columns.getAttribute(1).getAttribute());
       assertEquals("qty_old", columns.getAttribute(2).getAttribute());
-      assertEquals(Map.of("Chart1", "Q Sum(qty_old)", "Chart2", "Q Sum(qty_old)"),
+      assertEquals(Map.of("Chart1", "Q Sum(qty)", "Chart2", "Q Sum(qty_old)"),
                    describe(load(entry)));
+      assertNoTemporaryName(getXml(wsEntry));
+      assertNoTemporaryName(getXml(entry));
    }
 
    @Test

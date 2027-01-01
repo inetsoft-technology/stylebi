@@ -554,12 +554,13 @@ public class LogicalModelService {
       Map<AssetObject, List<RenameInfo>> map = dinfo.getDependencyMap();
       Iterator it = map.keySet().iterator();
 
-      // do sort, attribute should be update before entity.
+      // do sort, attribute should be update before entity. The sort is stable, the attributes
+      // and the entities keep the order of the model.
       while(it.hasNext()) {
          AssetObject entry = (AssetObject) it.next();
          List<RenameInfo> list = map.get(entry);
 
-         list.sort((RenameInfo o1, RenameInfo o2) -> o1.isEntity() ? 1 : -1);
+         list.sort(Comparator.comparing(RenameInfo::isEntity));
       }
    }
 
