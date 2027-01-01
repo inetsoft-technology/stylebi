@@ -162,7 +162,8 @@
                   [containerView]="tabContentEleToChild?.nativeElement">
                </composer-toolbox-pane>
                <ws-insert-pane *ngIf="selectedTab === SidebarTab.TOOLBOX && worksheetInsertShown"
-                  [toolbar]="toolbar">
+                  [toolbar]="toolbar" [worksheet]="focusedSheetAsWorksheet"
+                  (addAssets)="addWorksheetAssets($event)">
                </ws-insert-pane>
                <script-tree-pane *ngIf="focusedTab?.type == 'script'" [inactive]="selectedTab !== SidebarTab.SCRIPT"
                   [functionTree]="scriptTreePaneModel?.functionTree">

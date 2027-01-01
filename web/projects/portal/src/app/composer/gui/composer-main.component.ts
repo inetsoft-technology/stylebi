@@ -343,6 +343,7 @@ export class ComposerMainComponent implements OnInit, DoCheck, OnDestroy, AfterV
    @ViewChild("tabContent") tabContentEle: ElementRef;
    @ViewChild("vsFormatsPane") vsFormatsPane: VSFormatsPane;
    @ViewChildren(VSPane) vsPanes: QueryList<VSPane>;
+   @ViewChildren(WSPaneComponent) wsPanes: QueryList<WSPaneComponent>;
    @ViewChild("saveScriptDialog") saveScriptDialog: TemplateRef<any>;
    @ViewChild("editCustomPatternDialog") editCustomPatternDialog: TemplateRef<any>;
    @ViewChild("stylePaneComponent") stylePaneComponent: StylePaneComponent;
@@ -950,6 +951,12 @@ export class ComposerMainComponent implements OnInit, DoCheck, OnDestroy, AfterV
 
    get worksheetInsertShown(): boolean {
       return this.hasWorksheetInsert(this.focusedSheet);
+   }
+
+   // Bug #86266: add from the Insert tab's list without a drag, through the worksheet's own pane
+   addWorksheetAssets(entries: AssetEntry[]): void {
+      this.wsPanes.find(pane => pane.worksheet.runtimeId === this.focusedSheet.runtimeId)
+         ?.addAssets(entries);
    }
 
    // whether a new worksheet's hint points at the Insert tab: the toolbar Add button is shown

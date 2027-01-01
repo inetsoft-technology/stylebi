@@ -110,6 +110,8 @@ const OFFSET_ASSEMBLIES_URI = "/events/composer/worksheet/move-assemblies/offset
 const RELOCATE_ASSEMBLIES_URI = "/events/composer/worksheet/move-assemblies/relocate";
 const JOIN_TABLES_URI = "/events/composer/worksheet/join-tables";
 const CHANGE_DEPENDENCY_URI = "/events/composer/worksheet/change-dependency";
+// where an asset added without a drag goes, from the visible top left corner
+const ADDED_ASSET_OFFSET = 30;
 const OPEN_ASSET_URI = "/events/composer/worksheet/open-asset";
 const OPEN_ASSET_CHECK_TRAP_URI = "../api/composer-worksheet/open-asset/check-trap/";
 const CONTROLLER_REMOVE_ASSEMBLIES_CHECK = "../api/composer/worksheet/remove-assemblies/check-dependency/";
@@ -664,15 +666,7 @@ export class WSAssemblyGraphPaneComponent
    drop(dragEvent: DragEvent): void {
       dragEvent.preventDefault();
       GuiTool.clearDragImage();
-
-      if(this.worksheet && this.worksheet.assemblies() &&
-         this.worksheet.assemblies().length === 0)
-      {
-         this.notify({
-            type: "success",
-            message: "_#(js:composer.ws.graphPane.checkDataBlock)"
-         });
-      }
+      this.notifyFirstDataBlock();
 
       if(this.dragService.get("selectedColumnIndices") &&
          this.dragService.get("columnsOfTable"))
@@ -698,35 +692,56 @@ export class WSAssemblyGraphPaneComponent
 
       if(entries && entries.length > 0) {
          dragEvent.stopPropagation();
-
-         for(let entry of entries) {
-            if(entry.type === AssetType.WORKSHEET && entry.identifier === this.worksheet.id ||
-               entry.type === AssetType.COLUMN && (entry.properties || {}).ws === this.worksheet.id)
-            {
-               console.warn("Cannot use self.");
-               return;
-            }
-         }
-
-         this.openAssets(entries, dragEvent);
+         this.openEntries(entries, dragEvent.offsetY, dragEvent.offsetX);
       }
    }
 
+   /** Bug #86266: add assets without a drag, with the steps of dropping them on this pane. */
+   addAssets(entries: AssetEntry[]): void {
+      this.notifyFirstDataBlock();
+      this.openEntries(entries, ADDED_ASSET_OFFSET, ADDED_ASSET_OFFSET);
+   }
+
+   private notifyFirstDataBlock(): void {
+      if(this.worksheet && this.worksheet.assemblies() &&
+         this.worksheet.assemblies().length === 0)
+      {
+         this.notify({
+            type: "success",
+            message: "_#(js:composer.ws.graphPane.checkDataBlock)"
+         });
+      }
+   }
+
+   private openEntries(entries: AssetEntry[], offsetY: number, offsetX: number): void {
+      for(let entry of entries) {
+         if(entry.type === AssetType.WORKSHEET && entry.identifier === this.worksheet.id ||
+            entry.type === AssetType.COLUMN && (entry.properties || {}).ws === this.worksheet.id)
+         {
+            console.warn("Cannot use self.");
+            return;
+         }
+      }
+
+      this.openAssets(entries, offsetY, offsetX);
+   }
+
    /**
-    * Open assets dragged into this pane.
+    * Open assets put into this pane.
     *
     * @param {AssetEntry[]} entries the entries to open
-    * @param {DragEvent} dragEvent the drag event this is caused by
+    * @param offsetY the distance from the top of the visible area
+    * @param offsetX the distance from the left of the visible area
     */
-   private openAssets(entries: AssetEntry[], dragEvent: DragEvent): void {
+   private openAssets(entries: AssetEntry[], offsetY: number, offsetX: number): void {
       const jspContainer = this.jspContainerMain.nativeElement;
       const dy = jspContainer.scrollTop;
       const dx = jspContainer.scrollLeft;
 
       const openAssetEvent = new OpenAssetEvent();
       openAssetEvent.setEntries(entries);
-      openAssetEvent.setTop(dragEvent.offsetY + dy);
-      openAssetEvent.setLeft(dragEvent.offsetX + dx);
+      openAssetEvent.setTop(offsetY + dy);
+      openAssetEvent.setLeft(offsetX + dx);
       const uri = OPEN_ASSET_CHECK_TRAP_URI + Tool.byteEncode(this.worksheet.runtimeId);
 
       this.modelService.sendModel<OpenAssetEventValidator>(uri, openAssetEvent)
