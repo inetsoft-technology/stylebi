@@ -108,6 +108,22 @@ describe("table rows select like list rows (#86326)", () => {
       }
    });
 
+   // their hover is the default #E3E6EB, which is also the list rows' selected fill
+   it.each([
+      ".repository-tree-pane",
+      ".binding-editor .left-container:not(.modal *)",
+      ".object-wizard-pane .left-container:not(.modal *)",
+      ".portal-task-list-items .data-tree-pane",
+   ])("#86388 selects with a stronger fill than hover in the white left panel %s", (panel) => {
+      const gate = ":where(:root:where(:has(> body.viz-shell)):not(.custom-theme):not(.shell-dark))";
+      const found = rules().filter(([selectors, decls]) => decls.has(LIST_SELECTED) &&
+         selectors.some(s => s.startsWith(`${gate} ${panel}:where(`)));
+
+      expect(found, panel).toHaveLength(1);
+      expect(found[0][1].get(LIST_SELECTED).toUpperCase()).toBe("#D6DAE0");
+      expect(found[0][1].get(TABLE_SELECTED)).toBe(`var(${LIST_SELECTED})`);
+   });
+
    it.each([
       ".table.table-hover tbody tr.selected > *",
       ".table.table-hover tbody tr.table-active > *",
