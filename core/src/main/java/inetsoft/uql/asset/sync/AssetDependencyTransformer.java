@@ -799,24 +799,27 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    /**
-    * Transform vs calcfields expression.
+    * Transform vs calcfields expression. There is one allcalc element per table or model, and
+    * only the one of the renamed column's or entity's own table or model is changed.
     */
    protected void renameVSCalcRefs(Element doc, RenameInfo info) {
-      Element table = getChildNode(doc, "./allcalc/tname");
+      NodeList blocks = getChildNodes(doc, "./allcalc");
 
-      if(table != null) {
-         String tableName = Tool.getValue(table);
+      for(int i = 0; i < blocks.getLength(); i++) {
+         Element block = (Element) blocks.item(i);
+         Element table = getChildNode(block, "./tname");
 
-         if(!Tool.equals(info.getSource(), tableName) && !Tool.equals(info.getTable(), tableName)) {
-            return;
+         if(table != null &&
+            !Tool.equals(VSBookmarkRenamer.getColumnSource(info), Tool.getValue(table)))
+         {
+            continue;
          }
-      }
 
-      NodeList expRefs = getChildNodes(doc, "./allcalc/values/value/dataRef/dataRef");
+         NodeList expRefs = getChildNodes(block, "./values/value/dataRef/dataRef");
 
-      for(int i = 0; i < expRefs.getLength(); i++) {
-         Element expRef = (Element) expRefs.item(i);
-         renameExpressionRef(expRef, info, ":");
+         for(int j = 0; j < expRefs.getLength(); j++) {
+            renameExpressionRef((Element) expRefs.item(j), info, ":");
+         }
       }
    }
 
@@ -824,10 +827,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
     * Transform datarefs of all aggregates.
     */
    protected void renameVSAllAggrs(Element doc, RenameInfo info) {
-      Element elem = getChildNode(doc, "./allaggr");
+      NodeList blocks = getChildNodes(doc, "./allaggr");
 
-      if(elem != null) {
-         renameViewsheetAssembly(elem, info, true);
+      for(int i = 0; i < blocks.getLength(); i++) {
+         renameViewsheetAssembly((Element) blocks.item(i), info, true);
       }
    }
 
@@ -876,8 +879,8 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    private void renameNodeValue(Element doc, RenameInfo info, String path) {
       NodeList list = getChildNodes(doc, path);
 
-      if(list != null && list.getLength() > 0) {
-         Element tname = (Element)list.item(0);
+      for(int i = 0; list != null && i < list.getLength(); i++) {
+         Element tname = (Element) list.item(i);
          String val = Tool.getValue(tname);
 
          if(Tool.equals(val, info.getOldName())) {

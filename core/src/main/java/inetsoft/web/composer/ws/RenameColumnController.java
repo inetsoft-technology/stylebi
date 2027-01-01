@@ -756,8 +756,14 @@ public class RenameColumnController extends WorksheetController {
       String name = ncolumn.getAlias() != null ? ncolumn.getName() : ncolumn.getAttribute();
       AttributeRef newAttr = new AttributeRef(column.getEntity(), name);
       ColumnRef newMirrorCol = new ColumnRef(newAttr);
-      newMirrorCol.setOldName(ocolumn.getOldName());
-      newMirrorCol.setLastOldName(ocolumn.getLastOldName());
+      // Bug #86282: a column of a multi-source table or mirror keeps its own saved names, which
+      // tell a save whether its output name changed. The source's names would report a kept alias
+      // (e.g. a join's amount_1) as renamed from the source's column. A column that follows the
+      // rename and has no saved name takes the source's.
+      ColumnRef savedNames = byIdentity &&
+         (column.getOldName() != null || !Tool.isEmptyString(column.getAlias())) ? column : ocolumn;
+      newMirrorCol.setOldName(savedNames.getOldName());
+      newMirrorCol.setLastOldName(savedNames.getLastOldName());
       // Match every consumer against a snapshot of the pre-rename identity: a condition can
       // share this exact ColumnRef object and renameMirrorConditionList renames it in place,
       // after which the live object no longer matches the lists processed later.
