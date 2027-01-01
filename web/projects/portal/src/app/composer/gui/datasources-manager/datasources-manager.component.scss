@@ -807,6 +807,40 @@
   left: 0;
 }
 
+.dsm-summary-loading {
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--inet-text-muted-color);
+}
+
+.dsm-summary-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.dsm-summary-icon {
+  color: var(--inet-icon-color);
+}
+
+.dsm-summary-type {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--inet-text-muted-color);
+}
+
+.dsm-summary-muted {
+  color: var(--inet-text-muted-color);
+}
+
 .dsm-details {
   margin: 0;
 
