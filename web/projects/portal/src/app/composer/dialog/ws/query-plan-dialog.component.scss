@@ -28,3 +28,135 @@ textarea {
 .non-sql-query-node {
   font-style: italic;
 }
+
+// Modern look (the template only renders these classes with Modern visualization on)
+.plan-summary {
+  margin: 0 0 16px;
+}
+
+.plan-steps {
+  border: 1px solid var(--inet-default-border-color);
+  border-radius: var(--inet-radius-md);
+  max-height: 260px;
+  overflow: auto;
+  padding: 4px;
+  margin-bottom: 16px;
+}
+
+.plan-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-left: 3px solid transparent;
+  border-radius: var(--inet-radius-md);
+  cursor: pointer;
+
+  &.selected {
+    background-color: var(--inet-shell-selected-bg-color);
+    border-left-color: var(--inet-primary-color);
+
+    // muted text is below 4.5:1 on the selected fill
+    .plan-step-kind {
+      color: var(--inet-text-color);
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--inet-focus-ring-color) !important; // beats the global outline reset
+    outline-offset: -2px;
+  }
+}
+
+.plan-step-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plan-step-name {
+  font-weight: 600;
+}
+
+.plan-step-kind {
+  font-size: 12px;
+  color: var(--inet-text-muted-color);
+}
+
+.plan-tag {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.plan-tag-database {
+  background-color: var(--inet-success-color-light);
+  color: var(--inet-success-color-dark);
+}
+
+.plan-tag-memory {
+  background-color: var(--inet-warning-color-light);
+  color: var(--inet-warning-color-dark);
+}
+
+.plan-notes,
+.plan-operations ul {
+  padding-left: 18px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+
+// a message may have several lines, e.g. the description of a cube query
+.plan-notes li {
+  white-space: pre-wrap;
+}
+
+.plan-parameters {
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 160px;
+  margin-bottom: 16px;
+}
+
+.plan-sql-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+
+  .dlg-caption {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.plan-copied {
+  font-size: 12px;
+  color: var(--inet-text-muted-color);
+}
+
+.plan-sql-code {
+  max-height: 240px;
+  overflow: auto;
+  padding: 10px 12px;
+  margin: 0;
+  font-size: 12px;
+  border-radius: var(--inet-radius-md);
+  background-color: var(--inet-shell-surface-subtle);
+  color: var(--inet-text-color);
+
+  &:focus-visible {
+    outline: 2px solid var(--inet-focus-ring-color) !important;
+  }
+}
+
+.sql-keyword {
+  font-weight: 700;
+}

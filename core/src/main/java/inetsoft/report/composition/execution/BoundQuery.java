@@ -683,11 +683,24 @@ public class BoundQuery extends AssetQuery {
 
       StringBuilder buffer = new StringBuilder();
       String desc = xquery.toString().trim();
+      String queryText = desc;
       desc = catalog.getString("common.queryMerge", desc);
-      buffer.append(getVariablesString(xquery, vars));
+      String parameters = getVariablesString(xquery, vars);
+      buffer.append(parameters);
       buffer.append(desc);
 
-      return getQueryNode(buffer.toString());
+      QueryNode qnode = getQueryNode(buffer.toString());
+      qnode.setParameters(parameters);
+
+      if(xquery instanceof JDBCQuery) {
+         qnode.setSqlText(queryText);
+         qnode.setNotes(List.of(catalog.getString("common.plan.queryPostProcessed")));
+      }
+      else {
+         qnode.setNotes(List.of(desc));
+      }
+
+      return qnode;
    }
 
    /**

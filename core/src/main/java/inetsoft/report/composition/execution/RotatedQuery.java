@@ -399,9 +399,16 @@ public class RotatedQuery extends AssetQuery {
       QueryNode plan = super.getQueryPlan();
       StringBuilder buffer = new StringBuilder();
       String desc = catalog.getString("common.rotateMerge");
-      buffer.append(getVariablesString(null));
+      String parameters = getVariablesString(null);
+      buffer.append(parameters);
       buffer.append(desc);
       QueryNode qnode = (plan != null) ? plan : getQueryNode(buffer.toString());
+
+      if(plan == null) {
+         qnode.setParameters(parameters);
+         qnode.setNotes(List.of(desc));
+      }
+
       qnode.setRelation("Rotate");
       qnode.addNode(query.getQueryPlan());
 

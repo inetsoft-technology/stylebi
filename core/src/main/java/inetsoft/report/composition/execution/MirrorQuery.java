@@ -378,6 +378,14 @@ public class MirrorQuery extends AssetQuery {
    }
 
    /**
+    * Check if the conditions of this mirror were moved into its base query, see
+    * {@link #isSourceMergeable0}. It is only known after the mirror is merged.
+    */
+   boolean isConditionPushed() {
+      return pushed;
+   }
+
+   /**
     * Get the conditions that this mirror pushes to its base, on the columns of this mirror: the
     * conditions taken from the mirrors above, and its own conditions unless they hold memory
     * only conditions (the mirror of a worksheet table gets a copy of the runtime conditions of
@@ -1051,9 +1059,16 @@ public class MirrorQuery extends AssetQuery {
       QueryNode plan = super.getQueryPlan();
       StringBuilder buffer = new StringBuilder();
       String desc = catalog.getString("common.mirrorMerge");
-      buffer.append(getVariablesString(null));
+      String parameters = getVariablesString(null);
+      buffer.append(parameters);
       buffer.append(desc);
       QueryNode qnode = (plan != null) ? plan : getQueryNode(buffer.toString());
+
+      if(plan == null) {
+         qnode.setParameters(parameters);
+         qnode.setNotes(List.of(desc));
+      }
+
       qnode.setRelation("Mirror");
       qnode.addNode(query.getQueryPlan());
 
