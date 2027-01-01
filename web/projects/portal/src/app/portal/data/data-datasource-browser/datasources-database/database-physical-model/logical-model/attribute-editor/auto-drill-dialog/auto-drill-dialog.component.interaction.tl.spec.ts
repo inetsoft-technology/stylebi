@@ -344,7 +344,7 @@ describe("AutoDrillDialog — drill list selection highlight", () => {
       Array.from(root.querySelectorAll(".auto-drill-panel__list > li"))
          .map(li => li.classList.contains("active"));
 
-   // Remove deletes every selected drill, so every one of them has to be marked
+   // a Ctrl/Shift-click adds to the selection, so every selected drill has to be marked
    it("should mark each selected drill in the modern shell", async () => {
       vi.spyOn(GuiTool, "isVizShell").mockReturnValue(true);
       const { comp, fixture } = await renderComp({ model: makeModel(paths()) });
