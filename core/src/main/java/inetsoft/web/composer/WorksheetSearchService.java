@@ -175,16 +175,22 @@ public class WorksheetSearchService {
                }
             }
          }
+         // The open level is the client's entry: its scope, path and properties are not trusted,
+         // and it is never listed or walked itself. Only what identifies it is read, into an
+         // entry built here, which the listing then checks.
          else if(level.isDataModelFolder()) {
             if(request.parent() == null) {
                return;
             }
 
-            LoadAssetTreeNodesValidator listing = list(request.parent());
+            AssetEntry source = dataSource(request.parent().getProperty("prefix"));
+            LoadAssetTreeNodesValidator listing = list(source);
 
-            if(!needsSignIn(listing, request.parent().getName())) {
+            if(!needsSignIn(listing, source.getName())) {
                for(TreeNodeModel node : listing.treeNodeModel().children()) {
-                  if(((AssetEntry) node.data()).toIdentifier().equals(level.toIdentifier())) {
+                  AssetEntry folder = (AssetEntry) node.data();
+
+                  if(folder.isDataModelFolder() && folder.getPath().equals(level.getPath())) {
                      for(TreeNodeModel child : node.children()) {
                         visit(child, List.of());
                      }
@@ -193,32 +199,63 @@ public class WorksheetSearchService {
             }
          }
          else if(level.isPhysicalFolder()) {
-            // checks that the user may list the folder, its tables come from the meta data
-            list(level);
-            AssetEntry source = new AssetEntry(
-               AssetRepository.QUERY_SCOPE, AssetEntry.Type.DATA_SOURCE,
-               level.getProperty("prefix"), null);
-            source.setProperty("prefix", level.getProperty("prefix"));
+            // the tables come from the meta data, which the engine reads with PHYSICAL_TABLE only
+            AssetEntry source = dataSource(level.getProperty("prefix"));
 
-            if(!needsSignIn(list(source), level.getProperty("prefix"))) {
+            if(!needsSignIn(list(source), source.getName())) {
                physicalLevel = level.getPath();
                databases.add(new Database(source, List.of()));
             }
          }
          else if(level.isDataSource()) {
-            LoadAssetTreeNodesValidator listing = list(level);
+            AssetEntry source = dataSource(level.getProperty("prefix"));
+            LoadAssetTreeNodesValidator listing = list(source);
 
-            if(!needsSignIn(listing, level.getName())) {
-               databases.add(new Database(level, List.of()));
+            if(!needsSignIn(listing, source.getName())) {
+               databases.add(new Database(source, List.of()));
 
                for(TreeNodeModel child : listing.treeNodeModel().children()) {
                   visit(child, List.of());
                }
             }
          }
-         else if(level.isDataSourceFolder() || level.isFolder()) {
-            children(level, List.of());
+         else if(level.isDataSourceFolder()) {
+            children(dataSourceFolder(level.getPath()), List.of());
          }
+         else if(level.getType() == AssetEntry.Type.FOLDER) {
+            children(worksheetFolder(level), List.of());
+         }
+         // any other level has nothing below it
+      }
+
+      private AssetEntry dataSource(String name) {
+         return queryEntry(AssetEntry.Type.DATA_SOURCE, name);
+      }
+
+      private AssetEntry dataSourceFolder(String path) {
+         return queryEntry(AssetEntry.Type.DATA_SOURCE_FOLDER, path);
+      }
+
+      // the root is refused: the listing checks no permission on a root entry
+      private AssetEntry queryEntry(AssetEntry.Type type, String path) {
+         if(Tool.isEmptyString(path) || "/".equals(path)) {
+            throw new java.lang.SecurityException("Invalid data source: " + path);
+         }
+
+         AssetEntry entry = new AssetEntry(AssetRepository.QUERY_SCOPE, type, path, null);
+         entry.setProperty("prefix", path);
+         return entry;
+      }
+
+      // the listing of a worksheet folder checks each item in it
+      private AssetEntry worksheetFolder(AssetEntry level) {
+         int scope = level.getScope();
+
+         if(scope != AssetRepository.GLOBAL_SCOPE && scope != AssetRepository.USER_SCOPE) {
+            throw new java.lang.SecurityException("Invalid folder: " + level.getPath());
+         }
+
+         return new AssetEntry(scope, AssetEntry.Type.FOLDER, level.getPath(), level.getUser());
       }
 
       private void children(AssetEntry entry, List<Ancestor> ancestors) throws Exception {

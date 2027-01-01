@@ -896,7 +896,6 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          }
 
          typeEntry.setProperty("prefix", source);
-         copyQueryEntryProperties(new AssetEntry[] { typeEntry });
          visitor.accept(typeEntry, List.of());
          complete &= walkPhysicalFolder(type, type.getName(), List.of(typeEntry), source, xds,
                                         user, session, metaData, visitor);
@@ -940,7 +939,6 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          }
 
          entry.setProperty("prefix", source);
-         copyQueryEntryProperties(new AssetEntry[] { entry });
          visitor.accept(entry, ancestors);
 
          if(entry.isPhysicalFolder()) {

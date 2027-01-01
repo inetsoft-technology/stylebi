@@ -62,13 +62,17 @@ class WorksheetSearchServiceTest {
    private final Set<String> broken = new HashSet<>();
    private final Map<String, CountDownLatch> slow = new HashMap<>();
    private final Map<String, AtomicInteger> loads = new HashMap<>();
+   // the entries the service listed, and the data sources the user may not read
+   private final List<AssetEntry> listed = new ArrayList<>();
+   private final Set<String> denied = new HashSet<>();
    private XRepository xRepository;
+   private AbstractAssetEngine engine;
    private WorksheetSearchService service;
 
    @BeforeEach
    void setUp() throws Exception {
       AssetTreeService treeService = mock(AssetTreeService.class);
-      AbstractAssetEngine engine = mock(AbstractAssetEngine.class);
+      engine = mock(AbstractAssetEngine.class);
       xRepository = mock(XRepository.class);
       when(treeService.getNodes(anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
                                 anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
@@ -78,6 +82,18 @@ class WorksheetSearchServiceTest {
             LoadAssetTreeNodesEvent event = call.getArgument(11);
             AssetEntry target = event.targetEntry();
             String path = target == null ? "" : target.getScope() + ":" + target.getPath();
+
+            if(target != null) {
+               listed.add(target);
+
+               // as QueryManagerService.checkAssetTreeEntryPermission: a root is not checked
+               if(target.getScope() == AssetRepository.QUERY_SCOPE && target.isDataSource() &&
+                  !target.isRoot() && denied.contains(target.getProperty("prefix")))
+               {
+                  throw new java.lang.SecurityException("no READ");
+               }
+            }
+
             var result = LoadAssetTreeNodesValidator.builder()
                .treeNodeModel(TreeNodeModel.builder()
                   .children(listings.getOrDefault(path, List.of())).build());
@@ -318,5 +334,90 @@ class WorksheetSearchServiceTest {
       finally {
          slow.get("Slow").countDown();
       }
+   }
+
+   private static AssetEntry crafted(int scope, AssetEntry.Type type, String path, String prefix) {
+      AssetEntry entry = new AssetEntry(scope, type, path, null);
+
+      if(prefix != null) {
+         entry.setProperty("prefix", prefix);
+      }
+
+      return entry;
+   }
+
+   private WorksheetSearchResult searchAt(AssetEntry level, AssetEntry parent) throws Exception {
+      return service.search(
+         new WorksheetSearchRequest(level, parent, "", null, true, List.of()), null);
+   }
+
+   // review B1: no level the client builds may reach a database the user cannot read
+   @Test
+   void aCraftedLevelCannotReachADeniedDatabase() throws Exception {
+      int query = AssetRepository.QUERY_SCOPE;
+      int global = AssetRepository.GLOBAL_SCOPE;
+      denied.add("Payroll");
+      tables.put("Payroll", List.of("SALARY"));
+      held.add("Payroll");
+
+      for(AssetEntry.Type type : List.of(
+         AssetEntry.Type.DATA_SOURCE, AssetEntry.Type.PHYSICAL_FOLDER))
+      {
+         for(AssetEntry level : List.of(
+            crafted(query, type, "/", "Payroll"), crafted(global, type, "x", "Payroll"),
+            crafted(query, type, "Orders", "Payroll"), crafted(query, type, "/", "/"),
+            crafted(query, type, "Payroll", ""), crafted(query, type, "Payroll", null)))
+         {
+            assertThrows(java.lang.SecurityException.class, () -> searchAt(level, null),
+                         level.toString() + level.getProperty("prefix"));
+         }
+      }
+
+      AssetEntry folder =
+         crafted(query, AssetEntry.Type.DATA_MODEL_FOLDER, "Payroll/f", "Payroll");
+
+      for(String prefix : new String[] { "Payroll", "/", null }) {
+         AssetEntry parent = crafted(query, AssetEntry.Type.DATA_SOURCE, "/", prefix);
+         assertThrows(java.lang.SecurityException.class, () -> searchAt(folder, parent));
+      }
+
+      verify(engine, never()).walkPhysicalEntries(any(), any(), anyBoolean(), any(), any());
+   }
+
+   @Test
+   void onlyAnEntryBuiltByTheServerIsListedAndWalked() throws Exception {
+      AssetEntry level = crafted(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.DATA_SOURCE, "/", "Orders");
+      level.setProperty("additional", "other");
+      held.add("Orders");
+
+      searchAt(level, null);
+
+      AssetEntry source = listed.get(0);
+      assertEquals(AssetRepository.QUERY_SCOPE, source.getScope());
+      assertEquals("Orders", source.getPath());
+      assertEquals("Orders", source.getProperty("prefix"));
+      assertNull(source.getProperty("additional"));
+      verify(engine).walkPhysicalEntries(
+         same(source), any(), anyBoolean(), any(), any());
+
+      // a data source folder lists by its path, whatever its prefix says
+      listed.clear();
+      searchAt(crafted(AssetRepository.QUERY_SCOPE, AssetEntry.Type.DATA_SOURCE_FOLDER,
+                       "Public", "Private"), null);
+      assertEquals("Public", listed.get(0).getProperty("prefix"));
+   }
+
+   @Test
+   void aCraftedWorksheetFolderOrModelListsNothingElse() throws Exception {
+      // in the query scope a folder would list the data sources of its prefix
+      AssetEntry folder = crafted(
+         AssetRepository.QUERY_SCOPE, AssetEntry.Type.FOLDER, "/", "Payroll");
+      assertThrows(java.lang.SecurityException.class, () -> searchAt(folder, null));
+
+      AssetEntry model = crafted(
+         AssetRepository.QUERY_SCOPE, AssetEntry.Type.LOGIC_MODEL, "/", "Payroll");
+      assertEquals(List.of(), searchAt(model, null).hits());
+      assertEquals(List.of(), listed);
    }
 }
