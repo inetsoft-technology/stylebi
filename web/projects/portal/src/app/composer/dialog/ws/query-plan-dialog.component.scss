@@ -31,7 +31,8 @@ textarea {
 
 // Modern look (the template only renders these classes with Modern visualization on)
 // The step list takes the height the panel has left over. When the step details need that room,
-// the list shrinks to its floor (about five steps) and scrolls, then the panel body scrolls.
+// a list of more than five steps shrinks to about five and scrolls, then the panel body scrolls.
+// A shorter list never shrinks: its height is not known here, so a floor could cut it.
 .query-plan {
   display: flex;
   flex-direction: column;
@@ -40,9 +41,9 @@ textarea {
     flex-shrink: 0;
   }
 
-  > .plan-steps {
+  > .plan-steps.plan-steps-long {
     flex-shrink: 1;
-    min-height: min(260px, calc(var(--plan-step-count) * 44px));
+    min-height: 260px;
   }
 }
 
