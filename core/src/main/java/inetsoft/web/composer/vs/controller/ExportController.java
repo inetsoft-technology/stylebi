@@ -378,6 +378,19 @@ public class ExportController {
          VSExportService.setResponseHeader(new ExportResponse(response), exportResult.getSuffix(),
                                            "attachment", exportResult.getFileName(), exportResult.getMime());
 
+         // only the Show Details and Show Data dialogs export from a preview worksheet
+         if(path.startsWith("__PREVIEW_WORKSHEET__")) {
+            try {
+               serviceProxy.auditWorksheetExport(
+                  runtimeId, vsId, assemblyName != null ? assemblyName : tableAssemblyName,
+                  exportResult.getSuffix(), principal);
+            }
+            catch(Exception e) {
+               // the file has already been produced, so it is not failed for the audit record
+               LOG.warn("Failed to record the export of {}", path, e);
+            }
+         }
+
          OutputStream out = response.getOutputStream();
          out.write(exportResult.getData());
       }

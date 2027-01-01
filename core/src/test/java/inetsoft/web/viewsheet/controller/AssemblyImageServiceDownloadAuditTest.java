@@ -42,6 +42,7 @@ import inetsoft.web.composer.vs.controller.ExportControllerServiceProxy;
 import inetsoft.web.service.BinaryTransferService;
 import inetsoft.web.viewsheet.service.VSExportService;
 import inetsoft.web.viewsheet.service.VSLifecycleService;
+import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -52,6 +53,7 @@ import org.mockito.MockedStatic;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.io.PrintWriter;
 import java.security.Principal;
 import java.util.Optional;
 
@@ -62,6 +64,7 @@ import static org.mockito.Mockito.*;
 /**
  * Bug #85887: the table Export and chart Save Image As downloads are recorded in the export
  * history, while the internal renders that share their methods are not.
+ * Bug #86150: so is the export from the Show Details and Show Data dialogs.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class },
@@ -71,6 +74,7 @@ import static org.mockito.Mockito.*;
 class AssemblyImageServiceDownloadAuditTest {
    private static final String RUNTIME_ID = "vs-1";
    private static final String DESCRIPTION = "Dashboard/Sales/Overview";
+   private static final String PREVIEW_WS_ID = "__PREVIEW_WORKSHEET__vs-1-temp-2";
 
    private Principal principal;
    private AssemblyImageService service;
@@ -221,6 +225,121 @@ class AssemblyImageServiceDownloadAuditTest {
          RUNTIME_ID + "/Table1", request, mock(HttpServletResponse.class), principal);
 
       verify(proxy).exportViewsheetTableForUser(RUNTIME_ID, "Table1", null, principal);
+   }
+
+   @Test
+   void dialogExportIsRecordedUnderTheDashboardComponent() {
+      service.auditWorksheetExport(PREVIEW_WS_ID, RUNTIME_ID, "Chart1", "xlsx", principal);
+
+      assertRecord("xlsx", DESCRIPTION + " (Chart1)");
+   }
+
+   @Test
+   void auditFailureDoesNotFailTheDialogExportRecord() {
+      doThrow(new IllegalStateException("audit store down"))
+         .when(audit).auditExport(any(), any());
+
+      assertDoesNotThrow(() -> service.auditWorksheetExport(
+         PREVIEW_WS_ID, RUNTIME_ID, "Chart1", "xlsx", principal));
+   }
+
+   @Test
+   void dialogExportEndpointRecordsTheDownload() throws Exception {
+      WorksheetExportCall call = new WorksheetExportCall();
+      when(call.proxy.auditWorksheetExport(any(), any(), any(), any(), any())).thenAnswer(
+         i -> service.auditWorksheetExport(i.getArgument(0), i.getArgument(1), i.getArgument(2),
+                                           i.getArgument(3), i.getArgument(4)));
+
+      call.export(PREVIEW_WS_ID + "/Data", "Chart1_Data_ExportedData", RUNTIME_ID);
+
+      verify(call.proxy).auditWorksheetExport(
+         PREVIEW_WS_ID, RUNTIME_ID, "Chart1", "csv", principal);
+      assertRecord("csv", DESCRIPTION + " (Chart1)");
+      verify(call.out).write(call.data);
+   }
+
+   @Test
+   void dialogExportWithoutFileNameIsRecordedUnderTheTableName() throws Exception {
+      WorksheetExportCall call = new WorksheetExportCall();
+
+      call.export(PREVIEW_WS_ID + "/Data", null, RUNTIME_ID);
+
+      verify(call.proxy).auditWorksheetExport(
+         PREVIEW_WS_ID, RUNTIME_ID, "Data", "csv", principal);
+   }
+
+   @Test
+   void composerWorksheetExportIsNotRecorded() throws Exception {
+      WorksheetExportCall call = new WorksheetExportCall();
+
+      call.export("ws-1/Query1", null, null);
+      call.export("ws-1/Query1", "Chart1_Data_ExportedData", RUNTIME_ID);
+
+      verify(call.proxy, never()).auditWorksheetExport(any(), any(), any(), any(), any());
+      verify(call.out, times(2)).write(call.data);
+   }
+
+   @Test
+   void dialogExportRefusedAsAlreadyExportingIsNotRecorded() throws Exception {
+      WorksheetExportCall call = new WorksheetExportCall();
+      when(call.session.getAttribute("vs_table_export")).thenReturn("true");
+
+      call.export(PREVIEW_WS_ID + "/Data", "Chart1_Data_ExportedData", RUNTIME_ID);
+
+      verify(call.writer).println("__exporting__");
+      verify(call.proxy, never()).auditWorksheetExport(any(), any(), any(), any(), any());
+   }
+
+   @Test
+   void failedDialogExportIsNotRecorded() throws Exception {
+      WorksheetExportCall call = new WorksheetExportCall();
+      when(call.proxy.exportWorksheet(any(), any(), any(), any(), any(), any(), any()))
+         .thenThrow(new IllegalStateException("query failed"));
+
+      assertThrows(IllegalStateException.class, () -> call.export(
+         PREVIEW_WS_ID + "/Data", "Chart1_Data_ExportedData", RUNTIME_ID));
+
+      verify(call.proxy, never()).auditWorksheetExport(any(), any(), any(), any(), any());
+   }
+
+   @Test
+   void failedAuditCallDoesNotFailTheDialogExport() throws Exception {
+      WorksheetExportCall call = new WorksheetExportCall();
+      when(call.proxy.auditWorksheetExport(any(), any(), any(), any(), any()))
+         .thenThrow(new IllegalStateException("node unreachable"));
+
+      call.export(PREVIEW_WS_ID + "/Data", "Chart1_Data_ExportedData", RUNTIME_ID);
+
+      verify(call.out).write(call.data);
+      verify(call.session).removeAttribute("vs_table_export");
+   }
+
+   /** The worksheet export endpoint with an export that produces a CSV file. */
+   private class WorksheetExportCall {
+      WorksheetExportCall() throws Exception {
+         when(proxy.exportWorksheet(any(), any(), any(), any(), any(), any(), any())).thenReturn(
+            new AssemblyImageService.SheetExportResult(data, "data", "text/csv", "csv"));
+         when(request.getSession()).thenReturn(session);
+         when(response.getOutputStream()).thenReturn(out);
+         when(response.getWriter()).thenReturn(writer);
+      }
+
+      void export(String path, String fileName, String vsId) throws Exception {
+         controller.exportWorksheet(path, Optional.ofNullable(fileName),
+                                    Optional.ofNullable(vsId), request, response, principal);
+      }
+
+      final byte[] data = { 1, 2, 3 };
+      final AssemblyImageServiceProxy proxy = mock(AssemblyImageServiceProxy.class);
+      final HttpServletRequest request = mock(HttpServletRequest.class);
+      final HttpServletResponse response = mock(HttpServletResponse.class);
+      final HttpSession session = mock(HttpSession.class);
+      final ServletOutputStream out = mock(ServletOutputStream.class);
+      final PrintWriter writer = mock(PrintWriter.class);
+      private final ExportController controller = new ExportController(
+         mock(VSLifecycleService.class), mock(BinaryTransferService.class), proxy,
+         mock(AssemblyImageService.class), mock(VSExportService.class),
+         mock(ExportControllerServiceProxy.class), mock(SecurityEngine.class));
    }
 
    private void renderImage(AssemblyImageService.ImageRenderResult result) throws Exception {
