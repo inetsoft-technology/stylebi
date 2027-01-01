@@ -1137,6 +1137,14 @@ schema-column, edit-join-table-column {
   outline-offset: -2px;
 }
 
+// A selectable table or list row (#86447): same reason as the tree rule above, and after it for the
+// same cascade order. Inset, so the scrolling containers do not clip it.
+[data-selectable-row]:focus-visible {
+  outline: 2px solid var(--inet-table-selected-cue-color, var(--inet-text-color));
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
 /**************************** Toolbar button group ************************************/
 // A joined strip of icon buttons (the chart editor's chart type / separate graphs / swap XY).
 // Neutral at rest so each reads as a button, not a state: white cell, hairline dividers, hover fill.

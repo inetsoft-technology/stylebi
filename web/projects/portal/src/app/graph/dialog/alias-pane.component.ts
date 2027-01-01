@@ -19,12 +19,13 @@ import { Component, Input } from "@angular/core";
 import { AliasPaneModel } from "../model/dialog/alias-pane-model";
 import { FormsModule } from "@angular/forms";
 
+import { SelectableRowsDirective } from "../../widget/selectable-rows/selectable-rows.directive";
 
 @Component({
     selector: "alias-pane",
     templateUrl: "alias-pane.component.html",
     styleUrls: ["./alias-pane.component.scss"],
-    imports: [FormsModule]
+    imports: [SelectableRowsDirective, FormsModule]
 })
 
 export class AliasPane {

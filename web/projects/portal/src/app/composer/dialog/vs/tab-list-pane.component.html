@@ -20,7 +20,8 @@
     <legend>_#(Tabs)</legend>
     <w-large-form-field>
       <div largeFieldElement>
-        <table class="table table-bordered tab-list-table table-sm table-selected-cue" wScrollableTable>
+        <table class="table table-bordered tab-list-table table-sm table-selected-cue" wScrollableTable
+          role="grid" aria-label="_#(Tabs)" selectableRows>
           <thead>
             <tr>
               <th>_#(Tab)</th>
@@ -30,7 +31,8 @@
           <tbody class="tab-list">
             @for (val of model.assemblies; track val; let i = $index) {
               <tr (click)="selectedIndex = i"
-                [class.selected]="i === selectedIndex">
+                [class.selected]="i === selectedIndex"
+                [attr.aria-selected]="i === selectedIndex">
                 <td>
                   <input type="text" [(ngModel)]="model.assemblies[i]" class="editable-cell"
                     readonly/>

@@ -41,7 +41,8 @@
               </button>
             </ng-container>
             <div shuffleRight>
-              <table class="table table-bordered table-sm table-hover table-selected-cue" wScrollableTable>
+              <table class="table table-bordered table-sm table-hover table-selected-cue" wScrollableTable
+                role="grid" aria-label="_#(Localization)" selectableRows aria-multiselectable="true">
                 <thead>
                   <tr class="active">
                     <th class="component-col">_#(Component)</th>
@@ -52,6 +53,7 @@
                   @for (component of model.localized; track component.name) {
                     <tr
                       [class.selected]="isLocalizedSelected(component)"
+                      [attr.aria-selected]="isLocalizedSelected(component)"
                       (click)="selectLocalized($event, component)">
                       <td class="component-col">
                         <w-elided-cell (dblclick)="remove()"

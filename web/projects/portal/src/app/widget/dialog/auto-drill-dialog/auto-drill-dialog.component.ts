@@ -22,12 +22,13 @@ import { SortInfo } from "../../../vsobjects/objects/table/sort-info";
 
 import { BlockMouseDirective } from "../../mouse-event/block-mouse.directive";
 import { GuiTool } from "../../../common/util/gui-tool";
+import { SelectableRowsDirective } from "../../selectable-rows/selectable-rows.directive";
 
 @Component({
     selector: "auto-drill-dialog",
     templateUrl: "auto-drill-dialog.component.html",
     styleUrls: ["auto-drill-dialog.component.scss"],
-    imports: [BlockMouseDirective]
+    imports: [SelectableRowsDirective, BlockMouseDirective]
 })
 export class AutoDrillDialog {
    get vizShell(): boolean {

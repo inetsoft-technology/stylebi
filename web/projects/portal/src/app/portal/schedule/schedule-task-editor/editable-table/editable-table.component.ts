@@ -18,12 +18,13 @@
 import { Component, Input, Output, EventEmitter } from "@angular/core";
 
 import { ScrollableTableDirective } from "../../../../widget/scrollable-table/scrollable-table.directive";
+import { SelectableRowsDirective } from "../../../../widget/selectable-rows/selectable-rows.directive";
 
 @Component({
     selector: "editable-table",
     templateUrl: "editable-table.component.html",
     styleUrls: ["editable-table.component.scss"],
-    imports: [ScrollableTableDirective]
+    imports: [SelectableRowsDirective, ScrollableTableDirective]
 })
 export class EditableTableComponent {
    @Input() items: any[];

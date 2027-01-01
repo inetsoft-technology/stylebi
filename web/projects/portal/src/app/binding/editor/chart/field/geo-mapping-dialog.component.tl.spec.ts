@@ -40,7 +40,7 @@
 
 import { HttpResponse } from "@angular/common/http";
 import { NO_ERRORS_SCHEMA } from "@angular/core";
-import { render } from "@testing-library/angular";
+import { fireEvent, render } from "@testing-library/angular";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { of } from "rxjs";
 import { UIContextService } from "../../../../common/services/ui-context.service";
@@ -423,5 +423,27 @@ describe("GeoMappingDialog — Cancel and OK through the dialog buttons (Bug #78
       expect(committed).toEqual([geoModel]);
       expect(geoModel.option.mapping.mappings)
          .toEqual({ Texsa: "TX", Flordia: "FL", CA: "US-LA" });
+   });
+});
+
+// Bug #86447: the region list, value list and mapping table work from the keyboard
+describe("GeoMappingDialog — keyboard selection", () => {
+   it("selects a region, a value and a mapping with Space", async () => {
+      const { fixture, comp } = await renderComponent();
+      const all = (selector: string) => Array.from(
+         (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(selector));
+      const space = async (selector: string, index: number) => {
+         fireEvent.keyDown(all(selector)[index], { key: " " });
+         fixture.detectChanges();
+         await fixture.whenStable();
+      };
+
+      await space(".region-list [role=option]", 0);
+      expect(comp.model.currentSelection.region).toBe(comp.model.regions[0]);
+      await space(".city-list [role=option]", 1);
+      expect(comp.model.currentSelection.city).toBe(comp.model.cities[1]);
+      await space("tbody tr", 0);
+      expect(comp.model.selectedIndex).toBe(0);
+      expect(all("tbody tr")[0].getAttribute("aria-selected")).toBe("true");
    });
 });

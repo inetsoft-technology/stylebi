@@ -25,12 +25,13 @@ import { TreeComponent } from "../../../widget/tree/tree.component";
 import { ShuffleListComponent } from "../../../widget/shuffle-list/shuffle-list.component";
 import { FormsModule } from "@angular/forms";
 
+import { SelectableRowsDirective } from "../../../widget/selectable-rows/selectable-rows.directive";
 
 @Component({
     selector: "localization-pane",
     templateUrl: "localization-pane.component.html",
     styleUrls: ["localization-pane.component.scss"],
-    imports: [FormsModule, ShuffleListComponent, TreeComponent, ScrollableTableDirective, ElidedCellComponent]
+    imports: [SelectableRowsDirective, FormsModule, ShuffleListComponent, TreeComponent, ScrollableTableDirective, ElidedCellComponent]
 })
 
 export class LocalizationPane {

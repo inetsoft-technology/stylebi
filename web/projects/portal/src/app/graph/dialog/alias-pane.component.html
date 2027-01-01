@@ -17,7 +17,8 @@
 -->
 <div class="p-1">
   <div class="alias-pane-table-container">
-    <table class="table table-layout-fixed table-bordered table-sm table-selected-cue">
+    <table class="table table-layout-fixed table-bordered table-sm table-selected-cue"
+      role="grid" aria-label="_#(Alias)" selectableRows>
       <thead>
         <tr class="active">
           <th>_#(Label)</th>
@@ -27,7 +28,8 @@
       <tbody>
         @for (_val of model.aliasList; track _val.value; let _i = $index) {
           <tr (click)="selectedIndex = _i"
-            [class.selected]="_i === selectedIndex">
+            [class.selected]="_i === selectedIndex"
+            [attr.aria-selected]="_i === selectedIndex">
             <td>
               <input class="form-control alias-pane-input" type="text" [(ngModel)]="_val.label"
                 readonly/>

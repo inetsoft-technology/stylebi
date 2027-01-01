@@ -22,7 +22,8 @@
       <div class="container-fluid">
         <w-shuffle-list class="unhighlightable" leftTitle="_#(Filters)" rightTitle="_#(Shared Filters)">
           <div shuffleLeft>
-            <table class="table table-bordered table-sm table-hover filters-table table-selected-cue" wScrollableTable>
+            <table class="table table-bordered table-sm table-hover filters-table table-selected-cue" wScrollableTable
+              role="grid" aria-label="_#(Filters)" selectableRows="tbody > tr > td" aria-multiselectable="true">
               <thead>
                 <tr>
                   <th class="filters-col">_#(Filter)</th>
@@ -32,6 +33,7 @@
                 @for (filter of model.filters; track $index; let _i = $index) {
                   <tr>
                     <td class="filters-col" [class.selected]="isFilterSelected(_i)"
+                      [attr.aria-selected]="isFilterSelected(_i)"
                       (click)="selectFilter(_i, $event)">
                       <w-elided-cell [text]="filter.column"></w-elided-cell>
                     </td>
@@ -52,7 +54,8 @@
           </ng-container>
           <div shuffleRight>
             <table class="table table-bordered table-sm table-hover filters-table table-selected-cue"
-              wScrollableTable [fixedWidths]="[0.6, 0.4]">
+              wScrollableTable [fixedWidths]="[0.6, 0.4]"
+              role="grid" aria-label="_#(Shared Filters)" selectableRows aria-multiselectable="true">
               <thead>
                 <tr class="active">
                   <th class="component-col">_#(Filter)</th>
@@ -63,6 +66,7 @@
                 @for (filter of model.sharedFilters; track filter.column; let _i = $index) {
                   <tr
                     [class.selected]="isSharedFilterSelected(_i)"
+                    [attr.aria-selected]="isSharedFilterSelected(_i)"
                     (click)="selectSharedFilter(_i, $event)">
                     <td class="component-col">
                       <w-elided-cell [text]="filter.column"></w-elided-cell>

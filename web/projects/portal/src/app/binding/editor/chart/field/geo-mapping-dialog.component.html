@@ -41,9 +41,11 @@
         </div>
         <div class="shell-form-row--field row">
           <div class="col">
-            <div class="bordered-box bd-gray region-list">
+            <div class="bordered-box bd-gray region-list" role="listbox" aria-label="_#(Region)"
+              selectableRows="[role=option]">
               @for (_region of model.regions; track $index) {
-                <div class="list-item"
+                <div class="list-item" role="option"
+                  [attr.aria-selected]="model.currentSelection.region == _region"
                   [class.selected]="model.currentSelection.region == _region"
                   (click)="unmatchedListChange(_region)">
                   {{_region.label ? _region.label : "&nbsp;"}}
@@ -52,9 +54,11 @@
             </div>
           </div>
           <div class="col">
-            <div class="bordered-box bd-gray city-list">
+            <div class="bordered-box bd-gray city-list" role="listbox" aria-label="_#(Value)"
+              selectableRows="[role=option]">
               @for (_city of model.cities; track $index) {
-                <div class="list-item"
+                <div class="list-item" role="option"
+                  [attr.aria-selected]="model.currentSelection.city == _city"
                   [class.selected]="model.currentSelection.city == _city"
                   (click)="model.currentSelection.city = _city" (dblclick)="add()">
                   {{_city.label}}
@@ -77,7 +81,8 @@
         </div>
         <w-large-form-field>
           <div largeFieldElement >
-            <table class="col table table-bordered table-sm table-selected-cue" wScrollableTable>
+            <table class="col table table-bordered table-sm table-selected-cue" wScrollableTable
+              role="grid" aria-label="_#(Geographic Mapping)" selectableRows>
               <thead>
                 <tr>
                   <th>_#(Value)</th>
@@ -88,6 +93,7 @@
                 @for (_val of model.list; track $index; let _i = $index) {
                   <tr
                     (click)="model.selectedIndex = _i"
+                    [attr.aria-selected]="_i === model.selectedIndex"
                     [class.selected]="_i === model.selectedIndex">
                     <td>{{_val.region}}</td>
                     <td>{{_val.city}}</td>
