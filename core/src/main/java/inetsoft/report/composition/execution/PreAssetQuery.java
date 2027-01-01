@@ -124,6 +124,23 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    protected abstract boolean isSourceMergeable() throws Exception;
 
    /**
+    * Record why the source is not mergeable, for the Query Plan dialog only (86314).
+    *
+    * @return false, the answer of {@link #isSourceMergeable}.
+    */
+   boolean notMergeable(MergeReason reason) {
+      mergeReason = reason;
+      return false;
+   }
+
+   /**
+    * @return why the source is not mergeable, or null if no specific reason was recorded.
+    */
+   MergeReason getMergeReason() {
+      return mergeReason;
+   }
+
+   /**
     * Get the default column selection internally.
     * @return the default column selection.
     */
@@ -6315,6 +6332,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
    private boolean mergeable; // query mergeable flag
    private boolean merged; // query merged flag
+   private MergeReason mergeReason; // why the source is not mergeable
    // true while checking the query as if its memory only conditions were not there (84130)
    private boolean ignoreMemoryOnly;
    private String absorbedKey; // conditions absorbed from the mirrors above (84130)

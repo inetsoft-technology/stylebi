@@ -27,6 +27,8 @@ import inetsoft.uql.asset.TableAssembly;
 import inetsoft.uql.asset.Worksheet;
 import inetsoft.util.Tool;
 import inetsoft.web.portal.controller.database.QueryManagerService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import java.security.Principal;
 
@@ -62,14 +64,24 @@ public class ShowPlanService {
          query.setLevel(0);
 
          QueryTreeModel.QueryNode plan = query.getQueryPlan();
-         QueryPlanDetails.annotate(query, plan);
-         return plan;
+         Runnable restore = QueryPlanDetails.saveState(plan);
 
+         try {
+            QueryPlanDetails.annotate(query, plan);
+         }
+         catch(Exception ex) {
+            // the classic dialog does not use the details, it must not fail because of them
+            LOG.warn("Failed to add the details of the query plan of {}", tname, ex);
+            restore.run();
+         }
+
+         return plan;
       }
 
       return null;
    }
 
+   private static final Logger LOG = LoggerFactory.getLogger(ShowPlanService.class);
    private WorksheetService worksheetService;
    private final QueryManagerService queryManagerService;
 }
