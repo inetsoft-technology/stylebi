@@ -74,6 +74,18 @@ describe("QueryPlanDialog", () => {
       return {fixture, element, steps};
    }
 
+   it("lets only a list of more than five steps shrink", () => {
+      const {fixture, element} = create(true);
+      const long = () => element.querySelector(".plan-steps").classList.contains("plan-steps-long");
+      expect(long()).toBe(false);
+
+      fixture.componentInstance.focusedQueryNode =
+         node({nodes: [1, 2, 3, 4, 5].map(i => node({name: "T" + i}))});
+      fixture.componentInstance.ngOnInit();
+      fixture.detectChanges();
+      expect(long()).toBe(true);
+   });
+
    it("shows a table rather than a question mark for a step without a type of its own", () => {
       const {fixture, element} = create(true);
       const icons = () => Array.from(element.querySelectorAll(".plan-step-icon"), e => e.classList);
