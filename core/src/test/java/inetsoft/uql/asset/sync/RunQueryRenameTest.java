@@ -19,16 +19,25 @@ package inetsoft.uql.asset.sync;
 
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.internal.cluster.SingletonRunnableTask;
+import inetsoft.report.filter.HighlightGroup;
+import inetsoft.report.filter.TextHighlight;
 import inetsoft.test.*;
+import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
+import inetsoft.util.Tool;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.w3c.dom.Element;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -195,6 +204,14 @@ class RunQueryRenameTest extends RenameTestSupport {
       text.setTextValue("=" + query + ".length");
       ((TextVSAssemblyInfo) text.getVSAssemblyInfo()).setOnClick("f = " + query);
       vs.addAssembly(text);
+      ChartVSAssembly chart = (ChartVSAssembly) vs.getAssembly("Chart");
+      chart.setPreConditionList(condition(query));
+      TextHighlight highlight = new TextHighlight();
+      highlight.setName("h");
+      highlight.setConditionGroup(condition(query));
+      HighlightGroup highlights = new HighlightGroup();
+      highlights.addHighlight("h", highlight);
+      ((TextVSAssemblyInfo) text.getVSAssemblyInfo()).setHighlightGroup(highlights);
       AssetEntry entry = viewsheet("vs", vs);
       addBookmark(entry, ALICE);
       return entry;
@@ -215,6 +232,88 @@ class RunQueryRenameTest extends RenameTestSupport {
       TextVSAssembly text = (TextVSAssembly) vs.getAssembly("Text");
       assertEquals("=" + query + ".length", text.getTextValue());
       assertEquals("f = " + query, ((TextVSAssemblyInfo) text.getVSAssemblyInfo()).getOnClick());
+      ChartVSAssembly chart = (ChartVSAssembly) vs.getAssembly("Chart");
+      assertEquals(query, getExpression(chart.getPreConditionList()));
+      HighlightGroup highlights =
+         ((TextVSAssemblyInfo) text.getVSAssemblyInfo()).getHighlightGroup();
+      assertEquals(query,
+                   getExpression(highlights.getHighlight("h").getConditionGroup()));
+   }
+
+   private static ConditionList condition(String script) {
+      ExpressionValue value = new ExpressionValue();
+      value.setType(ExpressionValue.JAVASCRIPT);
+      value.setExpression(script);
+      AssetCondition condition = new AssetCondition();
+      condition.setOperation(XCondition.EQUAL_TO);
+      condition.addValue(value);
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(
+         new ColumnRef(new AttributeRef(null, "region")), condition, 0));
+      return list;
+   }
+
+   private static String getExpression(ConditionListWrapper conditions) {
+      XCondition condition = conditions.getConditionList().getConditionItem(0).getXCondition();
+      return ((ExpressionValue) ((Condition) condition).getValue(0)).getExpression();
+   }
+
+   @Test
+   void conditionAloneIsInTheIndex() throws Exception {
+      AssetEntry base = worksheet("base", "Sales"), other = worksheet("other", "Sales");
+      Viewsheet vs = addAll(new Viewsheet(base), "", table("Sales"), "amount");
+      ((ChartVSAssembly) vs.getAssembly("Chart"))
+         .setPreConditionList(condition(query(other.getPath(), "Sales")));
+      AssetEntry entry = viewsheet("vs", vs);
+
+      renameInWorksheet(other, "Sales", "Revenue");
+
+      assertEquals(query(other.getPath(), "Revenue"), getExpression(
+         ((ChartVSAssembly) load(entry).getAssembly("Chart")).getPreConditionList()));
+   }
+
+   @Test
+   void privateWorksheetAndChangeOfScope() throws Exception {
+      AssetEntry own = new AssetEntry(AssetRepository.USER_SCOPE, AssetEntry.Type.WORKSHEET,
+                                      "own_runQuery", ALICE, ORG);
+      repository.setSheet(own, loadSheet(worksheet("copy", "Sales")), null, true);
+      String script = "runQuery('ws:alice:own_runQuery:Sales')";
+      Viewsheet vs = new Viewsheet();
+      vs.getViewsheetInfo().setOnInit(script);
+      AssetEntry entry = new AssetEntry(AssetRepository.USER_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "vs_runQuery", ALICE, ORG);
+      store(entry, vs);
+      AssetEntry global = entry(AssetEntry.Type.WORKSHEET, "global");
+
+      transform(entry, move(own.toIdentifier(), global.toIdentifier()));
+
+      assertEquals("runQuery('ws:global:" + global.getPath() + ":Sales')",
+                   load(entry).getViewsheetInfo().getOnInit());
+
+      transform(entry, move(global.toIdentifier(), own.toIdentifier()));
+
+      assertEquals(script, load(entry).getViewsheetInfo().getOnInit());
+   }
+
+   @Test
+   void expressionsThatAreJavaScript() throws Exception {
+      String xml = "<a>" +
+         "<expressionValue><type>Javascript</type><expression>js</expression></expressionValue>" +
+         "<expressionValue><type>SQL</type><expression>sql</expression></expressionValue>" +
+         "<valuenode isExpression=\"true\">variable</valuenode>" +
+         "<valuenode isExpression=\"false\">text</valuenode>" +
+         "<cellBinding type=\"2\"><value>column</value><expression>cell</expression></cellBinding>" +
+         "</a>";
+      Element root = Tool.parseXML(
+         new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))).getDocumentElement();
+
+      assertEquals(List.of("js", "variable", "cell"), ViewsheetScripts.getScripts(root).stream()
+         .map(ViewsheetScripts.Script::getText)
+         .toList());
+   }
+
+   private static RenameInfo move(String from, String to) {
+      return new RenameInfo(from, to, RenameInfo.ASSET | RenameInfo.SOURCE);
    }
 
    private static void setScript(Viewsheet vs, String name, String script) {

@@ -20,6 +20,7 @@ package inetsoft.uql.asset.sync;
 import inetsoft.report.CellBinding;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.asset.ExpressionValue;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.util.Tool;
 import org.slf4j.Logger;
@@ -101,10 +102,21 @@ public final class ViewsheetScripts {
       return COMPONENT_SCRIPTS.contains(tag) || "onClick".equals(tag) ||
          // a calculated field
          elem.getAttribute("class").endsWith(".ExpressionRef") ||
-         // a formula cell of a freehand table
-         "value".equals(tag) && elem.getParentNode() instanceof Element parent &&
-         "cellBinding".equals(parent.getTagName()) &&
-         String.valueOf(CellBinding.BIND_FORMULA).equals(parent.getAttribute("type"));
+         // a formula cell, or the aggregate expression of a cell, of a freehand table
+         "value".equals(tag) && isChildOf(elem, "cellBinding") &&
+         String.valueOf(CellBinding.BIND_FORMULA)
+            .equals(((Element) elem.getParentNode()).getAttribute("type")) ||
+         "expression".equals(tag) && isChildOf(elem, "cellBinding") ||
+         // a condition or highlight value, which may also be SQL
+         "expression".equals(tag) && isChildOf(elem, "expressionValue") &&
+         ExpressionValue.JAVASCRIPT.equals(
+            Tool.getChildValueByTagName((Element) elem.getParentNode(), "type")) ||
+         // the expression of a variable or parameter value
+         "valuenode".equals(tag) && "true".equals(elem.getAttribute("isExpression"));
+   }
+
+   private static boolean isChildOf(Element elem, String tag) {
+      return elem.getParentNode() instanceof Element parent && tag.equals(parent.getTagName());
    }
 
    private static boolean isDynamicValue(String value) {
