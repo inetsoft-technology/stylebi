@@ -17,9 +17,16 @@
  */
 // Bug #86265: the pane exists only in the modern look (see hasWorksheetInsert in composer-main), so
 // these rules carry no look gate.
+// Bug #86266: a column, so that only the list scrolls and the rows above it stay put
 :host {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   padding: 4px 0;
+
+  > * {
+    flex: 0 0 auto;
+  }
 }
 
 // one left edge for the row icons and the heading
@@ -72,6 +79,177 @@
 .ws-insert-row__desc {
   font-size: 0.92em;
   color: var(--inet-text-muted-color);
+}
+
+// Bug #86266: the list of existing data
+:host > .ws-insert-list {
+  flex: 1 1 auto;
+  min-height: 120px; // a very short window scrolls the panel instead
+  overflow-y: auto;
+}
+
+.ws-insert-item {
+  position: relative;
+}
+
+.ws-insert-list .ws-insert-row,
+.ws-insert-level .ws-insert-back {
+  align-items: center;
+
+  .ws-insert-name {
+    flex: 1 1 auto;
+  }
+}
+
+// one line, the full name is in a tooltip
+.ws-insert-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// the query button is beside the row's button, so hovering it must keep the row filled
+.ws-insert-item:hover > .ws-insert-step {
+  background-color: var(--inet-ui-neutral-hover-bg-color);
+}
+
+// room for the query button, which sits left of the chevron and is not inside the row's button
+.ws-insert-list .ws-insert-step--query .ws-insert-name {
+  margin-right: 28px;
+}
+
+.ws-insert-draggable {
+  cursor: grab;
+
+  &[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.ws-insert-chevron,
+.ws-insert-handle {
+  color: var(--inet-text-muted-color);
+}
+
+.ws-insert-handle {
+  flex: 0 0 auto; // a cut name must not squeeze it
+  fill: currentColor;
+}
+
+.ws-insert-level {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+
+.ws-insert-back {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 8px;
+  padding: 6px 12px;
+  background: transparent;
+  border: 0;
+  color: var(--inet-text-color);
+  font-size: var(--inet-font-size-base, 13px);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+
+  > i {
+    flex: 0 0 auto;
+  }
+
+  &:hover {
+    background-color: var(--inet-ui-neutral-hover-bg-color);
+  }
+}
+
+.ws-insert-query {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--inet-border-radius, 4px);
+  color: var(--inet-text-color);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background-color: var(--inet-ui-neutral-hover-bg-color);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.ws-insert-item > .ws-insert-query {
+  // its hover fill is the row's, so a frame tells it apart
+  &:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--inet-default-border-color);
+  }
+
+  position: absolute;
+  top: 50%;
+  right: 34px;
+  transform: translateY(-50%);
+}
+
+// !important beats the AI assistant bundle's button:focus-visible outline removal (Bug #85041)
+.ws-insert-back:focus-visible,
+.ws-insert-query:focus-visible,
+.ws-insert-search input:focus-visible {
+  outline: 2px solid var(--inet-focus-ring-color) !important;
+  outline-offset: -2px;
+}
+
+.ws-insert-search {
+  position: relative;
+  margin: 4px 8px;
+
+  > i {
+    position: absolute;
+    top: 50%;
+    left: 10px;
+    transform: translateY(-50%);
+    color: var(--inet-text-muted-color);
+    pointer-events: none;
+  }
+
+  > input {
+    padding-left: 32px;
+    font-size: var(--inet-font-size-base, 13px);
+    text-overflow: ellipsis;
+  }
+}
+
+.ws-insert-retry {
+  display: block;
+  margin: 2px 12px 6px;
+
+  &:focus-visible {
+    outline: 2px solid var(--inet-focus-ring-color) !important;
+    outline-offset: 1px;
+  }
+}
+
+.ws-insert-status {
+  padding: 6px 12px;
+  color: var(--inet-text-muted-color);
+  font-size: var(--inet-font-size-base, 13px);
+}
+
+// the tooltip is appended to the body
+::ng-deep .ws-insert-tip .tooltip-inner {
+  overflow-wrap: anywhere;
 }
 
 .ws-insert-pane__head {

@@ -22,6 +22,7 @@ import { CompositeTableAssembly } from "./composite-table-assembly";
 import { WSAssembly } from "./ws-assembly";
 import { WSCompositeViewInfo } from "./ws-composite-view-info";
 import { WSGroupingAssembly } from "./ws-grouping-assembly";
+import { WSInsertLevel } from "./ws-insert-level";
 import { WSVariableAssembly } from "./ws-variable-assembly";
 
 export class Worksheet extends Sheet {
@@ -36,6 +37,8 @@ export class Worksheet extends Sheet {
    public autoSaveFile: string;
    /** Assets to put into a new worksheet as soon as the server has opened it. */
    public initialAssets: AssetEntry[];
+   /** Bug #86266: the level the Insert tab's list is at. */
+   public insertPath: WSInsertLevel[];
    public closeProhibited: boolean = false;
    public singleQuery: boolean;
    // runtime id of the viewsheet this worksheet was opened from (e.g. the base
@@ -59,6 +62,7 @@ export class Worksheet extends Sheet {
          this.hasVPMPrincipal = sheet.hasVPMPrincipal;
          this.closeProhibited = sheet.closeProhibited;
          this.singleQuery = sheet.singleQuery;
+         this.insertPath = sheet.insertPath;
       }
    }
 

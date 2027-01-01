@@ -33,10 +33,12 @@ import {
   Renderer2,
   SimpleChanges,
   ViewChild,
-  DOCUMENT
+  DOCUMENT,
+  DoCheck
 } from "@angular/core";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
-import { Subscription } from "rxjs";
+import { Subscription, throwError } from "rxjs";
+import { catchError } from "rxjs/operators";
 import { AssetEntry } from "../../../../../../../shared/data/asset-entry";
 import { AssetType } from "../../../../../../../shared/data/asset-type";
 import { Tool } from "../../../../../../../shared/util/tool";
@@ -110,6 +112,12 @@ const OFFSET_ASSEMBLIES_URI = "/events/composer/worksheet/move-assemblies/offset
 const RELOCATE_ASSEMBLIES_URI = "/events/composer/worksheet/move-assemblies/relocate";
 const JOIN_TABLES_URI = "/events/composer/worksheet/join-tables";
 const CHANGE_DEPENDENCY_URI = "/events/composer/worksheet/change-dependency";
+// an asset added without a drag goes to the first free cell of a grid over the visible canvas
+const ADDED_ASSET_OFFSET = 30;
+const ADDED_ASSET_GAP = 20;
+// a thumbnail's size, until it is measured
+const THUMBNAIL_WIDTH = 150;
+const THUMBNAIL_HEIGHT = 80;
 const OPEN_ASSET_URI = "/events/composer/worksheet/open-asset";
 const OPEN_ASSET_CHECK_TRAP_URI = "../api/composer-worksheet/open-asset/check-trap/";
 const CONTROLLER_REMOVE_ASSEMBLIES_CHECK = "../api/composer/worksheet/remove-assemblies/check-dependency/";
@@ -135,7 +143,7 @@ const ARROW_KEY_MOVE_FACTOR_FINE = 0.5;
 })
 export class WSAssemblyGraphPaneComponent
    extends CommandProcessor
-   implements OnInit, AfterContentInit, OnDestroy, AfterViewChecked, OnChanges
+   implements OnInit, AfterContentInit, OnDestroy, AfterViewChecked, OnChanges, DoCheck
 {
    @Input() worksheet: Worksheet;
    @Input() pasteEnabled: boolean;
@@ -174,6 +182,9 @@ export class WSAssemblyGraphPaneComponent
 
    /** Object whose properties are a mapping between table names and html ids. */
    private sourceIds: {[assemblyName: string]: string} = {};
+
+   /** Places taken by blocks added without a drag that the server has not sent yet. */
+   private addedSpots: {box: Rectangle, count: number}[] = [];
 
    /** True if currently dragging a connection, false otherwise. */
    private isDragging: boolean = false;
@@ -664,15 +675,7 @@ export class WSAssemblyGraphPaneComponent
    drop(dragEvent: DragEvent): void {
       dragEvent.preventDefault();
       GuiTool.clearDragImage();
-
-      if(this.worksheet && this.worksheet.assemblies() &&
-         this.worksheet.assemblies().length === 0)
-      {
-         this.notify({
-            type: "success",
-            message: "_#(js:composer.ws.graphPane.checkDataBlock)"
-         });
-      }
+      this.notifyFirstDataBlock();
 
       if(this.dragService.get("selectedColumnIndices") &&
          this.dragService.get("columnsOfTable"))
@@ -698,38 +701,124 @@ export class WSAssemblyGraphPaneComponent
 
       if(entries && entries.length > 0) {
          dragEvent.stopPropagation();
+         this.openEntries(entries, dragEvent.offsetY, dragEvent.offsetX);
+      }
+   }
 
-         for(let entry of entries) {
-            if(entry.type === AssetType.WORKSHEET && entry.identifier === this.worksheet.id ||
-               entry.type === AssetType.COLUMN && (entry.properties || {}).ws === this.worksheet.id)
-            {
-               console.warn("Cannot use self.");
-               return;
-            }
-         }
+   /** Bug #86266: add assets without a drag, with the steps of dropping them on this pane. */
+   addAssets(entries: AssetEntry[]): void {
+      this.notifyFirstDataBlock();
+      const spot = this.findFreeSpot();
+      const reserved = this.addedSpots[this.addedSpots.length - 1];
+      this.openEntries(entries, spot.y, spot.x, () => this.releaseSpot(reserved));
+   }
 
-         this.openAssets(entries, dragEvent);
+   // a block that arrived frees its reservation at once, so an Undo leaves the place free
+   ngDoCheck(): void {
+      if(this.addedSpots.length && this.worksheet) {
+         this.releaseArrivedSpots(this.worksheet.assemblies().length);
+      }
+   }
+
+   private releaseArrivedSpots(count: number): void {
+      this.addedSpots = this.addedSpots.filter(spot => count <= spot.count);
+   }
+
+   /** Free the place of an add that will not bring a block. */
+   private releaseSpot(reserved: {box: Rectangle, count: number}): void {
+      const index = this.addedSpots.indexOf(reserved);
+
+      if(index >= 0) {
+         this.addedSpots.splice(index, 1);
+         // the later ones now wait for one block less
+         this.addedSpots.slice(index).forEach(spot => spot.count--);
       }
    }
 
    /**
-    * Open assets dragged into this pane.
+    * The first place, row by row from the visible top left, where a new block covers none, as
+    * offsets from the visible corner.
+    */
+   private findFreeSpot(): Point {
+      const container = this.jspContainerMain.nativeElement;
+      const assemblies = this.worksheet.assemblies();
+      // places already sent to the server whose block has not arrived yet
+      this.releaseArrivedSpots(assemblies.length);
+      const taken = [
+         ...assemblies.map(a => new Rectangle(a.left, a.top,
+            a.width || THUMBNAIL_WIDTH, a.height || THUMBNAIL_HEIGHT)),
+         ...this.addedSpots.map(spot => spot.box)
+      ];
+      const stepX = THUMBNAIL_WIDTH + ADDED_ASSET_GAP;
+      const columns = Math.max(1,
+         Math.floor((container.clientWidth - ADDED_ASSET_OFFSET) / stepX) || 1);
+
+      for(let cell = 0; ; cell++) {
+         const x = ADDED_ASSET_OFFSET + (cell % columns) * stepX;
+         const y = ADDED_ASSET_OFFSET +
+            Math.floor(cell / columns) * (THUMBNAIL_HEIGHT + ADDED_ASSET_GAP);
+         const box = new Rectangle(container.scrollLeft + x, container.scrollTop + y,
+            THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
+
+         if(!taken.some(other => other.intersects(box))) {
+            this.addedSpots.push({box, count: assemblies.length + this.addedSpots.length});
+            return new Point(x, y);
+         }
+      }
+   }
+
+   private notifyFirstDataBlock(): void {
+      if(this.worksheet && this.worksheet.assemblies() &&
+         this.worksheet.assemblies().length === 0)
+      {
+         this.notify({
+            type: "success",
+            message: "_#(js:composer.ws.graphPane.checkDataBlock)"
+         });
+      }
+   }
+
+   private openEntries(entries: AssetEntry[], offsetY: number, offsetX: number,
+                       cancelled?: () => void): void
+   {
+      for(let entry of entries) {
+         if(entry.type === AssetType.WORKSHEET && entry.identifier === this.worksheet.id ||
+            entry.type === AssetType.COLUMN && (entry.properties || {}).ws === this.worksheet.id)
+         {
+            console.warn("Cannot use self.");
+            cancelled?.();
+            return;
+         }
+      }
+
+      this.openAssets(entries, offsetY, offsetX, cancelled);
+   }
+
+   /**
+    * Open assets put into this pane.
     *
     * @param {AssetEntry[]} entries the entries to open
-    * @param {DragEvent} dragEvent the drag event this is caused by
+    * @param offsetY the distance from the top of the visible area
+    * @param offsetX the distance from the left of the visible area
     */
-   private openAssets(entries: AssetEntry[], dragEvent: DragEvent): void {
+   private openAssets(entries: AssetEntry[], offsetY: number, offsetX: number,
+                      cancelled?: () => void): void
+   {
       const jspContainer = this.jspContainerMain.nativeElement;
       const dy = jspContainer.scrollTop;
       const dx = jspContainer.scrollLeft;
 
       const openAssetEvent = new OpenAssetEvent();
       openAssetEvent.setEntries(entries);
-      openAssetEvent.setTop(dragEvent.offsetY + dy);
-      openAssetEvent.setLeft(dragEvent.offsetX + dx);
+      openAssetEvent.setTop(offsetY + dy);
+      openAssetEvent.setLeft(offsetX + dx);
       const uri = OPEN_ASSET_CHECK_TRAP_URI + Tool.byteEncode(this.worksheet.runtimeId);
 
       this.modelService.sendModel<OpenAssetEventValidator>(uri, openAssetEvent)
+         .pipe(catchError(error => {
+            cancelled?.();
+            return throwError(() => error);
+         }))
          .subscribe((res) => {
             if(!!res.body) {
                const validator = res.body;
@@ -739,6 +828,9 @@ export class WSAssemblyGraphPaneComponent
                   .then((buttonClicked) => {
                      if(buttonClicked === "yes") {
                         this.worksheetClient.sendEvent(OPEN_ASSET_URI, openAssetEvent);
+                     }
+                     else {
+                        cancelled?.();
                      }
                   });
             }

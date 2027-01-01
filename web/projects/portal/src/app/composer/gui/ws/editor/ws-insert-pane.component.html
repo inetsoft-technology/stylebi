@@ -47,26 +47,93 @@
     <span class="ws-insert-row__desc">_#(composer.ws.insert.grouping)</span>
   </span>
 </button>
-@if (hasQueries) {
-   <div class="ws-insert-pane__head" role="heading" aria-level="2">_#(composer.ws.insert.queryHeading)</div>
+<div class="ws-insert-pane__head" role="heading" aria-level="2">_#(composer.ws.insert.dataHeading)</div>
+@if (level) {
+   <div class="ws-insert-level">
+     <button type="button" class="ws-insert-back" [ngbTooltip]="level.label" #backTip="ngbTooltip" triggers="manual"
+       container="body" tooltipClass="ws-insert-tip" (mouseenter)="showName(backTip, backName)"
+       (focus)="focusName(backTip, backName)" (mouseleave)="backTip.close()" (blur)="backTip.close()"
+       (click)="backTip.close(); back($event)">
+       <i class="chevron-left-icon" aria-hidden="true"></i>
+       <span class="visually-hidden">_#(Back)</span>&ngsp;
+       <span class="ws-insert-name" #backName>{{level.label}}</span>
+     </button>
+     @if (queryDataSource(level.entry); as dataSource) {
+        <button type="button" class="ws-insert-query" [disabled]="disabled || !toolbar.sqlEnabled"
+          ngbTooltip="_#(composer.ws.insert.newQuery)" container="body" aria-label="_#(composer.ws.insert.newQuery)"
+          (click)="query(dataSource)">
+          <i class="query-icon icon-size-medium" aria-hidden="true"></i>
+        </button>
+     }
+   </div>
 }
-@for (dataSource of toolbar.databaseDataSources; track dataSource.name) {
-   <button type="button" class="ws-insert-row ws-insert-database-query" [disabled]="disabled || !toolbar.sqlEnabled"
-     (click)="toolbar.newDatabaseQuery(dataSource.name, false)">
-     <i class="query-icon icon-size-medium" aria-hidden="true"></i>
-     <span class="ws-insert-row__text">
-       <span class="ws-insert-row__title">{{toolbar.getDatabaseLabel(dataSource)}} _#(Query)</span>
-     </span>
-   </button>
-}
-@for (type of toolbar.tabularDataSourceTypes; track type.dataSource ?? type.name) {
-   @if (type.exists) {
-      <button type="button" class="ws-insert-row ws-insert-tabular-query" [disabled]="disabled"
-        (click)="toolbar.newTabularQuery(type)">
-        <i class="tabular-subquery-icon icon-size-medium" aria-hidden="true"></i>
-        <span class="ws-insert-row__text">
-          <span class="ws-insert-row__title">{{toolbar.getTabularLabel(type)}} _#(Query)</span>
-        </span>
-      </button>
-   }
-}
+<div class="ws-insert-search">
+  <i class="search-icon" aria-hidden="true"></i>
+  <input type="text" class="form-control" autocomplete="off" [value]="search" [placeholder]="searchLabel"
+    [attr.aria-label]="searchLabel" (input)="onSearch($any($event.target).value)">
+</div>
+<div class="ws-insert-list">
+  @for (item of visibleItems; track item.node.data.identifier) {
+     <div class="ws-insert-item">
+       @if (item.draggable) {
+          <div class="ws-insert-row ws-insert-draggable" role="button" tabindex="0" [attr.data-entry]="item.node.data.identifier"
+            [attr.draggable]="!disabled" [attr.aria-disabled]="disabled ? true : null"
+            [ngbTooltip]="item.label" #tip="ngbTooltip" triggers="manual" container="body" tooltipClass="ws-insert-tip"
+            (mouseenter)="showName(tip, name)" (focus)="focusName(tip, name)" (mouseleave)="tip.close()"
+            (blur)="tip.close()" (dragstart)="tip.close(); dragStart($event, item)" (click)="click($event, item)"
+            (keydown.enter)="add($event, item)" (keydown.space)="add($event, item)">
+            <i class="{{item.icon}} icon-size-medium" aria-hidden="true"></i>
+            <span class="ws-insert-name" #name>{{item.label}}</span>
+            <svg class="ws-insert-handle" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true">
+              <circle cx="2" cy="2" r="1.4"/><circle cx="6" cy="2" r="1.4"/>
+              <circle cx="2" cy="7" r="1.4"/><circle cx="6" cy="7" r="1.4"/>
+              <circle cx="2" cy="12" r="1.4"/><circle cx="6" cy="12" r="1.4"/>
+            </svg>
+          </div>
+       }
+       @else {
+          <button type="button" class="ws-insert-row ws-insert-step" [attr.data-entry]="item.node.data.identifier"
+            [class.ws-insert-step--query]="queryDataSource(item.node.data)"
+            [ngbTooltip]="item.label" #tip="ngbTooltip" triggers="manual" container="body" tooltipClass="ws-insert-tip"
+            (mouseenter)="showName(tip, name)" (focus)="focusName(tip, name)" (mouseleave)="tip.close()"
+            (blur)="tip.close()" (click)="tip.close(); open($event, item)">
+            <i class="{{item.icon}} icon-size-medium" aria-hidden="true"></i>
+            <span class="ws-insert-name" #name>{{item.label}}</span>
+            <i class="chevron-right-icon ws-insert-chevron" aria-hidden="true"></i>
+          </button>
+          @if (queryDataSource(item.node.data); as dataSource) {
+             <button type="button" class="ws-insert-query" [disabled]="disabled || !toolbar.sqlEnabled"
+               ngbTooltip="_#(composer.ws.insert.newQuery)" container="body" aria-label="_#(composer.ws.insert.newQuery)"
+               (click)="query(dataSource)">
+               <i class="query-icon icon-size-medium" aria-hidden="true"></i>
+             </button>
+          }
+       }
+     </div>
+  }
+  @if (loading) {
+     <div class="ws-insert-status ws-insert-status--loading" role="status">_#(Loading)...</div>
+  }
+  @else if (failed) {
+     <div class="ws-insert-status ws-insert-status--failed" role="alert">_#(composer.ws.insert.failed)</div>
+     <button type="button" class="btn btn-default btn-sm ws-insert-retry" (click)="retry($event)">_#(Retry)</button>
+  }
+  @else if (!visibleItems.length && !tabularTypes.length) {
+     <div class="ws-insert-status ws-insert-status--empty" role="status">
+       {{search ? '_#(js:composer.ws.insert.noMatch)' : '_#(js:composer.ws.insert.empty)'}}
+     </div>
+  }
+  @for (type of tabularTypes; track type.dataSource ?? type.name) {
+     <button type="button" class="ws-insert-row ws-insert-tabular-query" [disabled]="disabled"
+       [ngbTooltip]="toolbar.getTabularLabel(type)" #tip="ngbTooltip" triggers="manual" container="body"
+       tooltipClass="ws-insert-tip" (mouseenter)="showName(tip, name)" (focus)="focusName(tip, name)"
+       (mouseleave)="tip.close()" (blur)="tip.close()" (click)="toolbar.newTabularQuery(type)">
+       <i class="tabular-subquery-icon icon-size-medium" aria-hidden="true"></i>
+       <span class="ws-insert-name" #name>{{toolbar.getTabularLabel(type)}} _#(Query)</span>
+     </button>
+  }
+</div>
+<ng-template #variableInputDialog let-close="close" let-dismiss="dismiss">
+  <variable-input-dialog [model]="dialogData"
+    (onCommit)="close($event)" (onCancel)="dismiss($event)"></variable-input-dialog>
+</ng-template>

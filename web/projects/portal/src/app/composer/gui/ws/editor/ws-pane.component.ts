@@ -227,6 +227,7 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
    /** Notifications */
    @ViewChild("notifications") notifications: NotificationsComponent;
    @ViewChild("detailsPane") detailsPane: WSDetailsPaneComponent;
+   @ViewChild(WSAssemblyGraphPaneComponent) graphPane: WSAssemblyGraphPaneComponent;
 
    /** Column source selection */
    selectingColumnSource = false;
@@ -941,6 +942,11 @@ export class WSPaneComponent extends CommandProcessor implements OnDestroy, OnIn
          callback();
          this.worksheet.callBackFun = null;
       }
+   }
+
+   /** Bug #86266: put assets into the worksheet as dropping them on the graph would. */
+   addAssets(entries: AssetEntry[]): void {
+      this.graphPane?.addAssets(entries);
    }
 
    /** Add the assets a new worksheet was asked for with, once, as if they had been dropped. */
