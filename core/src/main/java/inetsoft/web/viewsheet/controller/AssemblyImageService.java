@@ -142,6 +142,18 @@ public class AssemblyImageService {
       return result;
    }
 
+   /**
+    * Record the export of a Show Details or Show Data dialog, whose data is read from a preview
+    * worksheet, in the export history of the dashboard component it belongs to.
+    */
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public Void auditWorksheetExport(@ClusterProxyKey String wsId, String vsId, String assemblyName,
+                                    String exportType, Principal principal)
+   {
+      auditDownload(vsId, assemblyName, exportType, principal);
+      return null;
+   }
+
    private void auditDownload(String runtimeId, String assemblyName, String exportType,
                               Principal principal)
    {
