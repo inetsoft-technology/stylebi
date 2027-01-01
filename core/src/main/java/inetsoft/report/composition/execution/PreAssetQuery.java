@@ -30,6 +30,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.*;
 import inetsoft.uql.asset.internal.ScriptIterator.ScriptListener;
 import inetsoft.uql.erm.*;
+import inetsoft.uql.erm.vpm.VpmProcessor;
 import inetsoft.uql.jdbc.*;
 import inetsoft.uql.jdbc.util.ConditionListHandler;
 import inetsoft.uql.jdbc.util.JDBCUtil;
@@ -396,6 +397,20 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
+    * Reject a condition, which is not merged into the sql, on a column that the sql doesn't
+    * select because a vpm hides it.
+    */
+   private void checkHiddenConditionColumn(ColumnRef column, VariableTable vars)
+      throws Exception
+   {
+      if(this instanceof AssetQuery query && column != null && !column.isExpression() &&
+         !isColumnExists(column) && query.isVpmHidingColumns(vars))
+      {
+         throw new HiddenColumnConditionException(column);
+      }
+   }
+
+   /**
     * Merge where clause.
     * @return <tt>true</tt> if fully merged, <tt>false</tt> otherwise.
     */
@@ -510,6 +525,13 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          newConds = oldConds;
          preconds = oldConds;
          mergeSuccess = false;
+      }
+
+      // a condition on a column hidden by vpm can't be applied later either, a parent query
+      // may merge this query's sql, which doesn't contain the condition
+      for(int i = 0; i < newConds.getSize(); i += 2) {
+         checkHiddenConditionColumn(
+            findColumn(newConds.getConditionItem(i).getAttribute()), vars);
       }
 
       // add required columns for post process
@@ -937,6 +959,8 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             }
 
             ColumnRef column = findColumn(ref);
+            // a parent query may merge this query's sql, which doesn't contain the condition
+            checkHiddenConditionColumn(column, vars);
             addUsedColumn(column, columns);
          }
 
@@ -2975,6 +2999,101 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
+    * Check if a column is hidden by vpm in a physical table or logical model that the table
+    * reads. These columns are left out of the default column selection.
+    */
+   private boolean isVpmHiddenSourceColumn(TableAssembly table, DataRef column) {
+      Principal user = box.getUser();
+
+      if(!box.isVPMEnabled() || user instanceof XPrincipal principal &&
+         "true".equals(principal.getProperty("bypassVPM")))
+      {
+         return false;
+      }
+
+      if(table instanceof ComposedTableAssembly composed) {
+         for(TableAssembly child : composed.getTableAssemblies(false)) {
+            if(child != null && isVpmHiddenSourceColumn(child, getChildColumn(child, column))) {
+               return true;
+            }
+         }
+
+         return false;
+      }
+
+      if(!(table instanceof BoundTableAssembly bound) || bound.getSourceInfo() == null) {
+         return false;
+      }
+
+      SourceInfo source = bound.getSourceInfo();
+
+      try {
+         if(source.getType() == SourceInfo.MODEL) {
+            return isVpmHiddenAttribute(source, column, user);
+         }
+
+         if(source.getType() == SourceInfo.PHYSICAL_TABLE) {
+            String name = source.getSource();
+
+            return VpmProcessor.getInstance().getHiddenColumnsSelector(
+               new String[] { name }, new String[] { name + "." + column.getAttribute() },
+               source.getPrefix(), null, box.getVariableTable(), user)
+               .apply(name, column.getAttribute());
+         }
+
+         return false;
+      }
+      catch(RuntimeException ex) {
+         throw ex;
+      }
+      catch(Exception ex) {
+         throw new MessageException(ex);
+      }
+   }
+
+   /**
+    * Map a column of a composed table to the column of one of its sub tables.
+    */
+   private static DataRef getChildColumn(TableAssembly child, DataRef column) {
+      ColumnSelection columns = child.getColumnSelection(false);
+
+      for(int i = 0; i < columns.getAttributeCount(); i++) {
+         ColumnRef ref = (ColumnRef) columns.getAttribute(i);
+         String name = ref.getAlias() != null ? ref.getAlias() : ref.getAttribute();
+
+         if(name.equals(column.getAttribute())) {
+            return ref;
+         }
+      }
+
+      // the column is no longer in the sub table, only its name is known
+      return new AttributeRef(null, column.getAttribute());
+   }
+
+   /**
+    * Check if vpm hides an attribute of a logical model. The attribute is matched by entity
+    * and name, or by name only if the entity of the column is not an entity of the model.
+    */
+   private boolean isVpmHiddenAttribute(SourceInfo source, DataRef column, Principal user)
+      throws Exception
+   {
+      XAttribute[] all = XUtil.getAttributes(
+         source.getPrefix(), source.getSource(), null, user, false, false);
+      XAttribute[] visible = XUtil.getAttributes(
+         source.getPrefix(), source.getSource(), null, user, false, true, box.getVariableTable());
+      Set<String> visibleNames = Arrays.stream(visible)
+         .map(a -> a.getEntity() + "." + a.getName())
+         .collect(Collectors.toSet());
+      boolean hasEntity = Arrays.stream(all)
+         .anyMatch(a -> a.getEntity().equals(column.getEntity()));
+
+      return Arrays.stream(all)
+         .filter(a -> !hasEntity || a.getEntity().equals(column.getEntity()))
+         .filter(a -> a.getName().equals(column.getAttribute()))
+         .anyMatch(a -> !visibleNames.contains(a.getEntity() + "." + a.getName()));
+   }
+
+   /**
     * Validate the condition list.
     * @param conds the specified condition list.
     * @param post <tt>true</tt> to treat as a post condition list,
@@ -3037,6 +3156,21 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          // remove this logic, we need to check all places and different
          // data sources to make sure the field and the column list are
          // consistent
+         // don't silently drop a condition (or move it to another column of the same name)
+         // if its column is gone from the selection because a vpm hides it
+         // the column of an aggregate in a post condition is the aggregated column
+         DataRef source = attr instanceof AggregateRef aggregate &&
+            !(attr instanceof CompositeAggregateRef) ? aggregate.getDataRef() : attr;
+
+         if(source != null && !(source instanceof CompositeAggregateRef) &&
+            !(source instanceof CalculateRef) && !columns.containsAttribute(source) &&
+            (source.getEntity() != null ||
+               columns.getAttribute(source.getAttribute(), true) == null) &&
+            isVpmHiddenSourceColumn(getTable(), source))
+         {
+            throw new HiddenColumnConditionException(source);
+         }
+
          if(!columns.containsAttribute(attr)) {
             DataRef attr2 = columns.getAttribute(attr.getAttribute(), true);
 

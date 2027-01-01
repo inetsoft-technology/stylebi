@@ -37,6 +37,7 @@ import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.*;
 import inetsoft.uql.erm.*;
+import inetsoft.uql.erm.vpm.VpmProcessor;
 import inetsoft.uql.jdbc.*;
 import inetsoft.uql.path.XSelection;
 import inetsoft.uql.schema.XSchema;
@@ -1210,6 +1211,7 @@ public abstract class AssetQuery extends PreAssetQuery {
       if(vars == null || !"true".equals(vars.get("calc_metadata"))) {
          // get pre condition table lens
          ConditionList preconds = getPreConditionList();
+         checkHiddenConditionColumns(base, vars, preconds, false, false);
          base = getConditionTableLens(base, vars, preconds);
       }
 
@@ -1230,6 +1232,10 @@ public abstract class AssetQuery extends PreAssetQuery {
 
       if(!group.isEmpty()) {
          int gcount = group.getGroupCount();
+         // grouping in memory drops a hidden group or aggregate, and then applies the post
+         // conditions without it, so check them against the ungrouped data
+         checkHiddenConditionColumns(
+            base, vars, getPostConditionList().getConditionList(), true, true);
 
          // summary?
          if(gcount > 0) {
@@ -1250,6 +1256,9 @@ public abstract class AssetQuery extends PreAssetQuery {
       // get post condition list for crosstab and rotated table lens
       ConditionListWrapper wrapper = getPostConditionList();
       ConditionList conds = wrapper.getConditionList();
+      // without any grouping the base is still the detail data
+      checkHiddenConditionColumns(
+         base, vars, conds, true, !gmerged && getAggregateInfo().isEmpty());
       base = getConditionTableLens(base, vars, conds);
       conds.removeAllItems();
 
@@ -2415,6 +2424,46 @@ public abstract class AssetQuery extends PreAssetQuery {
       AssetConditionGroup cgroup = new AssetConditionGroup(base, conds, mode, box, touchtime);
 
       return PostProcessor.filter(base, cgroup, box);
+   }
+
+   /**
+    * Reject a condition on a column that is missing from the data because a VPM hides it.
+    * The condition group would treat it as true, or test it against the only column left.
+    *
+    * @param detail true if the base table is not grouped yet, so the column of an aggregate
+    *               in a post condition must be in it.
+    */
+   private void checkHiddenConditionColumns(TableLens base, VariableTable vars,
+                                            ConditionList conds, boolean post, boolean detail)
+      throws Exception
+   {
+      // the post conditions of a crosstab or rotated table are not on the columns of the lens
+      if(conds == null || post && (getTable() instanceof RotatedTableAssembly ||
+         getAggregateInfo().isCrosstab() || ginfo != null && ginfo.isCrosstab()))
+      {
+         return;
+      }
+
+      for(int i = 0; i < conds.getSize(); i += 2) {
+         DataRef column = conds.getConditionItem(i).getAttribute();
+
+         if(post && column instanceof CompositeAggregateRef) {
+            continue;
+         }
+
+         if(post && column instanceof AggregateRef aggregate) {
+            if(!detail) {
+               continue;
+            }
+
+            column = aggregate.getDataRef();
+         }
+
+         // only ask the vpm when the column is missing
+         if(AssetUtil.findColumn(base, column) < 0 && isVpmHidingColumns(vars)) {
+            throw new HiddenColumnConditionException(column);
+         }
+      }
    }
 
    /**
@@ -5097,6 +5146,37 @@ public abstract class AssetQuery extends PreAssetQuery {
       for(int i = 0; i < query.getChildCount(); i++) {
          getVPMKey0(query.getChild(i), sbuf);
       }
+   }
+
+   /**
+    * Check if a vpm hides any column of the tables read by this query or its child queries.
+    */
+   boolean isVpmHidingColumns(VariableTable vars) throws Exception {
+      if(this instanceof BoundQuery && getQuery() instanceof JDBCQuery query) {
+         Object hidden = query.getProperty("vpmHiddenColumns");
+
+         // not merged, e.g. the base data of a query below an unmerged query was cached
+         if(hidden == null && box.isVPMEnabled()) {
+            JDBCQuery probe = (JDBCQuery) query.clone();
+            probe.setVPMEnabled(true);
+            probe = (JDBCQuery) VpmProcessor.getInstance()
+               .applyHiddenColumns(probe, vars, box.getUser());
+            hidden = probe.getProperty("vpmHiddenColumns");
+         }
+
+         // the property is the string form of the list of hidden columns
+         if(hidden != null && !"[]".equals(hidden.toString())) {
+            return true;
+         }
+      }
+
+      for(int i = 0; i < getChildCount(); i++) {
+         if(getChild(i).isVpmHidingColumns(vars)) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
