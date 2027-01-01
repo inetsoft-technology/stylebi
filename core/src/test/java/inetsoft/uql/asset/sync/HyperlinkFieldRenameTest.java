@@ -22,6 +22,7 @@ import inetsoft.graph.data.*;
 import inetsoft.report.*;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.VSTableLens;
+import inetsoft.report.composition.graph.calc.*;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.internal.table.TableHyperlinkAttr;
 import inetsoft.report.lens.AttributeTableLens;
@@ -35,6 +36,7 @@ import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XEmbeddedTable;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.graph.Calculator;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.ThreadContext;
@@ -187,6 +189,110 @@ class HyperlinkFieldRenameTest extends RenameTestSupport {
          // a header cell has no value of the measure, so it passes the name of the field
          before.replaceAll((cell, value) -> value.replace("Sum(amount)", "Sum(money)"));
          assertEquals(before, runtime(entry), row);
+      }
+   }
+
+   // the name of a measure with a calculator has a prefix, which may have a dimension in it
+   @Test
+   void calculatedMeasuresKeepValues() throws Exception {
+      for(int kind = 0; kind < 3; kind++) {
+         AssetEntry ws = worksheet("calc" + kind, "T");
+         Viewsheet vs = new Viewsheet(ws);
+         addChart(vs, "Chart", table("T"), "amount");
+         ChartVSAssembly chart = (ChartVSAssembly) vs.getAssembly("Chart");
+         VSChartAggregateRef y = (VSChartAggregateRef) chart.getVSChartInfo().getYField(0);
+         y.setCalculator(calculator(kind));
+         String name = y.getFullName();
+         y.setHyperlink(link("region", name));
+         ((VSChartDimensionRef) chart.getVSChartInfo().getXField(0))
+            .setHyperlink(link("region", name));
+         addCrosstab(vs, "Crosstab", table("T"), "amount");
+         CrosstabVSAssembly crosstab = (CrosstabVSAssembly) vs.getAssembly("Crosstab");
+         ((VSAggregateRef) crosstab.getVSCrosstabInfo().getDesignAggregates()[0])
+            .setCalculator(calculator(kind));
+         AssetEntry entry = viewsheet("calc" + kind, vs);
+         // the header of the measure in the crosstab
+         String[] path = cellPath(entry, "Crosstab", 1, 1).getPath();
+         String header = path[path.length - 1];
+         assertTrue(header.contains(": Sum(amount)"), header);
+         linkCell(entry, "Crosstab", 1, 1, link("region", header, "Sum(amount)"));
+         Map<String, String> before = runtime(entry);
+         assertResolved(before, "Chart 0");
+         assertTrue(before.get("Chart 0").contains(" p1="), before::toString);
+         assertNotNull(before.get("Crosstab[1,1]"), before::toString);
+         assertNotNull(before.get("Crosstab[2,1]"), before::toString);
+
+         renameInWorksheet(ws, "T.amount", "money");
+
+         // a cell of a calculated measure has no value of it, so it passes the name of the field
+         before.replaceAll((cell, value) -> cell.startsWith("Crosstab") ?
+            value.replace("(amount)", "(money)") : value);
+         assertEquals(before, runtime(entry), name);
+         String renamed = name.replace("(amount)", "(money)");
+         assertFields(getChartLink(entry), "region", renamed);
+         chart = (ChartVSAssembly) load(entry).getAssembly("Chart");
+         assertFields(((VSChartDimensionRef) chart.getVSChartInfo().getXField(0)).getHyperlink(),
+                      "region", renamed);
+      }
+   }
+
+   // the second use of a measure has a number after its name
+   @Test
+   void duplicatedMeasureKeepsValues() throws Exception {
+      AssetEntry ws = worksheet("ws", "T");
+      Viewsheet vs = new Viewsheet(ws);
+      addCrosstab(vs, "Crosstab", table("T"), "amount");
+      CrosstabVSAssembly crosstab = (CrosstabVSAssembly) vs.getAssembly("Crosstab");
+      VSCrosstabInfo info = crosstab.getVSCrosstabInfo();
+      DataRef sum = info.getDesignAggregates()[0];
+      info.setDesignAggregates(new DataRef[] { sum, (DataRef) sum.clone() });
+      AssetEntry entry = viewsheet("vs", vs);
+      // the measures are in rows
+      String[] path = cellPath(entry, "Crosstab", 2, 1).getPath();
+      assertEquals("Sum(amount).1", path[path.length - 1]);
+      linkCell(entry, "Crosstab", 2, 1, link("region", "Sum(amount).1"));
+      Map<String, String> before = runtime(entry);
+      assertNotNull(before.get("Crosstab[2,1]"), before::toString);
+
+      renameInWorksheet(ws, "T.amount", "money");
+
+      // the name of the second measure is not resolved to a value, before and after the rename
+      before.replaceAll((cell, value) -> value.replace("Sum(amount)", "Sum(money)"));
+      assertEquals(before, runtime(entry));
+   }
+
+   private static Calculator calculator(int kind) {
+      if(kind == 0) {
+         RunningTotalCalc running = new RunningTotalCalc();
+         running.setAggregate("Sum");
+         return running;
+      }
+
+      if(kind == 1) {
+         PercentCalc percent = new PercentCalc();
+         percent.setColumnName("region");
+         return percent;
+      }
+
+      return new ChangeCalc();
+   }
+
+   private void linkCell(AssetEntry entry, String name, int row, int col, Hyperlink link)
+      throws Exception
+   {
+      Viewsheet vs = load(entry);
+      TableHyperlinkAttr attr = new TableHyperlinkAttr();
+      attr.setHyperlink(cellPath(entry, name, row, col), link);
+      ((TableDataVSAssemblyInfo) vs.getAssembly(name).getVSAssemblyInfo()).setHyperlinkAttr(attr);
+      store(entry, vs);
+   }
+
+   // a parameter which is not resolved passes the name of the field
+   private static void assertResolved(Map<String, String> values, String... cells) {
+      for(String cell : cells) {
+         String value = values.get(cell);
+         assertNotNull(value, values::toString);
+         assertFalse(value.contains("(amount)") || value.contains("=null"), values::toString);
       }
    }
 

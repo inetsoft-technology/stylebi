@@ -43,6 +43,8 @@ import org.w3c.dom.*;
 import java.io.File;
 import java.util.*;
 import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * AssetDependencyTransformer is a class to rename dependenies for vs/ws binding query/lm/ws:
@@ -1404,9 +1406,8 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          if(getChildNodes(assemblyInfo, ".//Hyperlink/ParameterField").getLength() > 0) {
             TableLayout layout = parseTableLayout(assemblyInfo);
 
-            if(layout != null) {
-               names.put(assemblyInfo, getCellNames(layout));
-            }
+            // without the names of the cells no field of the table can be renamed
+            names.put(assemblyInfo, layout == null ? List.of() : getCellNames(layout));
          }
       }
 
@@ -1418,6 +1419,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
     * a cell by the user is not changed, even if it is the name of the renamed column.
     */
    private Map<String, String> getCellRenames(Element assemblyInfo, List<String> onames) {
+      if(onames.isEmpty()) {
+         return Map.of();
+      }
+
       TableLayout layout = parseTableLayout(assemblyInfo);
       List<String> nnames = layout == null ? onames : getCellNames(layout);
       Map<String, String> renames = new HashMap<>();
@@ -1482,8 +1487,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    /**
-    * Rename the column in a name like column, Sum(column), Year(column) or DataGroup(column). A
-    * real column or a calculated field with the whole name is not taken for a wrapped column.
+    * Rename the column in a name like column, Sum(column), Year(column), DataGroup(column), the
+    * name of a measure with a calculator like "Running Sum: Sum(column)", or of a measure used
+    * twice like Sum(column).1. A real column or a calculated field with the whole name is not
+    * taken for a wrapped column.
     */
    private String renameFullName(Element elem, RenameInfo info, String name,
                                  UnaryOperator<String> rename)
@@ -1499,6 +1506,18 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    private static String renameWrappedColumn(String name, UnaryOperator<String> rename) {
+      Matcher duplicate = DUPLICATE_NAME.matcher(name);
+
+      if(duplicate.matches()) {
+         String base = duplicate.group(1);
+         String nbase = renameWrappedColumn(base, rename);
+         return nbase.equals(base) ? name : nbase + duplicate.group(2);
+      }
+
+      if(CALCULATOR_NAME.matcher(name).lookingAt()) {
+         return renameCalculatedColumn(name, rename);
+      }
+
       int left = name.indexOf('(');
 
       if(left <= 0 || !name.endsWith(")")) {
@@ -1533,6 +1552,28 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       }
 
       return nargs.equals(args) ? name : function + "(" + nargs + ")";
+   }
+
+   /**
+    * Rename the measure after the prefix of a calculator. The prefix is kept as it is, also a
+    * dimension in it, because the calculator keeps its own dimension name in a rename.
+    */
+   private static String renameCalculatedColumn(String name, UnaryOperator<String> rename) {
+      // the dimension in the prefix may have a colon too, so try every place
+      for(int i = name.indexOf(": "); i >= 0; i = name.indexOf(": ", i + 1)) {
+         String measure = name.substring(i + 2);
+         String nmeasure = rename.apply(measure);
+
+         if(nmeasure.equals(measure)) {
+            nmeasure = renameWrappedColumn(measure, rename);
+         }
+
+         if(!nmeasure.equals(measure)) {
+            return name.substring(0, i + 2) + nmeasure;
+         }
+      }
+
+      return name;
    }
 
    private void renameSelectionColumnValue(Element assembly, RenameInfo info) {
@@ -2380,6 +2421,12 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       "SecondOfMinute", "None", "DayOfYear", "DayOfQuarter", "WeekOfMonth", "WeekOfQuarter",
       "MonthOfQuarter", "MonthOfQuarterOfWeek", "MonthOfWeek", "MonthOfWeekN", "QuarterOfWeek",
       "QuarterOfWeekN", "YearOfWeek");
+   // how the prefixes of the calculators start, see AbstractCalc.getPrefix0()
+   private static final Pattern CALCULATOR_NAME = Pattern.compile(
+      "(?:% of |(?:% )?Change from |Compound Growth|Moving |Running |Value of )");
+   // a name like Sum(column).1 of a measure which is used more than once
+   private static final Pattern DUPLICATE_NAME =
+      Pattern.compile("(.*\\))(\\.\\d+)", Pattern.DOTALL);
    // the letters for the temporary names of columns
    private static final char TEMP_FIRST = '\uA000';
    private static final char TEMP_LAST = '\uA48C';
