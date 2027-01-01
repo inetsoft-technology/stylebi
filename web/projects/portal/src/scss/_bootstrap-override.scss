@@ -1531,9 +1531,10 @@ $zoom-cue-gutter: 1.25rem;
   bottom: 3px;
 }
 
-// the alias table's sticky header has no z-index, so a positioned cell would paint over it
+// the alias table's sticky header has no z-index, so a positioned cell would paint over it;
+// 2 keeps it over a keyboard-focused row too (#86447)
 :where(:root:not(.custom-theme)) body.viz-shell .alias-pane-table-container .table.table-selected-cue thead {
-  z-index: 1;
+  z-index: 2;
 }
 
 @media (forced-colors: active) {
