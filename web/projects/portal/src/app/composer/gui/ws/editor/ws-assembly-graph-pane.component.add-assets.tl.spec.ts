@@ -94,6 +94,40 @@ describe("worksheet graph pane: addAssets", () => {
       expect([event.left, event.top]).toEqual([130, 530]);
    });
 
+   it("reuses the place of an add that was undone", () => {
+      const {comp, mocks} = setup(null);
+      (comp as any).jspContainerMain = {
+         nativeElement: {scrollTop: 0, scrollLeft: 0, clientWidth: 400}
+      };
+      const assemblies = vi.spyOn(mocks.worksheet, "assemblies").mockReturnValue([]);
+
+      comp.addAssets([ENTRY]);
+      assemblies.mockReturnValue([{left: 30, top: 30, width: 150, height: 80} as any]);
+      comp.ngDoCheck();
+      assemblies.mockReturnValue([]);
+      comp.addAssets([ENTRY]);
+
+      expect(mocks.wsClient.sendEvent.mock.calls.map(c => [c[1].left, c[1].top]))
+         .toEqual([[30, 30], [30, 30]]);
+   });
+
+   it("frees the place of an add cancelled at the trap alert", async () => {
+      const {comp, mocks} = setup({trapMessage: "trap"});
+      (comp as any).jspContainerMain = {
+         nativeElement: {scrollTop: 0, scrollLeft: 0, clientWidth: 400}
+      };
+      const alert = vi.spyOn(ComponentTool, "showTrapAlert").mockResolvedValue("no");
+
+      comp.addAssets([ENTRY]);
+      await Promise.resolve();
+      alert.mockResolvedValue("yes");
+      comp.addAssets([ENTRY]);
+      await Promise.resolve();
+
+      expect(mocks.wsClient.sendEvent.mock.calls.map(c => [c[1].left, c[1].top]))
+         .toEqual([[30, 30]]);
+   });
+
    it("refuses the worksheet itself", () => {
       const {comp, mocks, modelService} = setup(null);
       vi.spyOn(console, "warn").mockImplementation(() => {});

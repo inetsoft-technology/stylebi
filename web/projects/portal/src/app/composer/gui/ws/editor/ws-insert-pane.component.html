@@ -116,6 +116,7 @@
   }
   @else if (failed) {
      <div class="ws-insert-status ws-insert-status--failed" role="alert">_#(composer.ws.insert.failed)</div>
+     <button type="button" class="btn btn-default btn-sm ws-insert-retry" (click)="retry($event)">_#(Retry)</button>
   }
   @else if (!visibleItems.length && !tabularTypes.length) {
      <div class="ws-insert-status ws-insert-status--empty" role="status">

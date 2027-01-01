@@ -168,6 +168,12 @@ export class WSInsertPane implements OnInit, OnChanges, OnDestroy {
       this.focus(this.level ? ".ws-insert-back" : ".ws-insert-search input", pointer);
    }
 
+   retry(event: MouseEvent): void {
+      const pointer = event.detail > 0;
+      this.load();
+      this.focus(this.level ? ".ws-insert-back" : ".ws-insert-search input", pointer);
+   }
+
    /** Add with the keyboard or assistive technology, which click without a pointer. */
    add(event: Event, item: WSInsertItem): void {
       event.preventDefault();
@@ -343,7 +349,8 @@ export class WSInsertPane implements OnInit, OnChanges, OnDestroy {
    private focusRow(entry: string, pointer: boolean): void {
       const active = document.activeElement;
 
-      if(entry && active?.matches(".ws-insert-back, .ws-insert-search input") &&
+      // a search already typed keeps the focus in its box
+      if(entry && !this.search && active?.matches(".ws-insert-back, .ws-insert-search input") &&
          this.host.nativeElement.contains(active))
       {
          const row = Array.from(

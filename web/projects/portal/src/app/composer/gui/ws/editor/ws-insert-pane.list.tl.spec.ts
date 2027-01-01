@@ -316,6 +316,39 @@ describe("worksheet Insert list", () => {
       vi.restoreAllMocks();
    });
 
+   it("a failed level can be tried again", async () => {
+      const t = setup();
+      await t.listed(TOP);
+      server.use(http.post("*/api/composer/asset_tree",
+         () => new HttpResponse(null, {status: 500}), {once: true}));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      t.row("Examples").click();
+      await waitFor(() => {
+         t.fixture.detectChanges();
+         expect(t.root.querySelector(".ws-insert-retry")).not.toBeNull();
+      });
+      t.root.querySelector<HTMLButtonElement>(".ws-insert-retry").click();
+      await t.listed(["Orders"]);
+
+      expect(t.root.querySelector(".ws-insert-retry")).toBeNull();
+      expect(document.activeElement).toBe(t.back());
+      vi.restoreAllMocks();
+   });
+
+   it("back keeps the focus in the search box once something is typed there", async () => {
+      const t = setup();
+      await t.listed(TOP);
+      await t.step("Examples", ["Orders"]);
+      const input = () => t.root.querySelector("input");
+
+      t.back().click();
+      t.search("Ex");
+      await t.listed(["Examples"]);
+
+      expect(document.activeElement).toBe(input());
+   });
+
    it("8.2: an empty level says so", async () => {
       const t = setup();
       await t.listed(TOP);

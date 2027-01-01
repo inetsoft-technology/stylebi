@@ -109,6 +109,11 @@
   white-space: nowrap;
 }
 
+// the query button is beside the row's button, so hovering it must keep the row filled
+.ws-insert-item:hover > .ws-insert-step {
+  background-color: var(--inet-ui-neutral-hover-bg-color);
+}
+
 // room for the query button, which sits left of the chevron and is not inside the row's button
 .ws-insert-list .ws-insert-step--query .ws-insert-name {
   margin-right: 28px;
@@ -187,6 +192,11 @@
 }
 
 .ws-insert-item > .ws-insert-query {
+  // its hover fill is the row's, so a frame tells it apart
+  &:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--inet-default-border-color);
+  }
+
   position: absolute;
   top: 50%;
   right: 34px;
@@ -218,6 +228,16 @@
     padding-left: 32px;
     font-size: var(--inet-font-size-base, 13px);
     text-overflow: ellipsis;
+  }
+}
+
+.ws-insert-retry {
+  display: block;
+  margin: 2px 12px 6px;
+
+  &:focus-visible {
+    outline: 2px solid var(--inet-focus-ring-color) !important;
+    outline-offset: 1px;
   }
 }
 

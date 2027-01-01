@@ -33,10 +33,12 @@ import {
   Renderer2,
   SimpleChanges,
   ViewChild,
-  DOCUMENT
+  DOCUMENT,
+  DoCheck
 } from "@angular/core";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
-import { Subscription } from "rxjs";
+import { Subscription, throwError } from "rxjs";
+import { catchError } from "rxjs/operators";
 import { AssetEntry } from "../../../../../../../shared/data/asset-entry";
 import { AssetType } from "../../../../../../../shared/data/asset-type";
 import { Tool } from "../../../../../../../shared/util/tool";
@@ -141,7 +143,7 @@ const ARROW_KEY_MOVE_FACTOR_FINE = 0.5;
 })
 export class WSAssemblyGraphPaneComponent
    extends CommandProcessor
-   implements OnInit, AfterContentInit, OnDestroy, AfterViewChecked, OnChanges
+   implements OnInit, AfterContentInit, OnDestroy, AfterViewChecked, OnChanges, DoCheck
 {
    @Input() worksheet: Worksheet;
    @Input() pasteEnabled: boolean;
@@ -707,7 +709,30 @@ export class WSAssemblyGraphPaneComponent
    addAssets(entries: AssetEntry[]): void {
       this.notifyFirstDataBlock();
       const spot = this.findFreeSpot();
-      this.openEntries(entries, spot.y, spot.x);
+      const reserved = this.addedSpots[this.addedSpots.length - 1];
+      this.openEntries(entries, spot.y, spot.x, () => this.releaseSpot(reserved));
+   }
+
+   // a block that arrived frees its reservation at once, so an Undo leaves the place free
+   ngDoCheck(): void {
+      if(this.addedSpots.length && this.worksheet) {
+         this.releaseArrivedSpots(this.worksheet.assemblies().length);
+      }
+   }
+
+   private releaseArrivedSpots(count: number): void {
+      this.addedSpots = this.addedSpots.filter(spot => count <= spot.count);
+   }
+
+   /** Free the place of an add that will not bring a block. */
+   private releaseSpot(reserved: {box: Rectangle, count: number}): void {
+      const index = this.addedSpots.indexOf(reserved);
+
+      if(index >= 0) {
+         this.addedSpots.splice(index, 1);
+         // the later ones now wait for one block less
+         this.addedSpots.slice(index).forEach(spot => spot.count--);
+      }
    }
 
    /**
@@ -718,7 +743,7 @@ export class WSAssemblyGraphPaneComponent
       const container = this.jspContainerMain.nativeElement;
       const assemblies = this.worksheet.assemblies();
       // places already sent to the server whose block has not arrived yet
-      this.addedSpots = this.addedSpots.filter(spot => assemblies.length <= spot.count);
+      this.releaseArrivedSpots(assemblies.length);
       const taken = [
          ...assemblies.map(a => new Rectangle(a.left, a.top,
             a.width || THUMBNAIL_WIDTH, a.height || THUMBNAIL_HEIGHT)),
@@ -753,17 +778,20 @@ export class WSAssemblyGraphPaneComponent
       }
    }
 
-   private openEntries(entries: AssetEntry[], offsetY: number, offsetX: number): void {
+   private openEntries(entries: AssetEntry[], offsetY: number, offsetX: number,
+                       cancelled?: () => void): void
+   {
       for(let entry of entries) {
          if(entry.type === AssetType.WORKSHEET && entry.identifier === this.worksheet.id ||
             entry.type === AssetType.COLUMN && (entry.properties || {}).ws === this.worksheet.id)
          {
             console.warn("Cannot use self.");
+            cancelled?.();
             return;
          }
       }
 
-      this.openAssets(entries, offsetY, offsetX);
+      this.openAssets(entries, offsetY, offsetX, cancelled);
    }
 
    /**
@@ -773,7 +801,9 @@ export class WSAssemblyGraphPaneComponent
     * @param offsetY the distance from the top of the visible area
     * @param offsetX the distance from the left of the visible area
     */
-   private openAssets(entries: AssetEntry[], offsetY: number, offsetX: number): void {
+   private openAssets(entries: AssetEntry[], offsetY: number, offsetX: number,
+                      cancelled?: () => void): void
+   {
       const jspContainer = this.jspContainerMain.nativeElement;
       const dy = jspContainer.scrollTop;
       const dx = jspContainer.scrollLeft;
@@ -785,6 +815,10 @@ export class WSAssemblyGraphPaneComponent
       const uri = OPEN_ASSET_CHECK_TRAP_URI + Tool.byteEncode(this.worksheet.runtimeId);
 
       this.modelService.sendModel<OpenAssetEventValidator>(uri, openAssetEvent)
+         .pipe(catchError(error => {
+            cancelled?.();
+            return throwError(() => error);
+         }))
          .subscribe((res) => {
             if(!!res.body) {
                const validator = res.body;
@@ -794,6 +828,9 @@ export class WSAssemblyGraphPaneComponent
                   .then((buttonClicked) => {
                      if(buttonClicked === "yes") {
                         this.worksheetClient.sendEvent(OPEN_ASSET_URI, openAssetEvent);
+                     }
+                     else {
+                        cancelled?.();
                      }
                   });
             }
