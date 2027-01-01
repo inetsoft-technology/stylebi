@@ -21,10 +21,12 @@ import inetsoft.uql.AbstractCondition;
 import inetsoft.uql.Condition;
 import inetsoft.util.CoreTool;
 import inetsoft.util.Tool;
+import inetsoft.util.pojava.datetime.DateTime;
 import org.junit.jupiter.api.*;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.text.DateFormat;
+import java.time.LocalDateTime;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -51,6 +53,9 @@ class DefaultTimeZoneTest {
    }
 
    private static void assertZones(TimeZone zone) {
+      assertEquals(LocalDateTime.of(2026, 3, 10, 8, 0).atZone(zone.toZoneId()).toInstant().toEpochMilli(),
+                   DateTime.parse("2026-03-10T08:00:00").toMillis());
+
       for(ThreadLocal<DateFormat> format : List.of(
          CoreTool.yearFmt, CoreTool.monthFmt, CoreTool.dayFmt, CoreTool.dateFmt,
          CoreTool.timeFmt_old, CoreTool.timeInstantFmt_old, CoreTool.timeFmt,

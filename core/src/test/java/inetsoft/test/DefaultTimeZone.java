@@ -22,6 +22,7 @@ import inetsoft.uql.Condition;
 import inetsoft.uql.asset.DateCondition;
 import inetsoft.util.CoreTool;
 import inetsoft.util.Tool;
+import inetsoft.util.pojava.datetime.DateTimeConfig;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.invoke.MethodHandles;
@@ -47,8 +48,9 @@ public final class DefaultTimeZone {
          MethodHandles.lookup().ensureInitialized(CoreTool.class);
          MethodHandles.lookup().ensureInitialized(Condition.class);
          MethodHandles.lookup().ensureInitialized(DateCondition.class);
+         Class.forName("inetsoft.uql.asset.DateTimeProcessor");
       }
-      catch(IllegalAccessException ex) {
+      catch(ReflectiveOperationException ex) {
          throw new IllegalStateException(ex);
       }
 
@@ -57,6 +59,9 @@ public final class DefaultTimeZone {
       return saved;
    }
 
+   /**
+    * Sets the default time zone and drops the shared objects that keep the one before.
+    */
    public static void restore(TimeZone zone) {
       TimeZone.setDefault(zone);
       CoreTool.yearFmt.remove();
@@ -69,6 +74,7 @@ public final class DefaultTimeZone {
       CoreTool.timeInstantFmt.remove();
       CoreTool.calendar.remove();
       CoreTool.calendar2.remove();
+      DateTimeConfig.setGlobalDefault(null);
       ((ThreadLocal<?>) ReflectionTestUtils.getField(AbstractCondition.class, "allDateFmt")).remove();
       ((Map<?, ?>) ReflectionTestUtils.getField(Tool.class, "dateFmts")).clear();
    }
