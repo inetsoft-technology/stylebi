@@ -2164,7 +2164,15 @@ public class SummaryFilter extends AbstractGroupedTable
    @Override
    public boolean moreRows(int row) {
       if(row < hcount) {
-         initHeader(pass);
+         // read before inited, which is set again only once a pass has its worker
+         Pass pass = this.pass;
+
+         // a running pass adds the header itself, and getObject() waits for it: reading the
+         // base here could wait for a monitor of the worker, which may need this thread's lock
+         if(!inited || pass.completed) {
+            initHeader(pass);
+         }
+
          return true;
       }
 
@@ -2510,8 +2518,9 @@ public class SummaryFilter extends AbstractGroupedTable
             throwStallFailure(pass);
          }
 
-         // the worker ended without a header, read it here rather than return null
-         if(r < hcount && !pass.hinited) {
+         // the worker ended without a header, read it here rather than return null. not while
+         // the worker of a cancelled table still runs, see moreRows()
+         if(r < hcount && !pass.hinited && pass.completed) {
             initHeader(pass);
             continue;
          }
@@ -2683,7 +2692,6 @@ public class SummaryFilter extends AbstractGroupedTable
       if(!inited) {
          synchronized(this) {
             if(!inited) {
-               inited = true;
                // the pass started here, it stops once invalidate() replaces it (bug #77364)
                Pass pass = this.pass;
 
@@ -2701,6 +2709,8 @@ public class SummaryFilter extends AbstractGroupedTable
                   // it lends the lock to the worker then (see waitForRow)
                   LendableReentrantLock.Borrower borrower = new LendableReentrantLock.Borrower();
                   pass.worker = borrower;
+                  // after the worker is set, a reader that sees this lends its locks to it
+                  inited = true;
 
                   Runnable r = new ThreadPool.AbstractContextRunnable() {
                      @Override
@@ -2719,6 +2729,7 @@ public class SummaryFilter extends AbstractGroupedTable
                   ThreadPool.addOnDemand(r);
                }
                else {
+                  inited = true;
                   process(pass, false);
                }
             }

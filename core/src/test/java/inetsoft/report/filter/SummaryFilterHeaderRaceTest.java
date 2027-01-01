@@ -22,6 +22,8 @@ import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.report.script.formula.NamedCellRange;
 import inetsoft.test.*;
 import inetsoft.uql.XConstants;
+import inetsoft.util.script.JavaScriptEngine;
+import inetsoft.util.script.LendableReentrantLock;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
@@ -31,11 +33,13 @@ import java.sql.Date;
 import java.util.*;
 import java.util.concurrent.*;
 
+import static inetsoft.util.stall.StallTestSupport.awaitTrue;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * A reader and the worker of a summary filter both build its header: the header is the first
- * row and is there once, and the groups are right, whichever of them is slow or fails.
+ * row and is there once, and the groups are right, whichever of them is slow or fails, and
+ * neither waits for the other forever.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class },
@@ -90,6 +94,68 @@ public class SummaryFilterHeaderRaceTest {
       base.failing = false;
       assertEquals("name", summary.getObject(0, 0));
       assertEquals("value", summary.getObject(0, 1));
+   }
+
+   @Test
+   public void lockHolderReadsHeaderThatWorkerNeedsItsLockFor() throws Exception {
+      LockedHeaderTable base = new LockedHeaderTable();
+      SummaryFilter summary = summary(base);
+
+      assertEquals("name", readHeaderHoldingLock(base, summary, () -> { }));
+      assertEquals(SUMMARY, drain(summary));
+   }
+
+   @Test
+   public void lockHolderDoesNotWaitForWorkerOfCancelledTable() throws Exception {
+      LockedHeaderTable base = new LockedHeaderTable();
+      SummaryFilter summary = summary(base);
+
+      // the value doesn't matter, the table is cut short
+      readHeaderHoldingLock(base, summary, summary::cancel);
+   }
+
+   /**
+    * Read the first header cell on a thread that holds the lock the worker waits for inside
+    * its own read of the base header.
+    */
+   private static Object readHeaderHoldingLock(LockedHeaderTable base, SummaryFilter summary,
+                                               Runnable beforeRead)
+      throws Exception
+   {
+      CountDownLatch locked = new CountDownLatch(1);
+      FutureTask<Object> read = new FutureTask<>(() -> {
+         base.lock.lock();
+         JavaScriptEngine.pushHeldScriptLock(base.lock);
+
+         try {
+            locked.countDown();
+            await(base.workerInside);
+            beforeRead.run();
+            assertTrue(summary.moreRows(0));
+            return summary.getObject(0, 0);
+         }
+         finally {
+            JavaScriptEngine.popHeldScriptLock();
+            base.lock.unlock();
+         }
+      });
+      Thread reader = new Thread(read, "lock-holder");
+      reader.setDaemon(true);
+      reader.start();
+
+      try {
+         await(locked);
+         // starts the worker
+         summary.getRowCount();
+         return read.get(3, TimeUnit.SECONDS);
+      }
+      finally {
+         // ends the worker's wait if the reader is stuck
+         base.abandoned = true;
+         reader.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+         assertFalse(reader.isAlive());
+         awaitTrue(() -> summary.getRowCount() >= 0, WAIT_SECONDS, "the worker never ended");
+      }
    }
 
    private static void assertRangeDuringHeaderRead(SlowHeaderTable base, SummaryFilter summary)
@@ -225,6 +291,48 @@ public class SummaryFilterHeaderRaceTest {
       }
 
       private final CountDownLatch grouping = new CountDownLatch(1);
+   }
+
+   /**
+    * A table that takes a script lock inside its own monitor to read the header.
+    */
+   private static final class LockedHeaderTable extends DefaultTableLens {
+      LockedHeaderTable() {
+         super(DATA);
+      }
+
+      @Override
+      public Object getObject(int r, int c) {
+         if(r > 0) {
+            return super.getObject(r, c);
+         }
+
+         synchronized(this) {
+            workerInside.countDown();
+
+            try {
+               while(!lock.tryLock(20, TimeUnit.MILLISECONDS)) {
+                  if(abandoned) {
+                     throw new IllegalStateException("the lock was never lent");
+                  }
+               }
+            }
+            catch(InterruptedException ex) {
+               throw new IllegalStateException(ex);
+            }
+
+            try {
+               return super.getObject(r, c);
+            }
+            finally {
+               lock.unlock();
+            }
+         }
+      }
+
+      final LendableReentrantLock lock = new LendableReentrantLock();
+      final CountDownLatch workerInside = new CountDownLatch(1);
+      volatile boolean abandoned;
    }
 
    private static final class FailingHeaderTable extends DefaultTableLens {
