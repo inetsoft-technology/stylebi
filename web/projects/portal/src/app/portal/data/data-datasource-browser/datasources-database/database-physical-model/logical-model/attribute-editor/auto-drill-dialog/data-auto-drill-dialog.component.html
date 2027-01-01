@@ -43,15 +43,15 @@
                 <button type="button" class="btn btn-sm btn-light-no-bg chevron-circle-arrow-up-icon"
                   [attr.title]="'_#(Move Up)'"
                   [disabled]="autoDrillModel?.paths?.length <= 1 || i <= 0"
-                (click)="moveDrillUp(i)"></button>
+                (click)="$event.stopPropagation(); moveDrillUp(i)"></button>
                 <button type="button" class="btn btn-sm btn-light-no-bg chevron-circle-arrow-down-icon"
                   [attr.title]="'_#(Move Down)'"
                   [disabled]="autoDrillModel?.paths?.length <= 1 || i == autoDrillModel.paths.length - 1"
-                (click)="moveDrillDown(i)"></button>
+                (click)="$event.stopPropagation(); moveDrillDown(i)"></button>
                 <button type="button" class="btn btn-sm btn-light-no-bg trash-icon"
                   [disabled]="autoDrillModel?.paths?.length <= 0 || i < 0 || editIndex >= autoDrillModel.paths.length"
                   [attr.title]="'_#(Remove Drill)'"
-                (click)="deleteDrill()"></button>
+                (click)="deleteRowDrill($event, i)"></button>
               </div>
             </li>
           }

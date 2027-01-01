@@ -31,6 +31,8 @@
  *   Group 5 [Risk 2] — changeLinkType(): clears link, reinitialises form, reloads tree
  *                       only for non-web link types
  *   Group 6 [Risk 1] — drillLabel getter, getDisplayParam(), changeLinkTarget()
+ *   Group 7 [Risk 3] — multi-select and row buttons: only the selected drills are deleted,
+ *                       and a row button leaves the selection on the same drills
  *
  * Confirmed bugs (it.fails):
  *   getNewDrillName() returns "New Drill0" instead of "New Drill" when all existing paths
@@ -43,11 +45,10 @@
  *     path.link is null; reachable only via external mutation, not any in-scope user flow.
  *   openSelectWorksheetDialog / openParameterDialog — modal interaction (showDialog
  *     callback wiring) deferred to Pass 2 alongside other destructive-action flows
- *   selectDrill multi-select (ctrlKey/shiftKey) — template interaction test
  *   selectNode — depends on live NgbDropdown interaction
  */
 
-import { waitFor } from "@testing-library/angular";
+import { fireEvent, waitFor } from "@testing-library/angular";
 import { http, HttpResponse as MswHttpResponse } from "msw";
 import { XSchema } from "../../../../../../../../common/data/xschema";
 import { ComponentTool } from "../../../../../../../../common/util/component-tool";
@@ -330,5 +331,141 @@ describe("AutoDrillDialog — drillLabel, getDisplayParam, changeLinkTarget", ()
       const { comp } = await renderComp({ model: makeModel([path]) });
       comp.changeLinkTarget(false);
       expect(comp.autoDrillModel.paths[0].targetFrame).toBe("_blank");
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 7 — multi-select and row buttons (Bug #86437) [Risk 3]
+// ---------------------------------------------------------------------------
+
+describe("AutoDrillDialog — removing selected drills", () => {
+   async function renderDrills(count: number, answer = "ok") {
+      const confirmSpy = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue(answer);
+      const paths = Array.from({ length: count }, (_, i) => makeDrillPath({ name: `D${i}` }));
+      const { comp, fixture } = await renderComp({ model: makeModel(paths) });
+      const row = (i: number): HTMLElement =>
+         fixture.nativeElement.querySelector("ul.auto-overflow").querySelectorAll("li")[i];
+
+      return {
+         comp,
+         names: () => comp.autoDrillModel.paths.map(path => path.name),
+         selectedNames: () => comp.selectedDrills.map(i => comp.autoDrillModel.paths[i].name).sort(),
+         move: (i: number, direction: "up" | "down", init: MouseEventInit = {}) => {
+            fireEvent.click(row(i).querySelector(`.chevron-circle-arrow-${direction}-icon`), init);
+            fixture.detectChanges();
+         },
+         click: (i: number, init: MouseEventInit = {}) => {
+            fireEvent.click(row(i), init);
+            fixture.detectChanges();
+         },
+         remove: async (i: number, init: MouseEventInit = {}) => {
+            fireEvent.click(row(i).querySelector(".trash-icon"), init);
+            await confirmSpy.mock.results[0].value;
+            fixture.detectChanges();
+         },
+      };
+   }
+
+   it.each([{ ctrlKey: true }, { shiftKey: true }])(
+      "should record a drill once when it is clicked again with %o", async (modifier) => {
+         const { comp, click } = await renderDrills(3);
+         click(1);
+         click(1, modifier);
+         expect(comp.selectedDrills).toEqual([1]);
+      });
+
+   it("should remove one drill when its Remove is Ctrl-clicked", async () => {
+      const { names, click, remove } = await renderDrills(3);
+      click(1);
+      await remove(1, { ctrlKey: true });
+      expect(names()).toEqual(["D0", "D2"]);
+   });
+
+   it("should remove every selected drill from the Remove of a selected row", async () => {
+      const { names, click, remove } = await renderDrills(4);
+      click(0);
+      click(2, { ctrlKey: true });
+      await remove(0);
+      expect(names()).toEqual(["D1", "D3"]);
+   });
+
+   it("should remove only the clicked drill when its row is not selected", async () => {
+      const { comp, names, selectedNames, click, remove } = await renderDrills(4);
+      click(1);
+      click(3, { ctrlKey: true });
+      await remove(0);
+      expect(names()).toEqual(["D1", "D2", "D3"]);
+      expect(selectedNames()).toEqual(["D1", "D3"]);
+      expect(comp.editDrill.name).toBe("D3");
+   });
+
+   it("should keep the selection when Remove on an unselected row is cancelled", async () => {
+      const { comp, selectedNames, click, remove } = await renderDrills(4, "cancel");
+      click(0);
+      click(2, { ctrlKey: true });
+      await remove(3);
+      expect(selectedNames()).toEqual(["D0", "D2"]);
+      expect(comp.editDrill.name).toBe("D2");
+   });
+
+   it.each([
+      { from: 0, direction: "down" as const },
+      { from: 2, direction: "up" as const },
+   ])("should keep the same drills selected when row $from moves $direction", async ({ from, direction }) => {
+      const { comp, selectedNames, click, move } = await renderDrills(3);
+      click(0);
+      click(2, { ctrlKey: true });
+      move(from, direction);
+      expect(selectedNames()).toEqual(["D0", "D2"]);
+      expect(comp.editDrill.name).toBe("D2");
+      expect(comp.nameControl.value).toBe("D2");
+   });
+
+   it("should keep editing the same drill when another row moves past it", async () => {
+      const { comp, names, selectedNames, click, move } = await renderDrills(3);
+      click(1);
+      move(0, "down");
+      expect(names()).toEqual(["D1", "D0", "D2"]);
+      expect(selectedNames()).toEqual(["D1"]);
+      expect(comp.editDrill.name).toBe("D1");
+      expect(comp.nameControl.value).toBe("D1");
+   });
+
+   it("should remove the selected drills after a Ctrl-clicked Move", async () => {
+      const { names, click, move, remove } = await renderDrills(3);
+      click(0);
+      click(2, { ctrlKey: true });
+      move(0, "down", { ctrlKey: true });
+      await remove(2);
+      expect(names()).toEqual(["D1"]);
+   });
+
+   it("should remove the selected drills when positions have two digits", async () => {
+      const { names, click, remove } = await renderDrills(12);
+      click(2);
+      click(10, { ctrlKey: true });
+      await remove(10);
+      expect(names()).toEqual(["D0", "D1", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D11"]);
+   });
+
+   it("should leave no stale selection after removing several drills at the end", async () => {
+      const { comp, names, click, remove } = await renderDrills(5);
+      click(2);
+      click(3, { ctrlKey: true });
+      click(4, { ctrlKey: true });
+      await remove(4);
+      expect(names()).toEqual(["D0", "D1"]);
+      expect(comp.editIndex).toBe(1);
+      expect(comp.selectedDrills).toEqual([1]);
+   });
+
+   it("should clear the selection after removing every drill through a row", async () => {
+      const { comp, names, click, remove } = await renderDrills(2);
+      click(0);
+      click(1, { ctrlKey: true });
+      await remove(1);
+      expect(names()).toEqual([]);
+      expect(comp.editIndex).toBe(-1);
+      expect(comp.selectedDrills).toEqual([]);
    });
 });
