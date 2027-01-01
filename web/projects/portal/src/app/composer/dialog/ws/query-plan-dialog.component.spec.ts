@@ -182,6 +182,90 @@ describe("QueryPlanDialog", () => {
    });
 });
 
+describe("QueryPlanDialog, why in memory and the join condition (86314)", () => {
+   let hadShell: boolean;
+
+   beforeEach(() => {
+      hadShell = document.body.classList.contains("viz-shell");
+   });
+
+   afterEach(() => document.body.classList.toggle("viz-shell", hadShell));
+
+   function create(modern: boolean) {
+      document.body.classList.toggle("viz-shell", modern);
+      TestBed.configureTestingModule({
+         imports: [QueryPlanDialog],
+         providers: [provideHttpClient(), provideHttpClientTesting()]
+      });
+      const fixture = TestBed.createComponent(QueryPlanDialog);
+      const root = plan();
+      root.notes = [];
+      root.reason = "Limits is not in the database, so the database cannot join it.";
+      root.suggestion = "To join in the database, store Limits there as a table.";
+      root.joinCondition = ["ProductInfo.Price \u2265 Limits.Low",
+                            "and ProductInfo.Price \u2264 Limits.High"];
+      fixture.componentInstance.focusedQueryNode = root;
+      fixture.detectChanges();
+      const element: HTMLElement = fixture.nativeElement;
+      const select = (index: number) => {
+         element.querySelectorAll<HTMLElement>(".plan-step")[index].click();
+         fixture.detectChanges();
+      };
+      return {fixture, element, select};
+   }
+
+   // criteria 1a, 1b, 3a
+   it("shows the condition and why the selected step is in memory", () => {
+      const {element} = create(true);
+
+      expect(element.querySelector(".plan-why-title").textContent).toBe("_#(common.plan.why)");
+      expect(element.querySelector(".plan-why-reason").textContent)
+         .toBe("Limits is not in the database, so the database cannot join it.");
+      expect(element.querySelector(".plan-why-suggestion").textContent)
+         .toBe("To join in the database, store Limits there as a table.");
+      expect(element.querySelector(".plan-condition .dlg-caption").textContent)
+         .toBe("_#(common.plan.joinCondition)");
+      expect(Array.from(element.querySelectorAll(".plan-condition > div:not(.dlg-caption)"))
+                .map(line => line.textContent))
+         .toEqual(["ProductInfo.Price \u2265 Limits.Low", "and ProductInfo.Price \u2264 Limits.High"]);
+   });
+
+   // criteria 1h, 1i
+   it("has no box and no condition on a step without them", () => {
+      const {element, select} = create(true);
+
+      select(1);
+      expect(element.querySelector(".plan-why")).toBeNull();
+      expect(element.querySelector(".plan-condition")).toBeNull();
+
+      select(2);
+      expect(element.querySelector(".plan-why")).toBeNull();
+
+      select(0);
+      expect(element.querySelector(".plan-why")).not.toBeNull();
+   });
+
+   // criterion 1b: no suggestion line without a suggestion
+   it("leaves out the suggestion when there is none", () => {
+      const {fixture, element} = create(true);
+      fixture.componentInstance.focusedQueryNode.suggestion = null;
+      fixture.componentInstance.steps[0].node.suggestion = null;
+      fixture.detectChanges();
+
+      expect(element.querySelector(".plan-why-reason")).not.toBeNull();
+      expect(element.querySelector(".plan-why-suggestion")).toBeNull();
+   });
+
+   // criterion 5a
+   it("shows neither in the classic look", () => {
+      const {element} = create(false);
+
+      expect(element.querySelector(".plan-why")).toBeNull();
+      expect(element.querySelector(".plan-condition")).toBeNull();
+      expect(element.textContent).not.toContain("Limits.Low");
+   });
+});
+
 describe("formatSql", () => {
    const text = (sql: string) => formatSql(sql).map(s => s.text).join("");
 

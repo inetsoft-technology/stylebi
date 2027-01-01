@@ -73,7 +73,8 @@ class QueryPlanDetailsTest {
       assertNull(child(plan, 1).getSqlText());
       assertSql(child(plan, 0));
       // criteria 6c, 6e
-      assertEquals(List.of(getString("common.joinMerge")), plan.getNotes());
+      // 86314: the reason for "why in memory" takes the place of "join is not mergeable."
+      assertEquals(List.of(), plan.getNotes());
       assertEquals(List.of("Embedded Data."), child(plan, 1).getNotes());
    }
 

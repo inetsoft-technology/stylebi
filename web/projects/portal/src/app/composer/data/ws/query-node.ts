@@ -32,4 +32,9 @@ export interface QueryNode {
    notes?: string[];
    operations?: string[];
    summary?: string;
+   /** why the step is not merged, only set if a specific reason is known */
+   reason?: string;
+   suggestion?: string;
+   /** the condition of a join written with column names, one line for each comparison */
+   joinCondition?: string[];
 }
