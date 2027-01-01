@@ -25,7 +25,8 @@
     <div class="modal-body query-plan">
       <p class="plan-summary">{{summary}}</p>
       <div class="dlg-caption" id="query-plan-steps">_#(common.plan.steps)</div>
-      <div class="plan-steps" role="tree" aria-labelledby="query-plan-steps">
+      <div class="plan-steps" role="tree" aria-labelledby="query-plan-steps"
+        [style.--plan-step-count]="steps.length">
         @for (item of steps; track $index) {
           <div #stepItem class="plan-step" role="treeitem" [attr.tabindex]="$index === selectedStep ? 0 : -1"
             [attr.aria-level]="item.level" [attr.aria-selected]="$index === selectedStep"
