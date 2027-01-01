@@ -33,8 +33,10 @@ import java.util.function.UnaryOperator;
  * <code>column[@group:value(;group:value)*][?condition]</code>. The column, each group name and
  * the columns that the condition reads are renamed, and so are the columns read by a column or a
  * group name that is an <code>=expression</code>. Group values, other string literals, members
- * after a dot and other arrays are kept. A cell is renamed where the formula refers to it as
- * <code>$name</code>.
+ * after a dot and other arrays are kept, and so are <code>data.length</code> and
+ * <code>data.size</code>, the row and column count of the table. A formula that declares
+ * <code>data</code> or has a parameter of that name is kept whole. A cell is renamed where the
+ * formula refers to it as <code>$name</code>.
  * <p>
  * The key is a script literal whose text is parsed again as a range, and a condition is a script
  * again, so a name is read and written through each of these layers. Only the renamed parts of
@@ -86,15 +88,23 @@ final class CellFormulaRenamer {
          }
 
          if(table && DATA.equals(token.text)) {
-            if(isLiteralIndex(tokens, i + 1)) {
-               Token key = tokens.get(i + 2);
+            // data?.['key'] and data?.name read the same as data['key'] and data.name
+            int next = isPunctuation(tokens, i + 1, "?.") ? i + 2 : i + 1;
+
+            if(isLiteralIndex(tokens, next)) {
+               Token key = tokens.get(next + 1);
                Decoded text = decodeScript(formula, key.start + 1, key.end - 1);
-               map(renameKey(text.text), text, Tool::escapeJavascript, edits);
+
+               if(!TABLE_MEMBERS.contains(text.text)) {
+                  map(renameKey(text.text), text, Tool::escapeJavascript, edits);
+               }
             }
-            else if(isPunctuation(tokens, i + 1, ".") && isType(tokens, i + 2, Type.NAME) &&
-               !isPunctuation(tokens, i + 3, "("))
-            {
-               renameMember(tokens.get(i + 1), tokens.get(i + 2), edits);
+            else if(isPunctuation(tokens, i + 1, ".") || isPunctuation(tokens, i + 1, "?.")) {
+               if(isType(tokens, i + 2, Type.NAME) && !isPunctuation(tokens, i + 3, "(") &&
+                  !TABLE_MEMBERS.contains(tokens.get(i + 2).text))
+               {
+                  renameMember(tokens.get(i + 1), tokens.get(i + 2), edits);
+               }
             }
          }
          else {
@@ -112,8 +122,10 @@ final class CellFormulaRenamer {
       String nname = columns.apply(name.text);
 
       if(!nname.equals(name.text)) {
+         // data?.name is written as data?.['name']
+         String optional = "?.".equals(dot.text) ? "?." : "";
          edits.add(isIdentifier(nname) ? new Edit(name.start, name.end, nname) :
-                      new Edit(dot.start, name.end, "['" +
+                      new Edit(dot.start, name.end, optional + "['" +
                          Tool.escapeJavascript(LayoutTool.escapeColNameInRange(nname)) + "']"));
       }
    }
@@ -266,7 +278,7 @@ final class CellFormulaRenamer {
          else if(token.text.startsWith("$")) {
             renameCell(token, edits);
          }
-         else if(isPlainName(tokens, i) && !isDeclared(tokens, token.text)) {
+         else if(isColumnName(tokens, i) && !isDeclared(tokens, token.text)) {
             String nname = columns.apply(token.text);
 
             if(!nname.equals(token.text)) {
@@ -280,16 +292,28 @@ final class CellFormulaRenamer {
    }
 
    /**
-    * Check if a name is read as a value, and not called, indexed, declared or used as a key.
+    * Check if a name in a script run on a row reads a column of the row: it is read as a value,
+    * or its value is indexed or has a member read, and it is not called, declared or used as a
+    * key. The row scope (TableRowScope) finds a column before a name of the outer scope, except
+    * for the builtins that it leaves to the global scope; field, rowValue and parameter are read
+    * as objects of their own.
     */
-   private static boolean isPlainName(List<Token> tokens, int index) {
-      if(KEYWORDS.contains(tokens.get(index).text)) {
+   private static boolean isColumnName(List<Token> tokens, int index) {
+      String name = tokens.get(index).text;
+
+      if(KEYWORDS.contains(name)) {
          return false;
       }
 
       Token next = index + 1 < tokens.size() ? tokens.get(index + 1) : null;
 
       if(next != null && next.type == Type.PUNCTUATION && NOT_VALUE.contains(next.text)) {
+         return false;
+      }
+
+      if(next != null && next.type == Type.PUNCTUATION && MEMBER_ACCESS.contains(next.text) &&
+         ROW_OBJECTS.contains(name))
+      {
          return false;
       }
 
@@ -314,13 +338,70 @@ final class CellFormulaRenamer {
 
          if(previous != null && previous.type == Type.NAME &&
             DECLARATIONS.contains(previous.text) ||
-            next != null && next.type == Type.PUNCTUATION && ASSIGNMENTS.contains(next.text))
+            next != null && next.type == Type.PUNCTUATION && ASSIGNMENTS.contains(next.text) ||
+            isParameter(tokens, i))
          {
             return true;
          }
       }
 
       return false;
+   }
+
+   /**
+    * Check if a name is in a parameter list: function [name](...), catch(...) or (...) =>.
+    * A name in a default value counts too, which only keeps more of the formula unchanged.
+    */
+   private static boolean isParameter(List<Token> tokens, int index) {
+      int open = index - 1;
+
+      for(int depth = 0; open >= 0; open--) {
+         Token token = tokens.get(open);
+
+         if(token.type != Type.PUNCTUATION) {
+            continue;
+         }
+
+         if(CLOSE.contains(token.text)) {
+            depth++;
+         }
+         else if(OPEN.contains(token.text) && depth-- == 0) {
+            break;
+         }
+      }
+
+      if(!isPunctuation(tokens, open, "(")) {
+         return false;
+      }
+
+      if(isName(tokens, open - 1, "function") || isName(tokens, open - 1, "catch") ||
+         isType(tokens, open - 1, Type.NAME) && isName(tokens, open - 2, "function"))
+      {
+         return true;
+      }
+
+      int close = open + 1;
+
+      for(int depth = 0; close < tokens.size(); close++) {
+         Token token = tokens.get(close);
+
+         if(token.type != Type.PUNCTUATION) {
+            continue;
+         }
+
+         if(OPEN.contains(token.text)) {
+            depth++;
+         }
+         else if(CLOSE.contains(token.text) && depth-- == 0) {
+            break;
+         }
+      }
+
+      return isPunctuation(tokens, close, ")") && isPunctuation(tokens, close + 1, "=>");
+   }
+
+   private static boolean isName(List<Token> tokens, int index, String text) {
+      return isType(tokens, index, Type.NAME) && text.equals(tokens.get(index).text);
    }
 
    // a name after a dot is a member of something else
@@ -466,7 +547,7 @@ final class CellFormulaRenamer {
                   c = escaped;
                }
             }
-            case '\r', '\n', ' ', ' ' -> {
+            case '\r', '\n', '\u2028', '\u2029' -> {
                // a line continuation has no value
                if(escaped == '\r' && i < end && script.charAt(i) == '\n') {
                   i++;
@@ -564,7 +645,7 @@ final class CellFormulaRenamer {
                end++;
             }
          }
-         else if(Character.isWhitespace(c) || Character.isSpaceChar(c) || c == '﻿') {
+         else if(Character.isWhitespace(c) || Character.isSpaceChar(c) || c == '\uFEFF') {
             i++;
             continue;
          }
@@ -634,9 +715,20 @@ final class CellFormulaRenamer {
    private static final Set<String> ASSIGNMENTS = Set.of(
       "=", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "&=", "|=", "^=", "&&=",
       "||=", "??=", "++", "--", "=>");
-   // a name before one of these is called, indexed or a parameter
-   private static final Set<String> NOT_VALUE = Set.of("(", "[", ".", "?.", "=>");
-   private static final Set<String> DECLARATIONS =Set.of("var", "let", "const", "function");
+   // a name before one of these is called or a parameter
+   private static final Set<String> NOT_VALUE = Set.of("(", "=>");
+   // a name before one of these has its value indexed or a member of it read
+   private static final Set<String> MEMBER_ACCESS = Set.of("[", ".", "?.");
+   // names that a script run on a row reads as something other than a column when it reads
+   // a member of them (see isColumnName)
+   private static final Set<String> ROW_OBJECTS =
+      Set.of(FIELD, ROW_VALUE, "parameter", "Array", "Math", "Date");
+   // the members of the data of a table that are not columns (TableArray): the row count and
+   // the column count
+   private static final Set<String> TABLE_MEMBERS = Set.of("length", "size");
+   private static final Set<String> OPEN = Set.of("(", "[", "{");
+   private static final Set<String> CLOSE = Set.of(")", "]", "}");
+   private static final Set<String> DECLARATIONS = Set.of("var", "let", "const", "function");
    private static final Set<String> KEYWORDS = Set.of(
       "await", "break", "case", "catch", "class", "const", "continue", "debugger", "default",
       "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function",

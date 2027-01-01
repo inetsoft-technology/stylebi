@@ -2291,7 +2291,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       for(int i = 0; i < list.getLength() && !named; i++) {
          Element binding = (Element) list.item(i);
          String value = Tool.getChildValueByTagName(binding, "value");
-         named = ("" + CellBinding.BIND_FORMULA).equals(Tool.getAttribute(binding, "type")) &&
+         named = isFormulaCell(binding) &&
             value != null && value.indexOf('$') >= 0;
       }
 
@@ -2330,7 +2330,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       for(int i = 0; i < list.getLength(); i++) {
          Element binding = (Element) list.item(i);
 
-         if(("" + CellBinding.BIND_FORMULA).equals(Tool.getAttribute(binding, "type"))) {
+         if(isFormulaCell(binding)) {
             Node layout = getTableLayout(binding);
             renameCellNames(binding, cellNames.getOrDefault(layout, Map.of()),
                             keptNames.getOrDefault(layout, Set.of()));
@@ -2396,7 +2396,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       String oname = info.getOldName();
       String nname = info.getNewName();
 
-      if(("" + CellBinding.BIND_FORMULA).equals(Tool.getAttribute(binding, "type"))) {
+      if(isFormulaCell(binding)) {
          Element level = getSheetLevel(binding);
 
          // a calculated field of the old name is read instead of the column
@@ -2545,6 +2545,13 @@ public class AssetDependencyTransformer extends DependencyTransformer {
     */
    protected boolean isSourceColumn(RenameInfo info, String name) {
       return false;
+   }
+
+   /**
+    * Check if a cell binding is a formula.
+    */
+   protected static boolean isFormulaCell(Element binding) {
+      return ("" + CellBinding.BIND_FORMULA).equals(Tool.getAttribute(binding, "type"));
    }
 
    private static boolean isCalcField(Element level, String table, String name) {

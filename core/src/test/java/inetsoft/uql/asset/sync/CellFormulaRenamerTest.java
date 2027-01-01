@@ -84,7 +84,33 @@ class CellFormulaRenamerTest {
          // every occurrence in a formula, and nothing else in it
          Arguments.of("amount", "money",
                       "sum( data [ 'amount' ] ) / count(data[\"amount\"]) // amount",
-                      "sum( data [ 'money' ] ) / count(data[\"money\"]) // amount"));
+                      "sum( data [ 'money' ] ) / count(data[\"money\"]) // amount"),
+         // length and size are columns in a key with a group, condition or summary
+         Arguments.of("size", "sz", "sum(data['size@region:E'])", "sum(data['sz@region:E'])"),
+         Arguments.of("length", "len", "sum(data['length?qty > 1'])",
+                      "sum(data['len?qty > 1'])"),
+         Arguments.of("size", "sz", "sum(data['{size}'])", "sum(data['{sz}'])"),
+         Arguments.of("size", "sz", "sum(data['amount@size:2'])", "sum(data['amount@sz:2'])"),
+         // optional chaining
+         Arguments.of("amount", "money", "sum(data?.amount)", "sum(data?.money)"),
+         Arguments.of("amount", "money", "sum(data?.['amount'])", "sum(data?.['money'])"),
+         Arguments.of("amount", "total amount", "sum(data?.amount)",
+                      "sum(data?.['total amount'])"),
+         // a column whose value is indexed or has a member read in a condition or =expression
+         Arguments.of("region", "area", "sum(data['amount?region.toUpperCase() == \"E\"'])",
+                      "sum(data['amount?area.toUpperCase() == \"E\"'])"),
+         Arguments.of("region", "area", "sum(data['amount?region?.length > 1'])",
+                      "sum(data['amount?area?.length > 1'])"),
+         Arguments.of("region", "area", "sum(data['amount?region[0] == \"E\"'])",
+                      "sum(data['amount?area[0] == \"E\"'])"),
+         Arguments.of("amount", "money", "sum(data['=amount.toFixed(0)'])",
+                      "sum(data['=money.toFixed(0)'])"),
+         Arguments.of("orderdate", "odate",
+                      "sum(data['amount?orderdate.getFullYear() == 2020'])",
+                      "sum(data['amount?odate.getFullYear() == 2020'])"),
+         Arguments.of("region", "new region",
+                      "sum(data['amount?region.toUpperCase() == \"E\"'])",
+                      "sum(data['amount?rowValue[\\\"new region\\\"].toUpperCase() == \"E\"'])"));
    }
 
    @ParameterizedTest
@@ -115,7 +141,30 @@ class CellFormulaRenamerTest {
          // a concatenated key is not renamed (a known limit)
          Arguments.of("region", "area", "sum(data['amount@region:' + 'E'])"),
          Arguments.of("amount", "money", "sum(data['amounts'])"),
-         Arguments.of("amount", "money", "$amount"));
+         Arguments.of("amount", "money", "$amount"),
+         // data.length and data.size are the row and column count of the table, not columns
+         Arguments.of("length", "len", "sum(data['amount']) / data.length"),
+         Arguments.of("size", "sz", "data.size"),
+         Arguments.of("length", "len", "data['length']"),
+         Arguments.of("size", "sz", "data[\"size\"]"),
+         Arguments.of("size", "sz", "data?.size"),
+         Arguments.of("length", "len", "data?.['length']"),
+         // a parameter named data is not the data of the table
+         Arguments.of("amount", "money",
+                      "Table1.map(function(data) { return data['amount']; })"),
+         Arguments.of("amount", "money", "Table1.map((data) => data['amount'])"),
+         Arguments.of("amount", "money", "Table1.map(data => data['amount'])"),
+         Arguments.of("amount", "money", "function f(a, data) { return data.amount; }"),
+         Arguments.of("amount", "money", "try { x } catch(data) { data.amount }"),
+         // names that a row script reads as other objects than a column
+         Arguments.of("Math", "M", "sum(data['qty?Math.abs(qty) > 1'])"),
+         Arguments.of("Date", "D", "sum(data['qty?Date.now() > 1'])"),
+         Arguments.of("parameter", "p", "sum(data['qty?parameter.x > 1'])"),
+         Arguments.of("rowValue", "rv", "sum(data['qty?rowValue.x > 1'])"),
+         Arguments.of("field", "f", "sum(data['qty?field.x > 1'])"),
+         // a parameter in a condition is not a column
+         Arguments.of("region", "area",
+                      "sum(data['qty?[1].some(function(region) { return region.x; })'])"));
    }
 
    // the key is a script literal parsed as a range, so a name is escaped for both

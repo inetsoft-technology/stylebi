@@ -291,7 +291,7 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
          String val = Tool.getValue(valueNode);
 
          // a formula reads the attributes as Entity:attribute from data[...] keys
-         if(("" + CellBinding.BIND_FORMULA).equals(Tool.getAttribute(binding, "type"))) {
+         if(isFormulaCell(binding)) {
             renameCellFormula(binding, name -> name.startsWith(oname + ":") ?
                nname + name.substring(oname.length()) : name);
          }
