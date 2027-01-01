@@ -142,6 +142,21 @@ describe("ChartLegendContainer - Group 2: createLegendResizeInfo", () => {
          })
       );
    });
+
+   // Bug #85803, the resize guide of a plot legend stops at the legend's min size
+   it("should compute in-place legend min position from the legend edge and min size", () => {
+      const { comp } = createComponent({
+         legendOption: LegendOption.IN_PLACE,
+         chartRect: makeRect({ width: 200, height: 100 }),
+      });
+
+      expect((comp as any).createLegendResizeInfo(InteractArea.RIGHT_EDGE)).toEqual(
+         expect.objectContaining({ minPosition: 32, maxPosition: 200, vertical: true })
+      );
+      expect((comp as any).createLegendResizeInfo(InteractArea.BOTTOM_EDGE)).toEqual(
+         expect.objectContaining({ minPosition: 38, maxPosition: 200, vertical: false })
+      );
+   });
 });
 
 describe("ChartLegendContainer - Group 3: buildOutlineRectangle", () => {

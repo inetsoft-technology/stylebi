@@ -278,6 +278,10 @@ export class ChartLegendContainer implements OnInit, OnChanges {
          min = this.legend.minSize.width;
          max = boundingRect.width / 2;
          break;
+      case LegendOption.IN_PLACE:
+         min = vertical ? this.legend.bounds.x + this.legend.minSize.width
+            : this.legend.bounds.y + this.legend.minSize.height;
+         break;
       default:
          break;
       }
