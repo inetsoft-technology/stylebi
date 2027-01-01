@@ -18,7 +18,11 @@
 package inetsoft.web.composer.vs.objects.controller;
 
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.TableDataPath;
+import inetsoft.report.TableLens;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.VSTableLens;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.internal.binding.AssetNamedGroupInfo;
 import inetsoft.report.internal.binding.ExpertNamedGroupInfo;
 import inetsoft.test.BaseTestConfiguration;
@@ -37,10 +41,15 @@ import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XNamedGroupInfo;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.CrosstabVSAssembly;
+import inetsoft.uql.viewsheet.VSCrosstabInfo;
+import inetsoft.uql.viewsheet.VSDimensionRef;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.graph.VSAestheticRef;
 import inetsoft.uql.viewsheet.graph.VSChartDimensionRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.CrosstabVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.util.MessageException;
 import inetsoft.web.binding.drm.AttributeRefModel;
@@ -54,13 +63,16 @@ import inetsoft.web.viewsheet.service.CommandDispatcher;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.MockedStatic;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -342,5 +354,246 @@ class ComposerGroupColumnsServiceTest {
       // The message must resolve to real prose from the catalog, not fall back to the raw
       // resource key (which happens silently when a key has no entry in srinter.properties).
       assertNotEquals("composer.vs.group.namedGroupNotSupported", thrown.getMessage());
+   }
+
+   // Bug #86141, the manual order list has to follow group, ungroup and rename.
+
+   private static VSChartDimensionRef manualRef(String dataType, String... order) {
+      VSChartDimensionRef ref = new VSChartDimensionRef();
+      ColumnRef column = new ColumnRef(new AttributeRef(COLUMN));
+      column.setDataType(dataType);
+      ref.setDataRef(column);
+      ref.setGroupColumnValue(COLUMN);
+      ref.setDataType(dataType);
+
+      if(order.length > 0) {
+         ref.setOrder(XConstants.SORT_SPECIFIC);
+         ref.setManualOrderList(new ArrayList<>(Arrays.asList(order)));
+      }
+
+      return ref;
+   }
+
+   private static SNamedGroupInfo groups(String name, String... members) {
+      SNamedGroupInfo info = new SNamedGroupInfo();
+      info.setGroupValue(name, new ArrayList<>(Arrays.asList(members)));
+      return info;
+   }
+
+   /** A chart with the column on the x axis and, if color is not null, on color too. */
+   private static Viewsheet manualChart(VSChartDimensionRef x, VSChartDimensionRef color) {
+      VSChartInfo chartInfo = new VSChartInfo();
+
+      if(x != null) {
+         chartInfo.addXField(x);
+      }
+
+      if(color != null) {
+         VSAestheticRef aesthetic = new VSAestheticRef();
+         aesthetic.setDataRef(color);
+         chartInfo.setColorField(aesthetic);
+      }
+
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly assembly = new ChartVSAssembly(vs, "Chart1");
+      assembly.setVSChartInfo(chartInfo);
+      vs.addAssembly(assembly);
+      return vs;
+   }
+
+   private static List<?> axisOrder(VSChartInfo chartInfo) {
+      return ((VSDimensionRef) chartInfo.getXFields()[0]).getManualOrderList();
+   }
+
+   private static List<?> colorOrder(VSChartInfo chartInfo) {
+      return ((VSDimensionRef) chartInfo.getColorField().getDataRef()).getManualOrderList();
+   }
+
+   /** Groups AAAAA={CA,AZ} on the x axis with the given manual order. */
+   private VSChartInfo runOnAxis(GroupFieldsEvent event, String... order) throws Exception {
+      VSChartDimensionRef x = manualRef(XSchema.STRING, order);
+      x.setNamedGroupInfo(groups("AAAAA", "CA", "AZ"));
+      return run(service(manualChart(x, null)), event);
+   }
+
+   @Test
+   void ungroupPutsTheMembersWhereTheGroupWas() throws Exception {
+      VSChartInfo info = runOnAxis(event(null, null, "AAAAA"), "CO", "AAAAA", "CT", "NJ");
+
+      assertEquals(List.of("CO", "AZ", "CA", "CT", "NJ"), axisOrder(info));
+   }
+
+   @Test
+   void ungroupMovesAnAlreadyListedMemberToTheGroupPosition() throws Exception {
+      VSChartInfo info = runOnAxis(event(null, null, "AAAAA"), "CA", "CO", "AAAAA", "CT");
+
+      assertEquals(List.of("CO", "AZ", "CA", "CT"), axisOrder(info));
+   }
+
+   @Test
+   void ungroupOfAnUnlistedGroupLeavesTheList() throws Exception {
+      VSChartInfo info = runOnAxis(event(null, null, "AAAAA"), "CO", "CT");
+
+      assertEquals(List.of("CO", "CT"), axisOrder(info));
+   }
+
+   @Test
+   void ungroupListsAnEmptyMemberAsNull() throws Exception {
+      VSChartDimensionRef x = manualRef(XSchema.STRING, "CO", "AAAAA", null, "CT");
+      x.setNamedGroupInfo(groups("AAAAA", "CA", ""));
+      VSChartInfo info = run(service(manualChart(x, null)), event(null, null, "AAAAA"));
+
+      assertEquals(Arrays.asList("CO", null, "CA", "CT"), axisOrder(info));
+   }
+
+   @Test
+   void ungroupOrdersNumericMembersByValue() throws Exception {
+      VSChartDimensionRef x = manualRef(XSchema.INTEGER, "3", "G", "4");
+      x.setNamedGroupInfo(groups("G", "10", "2", "9"));
+      VSChartInfo info = run(service(manualChart(x, null)), event(null, null, "G"));
+
+      assertEquals(List.of("3", "2", "9", "10", "4"), axisOrder(info));
+   }
+
+   @Test
+   void ungroupOfAnItemWhichIsNotAGroupChangesNothing() throws Exception {
+      VSChartInfo info = runOnAxis(event(null, null, "CT"), "CO", "AAAAA", "CT", "NJ");
+
+      assertEquals(List.of("CO", "AAAAA", "CT", "NJ"), axisOrder(info));
+      assertEquals(List.of("AAAAA"), List.of(literalGroups(info).getGroups()));
+   }
+
+   @Test
+   void ungroupOfAnUngroupedColumnChangesNothing() throws Exception {
+      VSChartDimensionRef x = manualRef(XSchema.STRING, "CO", "CT");
+      VSChartInfo info = run(service(manualChart(x, null)), event(null, null, "CT"));
+
+      assertEquals(List.of("CO", "CT"), axisOrder(info));
+   }
+
+   @Test
+   void renameKeepsTheGroupPosition() throws Exception {
+      VSChartInfo info = runOnAxis(event("BBB", "AAAAA", "AAAAA"), "CO", "AAAAA", "CT");
+
+      assertEquals(List.of("CO", "BBB", "CT"), axisOrder(info));
+   }
+
+   @Test
+   void renameToTheSameNameKeepsTheList() throws Exception {
+      VSChartInfo info = runOnAxis(event("AAAAA", "AAAAA", "AAAAA"), "CO", "AAAAA", "CT");
+
+      assertEquals(List.of("CO", "AAAAA", "CT"), axisOrder(info));
+   }
+
+   @Test
+   void addingToAGroupKeepsTheGroupPosition() throws Exception {
+      VSChartInfo info = runOnAxis(event("AAAAA", null, "NJ", "AAAAA"),
+                                   "NJ", "CO", "AAAAA", "CT");
+
+      assertEquals(List.of("CO", "AAAAA", "CT"), axisOrder(info));
+   }
+
+   @Test
+   void aNewGroupTakesThePositionOfTheFirstListedItem() throws Exception {
+      VSChartInfo info = runOnAxis(event("BBB", null, "NJ", "CT"), "CO", "CT", "AAAAA", "NJ", "WA");
+
+      assertEquals(List.of("CO", "BBB", "AAAAA", "WA"), axisOrder(info));
+   }
+
+   @Test
+   void groupingWithoutAManualOrderDoesNotCreateOne() throws Exception {
+      VSChartInfo info = runOnAxis(event("BBB", null, "NJ", "CT"));
+
+      assertNull(axisOrder(info));
+   }
+
+   @Test
+   void ungroupOnTheAxisKeepsTheColorOrderOfItsOwn() throws Exception {
+      VSChartDimensionRef x = manualRef(XSchema.STRING, "CO", "AAAAA", "CT");
+      x.setNamedGroupInfo(groups("AAAAA", "CA", "AZ"));
+      VSChartDimensionRef color = manualRef(XSchema.STRING, "CT", "CO", "AAAAA");
+      color.setNamedGroupInfo(groups("AAAAA", "CA", "AZ"));
+      VSChartInfo info = run(service(manualChart(x, color)), event(null, null, "AAAAA"));
+
+      assertEquals(List.of("CO", "AZ", "CA", "CT"), axisOrder(info));
+      assertEquals(List.of("CT", "CO", "AZ", "CA"), colorOrder(info));
+   }
+
+   @Test
+   void ungroupOnTheLegendUpdatesTheAxisOrder() throws Exception {
+      VSChartDimensionRef x = manualRef(XSchema.STRING, "AAAAA", "CO");
+      x.setNamedGroupInfo(groups("AAAAA", "CA", "AZ"));
+      VSChartDimensionRef color = manualRef(XSchema.STRING, "CO", "AAAAA");
+      color.setNamedGroupInfo(groups("AAAAA", "CA", "AZ"));
+      GroupFieldsEvent event = event(null, null, "AAAAA");
+      event.setLegend(true);
+      VSChartInfo info = run(service(manualChart(x, color)), event);
+
+      assertEquals(List.of("AZ", "CA", "CO"), axisOrder(info));
+      assertEquals(List.of("CO", "AZ", "CA"), colorOrder(info));
+   }
+
+   @Test
+   void ungroupLeavesAColorWithoutAManualOrderAlone() throws Exception {
+      VSChartDimensionRef x = manualRef(XSchema.STRING, "CO", "AAAAA");
+      x.setNamedGroupInfo(groups("AAAAA", "CA", "AZ"));
+      VSChartDimensionRef color = manualRef(XSchema.STRING);
+      color.setNamedGroupInfo(groups("AAAAA", "CA", "AZ"));
+      VSChartInfo info = run(service(manualChart(x, color)), event(null, null, "AAAAA"));
+
+      assertNull(colorOrder(info));
+   }
+
+   @Test
+   void ungroupInACrosstabPutsTheMembersWhereTheGroupWas() throws Exception {
+      VSDimensionRef header = new VSDimensionRef();
+      ColumnRef column = new ColumnRef(new AttributeRef(COLUMN));
+      header.setDataRef(column);
+      header.setGroupColumnValue(COLUMN);
+      header.setNamedGroupInfo(groups("AAAAA", "CA", "AZ"));
+      header.setOrder(XConstants.SORT_SPECIFIC);
+      header.setManualOrderList(new ArrayList<>(List.of("CO", "AAAAA", "CT")));
+
+      Viewsheet vs = new Viewsheet();
+      CrosstabVSAssembly assembly = new CrosstabVSAssembly(vs, "Crosstab1");
+      VSCrosstabInfo crosstab = new VSCrosstabInfo();
+      crosstab.setDesignRowHeaders(new DataRef[] { header });
+      assembly.setVSCrosstabInfo(crosstab);
+      vs.addAssembly(assembly);
+
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      VSTableLens vsLens = mock(VSTableLens.class);
+      TableLens data = mock(TableLens.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
+      when(box.getVSTableLens(anyString(), anyBoolean())).thenReturn(vsLens);
+      when(box.getData(anyString())).thenReturn(data);
+      when(vsLens.getTableDataPath(anyInt(), anyInt())).thenReturn(mock(TableDataPath.class));
+      when(data.getObject(0, 0)).thenReturn("AAAAA");
+      ViewsheetService viewsheetService = mock(ViewsheetService.class);
+      when(viewsheetService.getViewsheet(anyString(), any())).thenReturn(rvs);
+
+      GroupFieldsEvent event = event(null, null, "0,0");
+      event.setName("Crosstab1");
+
+      try(MockedStatic<VSTableService> tables = mockStatic(VSTableService.class)) {
+         tables.when(() -> VSTableService.getCrosstabCellDataRef(
+               any(), any(), anyInt(), anyInt(), anyBoolean()))
+            .thenAnswer(inv -> ((VSCrosstabInfo) inv.getArgument(0)).getDesignRowHeaders()[0]);
+
+         new ComposerGroupColumnsService(
+            viewsheetService, mock(VSBindingService.class), propertyService, refModelService())
+            .group("runtime1", event, "/", null, mock(CommandDispatcher.class));
+      }
+
+      ArgumentCaptor<VSAssemblyInfo> info = ArgumentCaptor.forClass(VSAssemblyInfo.class);
+      verify(propertyService).editObjectProperty(any(), info.capture(), any(), any(), any(),
+                                                 any(), any(), anyBoolean());
+      DataRef result = ((CrosstabVSAssemblyInfo) info.getValue())
+         .getVSCrosstabInfo().getDesignRowHeaders()[0];
+
+      assertEquals(List.of("CO", "AZ", "CA", "CT"),
+                   ((VSDimensionRef) result).getManualOrderList());
    }
 }
