@@ -370,18 +370,7 @@ export class AutoDrillDialog implements OnInit, AfterViewInit {
     */
    moveDrillDown(index: number): void {
       if(index != -1 && index < this.autoDrillModel.paths.length - 1) {
-         //fix bug#43875 clone to avoid error when move up
-         const path: AutoDrillPathModel = Tool.clone(this.autoDrillModel.paths[index]);
-         this.autoDrillModel.paths[index] = this.autoDrillModel.paths[index + 1];
-         this.autoDrillModel.paths[index + 1] = path;
-
-         if(index == this.editIndex) {
-            let findIndex = this._selectedDrills.findIndex((idx) => this.editIndex == idx);
-            this.editIndex++;
-            this._selectedDrills[findIndex] = this.editIndex;
-         }
-
-         this.nameControl.setValue(this.editDrill.name);
+         this.swapDrills(index, index + 1);
       }
    }
 
@@ -390,40 +379,44 @@ export class AutoDrillDialog implements OnInit, AfterViewInit {
     */
    moveDrillUp(index: number): void {
       if(index != -1 && index > 0) {
-         //fix bug#43875 clone to avoid error when move up
-         const path: AutoDrillPathModel = Tool.clone(this.autoDrillModel.paths[index]);
-         this.autoDrillModel.paths[index] = this.autoDrillModel.paths[index - 1];
-         this.autoDrillModel.paths[index - 1] = path;
+         this.swapDrills(index, index - 1);
+      }
+   }
 
-         if(index == this.editIndex) {
-            let findIndex = this._selectedDrills.findIndex((idx) => this.editIndex == idx);
-            this.editIndex--;
-            this._selectedDrills[findIndex] = this.editIndex;
-         }
+   /**
+    * Swap two drills. The edited and selected drills stay the same ones.
+    */
+   private swapDrills(from: number, to: number): void {
+      //fix bug#43875 clone to avoid error when move up
+      const path: AutoDrillPathModel = Tool.clone(this.autoDrillModel.paths[from]);
+      this.autoDrillModel.paths[from] = this.autoDrillModel.paths[to];
+      this.autoDrillModel.paths[to] = path;
 
+      const moved = (i: number) => i == from ? to : i == to ? from : i;
+      this._selectedDrills = this._selectedDrills.map(moved);
+      this.editIndex = moved(this.editIndex);
+
+      if(this.editDrill) {
          this.nameControl.setValue(this.editDrill.name);
       }
    }
 
    /**
-    * Remove from a drill's row. A selected row removes the whole selection, any
-    * other row only its own drill.
+    * Remove from a drill's row.
     */
    deleteRowDrill(evt: MouseEvent, index: number): void {
       // the row's click handler would change the selection before it is removed
       evt.stopPropagation();
-
-      if(!this.selectedDrills.includes(index)) {
-         this.selectDrill(null, index);
-      }
-
-      this.deleteDrill();
+      this.deleteDrill(false, index);
    }
 
    /**
     * Delete currently selected drill.
+    * @param all      true to delete every drill.
+    * @param rowIndex the row whose Remove was used. A row that is not selected
+    *                 deletes only its own drill.
     */
-   deleteDrill(all: boolean = false): void {
+   deleteDrill(all: boolean = false, rowIndex: number = null): void {
       const title: string = "_#(js:data.logicalmodel.removeDrill)";
       const message: string = all ? "_#(js:data.logicalmodel.confirmRemoveAllDrills)" :
          "_#(js:data.logicalmodel.confirmRemoveDrill)";
@@ -437,30 +430,37 @@ export class AutoDrillDialog implements OnInit, AfterViewInit {
                   this.editIndex = -1;
                }
             }
-            else {
-               const index: number = this.editIndex;
-
-               if(index != -1 && result == "ok") {
-                  this.selectedDrills.sort((a, b) => a - b);
-
-                  for(let i = this.selectedDrills.length - 1; i > -1; i--) {
-                     this.autoDrillModel.paths.splice(this.selectedDrills[i], 1);
-                  }
-
-                  // the removed positions now belong to other drills, or to none
-                  this._selectedDrills = [];
-                  this.initFormControl();
-                  const nindex = Math.min(index, this.autoDrillModel.paths.length - 1);
-
-                  if(nindex < 0) {
-                     this.editIndex = nindex;
-                  }
-
-                  this.selectDrill(null, nindex);
-               }
+            else if(this.editIndex != -1 && result == "ok") {
+               this.removeDrills(rowIndex == null || this.selectedDrills.includes(rowIndex) ?
+                  this.selectedDrills : [rowIndex]);
             }
          },
          () => {});
+   }
+
+   /**
+    * Delete the drills at the given positions.
+    */
+   private removeDrills(removed: number[]): void {
+      const positions = [...removed].sort((a, b) => a - b);
+      const shift = (i: number) => i - positions.filter(position => position < i).length;
+      const kept = this._selectedDrills.filter(i => !positions.includes(i)).map(shift);
+      const index = positions.includes(this.editIndex) ? this.editIndex : shift(this.editIndex);
+
+      for(let i = positions.length - 1; i > -1; i--) {
+         this.autoDrillModel.paths.splice(positions[i], 1);
+      }
+
+      this.initFormControl();
+      const nindex = Math.min(index, this.autoDrillModel.paths.length - 1);
+
+      if(nindex < 0) {
+         this.editIndex = nindex;
+      }
+
+      this.selectDrill(null, nindex);
+      // selectDrill() selects only the edited drill; restore the others that remain
+      this._selectedDrills = kept.length > 0 ? kept : nindex < 0 ? [] : [nindex];
    }
 
    openSelectWorksheetDialog() {
