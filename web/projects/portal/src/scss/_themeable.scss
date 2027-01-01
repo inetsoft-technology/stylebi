@@ -3716,3 +3716,35 @@ wizard-main {
     animation: none;
   }
 }
+
+// Data source editors, modern look only (#86327): a selected dropdown choice takes the list selected
+// fill so it differs from a hovered one, and the editors' tree rows are inset and rounded like the
+// Composer's left tree. Scoped to the editor hosts so the shared tree keeps its look elsewhere.
+:where(:root:not(.custom-theme)) body.viz-shell :is(.logical-model-attribute-dialog__dropdown-item,
+   .logical-model-attribute-editor__reference-option):not(.selected):hover
+{
+  background-color: var(--inet-list-hover-bg-color);
+}
+
+:where(:root:not(.custom-theme)) body.viz-shell :is(.logical-model-attribute-dialog__dropdown-item,
+   .logical-model-attribute-editor__reference-option).selected
+{
+  background-color: var(--inet-list-selected-bg-color);
+}
+
+:where(:root:not(.custom-theme)) body.viz-shell :is(fields-pane, query-fields-pane, edit-field-dialog,
+   query-link-pane, vpm-hidden-columns, choose-table-dialog, datasources-xmla, physical-table-joins,
+   select-worksheet-dialog) .tree-node
+{
+  margin: 1px var(--inet-space-2);
+  border-radius: var(--inet-radius-xl);
+}
+
+// Some of these trees get .action-color from the server, which paints the row in the icon color.
+// That is too faint on the selected and hover fills, so those rows take the text color.
+:where(:root:not(.custom-theme)) body.viz-shell :is(fields-pane, query-fields-pane, edit-field-dialog,
+   query-link-pane, vpm-hidden-columns, choose-table-dialog, datasources-xmla, physical-table-joins,
+   select-worksheet-dialog) .tree-node:is(.bg-node-selected, :hover)
+{
+  color: var(--inet-text-color);
+}
