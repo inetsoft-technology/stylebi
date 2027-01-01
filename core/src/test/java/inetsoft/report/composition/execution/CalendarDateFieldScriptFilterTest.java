@@ -74,8 +74,7 @@ class CalendarDateFieldScriptFilterTest {
 
    @BeforeEach
    void setUp() throws Exception {
-      savedZone = TimeZone.getDefault();
-      TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+      savedZone = DefaultTimeZone.change("UTC");
       CalendarQuickRange.setClockForTesting(
          Clock.fixed(Instant.parse("2024-09-17T12:00:00Z"), ZoneOffset.UTC));
 
@@ -113,7 +112,7 @@ class CalendarDateFieldScriptFilterTest {
    @AfterEach
    void tearDown() {
       CalendarQuickRange.setClockForTesting(null);
-      TimeZone.setDefault(savedZone);
+      DefaultTimeZone.restore(savedZone);
 
       if(box != null) {
          box.dispose();

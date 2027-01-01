@@ -32,6 +32,7 @@ import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
+import inetsoft.test.DefaultTimeZone;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.util.XSourceInfo;
@@ -72,13 +73,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class TimeScaleScanRegressionTest {
    @BeforeAll
    static void utc() {
-      saved = TimeZone.getDefault();
-      TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+      saved = DefaultTimeZone.change("UTC");
    }
 
    @AfterAll
    static void restoreZone() {
-      TimeZone.setDefault(saved);
+      DefaultTimeZone.restore(saved);
    }
 
    private static TimeZone saved;
