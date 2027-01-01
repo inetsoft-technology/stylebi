@@ -466,7 +466,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    /**
     * Get the column of a name like Sum(column), or null if it is not such a name.
     */
-   private static String getAggregatedColumn(String name) {
+   public static String getAggregatedColumn(String name) {
       int left = name == null ? -1 : name.indexOf('(');
       return left > 0 && name.endsWith(")") &&
          AggregateFormula.getFormula(name.substring(0, left)) != null ?
@@ -2254,22 +2254,43 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          }
       }
 
-      // the second column, like Correlation(column)
       Element formulaNode = Tool.getChildNodeByTagName(binding, "formula");
       String formula = Tool.getValue(formulaNode);
-      int left = formula == null ? -1 : formula.indexOf('(');
-      int right = formula == null ? -1 : formula.lastIndexOf(')');
+
+      if(formula != null) {
+         String nformula = renameSecondColumn(formula, rename);
+
+         if(!nformula.equals(formula)) {
+            replaceCDATANode(formulaNode, nformula);
+         }
+      }
+   }
+
+   /**
+    * Rename the second column in the formula of a cell, like Correlation(column).
+    *
+    * @param rename gets the new name of a column, or the same name if it is not renamed.
+    *
+    * @return the new formula, or the same formula if the column is not renamed.
+    */
+   public static String renameSecondColumn(String formula, UnaryOperator<String> rename) {
+      int left = formula.indexOf('(');
+      int right = formula.lastIndexOf(')');
 
       if(left > 0 && right > left) {
          AggregateFormula aggregate = AggregateFormula.getFormula(formula.substring(0, left));
-         String column = formula.substring(left + 1, right);
-         String ncolumn = rename.apply(column);
 
-         if(aggregate != null && aggregate.isTwoColumns() && !ncolumn.equals(column)) {
-            replaceCDATANode(formulaNode,
-                             formula.substring(0, left + 1) + ncolumn + formula.substring(right));
+         if(aggregate != null && aggregate.isTwoColumns()) {
+            String column = formula.substring(left + 1, right);
+            String ncolumn = rename.apply(column);
+
+            if(!ncolumn.equals(column)) {
+               return formula.substring(0, left + 1) + ncolumn + formula.substring(right);
+            }
          }
       }
+
+      return formula;
    }
 
    /**

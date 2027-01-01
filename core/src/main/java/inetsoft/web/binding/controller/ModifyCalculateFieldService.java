@@ -206,8 +206,7 @@ public class ModifyCalculateFieldService {
                // rename the layout before syncAssemblies re-executes assemblies, so a calc
                // table never executes against the old name
                if(assembly instanceof CalcTableVSAssembly) {
-                  renameCol(((CalcTableVSAssembly) assembly).getTableLayout(),
-                            refname, cref.getName());
+                  renameCol((CalcTableVSAssembly) assembly, refname, cref.getName());
                }
 
                syncAssemblies(tname, refname, vs, rename, changeCalcType, cref, dispatcher, rvs, linkUri);
@@ -1307,14 +1306,8 @@ public class ModifyCalculateFieldService {
    }
 
    // rename column bound to cells
-   private void renameCol(TableLayout layout, String oname, String nname) {
-      List<TableCellBinding> cells = LayoutTool.getTableCellBindings(layout, 0);
-
-      for(TableCellBinding cell : cells) {
-         if(oname.equals(cell.getValue())) {
-            cell.setValue(nname);
-         }
-      }
+   private void renameCol(CalcTableVSAssembly assembly, String oname, String nname) {
+      assembly.renameCellBindings(oname, nname);
    }
 
    /**
