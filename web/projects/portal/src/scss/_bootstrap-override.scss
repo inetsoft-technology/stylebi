@@ -1471,6 +1471,18 @@ $zoom-cue-gutter: 1.25rem;
   }
 }
 
+// A selected row keeps its fill while hovered: Bootstrap paints .table-hover as an inset shadow over the
+// cell background, so the selected fill is set as the shadow's state colour too (#86326).
+:where(:root:not(.custom-theme)) body.viz-shell .table.table-hover tbody tr.selected > *,
+:where(:root:not(.custom-theme)) body.viz-shell .table.table-hover tbody tr.table-active > * {
+  --bs-table-bg-state: var(--inet-table-selected-bg-color);
+}
+
+// Dashboard properties > Filters marks a cell of its left list, not a row: same fill as a selected row.
+:where(:root:not(.custom-theme)) body.viz-shell .table.filters-table tbody td.selected {
+  --bs-table-bg-state: var(--inet-table-selected-bg-color);
+}
+
 .table-bordered {
   border: $table-border-width solid var(--inet-table-border-color);
 
