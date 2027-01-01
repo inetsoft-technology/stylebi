@@ -103,6 +103,43 @@ textarea {
   color: var(--inet-warning-color-dark);
 }
 
+.plan-condition {
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+
+.plan-why {
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  border-left: 3px solid var(--inet-warning-color);
+  border-radius: var(--inet-radius-md);
+  background-color: var(--inet-warning-color-light);
+  color: var(--inet-text-color);
+  overflow-wrap: anywhere;
+}
+
+.plan-why-title {
+  font-weight: 600;
+}
+
+.plan-why-suggestion {
+  margin-top: 4px;
+  color: var(--inet-text-muted-color);
+}
+
+// A custom theme makes the warning fill a saturated mid tone, on which its text may not be
+// readable. The box then keeps its border only, with the text colour of the dialog (86314).
+:host-context(:root.custom-theme) {
+  .plan-why {
+    background-color: transparent;
+    color: inherit;
+  }
+
+  .plan-why-suggestion {
+    color: inherit;
+  }
+}
+
 .plan-notes,
 .plan-operations ul {
   padding-left: 18px;

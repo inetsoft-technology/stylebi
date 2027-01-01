@@ -279,6 +279,36 @@ public class QueryTreeModel implements TreeModel, AssetObject {
          this.kind = kind;
       }
 
+      /**
+       * @return why the step is not merged, or null if no specific reason is known.
+       */
+      public String getReason() {
+         return reason;
+      }
+
+      public void setReason(String reason) {
+         this.reason = reason;
+      }
+
+      public String getSuggestion() {
+         return suggestion;
+      }
+
+      public void setSuggestion(String suggestion) {
+         this.suggestion = suggestion;
+      }
+
+      /**
+       * @return the lines of the condition of a join, written with column names.
+       */
+      public List<String> getJoinCondition() {
+         return joinCondition;
+      }
+
+      public void setJoinCondition(List<String> joinCondition) {
+         this.joinCondition = joinCondition;
+      }
+
       public String getSqlText() {
          return sqlText;
       }
@@ -451,6 +481,9 @@ public class QueryTreeModel implements TreeModel, AssetObject {
       private List<String> notes;
       private List<String> operations;
       private String summary;
+      private String reason;
+      private String suggestion;
+      private List<String> joinCondition;
 
 
       public static final class Serializer extends StdSerializer<QueryNode> {
@@ -484,6 +517,9 @@ public class QueryTreeModel implements TreeModel, AssetObject {
             generator.writeObjectField("notes", node.getNotes());
             generator.writeObjectField("operations", node.getOperations());
             generator.writeStringField("summary", node.getSummary());
+            generator.writeStringField("reason", node.getReason());
+            generator.writeStringField("suggestion", node.getSuggestion());
+            generator.writeObjectField("joinCondition", node.getJoinCondition());
             generator.writeObjectField("nodes", node.getNodes());
 
             generator.writeEndObject(); // node
