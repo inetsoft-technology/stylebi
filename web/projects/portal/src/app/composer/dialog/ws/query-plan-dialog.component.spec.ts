@@ -256,6 +256,28 @@ describe("QueryPlanDialog, why in memory and the join condition (86314)", () => 
       expect(element.querySelector(".plan-why-suggestion")).toBeNull();
    });
 
+   // criterion 5e: the warning fill of a custom theme may be too dark for its text
+   it("draws the box without a fill or colours of its own in a custom theme", () => {
+      const root = document.documentElement;
+      const had = root.classList.contains("custom-theme");
+      const {element} = create(true);
+      const style = (selector: string) => getComputedStyle(element.querySelector(selector));
+      const fill = () => style(".plan-why").backgroundColor;
+
+      try {
+         root.classList.remove("custom-theme");
+         expect(fill()).toContain("--inet-warning-color-light");
+
+         root.classList.add("custom-theme");
+         expect(["transparent", "rgba(0, 0, 0, 0)"]).toContain(fill());
+         expect(style(".plan-why").color).not.toContain("--inet-text-color");
+         expect(style(".plan-why-suggestion").color).not.toContain("--inet-text-muted-color");
+      }
+      finally {
+         root.classList.toggle("custom-theme", had);
+      }
+   });
+
    // criterion 5a
    it("shows neither in the classic look", () => {
       const {element} = create(false);
