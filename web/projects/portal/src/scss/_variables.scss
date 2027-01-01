@@ -1327,6 +1327,8 @@ $default-hover-panel-containers: (
     .tab-body .data-tree-pane:not(.portal-task-list-items *), .data-model-left-top-pane {
       &#{$outside-content} {
         --inet-list-selected-bg-color: #{$cool-selected-bg};
+        // tables select like lists (#86326)
+        --inet-table-selected-bg-color: var(--inet-list-selected-bg-color);
       }
     }
   }
