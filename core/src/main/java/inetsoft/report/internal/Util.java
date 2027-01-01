@@ -741,9 +741,10 @@ public class Util implements inetsoft.report.StyleConstants {
          }
       }
       else if(lens instanceof BinaryTableFilter) {
-         BinaryTableFilter blens = (BinaryTableFilter) lens;
-         listNestedTable(blens.getLeftTable(), cls, arr);
-         listNestedTable(blens.getRightTable(), cls, arr);
+         // a set operation has more members than its left and right tables
+         for(XTable table : ((BinaryTableFilter) lens).getTables()) {
+            listNestedTable(table, cls, arr);
+         }
       }
       else if(lens instanceof TableFilter) {
          listNestedTable(((TableFilter) lens).getTable(), cls, arr);
