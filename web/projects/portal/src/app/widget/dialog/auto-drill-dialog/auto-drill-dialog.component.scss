@@ -76,6 +76,11 @@
   border-top: 1px solid var(--inet-table-border-color);
 }
 
+// the padding above outranks the global first-column rule, whose token is set only in the modern shell (#86386)
+.auto-drill-table tbody td:first-child {
+  padding-left: var(--inet-table-selected-cue-first-padding, var(--inet-space-4));
+}
+
 .auto-drill-table tbody tr:first-child td {
   border-top: 0;
 }

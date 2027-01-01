@@ -21,6 +21,7 @@
  * compared. A jsdom run cannot show the cascade, so the stylesheets are read.
  */
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { execPath } from "node:process";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
@@ -134,5 +135,111 @@ describe("table rows select like list rows (#86326)", () => {
 
       expect(found, selector).toHaveLength(1);
       expect(found[0][1].get("--bs-table-bg-state")).toBe(`var(${TABLE_SELECTED})`);
+   });
+});
+
+describe("selected table rows carry an accent bar (#86386)", () => {
+   beforeAll(() => { rules(); }, 60000);
+
+   const GATE = ":where(:root:not(.custom-theme)) body.viz-shell";
+   const ROOT = ":root:where(:has(> body.viz-shell):not(.custom-theme))";
+   const TOKEN = "--inet-table-selected-cue-color";
+   const PADDING = "--inet-table-selected-cue-first-padding";
+   const CELLS = [
+      `${GATE} .table.table-selected-cue tbody tr.selected > :first-child`,
+      `${GATE} .table.table-selected-cue.filters-table tbody td.selected`,
+      `${GATE} .table-data__row.highlighted > .table-data__cell--first-column`,
+   ];
+   const BARS = CELLS.map(c => `${c}::before`);
+   const declsOf = (selector: string) =>
+      rules().filter(([selectors]) => selectors.includes(selector)).map(([, d]) => d);
+   const app = (file: string) =>
+      readFileSync(join(__dirname, "..", "app", file), "utf-8").replace(/\r\n/g, "\n");
+
+   // criteria 1a, 3, 18a, 18c, D1, D5, D16
+   it.each(BARS)("draws the bar under the gate: %s", (bar) => {
+      const base = declsOf(bar)[0];
+
+      expect(Object.fromEntries(base)).toMatchObject({
+         content: '""', position: "absolute", left: "1px", top: "6px", bottom: "6px", width: "3px",
+         "border-radius": "2px", "background-color": `var(${TOKEN})`, "pointer-events": "none",
+      });
+      expect(declsOf(bar.replace("::before", ""))[0].get("position")).toBe("relative");
+   });
+
+   // criterion 18c: 3px from the top and bottom of a 21px grid row
+   it("shortens the bar's inset on the worksheet grid", () => {
+      const grid = declsOf(BARS[2]);
+
+      expect(grid[1].get("top")).toBe("3px");
+      expect(grid[1].get("bottom")).toBe("3px");
+   });
+
+   // criteria 1a, 2a, 11, D4
+   it.each([
+      [ROOT, "#B4610F"],
+      [`${ROOT}.shell-dark`, "#F0A75A"],
+   ])("declares the opaque bar colour at %s", (root, colour) => {
+      const found = declsOf(root).filter(d => d.has(TOKEN));
+
+      expect(found).toHaveLength(1);
+      expect(found[0].get(TOKEN).toUpperCase()).toBe(colour);
+   });
+
+   it("sets the bar colour nowhere else", () => {
+      expect(rules().filter(([, d]) => d.has(TOKEN))).toHaveLength(2);
+   });
+
+   // criteria 15a, 20a, T5
+   it.each(BARS)("draws the bar in the system highlight under forced colors: %s", (bar) => {
+      const colours = declsOf(bar).map(d => d.get("background-color")).filter(v => v != null);
+
+      expect(colours).toEqual([`var(${TOKEN})`, "Highlight"]);
+   });
+
+   // criteria 6a, D8, T6
+   it("pads the first column of the marked tables by 12px, header and body", () => {
+      const found = declsOf(`${GATE} .table.table-selected-cue tr > :first-child`);
+
+      expect(found).toHaveLength(1);
+      expect(found[0].get("padding-left")).toBe("var(--inet-space-5)");
+      expect(found[0].get(PADDING)).toBe("var(--inet-space-5)");
+   });
+
+   // criterion D18
+   it("keeps the alias table's sticky header above the selected cell", () => {
+      const found = declsOf(`${GATE} .alias-pane-table-container .table.table-selected-cue thead`);
+
+      expect(found[0].get("z-index")).toBe("1");
+   });
+
+   // criteria 6a, 12, D17, T7: these component rules outrank the global one
+   it.each([
+      ["widget/dialog/value-range-selectable-list/value-range-selectable-list.component.scss", 2],
+      ["widget/dialog/auto-drill-dialog/auto-drill-dialog.component.scss", 1],
+      ["portal/data/data-datasource-browser/datasources-database/datasources-database.component.scss", 1],
+   ])("falls back to the present padding outside the gate: %s", (file, count) => {
+      const reads = app(file).match(/padding-left: var\([^;]+;/g);
+
+      expect(reads).toEqual(Array(count).fill(`padding-left: var(${PADDING}, var(--inet-space-4));`));
+      expect(app(file)).not.toContain(`${PADDING}:`);
+   });
+
+   // criteria D12, D15, T3: eleven <table> tags, the value range list's header and body both
+   it.each([
+      ["widget/dialog/value-range-selectable-list/value-range-selectable-list", 2],
+      ["widget/dialog/variable-list-dialog/variable-list-editor/variable-list-editor", 1],
+      ["composer/dialog/vs/filters-pane", 2],
+      ["composer/dialog/vs/localization-pane", 1],
+      ["widget/dialog/auto-drill-dialog/auto-drill-dialog", 1],
+      ["portal/data/data-datasource-browser/datasources-database/datasources-database", 1],
+      ["graph/dialog/alias-pane", 1],
+      ["composer/dialog/vs/tab-list-pane", 1],
+      ["binding/editor/chart/field/geo-mapping-dialog", 1],
+   ])("marks the tables of %s", (component, count) => {
+      const tables = app(`${component}.component.html`).match(/<table\b[^>]*>/g);
+
+      expect(tables.filter(t => /class="[^"]*\btable-selected-cue\b/.test(t))).toHaveLength(count);
+      expect(tables).toHaveLength(count);
    });
 });

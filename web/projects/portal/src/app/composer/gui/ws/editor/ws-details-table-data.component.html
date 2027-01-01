@@ -108,7 +108,8 @@
                 [style.height.px]="TABLE_CELL_HEIGHT"
                 (contextmenu)="contextmenuCell($event, _rowIndex, _columnIndex)"
                 (mousedown)="mousedownEditCell($event, _rowIndex, _columnIndex)"
-                [class.ws-table-numeric-column]="columnTypeIsNumeric(_columnIndex)">
+                [class.ws-table-numeric-column]="columnTypeIsNumeric(_columnIndex)"
+                [class.table-data__cell--first-column]="_columnIndex === 0">
                 {{getCellLabel(tableData.loadedRows[_rowIndex][_columnIndex])}}
               </div>
             }

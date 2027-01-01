@@ -800,8 +800,16 @@
           bottom: 6px;
           width: 3px;
           border-radius: 2px;
-          background: var(--inet-primary-color);
+          // the shell's selected-row cue (#86386); the token is not set on a custom-themed page
+          background: var(--inet-table-selected-cue-color, var(--inet-primary-color));
           pointer-events: none;
+        }
+
+        // forced colors drop the orange; a custom-themed page is left as it was
+        @media (forced-colors: active) {
+          &:where(:not(:root.custom-theme *))::before {
+            background: Highlight;
+          }
         }
       }
 
