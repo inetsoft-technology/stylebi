@@ -17,6 +17,9 @@
  */
 package inetsoft.uql.asset.sync;
 
+import inetsoft.report.LayoutTool;
+import inetsoft.report.script.formula.NamedCellRange;
+import inetsoft.util.Tool;
 import inetsoft.util.script.ScriptCodeScanner;
 
 import java.util.*;
@@ -28,9 +31,12 @@ import java.util.function.UnaryOperator;
  * Only a reference that is certain to be the table is changed: the name in a
  * <code>runQuery</code> call, <code>worksheet['T']</code>, <code>viewsheet['T']</code> and the
  * plain name <code>T</code>, unless the script or the viewsheet uses that name for something else.
- * A column is only changed where it is read directly from such a reference, or from a variable
- * that is assigned once, from such a reference, before it is read. Everything else keeps the old
- * name.
+ * This holds in the expressions of a template string too, but never in its text.
+ * A column is only changed where it is read directly from such a reference, from a sub-table of
+ * its rows (<code>T['*']</code>), or from a variable that is assigned once, from such a reference,
+ * before it is read. In a cell range (<code>T['col@group:value?condition']</code>) the column and
+ * the group columns are changed, but not the values or the condition. Everything else keeps the
+ * old name.
  */
 final class ScriptTableRenamer {
    /**
@@ -197,8 +203,8 @@ final class ScriptTableRenamer {
       boolean plain = table.base() && isFree(table.name());
 
       for(int i = 0; i < tokens.size(); i++) {
-         // an expression in a template string keeps its names, except for the text of a query
-         if(tokens.get(i).type != Type.NAME || tokens.get(i).template) {
+         // the text of a template string is no name, but its expressions are code
+         if(tokens.get(i).type != Type.NAME) {
             continue;
          }
 
@@ -291,11 +297,21 @@ final class ScriptTableRenamer {
 
    /**
     * Rename the column read from the expression that ends at a token, with or without a row.
+    * Without a row, the table reads the name as a cell range,
+    * <code>column[@group:value[;group:value]*][?condition]</code>, and a name that starts with
+    * <code>*</code> is a sub-table of the rows, see <code>NamedCellRange</code> and
+    * <code>TableArray</code>. A row reads the column by its name.
     */
    private void renameColumn(int last, String oname, String nname) {
       int index = last + 1;
-      boolean row = isPunctuation(index, "[") && match[index] > 0 &&
-         !(match[index] == index + 2 && isType(index + 1, Type.LITERAL));
+
+      // T['*'], T['*@group:value']: a sub-table, from which columns are read the same way
+      while(isLiteralMember(index) && tokens.get(index + 1).value.startsWith("*")) {
+         renameCellRange(tokens.get(index + 1), false, oname, nname);
+         index += 3;
+      }
+
+      boolean row = isPunctuation(index, "[") && match[index] > 0 && !isLiteralMember(index);
 
       if(row) {
          index = match[index] + 1;
@@ -307,15 +323,167 @@ final class ScriptTableRenamer {
       }
 
       if(isPunctuation(index, ".")) {
-         if(isName(index + 1, oname) && !isPunctuation(index + 2, "(")) {
-            replaceProperty(index + 1, nname);
+         if(isName(index + 1, oname) && !isPunctuation(index + 2, "(") &&
+            (row || isCellRangeName(nname)))
+         {
+            replaceProperty(index + 1, row ? nname : escapeCellRange(nname));
          }
       }
-      else if(isPunctuation(index, "[") && isPunctuation(index + 2, "]") &&
-         isType(index + 1, Type.LITERAL) && tokens.get(index + 1).value.equals(oname))
-      {
-         replaceLiteral(tokens.get(index + 1), nname);
+      else if(isLiteralMember(index)) {
+         if(!row) {
+            renameCellRange(tokens.get(index + 1), true, oname, nname);
+         }
+         else if(tokens.get(index + 1).value.equals(oname)) {
+            replaceLiteral(tokens.get(index + 1), nname);
+         }
       }
+   }
+
+   // [literal]
+   private boolean isLiteralMember(int index) {
+      return isPunctuation(index, "[") && match[index] == index + 2 &&
+         isType(index + 1, Type.LITERAL);
+   }
+
+   /**
+    * Rename the column and the group columns of a cell range. The group values, the condition and
+    * an expression (<code>=expr</code>, <code>{Sum(col)}</code>) are kept.
+    *
+    * @param column <tt>false</tt> to rename only the group columns of a sub-table.
+    */
+   private void renameCellRange(Token token, boolean column, String oname, String nname) {
+      String range = token.value;
+      int at = indexOfUnescaped(range, '@', 0);
+      int end = at >= 0 ? at : indexOfUnescaped(range, '?', 0);
+      end = end < 0 ? range.length() : end;
+      List<int[]> names = new ArrayList<>();
+
+      if(column) {
+         int[] name = trim(range, 0, end);
+         String text = NamedCellRange.encodeEscaped(range.substring(name[0], name[1]));
+
+         if(!text.startsWith("=") && !(text.startsWith("{") && text.endsWith("}")) &&
+            oname.equals(decodeCellRangeName(text)))
+         {
+            names.add(name);
+         }
+      }
+
+      if(at >= 0) {
+         int condition = indexOfUnescaped(range, '?', at + 1);
+         int groups = condition < 0 ? range.length() : condition;
+
+         for(int start = at + 1; start < groups;) {
+            int next = indexOfUnescaped(range, ';', start);
+            next = next < 0 || next > groups ? groups : next;
+            int colon = indexOfUnescaped(range, ':', start);
+
+            if(colon < 0 || colon > next) {
+               // a group without a value is no cell range
+               if(trim(range, start, next)[0] < next) {
+                  return;
+               }
+            }
+            else {
+               int[] name = trim(range, start, colon);
+
+               if(oname.equals(decodeCellRangeName(
+                  NamedCellRange.encodeEscaped(range.substring(name[0], name[1])))))
+               {
+                  names.add(name);
+               }
+            }
+
+            start = next + 1;
+         }
+      }
+
+      // only a literal that is written back as it is, so that nothing else changes
+      char quote = script.charAt(token.start);
+
+      if(names.isEmpty() || !isCellRangeName(nname) ||
+         !script.substring(token.start + 1, token.end - 1).equals(escape(range, quote)))
+      {
+         return;
+      }
+
+      StringBuilder value = new StringBuilder();
+      int last = 0;
+
+      for(int[] name : names) {
+         value.append(range, last, name[0]).append(escapeCellRange(nname));
+         last = name[1];
+      }
+
+      replaceLiteral(token, value.append(range.substring(last)).toString());
+   }
+
+   // the index of a character that is not escaped with a backslash, or -1
+   private static int indexOfUnescaped(String text, char c, int from) {
+      for(int i = 0; i < text.length(); i++) {
+         char ch = text.charAt(i);
+
+         if(ch == '\\' && i + 1 < text.length()) {
+            i++;
+         }
+         else if(ch == c && i >= from) {
+            return i;
+         }
+      }
+
+      return -1;
+   }
+
+   // the range of a part of a cell range without the spaces around it, which are not read
+   private static int[] trim(String text, int start, int end) {
+      int first = end;
+      int last = end;
+
+      for(int i = start; i < end; i++) {
+         boolean escaped = text.charAt(i) == '\\' && i + 1 < text.length();
+
+         if(escaped || text.charAt(i) > ' ') {
+            first = Math.min(first, i);
+            i += escaped ? 1 : 0;
+            last = i + 1;
+         }
+      }
+
+      return new int[] { first, Math.max(first, last) };
+   }
+
+   // as NamedCellRange reads a column name
+   private static String decodeCellRangeName(String encoded) {
+      return NamedCellRange.decodeEscaped(
+         Tool.replaceAll(encoded, LayoutTool.SCRIPT_ESCAPED_COLON, ":"));
+   }
+
+   /**
+    * Check if a name can be written in a cell range: one that starts or ends with a space, or
+    * starts as a sub-table, an expression or a position, is read as something else.
+    */
+   private static boolean isCellRangeName(String name) {
+      return !name.isEmpty() && name.charAt(0) > ' ' && name.charAt(name.length() - 1) > ' ' &&
+         !name.startsWith("*") && !name.startsWith("=") &&
+         !(name.startsWith("{") && name.endsWith("}")) &&
+         !(name.startsWith("[") && name.endsWith("]"));
+   }
+
+   // escape the characters that are a part of a cell range
+   private static String escapeCellRange(String name) {
+      StringBuilder text = new StringBuilder();
+
+      for(int i = 0; i < name.length(); i++) {
+         char c = name.charAt(i);
+
+         if("@?:;\\^".indexOf(c) >= 0) {
+            text.append('\\');
+         }
+
+         text.append(c);
+      }
+
+      return text.toString();
    }
 
    /**
@@ -428,7 +596,7 @@ final class ScriptTableRenamer {
          uses = new HashMap<>();
 
          for(int i = 0; i < tokens.size(); i++) {
-            if(isPlainName(i) && !tokens.get(i).template) {
+            if(isPlainName(i)) {
                uses.computeIfAbsent(tokens.get(i).value, k -> new ArrayList<>()).add(i);
             }
          }
@@ -472,7 +640,6 @@ final class ScriptTableRenamer {
       List<int[]> literals = new ArrayList<>();
       ScriptCodeScanner.scan(script, code, new int[length], literals);
       int literal = 0;
-      int templates = 0;
       boolean newLine = false;
 
       for(int i = 0; i < length;) {
@@ -502,17 +669,6 @@ final class ScriptTableRenamer {
 
             while(end < next && !code[end]) {
                end++;
-            }
-
-            // a part of a template string, up to or after an expression
-            if(c == '}') {
-               templates = Math.max(0, templates - 1);
-            }
-
-            if(c != '/' && script.charAt(end - 1) != '`' &&
-               script.substring(i, end).contains("${"))
-            {
-               templates++;
             }
 
             // the flags of a regular expression
@@ -559,7 +715,7 @@ final class ScriptTableRenamer {
             text = unescape(text.substring(1, text.length() - 1));
          }
 
-         tokens.add(new Token(type, i, end, text, newLine, templates > 0));
+         tokens.add(new Token(type, i, end, text, newLine));
          newLine = false;
          i = end;
       }
@@ -972,11 +1128,8 @@ final class ScriptTableRenamer {
    /**
     * @param value    the text, or the value of a literal.
     * @param newLine  <tt>true</tt> if there is a line break before it.
-    * @param template <tt>true</tt> if in an expression of a template string.
     */
-   private record Token(Type type, int start, int end, String value, boolean newLine,
-                        boolean template)
-   {
+   private record Token(Type type, int start, int end, String value, boolean newLine) {
    }
 
    /**
