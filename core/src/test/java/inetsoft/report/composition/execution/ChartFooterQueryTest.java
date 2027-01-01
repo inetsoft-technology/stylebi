@@ -31,6 +31,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.SQLBoundTableAssemblyInfo;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.jdbc.*;
+import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.*;
@@ -94,7 +95,14 @@ class ChartFooterQueryTest {
          VariableTable vars = inv.getArgument(2);
          JDBCHandler handler = new JDBCHandler();
          handler.connect(query.getDataSource(), vars);
-         return handler.execute(query, vars, inv.getArgument(3), inv.getArgument(5));
+         XSessionManager.DataCacheResult cache = inv.getArgument(5);
+         XNode result = handler.execute(query, vars, inv.getArgument(3), cache);
+
+         if(!cache.isDataCached()) {
+            reads.incrementAndGet();
+         }
+
+         return result;
       }).when(service).execute(any(), any(XQuery.class), any(), any(), anyBoolean(), any());
 
       SreeEnv.setProperty(PoolConfig.ENABLED, "false");
@@ -195,7 +203,10 @@ class ChartFooterQueryTest {
       ConditionList limit = new ConditionList();
       AssetCondition over = new AssetCondition(XSchema.INTEGER);
       over.setOperation(XCondition.GREATER_THAN);
-      over.addValue("$(least)");
+      // as text it would be turned into the number 0
+      UserVariable least = new UserVariable("least");
+      least.setTypeNode(XSchema.createPrimitiveType(XSchema.INTEGER));
+      over.addValue(least);
       limit.append(new ConditionItem(column("id"), over, 0));
       ((ChartVSAssembly) box.getViewsheet().getAssembly(CHART)).setPreConditionList(limit);
       box.getVariableTable().put("least", 0);
@@ -207,20 +218,21 @@ class ChartFooterQueryTest {
       assertEquals(opened, replied(), "a redraw");
 
       Thread.sleep(20);
-      executions.set(0);
+      reads.set(0);
       refresh(box);
       String refreshed = replied();
-      assertEquals(1, executions.getAndSet(0), "premise: it read again");
+      assertEquals(1, reads.getAndSet(0), "premise: it read again");
       assertTrue(refreshed.compareTo(opened) > 0, opened + " " + refreshed);
 
       Thread.sleep(20);
       input(15);
       String filtered = replied();
-      assertEquals(1, executions.getAndSet(0), "premise: an input reads again");
+      assertEquals(1, reads.getAndSet(0), "premise: an input reads again");
       assertTrue(filtered.compareTo(refreshed) > 0, refreshed + " " + filtered);
 
       // the value before is served from the cache
       Thread.sleep(20);
+      executions.set(0);
       input(0);
       String back = replied();
       assertEquals(0, executions.get(), "premise: read before");
@@ -393,7 +405,9 @@ class ChartFooterQueryTest {
    private ViewsheetSandbox second;
    private Principal oldPrincipal;
    private volatile boolean failing;
+   // the queries asked for, and those that the session's cache did not answer
    private final AtomicInteger executions = new AtomicInteger();
+   private final AtomicInteger reads = new AtomicInteger();
 
    private static final String CHART = "Chart1";
    // the Derby database of RowFetchFailureTest.JdbcConfig

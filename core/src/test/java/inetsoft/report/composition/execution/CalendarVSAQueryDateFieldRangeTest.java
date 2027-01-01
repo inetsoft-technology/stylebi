@@ -91,10 +91,9 @@ class CalendarVSAQueryDateFieldRangeTest {
 
    @BeforeEach
    void setUp() throws Exception {
-      savedZone = TimeZone.getDefault();
       CalendarQuickRange.setClockForTesting(
          Clock.fixed(Instant.parse("2024-09-17T12:00:00Z"), ZoneOffset.UTC));
-      TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+      savedZone = DefaultTimeZone.change("UTC");
 
       Worksheet ws = new Worksheet();
       EmbeddedTableAssembly table = new EmbeddedTableAssembly(ws, "D");
@@ -123,7 +122,7 @@ class CalendarVSAQueryDateFieldRangeTest {
    @AfterEach
    void tearDown() {
       CalendarQuickRange.setClockForTesting(null);
-      TimeZone.setDefault(savedZone);
+      DefaultTimeZone.restore(savedZone);
 
       if(box != null) {
          box.dispose();

@@ -79,11 +79,10 @@ class VSBookmarkDeleteCountTest {
 
    @BeforeEach
    void setUp() throws Exception {
-      savedZone = TimeZone.getDefault();
       savedPrincipal = inetsoft.util.ThreadContext.getContextPrincipal();
       // the zone the endpoint parses in is the JVM default zone (the parse caches the zone it saw
       // when the formatter class loaded), so the boundary is measured with the very same parse
-      TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Auckland"));
+      savedZone = DefaultTimeZone.change("Pacific/Auckland");
       midnight = Tool.parseDate(DATE).getTime();
 
       objectService = mock(VSObjectService.class);
@@ -101,7 +100,7 @@ class VSBookmarkDeleteCountTest {
 
    @AfterEach
    void tearDown() {
-      TimeZone.setDefault(savedZone);
+      DefaultTimeZone.restore(savedZone);
       inetsoft.util.ThreadContext.setContextPrincipal(savedPrincipal);
    }
 
