@@ -20,6 +20,7 @@ package inetsoft.web.composer.vs.objects.controller;
 import inetsoft.web.composer.vs.event.CopyVSObjectsEvent;
 import inetsoft.web.composer.vs.objects.event.CopyHighlightEvent;
 import inetsoft.web.composer.vs.objects.event.PasteHighlightEvent;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.Undoable;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -34,6 +35,7 @@ import java.security.Principal;
  * Controller that provides a REST endpoint for viewsheet clipboard events.
  */
 @Controller
+@RequiresComposerAccess
 public class ClipboardController {
    /**
     * Creates a new instance of <tt>ClipboardController</tt>.

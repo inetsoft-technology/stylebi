@@ -20,6 +20,7 @@ package inetsoft.web.composer.vs.dialog;
 import inetsoft.web.binding.drm.DataRefModel;
 import inetsoft.web.composer.model.vs.*;
 import inetsoft.web.factory.RemainingPath;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.Undoable;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -32,6 +33,7 @@ import java.security.Principal;
 import java.util.List;
 
 @Controller
+@RequiresComposerAccess
 public class SelectionTreePropertyDialogController {
    /**
     * Creates a new instance of <tt>SelectionTreePropertyController</tt>.

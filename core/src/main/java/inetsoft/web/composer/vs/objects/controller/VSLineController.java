@@ -18,6 +18,7 @@
 package inetsoft.web.composer.vs.objects.controller;
 
 import inetsoft.web.composer.vs.objects.event.ResizeVSLineEvent;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.Undoable;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -35,6 +36,7 @@ import java.security.Principal;
  * Controller that processes vs line events.
  */
 @Controller
+@RequiresComposerAccess
 public class VSLineController {
    /**
     * Creates a new instance of <tt>VSLineController</tt>.
