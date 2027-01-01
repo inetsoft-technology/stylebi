@@ -1411,7 +1411,10 @@ public class RepositoryObjectService {
 
             // Bug #77704, the dependencies are renamed once the data source is moved
             try {
-               xRepository.updateDataSource(ds, pathFrom, false);
+               // a move onto its own path saves nothing
+               if(!newPath.equals(pathFrom)) {
+                  xRepository.updateDataSource(ds, pathFrom, false);
+               }
             }
             catch(Exception ex) {
                if(ex instanceof DataSourceRenameException renameException &&

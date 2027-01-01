@@ -339,9 +339,10 @@ public class XEngine implements XRepository, XQueryRepository {
          throw e;
       }
 
-      if(nameChanged || changed || odx == null) {
-         getDSRegistry().setDataSource(dx, oname, actionRecord, checkDelete, false, true);
-      }
+      // Bug #86082, a save is always written: two saves can have the same modified time, and
+      // equals() of a data source doesn't compare all of its fields. "changed" only tells
+      // whether the sessions and meta data of the data source are dropped
+      getDSRegistry().setDataSource(dx, oname, actionRecord, checkDelete, false, true);
 
       // Only add transform task when data source is renamed, if folder is reanmed, it will add task in renama action.
       // Should only add one task for one action to avoid tranform one report/ws/vs for some time.

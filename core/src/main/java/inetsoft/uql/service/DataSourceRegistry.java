@@ -57,6 +57,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
@@ -1076,7 +1077,7 @@ public class DataSourceRegistry implements MessageListener {
             result = isSupported(result) ? result : null;
 
             if(result == null) {
-               cachemap.remove(entry);
+               evictCache(entry);
                wrapper = (XDataSourceWrapper) getObject(entry, true, true, orgID);
 
                if(wrapper != null) {
@@ -1462,14 +1463,14 @@ public class DataSourceRegistry implements MessageListener {
             indexedStorage.close();
          }
 
-         cachemap.remove(entry);
+         evictCache(entry);
          clearCache2();
          sendClearDataSourceCacheEvent();
          return id;
       }
       catch(Exception e) {
          LOG.warn("Failed to assign an id to data source {}", fullName, e);
-         cachemap.remove(entry);
+         evictCache(entry);
          clearCache2();
          return null;
       }
@@ -1890,7 +1891,7 @@ public class DataSourceRegistry implements MessageListener {
                   AssetEntry.Type.DATA_SOURCE, AssetEntry.Type.DATA_MODEL,
                   AssetEntry.Type.DOMAIN })
                {
-                  cachemap.remove(new AssetEntry(AssetRepository.QUERY_SCOPE, type, oname, null));
+                  evictCache(new AssetEntry(AssetRepository.QUERY_SCOPE, type, oname, null));
                }
 
                clearCache2();
@@ -3385,7 +3386,7 @@ public class DataSourceRegistry implements MessageListener {
 
       // Bug #85089, the cluster message that clears the cache is delivered asynchronously, a read
       // on this node must not get the old object in the meantime
-      cachemap.remove(entry);
+      evictCache(entry);
 
       // the object is stored, a failed notification is not a failed save
       try {
@@ -3428,7 +3429,20 @@ public class DataSourceRegistry implements MessageListener {
 
             if(previous != null) {
                // change a copy, the cached index keeps the old entry until the index is saved
-               entry = (AssetEntry) previous.clone();
+               AssetEntry updated = (AssetEntry) previous.clone();
+
+               // creation info set by the caller is kept. The caller may have set it on an
+               // entry from getEntries(), which isn't the stored one once the root is read
+               // again under the lock
+               if(entry.getCreatedUsername() != null) {
+                  updated.setCreatedUsername(entry.getCreatedUsername());
+               }
+
+               if(entry.getCreatedDate() != null) {
+                  updated.setCreatedDate(entry.getCreatedDate());
+               }
+
+               entry = updated;
             }
 
             AssetUtil.updateMetaData(
@@ -3776,8 +3790,8 @@ public class DataSourceRegistry implements MessageListener {
          }
 
          for(WrittenEntry entry : written) {
-            cachemap.remove(entry.oentry());
-            cachemap.remove(entry.nentry());
+            evictCache(entry.oentry());
+            evictCache(entry.nentry());
 
             if(entry.removeOld()) {
                removeStoredObject(entry.oentry());
@@ -4136,7 +4150,34 @@ public class DataSourceRegistry implements MessageListener {
    }
 
    public void removeCacheEntry(Object key) {
+      evictCache(key);
+   }
+
+   /**
+    * Removes a cached object. Every removal or replacement of a cached object moves the cache
+    * generation first, so that a read of the storage that was running at the time isn't cached
+    * (see {@link #cacheIfUnchanged}).
+    */
+   private void evictCache(Object key) {
+      cacheGeneration.incrementAndGet();
       cachemap.remove(key);
+   }
+
+   /**
+    * Caches an object that was read from the storage, unless the cache was invalidated since
+    * before the read. Bug #86082, the object may be the one from before a save that finished in
+    * the meantime, and with its newer timestamp it would be taken as current indefinitely.
+    *
+    * @param generation the cache generation from before the storage was read.
+    */
+   private void cacheIfUnchanged(AssetEntry entry, CachedObject read, long generation) {
+      cachemap.compute(
+         entry, (key, cached) -> cacheGeneration.get() == generation ? read : cached);
+
+      // clearCache(orgId) doesn't see an entry that compute() is still adding
+      if(cacheGeneration.get() != generation) {
+         cachemap.remove(entry, read);
+      }
    }
 
    /**
@@ -4152,6 +4193,7 @@ public class DataSourceRegistry implements MessageListener {
    public void setCache(AssetEntry entry, XMLSerializable result) {
       CachedObject cache = cachemap.get(entry);
       long time = cache == null ? System.currentTimeMillis() : cache.timeTS;
+      cacheGeneration.incrementAndGet();
       cachemap.put(entry, new CachedObject(time, result));
    }
 
@@ -4200,6 +4242,7 @@ public class DataSourceRegistry implements MessageListener {
       if(obj == null) {
          XMLSerializable result = null;
          String identifier = entry.toIdentifier();
+         long generation = cacheGeneration.get();
 
          try {
             result = indexedStorage.getXMLSerializable(identifier, null, orgId);
@@ -4234,7 +4277,7 @@ public class DataSourceRegistry implements MessageListener {
 
          if(result != null) {
             obj = new CachedObject(System.currentTimeMillis(), result);
-            cachemap.put(entry, obj);
+            cacheIfUnchanged(entry, obj, generation);
          }
       }
 
@@ -4257,7 +4300,7 @@ public class DataSourceRegistry implements MessageListener {
          try {
             AssetFolder root = getRoot();
             root.removeEntry(entry);
-            setRoot(root);
+            setRootAfterRemoval(root);
             indexedStorage.remove(entry.toIdentifier(), true);
          }
          finally {
@@ -4265,7 +4308,7 @@ public class DataSourceRegistry implements MessageListener {
          }
 
          // Bug #85089, as in setObjectOrThrow
-         cachemap.remove(entry);
+         evictCache(entry);
          clearCache2();
          sendClearDataSourceCacheEvent();
 
@@ -4302,7 +4345,7 @@ public class DataSourceRegistry implements MessageListener {
                indexedStorage.remove(entry.toIdentifier(), true);
             }
 
-            setRoot(root);
+            setRootAfterRemoval(root);
          }
          finally {
             unlockRoot(lock);
@@ -4310,7 +4353,7 @@ public class DataSourceRegistry implements MessageListener {
 
          for(AssetEntry entry : entries) {
             // Bug #85089, as in setObjectOrThrow
-            cachemap.remove(entry);
+            evictCache(entry);
          }
 
          for(AssetEntry entry : entries) {
@@ -4439,6 +4482,7 @@ public class DataSourceRegistry implements MessageListener {
    }
 
    public void clearCache() {
+      cacheGeneration.incrementAndGet();
       cachemap.clear();
       clearCache2(null);
    }
@@ -4449,6 +4493,7 @@ public class DataSourceRegistry implements MessageListener {
     */
    public void clearCache(String orgId) {
       if(orgId != null) {
+         cacheGeneration.incrementAndGet();
          cachemap.keySet().removeIf(
             k -> k instanceof AssetEntry && orgId.equalsIgnoreCase(((AssetEntry) k).getOrgID()));
          ts.keySet().removeIf(orgId::equalsIgnoreCase);
@@ -4530,6 +4575,8 @@ public class DataSourceRegistry implements MessageListener {
     * {@code AbstractAssetEngine.lockWrite}, the lock is reentrant and is only taken around the
     * root and object writes, never around listeners, permission or message calls. The cached
     * root is dropped once the lock is held, so that the change starts from the stored root.
+    * Bug #86082, it is always dropped: the clear message of a write made on another node may not
+    * have arrived yet, and the timestamp of a cached root doesn't tell when it was read.
     *
     * @return the locked lock, or {@code null} if there is no cluster (tests).
     */
@@ -4550,7 +4597,7 @@ public class DataSourceRegistry implements MessageListener {
 
       try {
          // another node may have replaced the root, read it again under the lock
-         dropCachedRootIfStale();
+         evictCachedRoot(orgId);
       }
       catch(RuntimeException | Error e) {
          lock.unlock();
@@ -4573,33 +4620,8 @@ public class DataSourceRegistry implements MessageListener {
       AssetEntry plain = getRootEntry();
       AssetEntry withOrg = getRootEntry();
       withOrg.setOrgID(orgId);
-      cachemap.remove(plain);
-      cachemap.remove(withOrg);
-   }
-
-   /**
-    * Drops the cached root if the stored root was changed after it was cached, so that the next
-    * read loads it from the storage. The registry timestamp that {@code getCachedObject} checks
-    * first is only moved by an asynchronous event from the other node, so it is not used here.
-    * A cached root that a failed save left changed is dropped by {@link #setObjectOrThrow}.
-    */
-   private void dropCachedRootIfStale() {
-      String orgId = OrganizationManager.getInstance().getCurrentOrgID();
-      AssetEntry plain = getRootEntry();
-      AssetEntry withOrg = getRootEntry();
-      withOrg.setOrgID(orgId);
-
-      for(AssetEntry entry : List.of(plain, withOrg)) {
-         CachedObject cached = cachemap.get(entry);
-
-         if(cached != null) {
-            long stored = indexedStorage.lastModified(entry.toIdentifier(), entry.getOrgID());
-
-            if(stored > cached.timeTS || stored == 0) {
-               cachemap.remove(entry);
-            }
-         }
-      }
+      evictCache(plain);
+      evictCache(withOrg);
    }
 
    /**
@@ -4648,6 +4670,20 @@ public class DataSourceRegistry implements MessageListener {
       }
       finally {
          indexedStorage.close();
+      }
+   }
+
+   /**
+    * Saves the root folder that entries were removed from, trying again if that fails. Bug #86082,
+    * a removal that isn't saved here is lost: the next change reads the stored root again.
+    */
+   private void setRootAfterRemoval(AssetFolder root) throws Exception {
+      try {
+         setRoot(root);
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to save the data source index, trying again", e);
+         setRoot(root);
       }
    }
 
@@ -4791,6 +4827,7 @@ public class DataSourceRegistry implements MessageListener {
    private final Config uqlConfig;
    private final Cluster cluster;
    private final Map<Object, CachedObject> cachemap = new ConcurrentHashMap<>();
+   private final AtomicLong cacheGeneration = new AtomicLong();
    private final Map<String, Map<String, List<String>>> allFolders = new ConcurrentHashMap<>();
    private final Map<String, Map<String, List<String>>> allDataSources = new ConcurrentHashMap<>();
 
