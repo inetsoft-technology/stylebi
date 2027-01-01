@@ -22,7 +22,10 @@ import inetsoft.uql.jdbc.QueryTimeLimitException;
 import inetsoft.util.MessageException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
+import java.net.UnknownHostException;
 import java.sql.SQLException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -115,6 +118,21 @@ class FailedQueryInspectorTest {
       assertTrue(FailedQueryInspector.failedQueryError(cause)
                     .contains("a computed-column expression or filter is invalid"), cause);
       assertNull(FailedQueryInspector.describeFailure(new RuntimeException(), () -> 0, false));
+   }
+
+   // Bug #86230: an UnknownHostException often carries only the host name
+   @ParameterizedTest
+   @CsvSource(value = {
+      "db-host                                  | Unknown host: db-host",
+      "' db-host: Name or service not known '   | Unknown host: db-host: Name or service not known",
+      "NULL                                     | Unknown host",
+      "'  '                                     | Unknown host"
+   }, delimiter = '|', nullValues = "NULL")
+   void unknownHostStatesTheKindOfFailure(String message, String expected) {
+      Exception failure = new MessageException(
+         "Query failed", new SQLException("The connection attempt failed.",
+                                          new UnknownHostException(message)));
+      assertEquals(expected, FailedQueryInspector.describeFailure(failure, () -> 0, false));
    }
 
    private static MessageException timeLimit(int seconds) {

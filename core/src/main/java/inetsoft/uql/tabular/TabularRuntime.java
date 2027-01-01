@@ -19,6 +19,7 @@ package inetsoft.uql.tabular;
 
 import inetsoft.report.XSessionManager;
 import inetsoft.report.internal.table.TableFormat;
+import inetsoft.report.lens.FailedQueryInspector;
 import inetsoft.uql.*;
 import inetsoft.util.CancelledException;
 import inetsoft.util.CoreTool;
@@ -205,7 +206,7 @@ public abstract class TabularRuntime {
          root = root.getCause();
       }
 
-      String rootText = singleLine(root.getMessage());
+      String rootText = singleLine(FailedQueryInspector.causeMessage(root));
       return "Query failed: " + (rootText != null ? rootText : root.getClass().getSimpleName());
    }
 

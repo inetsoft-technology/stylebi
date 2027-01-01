@@ -22,6 +22,7 @@ import inetsoft.uql.erm.vpm.VpmProcessor;
 import inetsoft.report.composition.execution.*;
 import inetsoft.report.internal.*;
 import inetsoft.report.internal.table.*;
+import inetsoft.report.lens.FailedQueryInspector;
 import inetsoft.report.lens.xnode.*;
 import inetsoft.sree.SreeEnv;
 import inetsoft.uql.*;
@@ -590,8 +591,7 @@ public class XSessionManager {
          root = root.getCause();
       }
 
-      String msg = root.getMessage();
-      return msg != null && !msg.isBlank() ? msg.trim() : null;
+      return FailedQueryInspector.causeMessage(root);
    }
 
    /**
