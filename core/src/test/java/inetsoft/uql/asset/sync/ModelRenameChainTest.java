@@ -216,6 +216,72 @@ class ModelRenameChainTest extends RenameTestSupport {
       assertEquals(List.of(amount, qty), values);
    }
 
+   // e1: task parameters that hold entity.attribute follow the renames the worksheet passes on
+   @ParameterizedTest(name = "{0}")
+   @CsvSource({
+      "attr swap,            Cust>Cust:amount>qty/qty>amount,                        Cust.qty,      Cust.amount",
+      "attr no chain,        Cust>Cust:amount>amt/qty>q2,                            Cust.amt,      Cust.q2",
+      "c4 Client first,      Client>Client_old;Cust>Client:amount>amt,               Client.amt,    Client_old.qty",
+      "c4 Cust first,        Cust>Client:amount>amt;Client>Client_old,               Client.amt,    Client_old.qty",
+      "entity no chain attr, Cust>Cust2:amount>amt;Client>Client,                    Cust2.amt,     Client.qty",
+      "entity swap,          Cust>Client;Client>Cust,                                Client.amount, Cust.qty"
+   })
+   void taskEntityParameters(String label, String specs, String amount, String qty)
+      throws Exception
+   {
+      boolean single = !specs.contains("Client");
+      AssetEntry ws = single ? modelWorksheet("ws", "Cust.amount", "Cust.qty")
+         : modelWorksheet("ws", "Cust.amount", "Client.qty");
+      viewsheet("vsws", onWorksheet(ws));
+      List<String[]> entities = new ArrayList<>();
+
+      for(String spec : specs.split(";")) {
+         String[] parts = spec.split(":");
+         String[] names = parts[0].split(">");
+         entities.add(entity(parts.length > 1 ? parts[1].replace('/', ';') : "",
+                             names[0], names[1]));
+      }
+
+      RenameDependencyInfo dinfo = modelSave(List.of(ws), entities.toArray(String[][]::new));
+      List<RenameInfo> passed = new ArrayList<>();
+
+      for(RenameDependencyInfo causes :
+         AssetDependencyTransformer.renameDep(ws, null, dinfo.getRenameInfo(ws), false))
+      {
+         for(AssetObject dependent : causes == null ? new AssetObject[0] :
+            causes.getAssetObjects())
+         {
+            passed = causes.getRenameInfo(dependent);
+         }
+      }
+
+      AssetEntry task = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+                                       AssetEntry.Type.SCHEDULE_TASK, "/task", null, ORG);
+      Path file = tempDir.resolve("task.xml");
+      String p2 = single ? "Cust.qty" : "Client.qty";
+      Files.writeString(file,
+         "<Task><Action><queryEntry><assetEntry scope=\"1\" type=\"" +
+         AssetEntry.Type.TABLE.id() + "\"><path><![CDATA[" + ws.getPath() + "/Q" +
+         "]]></path></assetEntry></queryEntry><queryParameters><map><entry><key>p1</key>" +
+         "<value><![CDATA[Cust.amount]]></value></entry><entry><key>p2</key>" +
+         "<value><![CDATA[" + p2 + "]]></value></entry></map></queryParameters></Action></Task>");
+      RenameDependencyInfo tinfo = new RenameDependencyInfo();
+      tinfo.setRenameInfo(task, passed);
+      tinfo.setAssetFile(task, file.toFile());
+      assertTrue(DependencyTransformer.renameDep(tinfo, false));
+
+      String result = Files.readString(file);
+      assertNoTemporaryName(result);
+      Matcher matcher = Pattern.compile("<value><!\\[CDATA\\[(.*?)]]>").matcher(result);
+      List<String> values = new ArrayList<>();
+
+      while(matcher.find()) {
+         values.add(matcher.group(1));
+      }
+
+      assertEquals(List.of(amount, qty), values);
+   }
+
    // the pending pass of an open sheet renames the document, not the bookmarks
    @Test
    void pendingPassOfOpenSheet() throws Exception {
