@@ -42,6 +42,12 @@ thead, tbody tr {
     background-color: transparent;
 }
 
+// The editor panel behind this table is tinted in the light modern look, and a hovered row barely
+// differs from it; the rows sit on the card colour like the other task editor tables (#86385).
+:host-context(body.viz-shell):host-context(html:not(.custom-theme):not(.shell-dark)) .parameter-table-grid {
+    background-color: var(--inet-card-bg-color);
+}
+
 .parameter-table-actions {
     display: flex;
     flex-wrap: wrap;
