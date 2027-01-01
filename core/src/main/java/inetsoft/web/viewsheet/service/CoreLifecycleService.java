@@ -1644,6 +1644,13 @@ public class CoreLifecycleService {
             catch(ScriptException e) {
                // ScriptException should be logged at appropriate level when created
             }
+            catch(HiddenColumnConditionException e) {
+               if(assembly instanceof OutputVSAssembly output) {
+                  ViewsheetSandbox.clearOutputValue(output);
+               }
+
+               LOG.warn("Failed to get data", e);
+            }
             catch(Exception e) {
                LOG.warn("Failed to get data", e);
             }
