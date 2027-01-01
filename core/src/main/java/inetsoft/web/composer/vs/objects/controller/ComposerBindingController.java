@@ -23,6 +23,7 @@ import inetsoft.web.binding.service.VSBindingServiceProxy;
 import inetsoft.web.composer.model.vs.VSTableTrapModel;
 import inetsoft.web.composer.vs.objects.event.ChangeVSObjectBindingEvent;
 import inetsoft.web.factory.RemainingPath;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.*;
 import inetsoft.web.viewsheet.event.InsertSelectionChildEvent;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -58,6 +59,7 @@ public class ComposerBindingController {
     *
     * @throws Exception if unable to get/edit runtime viewsheet
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @HandleAssetExceptions
@@ -100,6 +102,7 @@ public class ComposerBindingController {
     *
     * @return the table trap model stating whether or not here is a trap.
     */
+   @RequiresComposerAccess
    @SuppressWarnings("UnusedReturnValue")
    @PostMapping("/api/composer/viewsheet/objects/checkTrap/**")
    @ResponseBody
@@ -120,6 +123,7 @@ public class ComposerBindingController {
     *
     * @return the table trap model stating whether or not here is a trap.
     */
+   @RequiresComposerAccess
    @SuppressWarnings("UnusedReturnValue")
    @PostMapping("/api/composer/viewsheet/objects/checkSelectionTrap/**")
    @ResponseBody
@@ -140,6 +144,7 @@ public class ComposerBindingController {
     *
     * @return the data type of the TableTransfer column
     */
+   @RequiresComposerAccess
    @PostMapping("/api/composer/viewsheet/objects/getTableTransferDataType/**")
    @ResponseBody
    public String getTableTransferDataType(@RequestBody TableTransfer tableData,

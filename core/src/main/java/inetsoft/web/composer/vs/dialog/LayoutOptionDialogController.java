@@ -18,6 +18,7 @@
 package inetsoft.web.composer.vs.dialog;
 
 import inetsoft.web.composer.model.vs.LayoutOptionDialogModel;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.Undoable;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
 import inetsoft.web.viewsheet.service.*;
@@ -33,6 +34,7 @@ import java.security.Principal;
  * @since 12.3
  */
 @Controller
+@RequiresComposerAccess
 public class LayoutOptionDialogController {
    /**
     * Creates a new instance of <tt>LayoutOptionDialogController</tt>.

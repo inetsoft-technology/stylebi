@@ -21,6 +21,7 @@ import inetsoft.util.Tool;
 import inetsoft.web.composer.model.vs.*;
 import inetsoft.web.composer.vs.event.*;
 import inetsoft.web.factory.RemainingPath;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.DataTipInLayoutCheckResult;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -57,6 +58,7 @@ public class VSLayoutController {
     *
     * @throws Exception if unable to get/edit runtime viewsheet
     */
+   @RequiresComposerAccess
    @MessageMapping("composer/vs/changeLayout/{layoutName}")
    public void changeViewsheetLayout(@DestinationVariable("layoutName") String layoutName,
                                      Principal principal,
@@ -78,6 +80,7 @@ public class VSLayoutController {
     *
     * @throws Exception if unable to get or refresh viewsheet
     */
+   @RequiresComposerAccess
    @LoadingMask
    @MessageMapping("composer/vs/layouts/undo")
    public void layoutUndo(@Payload() LayoutUndoRedoEvent event, Principal principal,
@@ -99,6 +102,7 @@ public class VSLayoutController {
     *
     * @throws Exception if unable to get or refresh viewsheet
     */
+   @RequiresComposerAccess
    @LoadingMask
    @MessageMapping("composer/vs/layouts/redo")
    public void layoutRedo(@Payload() LayoutUndoRedoEvent event, Principal principal,
@@ -121,6 +125,7 @@ public class VSLayoutController {
     *
     * @throws Exception if unable to get/edit runtime viewsheet
     */
+   @RequiresComposerAccess
    @MessageMapping("composer/vs/layouts/moveResizeObjects")
    public void moveResizeLayoutObjects(@Payload MoveResizeLayoutObjectsEvent event,
                                        Principal principal,
@@ -143,6 +148,7 @@ public class VSLayoutController {
     *
     * @throws Exception if unable to get/edit runtime viewsheet
     */
+   @RequiresComposerAccess
    @MessageMapping("composer/vs/layouts/addObject")
    public void addObject(@Payload AddVSLayoutObjectEvent event,
                          Principal principal,
@@ -162,6 +168,7 @@ public class VSLayoutController {
     * @param principal         the principal
     * @param commandDispatcher the command dispatcher
     */
+   @RequiresComposerAccess
    @MessageMapping("/composer/vs/layouts/removeObjects")
    public void removeObject(@Payload RemoveVSLayoutObjectEvent event,
                             Principal principal,
@@ -183,6 +190,7 @@ public class VSLayoutController {
     *
     * @return the text descriptor.
     */
+   @RequiresComposerAccess
    @RequestMapping(
       value = "/api/composer/vs/layouts/text-property-dialog/{region}/{layoutName}/**",
       method = RequestMethod.GET
@@ -204,6 +212,7 @@ public class VSLayoutController {
     * @param layoutName the runtime identifier of the text object.
     * @param value      the info model.
     */
+   @RequiresComposerAccess
    @MessageMapping("/composer/vs/layouts/text-property-dialog/{region}/{layoutName}")
    public void setTextPropertyDialogModel(@DestinationVariable("region") int region,
                                           @DestinationVariable("layoutName") String layoutName,
@@ -231,6 +240,7 @@ public class VSLayoutController {
     *
     * @return the image descriptor.
     */
+   @RequiresComposerAccess
    @RequestMapping(
       value = "/api/composer/vs/layouts/image-property-dialog/{region}/{layoutName}/**",
       method = RequestMethod.GET
@@ -252,6 +262,7 @@ public class VSLayoutController {
     * @param layoutName the runtime identifier of the text object.
     * @param value      the info model.
     */
+   @RequiresComposerAccess
    @MessageMapping("/composer/vs/layouts/image-property-dialog/{region}/{layoutName}")
    public void setImagePropertyDialogModel(@DestinationVariable("region") int region,
                                            @DestinationVariable("layoutName") String layoutName,
@@ -276,6 +287,7 @@ public class VSLayoutController {
     * @param region     the print layout region (header, footer, or content).
     * @param layoutName the runtime identifier of the text object.
     */
+   @RequiresComposerAccess
    @MessageMapping("/composer/vs/layouts/table-layout-property-dialog/{region}/{layoutName}")
    public void setTableLayoutPropertyDialogModel(@DestinationVariable("region") int region,
                                              @DestinationVariable("layoutName") String layoutName,

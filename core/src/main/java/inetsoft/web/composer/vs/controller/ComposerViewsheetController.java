@@ -29,6 +29,7 @@ import inetsoft.web.composer.vs.event.CloseSheetEvent;
 import inetsoft.web.composer.vs.event.NewViewsheetEvent;
 import inetsoft.web.composer.ws.event.SaveSheetEvent;
 import inetsoft.web.portal.controller.database.QueryManagerService;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.command.*;
 import inetsoft.web.viewsheet.event.*;
@@ -161,6 +162,7 @@ public class ComposerViewsheetController {
     *
     * @throws Exception if save viewsheet fails
     */
+   @RequiresComposerAccess
    @LoadingMask
    @MessageMapping("composer/viewsheet/save-and-close")
    public void saveAndCloseViewsheet(@Payload SaveSheetEvent event, Principal principal,
@@ -313,6 +315,7 @@ public class ComposerViewsheetController {
       return composerViewsheetService.checkDependChanged(rid);
    }
 
+   @RequiresComposerAccess
    @MessageMapping("composer/viewsheet/check-base-ws-expired")
    public void checkWorksheetChanged(CommandDispatcher dispatcher, Principal principal)
       throws Exception

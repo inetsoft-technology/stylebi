@@ -21,6 +21,7 @@ import inetsoft.util.*;
 import inetsoft.web.composer.model.vs.*;
 import inetsoft.web.factory.RemainingPath;
 import inetsoft.web.portal.model.database.StringWrapper;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.Undoable;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -32,6 +33,7 @@ import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
+@RequiresComposerAccess
 public class ViewsheetPropertyDialogController {
 
    /**

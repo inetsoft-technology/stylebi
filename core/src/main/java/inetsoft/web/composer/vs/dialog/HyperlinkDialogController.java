@@ -28,6 +28,7 @@ import inetsoft.web.composer.model.TreeNodeModel;
 import inetsoft.web.composer.model.vs.*;
 import inetsoft.web.factory.RemainingPath;
 import inetsoft.web.portal.controller.RepositoryTreeService;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.Undoable;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -76,6 +77,7 @@ public class HyperlinkDialogController {
     *
     * @return the model.
     */
+   @RequiresComposerAccess
    @RequestMapping(
       value = "/api/composer/vs/hyperlink-dialog-model",
       method = RequestMethod.GET
@@ -98,6 +100,7 @@ public class HyperlinkDialogController {
                                                                  emptyPlotLink, principal);
    }
 
+   @RequiresComposerAccess
    @RequestMapping(
       value = "/api/composer/vs/hyperlink-parameters",
       method = RequestMethod.GET
@@ -154,6 +157,7 @@ public class HyperlinkDialogController {
     *
     * @return the list of bookmarks.
     */
+   @RequiresComposerAccess
    @GetMapping("/api/composer/vs/hyperlink-dialog-model/bookmarks/**")
    @ResponseBody
    public List<String> getBookmarks(@RemainingPath String id, Principal principal) throws Exception
@@ -193,6 +197,7 @@ public class HyperlinkDialogController {
     * @param principal  the user information.
     * @param dispatcher the command dispatcher.
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("/composer/vs/hyperlink-dialog-model/{objectId}")
@@ -217,6 +222,7 @@ public class HyperlinkDialogController {
     *
     * @return the table trap model stating whether or not here is a trap.
     */
+   @RequiresComposerAccess
    @PostMapping("/api/composer/viewsheet/check-hyperlink-dialog-trap/{objectId}/**")
    @ResponseBody
    public VSTableTrapModel checkVSTableTrap(

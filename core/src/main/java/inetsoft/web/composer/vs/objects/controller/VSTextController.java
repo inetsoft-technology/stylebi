@@ -18,6 +18,7 @@
 package inetsoft.web.composer.vs.objects.controller;
 
 import inetsoft.web.composer.vs.objects.event.ChangeVSObjectTextEvent;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.Undoable;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -32,6 +33,7 @@ import java.security.Principal;
  * Controller that processes vs text events.
  */
 @Controller
+@RequiresComposerAccess
 public class VSTextController {
    /**
     * Creates a new instance of <tt>VSTextController</tt>.
