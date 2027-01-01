@@ -917,7 +917,10 @@ public class DataSourceBrowserService {
 
                // Bug #77704, the dependencies are renamed once the data source is moved
                try {
-                  repository.updateDataSource(ds, oname, false);
+                  // a move onto its own path saves nothing
+                  if(!Tool.equals(oname, nname)) {
+                     repository.updateDataSource(ds, oname, false);
+                  }
                }
                catch(DataSourceRenameException e) {
                   if(dinfo != null && e.isMoved(oname)) {
