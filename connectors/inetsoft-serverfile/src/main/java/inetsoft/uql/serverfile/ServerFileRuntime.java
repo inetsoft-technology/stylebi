@@ -29,7 +29,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -91,6 +94,24 @@ public class ServerFileRuntime extends TabularRuntime implements TabularCatalogP
          files.add(dataFile);
       }
 
+      // Bug #86297, with Unpivot Data the header is read up front, so report a missing or
+      // unopenable file here, before the column load below reads it
+      File first = null;
+
+      if(sfQuery.isUnpivotData()) {
+         if(!dataFile.exists()) {
+            throw new MessageException(Catalog.getCatalog().getString(
+               "data.file.notFound", dataFile.getName()));
+         }
+
+         first = ServerFileUtil.getFirstFile(dataFile);
+
+         // an unopenable first file fails the query instead of giving a table without rows
+         if(first != null && !canOpen(first)) {
+            throw notReadable(first);
+         }
+      }
+
       // the lazy column load sets a missing sheet to the first sheet of the first workbook, so
       // resolve the sheet after it, as the data read does
       sfQuery.getColumns();
@@ -98,15 +119,26 @@ public class ServerFileRuntime extends TabularRuntime implements TabularCatalogP
       String[] originalHeaders = null;
 
       if(sfQuery.isUnpivotData()) {
-         File first = ServerFileUtil.getFirstFile(dataFile);
          XTypeNode header = first == null ? null : readHeader(first, sfQuery, sheet);
+         File unopened = null;
 
          // Bug #85994, a folder file without the sheet is skipped when the data is read, so
          // take the header from the first file that has one
          for(int i = 0; header == null && i < files.size(); i++) {
-            if(!files.get(i).equals(first)) {
-               header = readHeader(files.get(i), sfQuery, sheet);
+            File file = files.get(i);
+
+            if(!file.equals(first)) {
+               if(canOpen(file)) {
+                  header = readHeader(file, sfQuery, sheet);
+               }
+               else {
+                  unopened = file;
+               }
             }
+         }
+
+         if(header == null && unopened != null) {
+            throw notReadable(unopened);
          }
 
          // no file has a header (e.g. an empty folder), so no row is unpivoted
@@ -134,18 +166,47 @@ public class ServerFileRuntime extends TabularRuntime implements TabularCatalogP
    }
 
    /**
-    * Reads the header of a data file, or returns null if it can't be read.
+    * Reads the header of a data file, or returns null if it can't be read or has no column.
     */
    private static XTypeNode readHeader(File file, ServerFileQuery sfQuery, String sheet) {
-      if(ServerFileUtil.isExcel(file.getAbsolutePath())) {
-         return ServerFileUtil.getExcelHeader(file, sfQuery.getEncoding(), sheet,
-            sfQuery.isFirstRowHeader());
+      // Bug #86297, an empty text file gives a header with one unnamed column
+      if(file.length() == 0) {
+         return null;
       }
 
-      String delimiter = sfQuery.isTab() ? "\t" : sfQuery.getDelimiter();
+      XTypeNode header;
 
-      return ServerFileUtil.getTextHeader(file, sfQuery.resolveEncoding(), delimiter,
-         sfQuery.isRemoveQuotation(), sfQuery.isFirstRowHeader());
+      if(ServerFileUtil.isExcel(file.getAbsolutePath())) {
+         header = ServerFileUtil.getExcelHeader(file, sfQuery.getEncoding(), sheet,
+            sfQuery.isFirstRowHeader());
+      }
+      else {
+         String delimiter = sfQuery.isTab() ? "\t" : sfQuery.getDelimiter();
+         header = ServerFileUtil.getTextHeader(file, sfQuery.resolveEncoding(), delimiter,
+            sfQuery.isRemoveQuotation(), sfQuery.isFirstRowHeader());
+      }
+
+      // Bug #86297, a header-only sheet gives a header without columns
+      return header == null || header.getChildCount() == 0 ? null : header;
+   }
+
+   /**
+    * Checks if the file can be opened for reading. File.canRead() ignores the ACL on Windows,
+    * so the file is opened.
+    */
+   private static boolean canOpen(File file) {
+      try(InputStream ignore = new FileInputStream(file)) {
+         return true;
+      }
+      catch(IOException ex) {
+         LOG.warn("Failed to open file {}", file, ex);
+         return false;
+      }
+   }
+
+   private static MessageException notReadable(File file) {
+      return new MessageException(Catalog.getCatalog().getString(
+         "data.file.notReadable", file.getName()));
    }
 
    /**
