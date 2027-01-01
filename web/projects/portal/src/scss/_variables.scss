@@ -1320,6 +1320,18 @@ $default-hover-panel-containers: (
   @include inet-surface-hover-containers($cool-gate, $cool-surface-hovers, false);
 }
 
+// The grey panels with selectable rows (#86327): their hover (#E1E5E9) is as dark as the list rows'
+// selected fill, so a selected row takes the shared, stronger one. The schedule tree is a white panel.
+@supports selector(:has(*)) {
+  #{$cool-gate} {
+    .tab-body .data-tree-pane:not(.portal-task-list-items *), .data-model-left-top-pane {
+      &#{$outside-content} {
+        --inet-list-selected-bg-color: #{$cool-selected-bg};
+      }
+    }
+  }
+}
+
 // Adaptive label colour: only where relative color syntax is supported (Chrome 119+, Safari 16.4+,
 // Firefox 128+); elsewhere the static #202020 above applies. An explicit
 // --inet-button-primary-text-color set by a theme (loaded after this file) still wins.
