@@ -293,6 +293,23 @@ describe("worksheet Insert search", () => {
       expect(document.activeElement).toBe(t.q(".ws-insert-row--hit"));
    });
 
+   it("D10: a retried search moves focus to the first added row, not one already shown",
+      async () =>
+   {
+      let fail = true;
+      reply = () => fail ? null : answer({hits: [CENSUS_HIT]});
+      const t = await setup();
+      t.search("work");
+      await t.until(() => expect(t.q(".ws-insert-search-retry")).not.toBeNull());
+      fail = false;
+      const retry = t.q<HTMLButtonElement>(".ws-insert-search-retry");
+      retry.focus();
+      retry.click();
+
+      await t.until(() => expect(t.names()).toEqual([TOP[1], "Census Data"]));
+      expect(document.activeElement).toBe(t.q(".ws-insert-row--hit"));
+   });
+
    it("13a/13d/S4/14c: the notes in order, three names at most, and the no-match text",
       async () =>
    {
@@ -406,6 +423,42 @@ describe("worksheet Insert search", () => {
          .toContain("CUSTOMERS");
       expect(document.querySelector("ngb-tooltip-window").textContent)
          .toContain("Examples › Orders › TABLE › SA");
+   });
+
+   it("17e/6e: a hit keeps its description while its tooltip opens and after it closes",
+      async () =>
+   {
+      reply = () => answer({hits: [TABLE_HIT, SOURCE_HIT]});
+      const t = await setup();
+      t.search("zz");
+      await t.until(() => expect(t.names()).toEqual(["CUSTOMERS", "Orders"]));
+
+      // a draggable row and a step row
+      for(const row of Array.from(t.root.querySelectorAll<HTMLElement>(".ws-insert-row--hit"))) {
+         const description = row.getAttribute("aria-describedby");
+         row.querySelector(".ws-insert-location").textContent = "…";
+         row.focus();
+         t.fixture.detectChanges();
+         expect(document.querySelector("ngb-tooltip-window")).not.toBeNull();
+         expect(row.getAttribute("aria-describedby")).toBe(description);
+         row.blur();
+         t.fixture.detectChanges();
+         expect(row.getAttribute("aria-describedby")).toBe(description);
+         expect(document.getElementById(description)).not.toBeNull();
+      }
+   });
+
+   it("5e: on a deeper hit only the kind icon sits on the name line", async () => {
+      reply = () => answer({hits: [SOURCE_HIT]});
+      const t = await setup();
+      t.search("orders");
+      await t.until(() => expect(t.names()).toEqual(["Orders"]));
+      const row = t.q(".ws-insert-row--hit");
+
+      // jsdom has no layout, so the cascade is what can be checked
+      expect(getComputedStyle(row.querySelector("i:first-child")).alignSelf).toBe("flex-start");
+      expect(getComputedStyle(row.querySelector(".ws-insert-chevron")).alignSelf)
+         .not.toBe("flex-start");
    });
 
    it("15a/15d/15e/16a: the clear button and Escape", async () => {

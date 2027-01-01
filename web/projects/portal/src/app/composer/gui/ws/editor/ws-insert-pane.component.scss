@@ -129,7 +129,8 @@
 .ws-insert-list .ws-insert-row--hit {
   font-weight: 400;
 
-  > i {
+  // the kind icon only; the chevron stays centred on the row
+  > i:first-child {
     align-self: flex-start;
     display: flex;
     align-items: center;

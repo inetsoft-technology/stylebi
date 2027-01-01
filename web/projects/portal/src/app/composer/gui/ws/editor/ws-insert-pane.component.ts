@@ -562,7 +562,8 @@ export class WSInsertPane implements OnInit, OnChanges, AfterViewChecked, OnDest
       this.changeDetector.detectChanges();
 
       if(retried) {
-         this.moveFocus(this.rowElement(this.rows[0]) ||
+         // the first row the retry added; the open level's matches were already shown
+         this.moveFocus(this.rowElement(this.hits[0]) ||
                         this.find(".ws-insert-search input"), false);
       }
    }

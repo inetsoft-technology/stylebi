@@ -89,12 +89,12 @@
             [attr.aria-describedby]="item.location ? 'ws-insert-desc-' + i : null"
             [attr.draggable]="!disabled" [attr.aria-disabled]="disabled ? true : null"
             [ngbTooltip]="item.location ? hitTip : item.label" #tip="ngbTooltip" triggers="manual" container="body"
-            tooltipClass="ws-insert-tip" (mouseenter)="showHit(tip, item, name, $any($event.target))"
+            [positionTarget]="item.location ? label : undefined" tooltipClass="ws-insert-tip" (mouseenter)="showHit(tip, item, name, $any($event.target))"
             (focus)="focusHit(tip, item, name, $any($event.target))" (mouseleave)="tip.close()"
             (blur)="tip.close()" (dragstart)="tip.close(); dragStart($event, item)" (click)="click($event, item)"
             (keydown.enter)="add($event, item)" (keydown.space)="add($event, item)">
             <i class="{{item.icon}} icon-size-medium" aria-hidden="true"></i>
-            <span class="ws-insert-row__label">
+            <span class="ws-insert-row__label" #label>
               <span class="ws-insert-name" [id]="'ws-insert-name-' + i" #name>{{item.label}}</span>
               @if (item.location) {
                  <span class="ws-insert-location" aria-hidden="true" [wsInsertLocation]="item.location"></span>
@@ -115,11 +115,11 @@
             [attr.aria-labelledby]="item.location ? 'ws-insert-name-' + i : null"
             [attr.aria-describedby]="item.location ? 'ws-insert-desc-' + i : null"
             [ngbTooltip]="item.location ? hitTip : item.label" #tip="ngbTooltip" triggers="manual" container="body"
-            tooltipClass="ws-insert-tip" (mouseenter)="showHit(tip, item, name, $any($event.target))"
+            [positionTarget]="item.location ? label : undefined" tooltipClass="ws-insert-tip" (mouseenter)="showHit(tip, item, name, $any($event.target))"
             (focus)="focusHit(tip, item, name, $any($event.target))" (mouseleave)="tip.close()"
             (blur)="tip.close()" (click)="tip.close(); open($event, item)">
             <i class="{{item.icon}} icon-size-medium" aria-hidden="true"></i>
-            <span class="ws-insert-row__label">
+            <span class="ws-insert-row__label" #label>
               <span class="ws-insert-name" [id]="'ws-insert-name-' + i" #name>{{item.label}}</span>
               @if (item.location) {
                  <span class="ws-insert-location" aria-hidden="true" [wsInsertLocation]="item.location"></span>
