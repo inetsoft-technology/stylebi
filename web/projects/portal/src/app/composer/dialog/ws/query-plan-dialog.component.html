@@ -47,6 +47,23 @@
         }
       </div>
 
+      @if (step.joinCondition?.length) {
+        <div class="plan-condition">
+          <div class="dlg-caption">_#(common.plan.joinCondition)</div>
+          @for (line of step.joinCondition; track $index) {
+            <div>{{line}}</div>
+          }
+        </div>
+      }
+      @if (step.reason) {
+        <div class="plan-why">
+          <div class="plan-why-title">_#(common.plan.why)</div>
+          <div class="plan-why-reason">{{step.reason}}</div>
+          @if (step.suggestion) {
+            <div class="plan-why-suggestion">{{step.suggestion}}</div>
+          }
+        </div>
+      }
       @if (step.notes?.length) {
         <ul class="plan-notes">
           @for (note of step.notes; track $index) {

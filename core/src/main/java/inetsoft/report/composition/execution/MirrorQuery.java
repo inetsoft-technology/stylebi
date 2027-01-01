@@ -513,6 +513,9 @@ public class MirrorQuery extends AssetQuery {
     */
    @Override
    protected boolean isSourceMergeable() throws Exception {
+      // checked again on every call, so the reason of an earlier check is dropped
+      notMergeable(null);
+
       if(!super.isSourceMergeable()) {
          return false;
       }
@@ -520,7 +523,7 @@ public class MirrorQuery extends AssetQuery {
       boolean mergeable = query.isQueryMergeable(true);
 
       if(!mergeable) {
-         return false;
+         return notMergeable(MergeReason.ofChild("mirror", query.getTable()));
       }
 
       UniformSQL sql = query.getUniformSQL();
@@ -534,7 +537,7 @@ public class MirrorQuery extends AssetQuery {
       int maxrows = query.getDefinedMaxRows(maxRowsSupported);
 
       if(!helper.supportsOperation(SQLHelper.FROM_SUBQUERY)) {
-         return false;
+         return notMergeable(new MergeReason("mirror.subquery", null));
       }
 
       boolean runtime = (mode & AssetQuerySandbox.RUNTIME_MODE) != 0;
@@ -543,7 +546,7 @@ public class MirrorQuery extends AssetQuery {
       // maxrows in live mode is not defined by user, and can be ignored if the
       // pushdown should happen (e.g. contains sql expressions)
       if(maxrows > 0 && (runtime || userMaxRows) && !maxRowsSupported) {
-         return false;
+         return notMergeable(MergeReason.ofMaxRows("mirror", query.getTable(), false));
       }
 
       ColumnSelection cols = getTable().getColumnSelection(true);

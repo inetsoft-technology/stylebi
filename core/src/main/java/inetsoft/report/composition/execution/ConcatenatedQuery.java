@@ -410,7 +410,7 @@ public class ConcatenatedQuery extends AssetQuery {
       String source = table.getSource();
 
       if(source == null) {
-         return false;
+         return notMergeable(MergeReason.ofSources(tables, queries, "concat"));
       }
 
       Object datasource0 = null;
@@ -444,7 +444,7 @@ public class ConcatenatedQuery extends AssetQuery {
 
       for(int i = 0; i < queries.length; i++) {
          if(!queries[i].isQueryMergeable(true)) {
-            return false;
+            return notMergeable(MergeReason.ofChild("concat", tables[i]));
          }
 
 	      query = queries[i].getQuery();
@@ -453,20 +453,20 @@ public class ConcatenatedQuery extends AssetQuery {
             datasource0 = query.getDataSource();
          }
          else if(!datasource0.equals(query.getDataSource())) {
-            return false;
+            return notMergeable(MergeReason.ofDataSources("concat", tables[0], tables[i]));
          }
 
          UniformSQL sql = queries[0].getUniformSQL();
          helper = helper == null ? getSQLHelper(sql) : helper;
 
          if(!helper.supportsOperation(SQLHelper.CONCATENATION_TABLE, info)) {
-            return false;
+            return notMergeable(new MergeReason("concat.unsupported", null));
          }
 
          final boolean maxRowsSupported = helper.supportsOperation(SQLHelper.MAXROWS, info);
 
          if(!maxRowsSupported && queries[i].getDefinedMaxRows(false) > 0) {
-            return false;
+            return notMergeable(MergeReason.ofMaxRows("concat", tables[i], false));
          }
       }
 

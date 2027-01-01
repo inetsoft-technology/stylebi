@@ -32,8 +32,8 @@ import java.util.*;
 
 /**
  * Adds to a query plan what the Query Plan dialog shows besides the description: the kind of
- * each step, where it runs, the operations processed outside of its query, and a summary. It
- * only reads the queries after {@link PreAssetQuery#getQueryPlan} built the plan, so it does
+ * each step, where it runs, why it is not merged, the condition of a join, the operations
+ * processed outside of its query, and a summary. It only reads the queries after {@link PreAssetQuery#getQueryPlan} built the plan, so it does
  * not change which queries are merged.
  */
 public class QueryPlanDetails {
@@ -51,6 +51,39 @@ public class QueryPlanDetails {
       QueryPlanDetails details = new QueryPlanDetails(Catalog.getCatalog());
       details.annotateNode(query, plan);
       plan.setSummary(details.getSummary(plan, details.isMerged(query)));
+   }
+
+   /**
+    * Remember a plan as it is before {@link #annotate} changes it.
+    *
+    * @return puts the plan back as it was, for when annotate fails part way.
+    */
+   public static Runnable saveState(QueryNode plan) {
+      List<Runnable> restores = new ArrayList<>();
+      saveState(plan, restores);
+      return () -> restores.forEach(Runnable::run);
+   }
+
+   private static void saveState(QueryNode node, List<Runnable> restores) {
+      List<String> notes = node.getNotes();
+      List<String> operations = node.getOperations();
+
+      // annotate replaces the lists, it does not change them
+      restores.add(() -> {
+         node.setNotes(notes);
+         node.setOperations(operations);
+         node.setStepType(null);
+         node.setLocation(null);
+         node.setKind(null);
+         node.setSummary(null);
+         node.setReason(null);
+         node.setSuggestion(null);
+         node.setJoinCondition(null);
+      });
+
+      for(QueryNode child : node.getNodes()) {
+         saveState(child, restores);
+      }
    }
 
    private void annotateNode(AssetQuery query, QueryNode node) throws Exception {
@@ -77,6 +110,15 @@ public class QueryPlanDetails {
             List.of() : getOperations(query));
       }
 
+      if(JOIN.equals(type) && !(query.getTable() instanceof MergeJoinTableAssembly)) {
+         List<String> condition = getJoinCondition((CompositeTableAssembly) query.getTable());
+         node.setJoinCondition(condition.isEmpty() ? null : condition);
+      }
+
+      if(MEMORY.equals(node.getLocation())) {
+         setReason(query, type, node);
+      }
+
       // the sources of a merged query are part of its sql
       if(DATABASE.equals(node.getLocation()) && isMerged(query)) {
          for(QueryNode child : children) {
@@ -87,6 +129,8 @@ public class QueryPlanDetails {
 
    private void setMergedIntoParent(QueryNode node) {
       node.setLocation(DATABASE);
+      node.setReason(null);
+      node.setSuggestion(null);
 
       if(!node.getOperations().isEmpty()) {
          List<String> notes = new ArrayList<>(node.getNotes());
@@ -98,6 +142,126 @@ public class QueryPlanDetails {
       for(QueryNode child : node.getNodes()) {
          setMergedIntoParent(child);
       }
+   }
+
+   /**
+    * Say why a step is processed in memory, if a specific reason is known. The reason takes
+    * the place of the note which only says that the step is not mergeable.
+    */
+   private void setReason(AssetQuery query, String type, QueryNode node) {
+      MergeReason reason = switch(type) {
+         case JOIN -> query.getTable() instanceof MergeJoinTableAssembly ?
+            new MergeReason("join.mergeJoin", null) : query.getMergeReason();
+         case CONCATENATION, MIRROR -> query.getMergeReason();
+         // these are never merged
+         case ROTATE, UNPIVOT -> new MergeReason(type, null);
+         default -> null;
+      };
+
+      if(reason == null) {
+         return;
+      }
+
+      Object[] names = reason.names();
+      node.setReason(getString("common.plan.why." + reason.key(), names));
+
+      if(reason.suggestion() != null) {
+         node.setSuggestion(getString("common.plan.why." + reason.suggestion(), names));
+      }
+
+      String generic = catalog.getString(
+         "common." + (CONCATENATION.equals(type) ? "concatenate" : type) + "Merge");
+      node.setNotes(node.getNotes().stream().filter(note -> !note.equals(generic)).toList());
+   }
+
+   /**
+    * The conditions of a join, one line for each, with the names of the columns as the user
+    * sees them. A cross join has no columns.
+    */
+   private List<String> getJoinCondition(CompositeTableAssembly table) {
+      TableAssembly[] tables = table.getTableAssemblies();
+      List<String> names = Arrays.stream(tables).map(TableAssembly::getName).toList();
+      List<String[]> pairs = new ArrayList<>();
+
+      for(Enumeration<?> e = table.getOperatorTables(); e.hasMoreElements();) {
+         pairs.add((String[]) e.nextElement());
+      }
+
+      // the pairs are kept in no order, list them in the order of the tables
+      pairs.sort(Comparator.<String[]>comparingInt(pair -> names.indexOf(pair[0]))
+                    .thenComparingInt(pair -> names.indexOf(pair[1])));
+      List<String> lines = new ArrayList<>();
+      // tables joined in different ways are only called a join, so an outer pair is marked
+      boolean markOuter = "join".equals(getJoinType(table));
+
+      for(String[] pair : pairs) {
+         TableAssemblyOperator top = table.getOperator(pair[0], pair[1]);
+
+         for(TableAssemblyOperator.Operator operator : top.getOperators()) {
+            String symbol = getSymbol(operator.getOperation(), markOuter);
+
+            if(symbol == null || operator.getLeftAttribute() == null ||
+               operator.getRightAttribute() == null)
+            {
+               continue;
+            }
+
+            String left = getTableName(operator.getLeftTable(), pair[0]);
+            String right = getTableName(operator.getRightTable(), pair[1]);
+            String line = left + "." +
+               getColumnName(tables, names.indexOf(left), operator.getLeftAttribute()) +
+               " " + symbol + " " + right + "." +
+               getColumnName(tables, names.indexOf(right), operator.getRightAttribute());
+            lines.add(lines.isEmpty() ? line : getString("common.plan.andCondition", line));
+         }
+      }
+
+      return lines;
+   }
+
+   /**
+    * @return the symbol of a join on columns, null for the other operations. An outer join is
+    * written as equal where the kind of its step names it, otherwise with the symbol of the
+    * join editor.
+    */
+   private static String getSymbol(int operation, boolean markOuter) {
+      return switch(operation) {
+         case TableAssemblyOperator.INNER_JOIN -> "=";
+         case TableAssemblyOperator.LEFT_JOIN -> markOuter ? "*=" : "=";
+         case TableAssemblyOperator.RIGHT_JOIN -> markOuter ? "=*" : "=";
+         case TableAssemblyOperator.FULL_JOIN -> markOuter ? "*=*" : "=";
+         case TableAssemblyOperator.NOT_EQUAL_JOIN -> "\u2260";
+         case TableAssemblyOperator.GREATER_JOIN -> ">";
+         case TableAssemblyOperator.GREATER_EQUAL_JOIN -> "\u2265";
+         case TableAssemblyOperator.LESS_JOIN -> "<";
+         case TableAssemblyOperator.LESS_EQUAL_JOIN -> "\u2264";
+         default -> null;
+      };
+   }
+
+   /**
+    * Get the table of one side of an operator, which may not name its tables.
+    */
+   private static String getTableName(String name, String pairName) {
+      return name == null || name.isEmpty() || "null".equals(name) ? pairName : name;
+   }
+
+   private static String getColumnName(TableAssembly[] tables, int index, DataRef ref) {
+      DataRef column = null;
+
+      // the column of the table has its current alias
+      if(index >= 0) {
+         column = tables[index].getColumnSelection(true).findAttribute(ref);
+
+         if(column == null) {
+            column = tables[index].getColumnSelection(false).findAttribute(ref);
+         }
+      }
+
+      column = column == null ? ref : column;
+      String alias = column instanceof ColumnRef ? ((ColumnRef) column).getAlias() : null;
+
+      return alias == null || alias.isEmpty() ? column.getAttribute() : alias;
    }
 
    /**

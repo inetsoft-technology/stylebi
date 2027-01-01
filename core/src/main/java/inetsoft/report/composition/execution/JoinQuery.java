@@ -169,7 +169,7 @@ public class JoinQuery extends AssetQuery {
       String source = table.getSource();
 
       if(source == null) {
-         return false;
+         return notMergeable(MergeReason.ofSources(tables, queries, "join"));
       }
 
       Object datasource0 = null;
@@ -205,12 +205,12 @@ public class JoinQuery extends AssetQuery {
       }
 
       if(!helper.supportsOperation(SQLHelper.FROM_SUBQUERY)) {
-         return false;
+         return notMergeable(new MergeReason("join.subquery", null));
       }
 
       for(int i = 0; i < queries.length; i++) {
          if(!queries[i].isQueryMergeable(true)) {
-            return false;
+            return notMergeable(MergeReason.ofChild("join", tables[i]));
          }
 
          JDBCQuery query = queries[i].getQuery();
@@ -219,11 +219,17 @@ public class JoinQuery extends AssetQuery {
             datasource0 = query.getDataSource();
          }
          else if(!Tool.equals(datasource0, query.getDataSource())) {
-            return false;
+            return notMergeable(MergeReason.ofDataSources("join", tables[0], tables[i]));
          }
 
-         if(noMaxRows && (queries[i].getDefinedMaxRows(false) > 0 || joinMaxrows > 0)) {
-            return false;
+         if(noMaxRows) {
+            boolean tableLimit = queries[i].getDefinedMaxRows(false) > 0;
+
+            if(tableLimit || joinMaxrows > 0) {
+               return notMergeable(tableLimit ?
+                  MergeReason.ofMaxRows("join", tables[i], joinMaxrows > 0) :
+                  new MergeReason("join.serverMaxRows", null));
+            }
          }
 
          String ltable = tables[i].getName();
@@ -237,10 +243,10 @@ public class JoinQuery extends AssetQuery {
             }
 
             if(top.isMergeJoin()) {
-               return false;
+               return notMergeable(new MergeReason("join.mergeJoin", null));
             }
             else if(top.isFullJoin() && noFullOuter) {
-               return false;
+               return notMergeable(new MergeReason("join.fullOuter", null, ltable, rtable));
             }
          }
       }
