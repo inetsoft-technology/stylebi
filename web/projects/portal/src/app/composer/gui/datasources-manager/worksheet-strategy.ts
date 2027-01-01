@@ -43,12 +43,31 @@ import { DatasourcesManagerService } from "../../services/datasources-manager.se
 import { AssetOperationsContext, AssetOperationsService } from "../asset-pane/asset-operations.service";
 import { formatRawTime, parentPath, WORKSHEET_COLUMNS } from "./datasources-manager.logic";
 import {
-   RootPageHost, RootPageListing, RootPageProfile, RootPageStrategy
+   RootPageHost, RootPageListing, RootPageProfile, RootPageStrategy, RootPageSummary
 } from "./root-page-strategy";
 
 const BROWSER_URI = "../api/portal/data/browser";
 const SEARCH_URI = "../api/data/search/datasets";
 const CURRENT_USER_URI = "../api/portal/get-current-user";
+const SUMMARY_URI = "../api/portal/data/worksheet/root-table-assemblies";
+
+/** The number of users and of fields that the panel lists by name. */
+const SUMMARY_USERS = 3;
+const SUMMARY_FIELDS = 5;
+
+const FIELD_TYPES: { [type: string]: string } = {
+   string: "_#(js:Text)", char: "_#(js:Text)", character: "_#(js:Text)",
+   byte: "_#(js:Number)", short: "_#(js:Number)", integer: "_#(js:Number)",
+   long: "_#(js:Number)", float: "_#(js:Number)", double: "_#(js:Number)",
+   decimal: "_#(js:Number)", boolean: "_#(js:Boolean)", date: "_#(js:Date)",
+   time: "_#(js:Time)", timeInstant: "_#(js:Date Time)"
+};
+
+/** The part of the worksheet's table summary that the panel shows. */
+interface WorksheetSummaryModel {
+   primaryTableAssembly?: { fields?: { name: string, type: string }[] };
+   usedBy?: { name: string, path: string, type: string }[];
+}
 
 /** The location path of the Private folder: the controller maps it to the user scope's root. */
 export const PRIVATE_LOCATION = "User Worksheet";
@@ -67,6 +86,8 @@ export interface WorksheetRowInfo extends DataSourceInfo {
    kind: number;
    materialized: boolean;
    privateFolder: boolean;
+   /** The panel's summary, set on the first selection; null after a failed request. */
+   summary?: RootPageSummary | null;
    /** The listing's own item: the Move dialog and its duplicate check take it as the Portal does. */
    raw?: WorksheetBrowserInfo;
 }
@@ -317,6 +338,41 @@ export class WorksheetStrategy implements RootPageStrategy<DataSourceInfo>, OnDe
 
    createdText(info: DataSourceInfo): string {
       return worksheetCreatedText(<WorksheetRowInfo> info);
+   }
+
+   summaryOf(info: DataSourceInfo): RootPageSummary | null {
+      return (<WorksheetRowInfo> info).summary ?? null;
+   }
+
+   /** Once per row: a reload of the page makes new rows, which load again. */
+   loadSummary(info: DataSourceInfo, changed: () => void): void {
+      const row = <WorksheetRowInfo> info;
+
+      if(row.summary !== undefined) {
+         return;
+      }
+
+      row.summary = { loading: true, usedBy: [], fields: [], fieldCount: 0 };
+      const params = new HttpParams().set("path", row.assetPath).set("scope", "" + row.scope);
+      this.http.get<WorksheetSummaryModel>(SUMMARY_URI, { params }).subscribe({
+         next: model => {
+            const fields = model?.primaryTableAssembly?.fields ?? [];
+            row.summary = {
+               loading: false,
+               usedBy: (model?.usedBy ?? []).map(user => ({
+                  name: user.name, path: user.path, icon: "viewsheet-icon"
+               })),
+               fields: fields.slice(0, SUMMARY_FIELDS)
+                  .map(f => ({ name: f.name, type: FIELD_TYPES[f.type] ?? f.type })),
+               fieldCount: fields.length
+            };
+            changed();
+         },
+         error: () => {
+            row.summary = null;
+            changed();
+         }
+      });
    }
 
    locationOf(info: DataSourceInfo): string {

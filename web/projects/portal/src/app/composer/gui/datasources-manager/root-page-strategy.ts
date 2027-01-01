@@ -113,6 +113,15 @@ export interface RootPageHost {
    message(text: string): void;
 }
 
+/** What the panel shows of an asset's content, loaded when the asset is selected. */
+export interface RootPageSummary {
+   loading: boolean;
+   usedBy: { name: string, path: string, icon: string }[];
+   /** The first fields; `fieldCount` is the number of all of them. */
+   fields: { name: string, type: string }[];
+   fieldCount: number;
+}
+
 /** A folder listing in the page's own terms: the strategy maps its server model to this. */
 export interface RootPageListing<I> {
    /**
@@ -174,6 +183,12 @@ export interface RootPageStrategy<I = DataSourceInfo> {
    itemsOf?(info: I): number | null;
    /** The panel shows a folder: the strategy loads what the row does not carry; `changed` redraws. */
    loadDetails?(info: I, changed: () => void): void;
+   /**
+    * The panel shows an asset: a strategy with these two loads its summary; `changed` redraws.
+    * A null summary (not loaded, or the request failed) shows nothing.
+    */
+   loadSummary?(info: I, changed: () => void): void;
+   summaryOf?(info: I): RootPageSummary | null;
    /** The folder path shown in the panel and the Location column of a row. */
    locationOf?(info: I): string;
    /** The display of a location path (the Private folder's path is not its name). */

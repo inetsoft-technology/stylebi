@@ -45,7 +45,7 @@ import {
 } from "./datasources-manager.logic";
 import {
    DATA_SOURCE_PROFILE, DataSourceCapabilities, hasDataSourceCapabilities, ROOT_PAGE_STRATEGY,
-   RootPageProfile, RootPageStrategy, RootPageToolbar
+   RootPageProfile, RootPageStrategy, RootPageSummary, RootPageToolbar
 } from "./root-page-strategy";
 
 const SILENT_RELOAD_DELAY = 500;
@@ -237,6 +237,20 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
       return this.strategy.kindOf?.(row.info) ?? "";
    }
 
+   /** The page's assets have a summary: the panel shows it and drops what the list repeats. */
+   get hasSummary(): boolean {
+      return !!this.strategy.summaryOf;
+   }
+
+   get panelSummary(): RootPageSummary | null {
+      return this.strategy.summaryOf?.(this.panelRow.info) ?? null;
+   }
+
+   moreFieldsLabel(summary: RootPageSummary): string {
+      return ExpandStringDirective.expandString("_#(js:{0} more)",
+         [String(summary.fieldCount - summary.fields.length)]);
+   }
+
    /** The number of items of a Library folder in the panel; blank while unknown. */
    itemsLabelOf(row: ManagerRow): string {
       const n = this.strategy.itemsOf?.(row.info);
@@ -407,6 +421,10 @@ export class DatasourcesManagerComponent implements OnInit, OnDestroy, DoCheck {
 
       if(this.library && this.panelVisible && this.panelRow?.folder) {
          this.strategy.loadDetails?.(this.panelRow.info, () => this.cdr.markForCheck());
+      }
+
+      if(this.panelVisible && this.panelMode === "source") {
+         this.strategy.loadSummary?.(this.panelRow.info, () => this.cdr.markForCheck());
       }
    }
 

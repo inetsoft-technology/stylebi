@@ -50,8 +50,10 @@ final class RichTitleFit {
 
       for(int[] at : breaks(line)) {
          Line[] two = split(line, at, m);
+         boolean stepped = at[1] >= 0 && line.runs.get(at[0]).shortTexts != null;
 
-         if(two != null) {
+         // a label with steps breaks only if nothing of it is lost
+         if(two != null && (!stepped || two[0].width <= avail && two[1].width <= avail)) {
             splits.add(two);
          }
       }
@@ -123,7 +125,10 @@ final class RichTitleFit {
                   e++;
                }
 
-               list.add(new int[] { i, s, e });
+               if(seg.shortTexts == null || seg.shortTexts.breaks().contains(s)) {
+                  list.add(new int[] { i, s, e });
+               }
+
                s = text.indexOf(' ', e);
             }
          }
@@ -155,7 +160,7 @@ final class RichTitleFit {
    private static Line[] splitWord(Line line, int avail, TextMeasurer m) {
       Seg first = line.runs.get(0);
 
-      if(!plain(first)) {
+      if(!plain(first) || first.shortTexts != null) {
          return null;
       }
 
@@ -451,7 +456,7 @@ final class RichTitleFit {
       for(int i = lastLabel(zone, zone.size()); i >= 0; i = lastLabel(zone, zone.size())) {
          Seg label = zone.get(i);
 
-         if(cut(label, avail - (line.width - label.width), m)) {
+         if(shorten(label, avail - (line.width - label.width), m)) {
             line.update();
             return true;
          }
@@ -606,6 +611,26 @@ final class RichTitleFit {
       }
 
       return -1;
+   }
+
+   // the first of the label's steps that fits, else a cut one; false if none fits
+   private static boolean shorten(Seg label, int room, TextMeasurer m) {
+      ShortTexts texts = label.shortTexts;
+
+      if(texts == null) {
+         return cut(label, room, m);
+      }
+
+      for(String step : texts.steps()) {
+         label.text = step;
+         label.width = (int) Math.ceil(m.width(step, label.font));
+
+         if(label.width <= room) {
+            return true;
+         }
+      }
+
+      return texts.cut() && cut(label, room, m);
    }
 
    // the longest prefix with a visible character, then the ellipsis; false if none fits

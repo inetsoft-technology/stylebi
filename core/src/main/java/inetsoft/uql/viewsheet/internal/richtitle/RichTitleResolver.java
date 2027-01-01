@@ -180,7 +180,11 @@ public final class RichTitleResolver {
                      color, floor(titleFormat)));
                }
                else {
-                  content.put(run.getId(), new RunContent(shown, font, color));
+                  ShortTexts texts = text.getShortTexts();
+                  // not those of a text that was replaced or got more words
+                  content.put(run.getId(), RunContent.label(
+                     shown, font, color,
+                     texts != null && texts.text().equals(shown) ? texts : null));
                }
             }
             else if(run instanceof KeyRun) {
