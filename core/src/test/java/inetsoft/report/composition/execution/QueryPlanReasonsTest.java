@@ -29,6 +29,7 @@ import inetsoft.util.Catalog;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -39,6 +40,8 @@ import java.util.List;
 
 import static inetsoft.report.composition.execution.MergeableFixture.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Why a step of a query plan is processed in memory, and the condition of a join written with
@@ -447,6 +450,103 @@ class QueryPlanReasonsTest {
       assertNull(plan.getReason());
    }
 
+   // criterion 3b: the kind line of tables joined in different ways does not name the outer join
+   @Test
+   void outerPairOfAMixedJoinIsMarked() throws Exception {
+      assertMixedCondition(TableAssemblyOperator.LEFT_JOIN, "T1.k *= T2.k");
+      assertMixedCondition(TableAssemblyOperator.RIGHT_JOIN, "T1.k =* T2.k");
+      assertMixedCondition(TableAssemblyOperator.FULL_JOIN, "T1.k *=* T2.k");
+   }
+
+   // criterion 1f: the server's row limit is not blamed on a table
+   @Test
+   void serverRowLimitIsNotSaidToBeTheTablesLimit() throws Exception {
+      withServerRowLimit(() -> {
+         Built built = simple("h2");
+         TableAssembly join = built.join(
+            "J1", TableAssemblyOperator.INNER_JOIN, built.table,
+            built.addTable("T2", "h2", integer("k"), integer("v")));
+         QueryNode plan = plan(built, join);
+
+         assertEquals("The server limits the rows of joined tables, which the database cannot " +
+                      "apply in a join.", plan.getReason());
+         assertNull(plan.getSuggestion());
+
+         built = simple("h2");
+         plan = plan(built, built.mirror("M1", built.table));
+
+         assertEquals("The server limits the rows of a query, which the database cannot apply " +
+                      "here.", plan.getReason());
+         assertNull(plan.getSuggestion());
+
+         built = simple("h2");
+         plan = plan(built, built.concatenate(
+            "U1", TableAssemblyOperator.UNION, built.table,
+            built.addTable("T2", "h2", integer("k"), integer("v"), string("name"))));
+
+         assertEquals("The server limits the rows of a query, which the database cannot apply " +
+                      "when it combines tables.", plan.getReason());
+         assertNull(plan.getSuggestion());
+      });
+   }
+
+   // criterion 1b: removing the limit of the table is not enough while the server has one
+   @Test
+   void noSuggestionWhileTheServerAlsoLimitsTheRows() throws Exception {
+      withServerRowLimit(() -> {
+         Built built = simple("h2");
+         TableAssembly join = built.join(
+            "J1", TableAssemblyOperator.INNER_JOIN, built.table,
+            built.addTable("T2", "h2", integer("k"), integer("v")));
+         built.table.setMaxRows(10);
+         QueryNode plan = plan(built, join);
+
+         assertEquals("T1 has a max-row limit, which the database cannot apply in a join.",
+                      plan.getReason());
+         assertNull(plan.getSuggestion());
+
+         built = simple("h2");
+         MirrorTableAssembly mirror = built.mirror("M1", built.table);
+         built.table.setMaxRows(10);
+         assertNull(plan(built, mirror).getSuggestion());
+
+         built = simple("h2");
+         TableAssembly union = built.concatenate(
+            "U1", TableAssemblyOperator.UNION, built.table,
+            built.addTable("T2", "h2", integer("k"), integer("v"), string("name")));
+         built.table.setMaxRows(10);
+         assertNull(plan(built, union).getSuggestion());
+      });
+   }
+
+   // criterion 1b: "store it there" only if the other tables are in a database
+   @Test
+   void storingIsOnlySuggestedForADatabase() {
+      EmbeddedTableAssembly limits = mock(EmbeddedTableAssembly.class);
+      when(limits.getName()).thenReturn("Limits");
+      TableAssembly other = mock(TableAssembly.class);
+      when(other.getSource()).thenReturn("source");
+      TableAssembly[] tables = { other, limits };
+
+      for(Class<? extends AssetQuery> type : List.of(LMBoundQuery.class,
+                                                     PhysicalBoundQuery.class))
+      {
+         AssetQuery[] queries = { mock(type), mock(EmbeddedQuery.class) };
+         assertEquals("join.store",
+                      MergeReason.ofSources(tables, queries, "join").suggestion());
+      }
+
+      for(Class<? extends AssetQuery> type : List.of(TabularBoundQuery.class, CubeQuery.class)) {
+         AssetQuery[] queries = { mock(type), mock(EmbeddedQuery.class) };
+
+         for(String operation : new String[] { "join", "concat" }) {
+            MergeReason reason = MergeReason.ofSources(tables, queries, operation);
+            assertEquals(operation + ".notInDatabase", reason.key());
+            assertNull(reason.suggestion());
+         }
+      }
+   }
+
    // criteria 4a, 4b, 4c: the details change neither the merge decision nor the plan content
    @Test
    void detailsDoNotChangeWhatTheQueryDecides() throws Exception {
@@ -477,6 +577,37 @@ class QueryPlanReasonsTest {
          built.addTable("T2", "postgresql", integer("k"), integer("v")));
 
       assertEquals(List.of(expected), plan(built, join).getJoinCondition());
+   }
+
+   private static void assertMixedCondition(int operation, String expected) throws Exception {
+      Built built = simple("postgresql");
+      SQLBoundTableAssembly second =
+         built.addTable("T2", "postgresql", integer("k"), integer("w"));
+      SQLBoundTableAssembly third =
+         built.addTable("T3", "postgresql", integer("k"), integer("x"));
+      RelationalJoinTableAssembly join = new RelationalJoinTableAssembly(
+         built.ws, "J1", new TableAssembly[] { built.table, second, third },
+         new TableAssemblyOperator[] {
+            operator(operation, built.table, second),
+            operator(TableAssemblyOperator.INNER_JOIN, second, third) });
+      init(built, join);
+
+      assertEquals(List.of(expected, "and T2.k = T3.k"), plan(built, join).getJoinCondition());
+   }
+
+   private static void withServerRowLimit(Executable test) throws Exception {
+      String old = SreeEnv.getProperty("query.runtime.maxrow");
+      SreeEnv.setProperty("query.runtime.maxrow", "1000");
+
+      try {
+         test.execute();
+      }
+      catch(Throwable ex) {
+         throw ex instanceof Error ? (Error) ex : new AssertionError(ex);
+      }
+      finally {
+         SreeEnv.setProperty("query.runtime.maxrow", old);
+      }
    }
 
    private static TableAssemblyOperator operator(int operation, TableAssembly left,
