@@ -868,7 +868,7 @@ $themed: ":where(:root.custom-theme *)";
   }
 }
 
-// List and tree rows: the selected fill is one step lighter than the shared one and the hover one step
+// List, tree and table rows: the selected fill is one step lighter than the shared one and the hover one step
 // lighter again, so a selected row stays the darker of the two and the accent bar carries the selection.
 // Other controls (dropdown items, panes) keep the shared selected fill, which stays distinct from the
 // global hover. Its own rule, not part of the bases above (that gate declares only the issue's values and
@@ -877,6 +877,10 @@ $themed: ":where(:root.custom-theme *)";
   :root:where(:has(> body.viz-shell):not(.custom-theme):not(.shell-dark)) {
     --inet-list-hover-bg-color: #{$cool-surface-subtle};
     --inet-list-selected-bg-color: #{$cool-row-selected-bg};
+    // tables follow the lists, never a value of their own (#86326); the hover moves with the selected fill,
+    // since the global hover is the same colour as the row selected fill
+    --inet-table-hover-bg-color: var(--inet-list-hover-bg-color);
+    --inet-table-selected-bg-color: var(--inet-list-selected-bg-color);
   }
 }
 
