@@ -18,6 +18,7 @@
 package inetsoft.uql.asset.sync;
 
 import inetsoft.sree.internal.cluster.Cluster;
+import inetsoft.sree.internal.cluster.SingletonRunnableTask;
 import inetsoft.test.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.viewsheet.*;
@@ -30,6 +31,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -240,7 +242,17 @@ class RunQueryRenameTest extends RenameTestSupport {
    }
 
    private static void awaitRenames() throws Exception {
+      // a rename is queued by a task of this service, which runs its tasks in order, so the queue
+      // may still be empty until a task submitted now has run
+      Cluster.getInstance().submit(DependencyStorageService.QUEUE_STORE, new Barrier())
+         .get(1, TimeUnit.MINUTES);
       RenameTransformHandler.getTransformHandler().waitUntilRenameFinished();
+   }
+
+   private static final class Barrier implements SingletonRunnableTask {
+      @Override
+      public void run() {
+      }
    }
 
    @Configuration
