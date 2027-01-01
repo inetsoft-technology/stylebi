@@ -51,7 +51,7 @@
                 <button type="button" class="btn btn-sm btn-light-no-bg trash-icon"
                   [disabled]="autoDrillModel?.paths?.length <= 0 || i < 0 || editIndex >= autoDrillModel.paths.length"
                   [attr.title]="'_#(Remove Drill)'"
-                (click)="deleteDrill()"></button>
+                (click)="deleteRowDrill($event, i)"></button>
               </div>
             </li>
           }

@@ -274,7 +274,9 @@ export class AutoDrillDialog implements OnInit, AfterViewInit {
          this.editIndex = index;
 
          if(evt && (evt.shiftKey || evt.ctrlKey)) {
-            this._selectedDrills.push(index);
+            if(!this._selectedDrills.includes(index)) {
+               this._selectedDrills.push(index);
+            }
          }
          else {
             this._selectedDrills = [index];
@@ -404,6 +406,21 @@ export class AutoDrillDialog implements OnInit, AfterViewInit {
    }
 
    /**
+    * Remove from a drill's row. A selected row removes the whole selection, any
+    * other row only its own drill.
+    */
+   deleteRowDrill(evt: MouseEvent, index: number): void {
+      // the row's click handler would change the selection before it is removed
+      evt.stopPropagation();
+
+      if(!this.selectedDrills.includes(index)) {
+         this.selectDrill(null, index);
+      }
+
+      this.deleteDrill();
+   }
+
+   /**
     * Delete currently selected drill.
     */
    deleteDrill(all: boolean = false): void {
@@ -416,6 +433,7 @@ export class AutoDrillDialog implements OnInit, AfterViewInit {
             if(all) {
                if(result == "ok") {
                   this.autoDrillModel.paths = [];
+                  this._selectedDrills = [];
                   this.editIndex = -1;
                }
             }
@@ -423,22 +441,16 @@ export class AutoDrillDialog implements OnInit, AfterViewInit {
                const index: number = this.editIndex;
 
                if(index != -1 && result == "ok") {
-                  this.selectedDrills.sort();
+                  this.selectedDrills.sort((a, b) => a - b);
 
                   for(let i = this.selectedDrills.length - 1; i > -1; i--) {
                      this.autoDrillModel.paths.splice(this.selectedDrills[i], 1);
                   }
 
+                  // the removed positions now belong to other drills, or to none
+                  this._selectedDrills = [];
                   this.initFormControl();
-                  let nindex = index;
-
-                  if(this.autoDrillModel.paths.length == 0) {
-                     nindex = -1;
-                  }
-                  else {
-                     nindex = index < this.autoDrillModel.paths.length ? index : index - 1;
-                     nindex = Math.max(nindex, 0);
-                  }
+                  const nindex = Math.min(index, this.autoDrillModel.paths.length - 1);
 
                   if(nindex < 0) {
                      this.editIndex = nindex;
