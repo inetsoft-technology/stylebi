@@ -3734,7 +3734,7 @@ wizard-main {
 
 :where(:root:not(.custom-theme)) body.viz-shell :is(fields-pane, query-fields-pane, edit-field-dialog,
    query-link-pane, vpm-hidden-columns, choose-table-dialog, datasources-xmla, physical-table-joins,
-   select-worksheet-dialog) .tree-node
+   select-worksheet-dialog, simple-query-pane) .tree-node
 {
   margin: 1px var(--inet-space-2);
   border-radius: var(--inet-radius-xl);
@@ -3744,7 +3744,13 @@ wizard-main {
 // That is too faint on the selected and hover fills, so those rows take the text color.
 :where(:root:not(.custom-theme)) body.viz-shell :is(fields-pane, query-fields-pane, edit-field-dialog,
    query-link-pane, vpm-hidden-columns, choose-table-dialog, datasources-xmla, physical-table-joins,
-   select-worksheet-dialog) .tree-node:is(.bg-node-selected, :hover)
+   select-worksheet-dialog, simple-query-pane) .tree-node:is(.bg-node-selected, :hover)
 {
   color: var(--inet-text-color);
+}
+
+// The SQL query dialog's simple mode: the tree's rail takes the dialog's own background, as advanced
+// mode's tree does, so its selected and hovered rows stand out (#86327).
+:where(:root:not(.custom-theme)) body.viz-shell simple-query-pane .sqp-left-rail {
+  background: transparent;
 }
