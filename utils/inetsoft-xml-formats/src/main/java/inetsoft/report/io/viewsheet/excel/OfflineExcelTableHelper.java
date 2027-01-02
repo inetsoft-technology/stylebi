@@ -153,7 +153,8 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
 
       for(int irow = 0; irow < tableRange.height; irow++) {
          for(int icol = 0; icol < tableRange.width; icol++) {
-            if(icol == 0) {
+            // the rows below the data only have names, keep them in the table's grid rows
+            if(icol == 0 && (irow < rowCount || getRowGridOffset(irow) < tableRange.height)) {
                int spanWidth = columnWidths[icol];
                int spanHeight = 1;
                int spanCount = 1;
@@ -237,9 +238,9 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
    {
       final Point cellBottomRightPx =
          new Point(startXPx + getPixelOffsetRightColumn(icol),
-                   startYPx + ((irow + span.height) * AssetUtil.defh));
+                   startYPx + getRowGridOffset(irow + span.height) * AssetUtil.defh);
       final Point cellTopLeftPx = new Point(startXPx + getPixelOffsetLeftColumn(icol),
-                                            startYPx + (irow * AssetUtil.defh));
+                                            startYPx + getRowGridOffset(irow) * AssetUtil.defh);
 
       final Point cellBottomRightGrid = exporter.getRowCol(cellBottomRightPx);
       final Point cellTopLeftGrid = exporter.getRowCol(cellTopLeftPx);
@@ -253,6 +254,21 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
 
       final String nextName = exporter.getNextCellName(name);
       PoiExcelVSUtil.setCellName(cellTopLeftGrid.y, cellTopLeftGrid.x, nextName, sheet);
+   }
+
+   /**
+    * The number of grid rows above a table row, counted from the header row. A row taller than a
+    * grid row is merged over several grid rows (excelRows), as PoiExcelVSUtil.writeTableCell writes
+    * it; a row without a height (below the data) takes one grid row.
+    */
+   private int getRowGridOffset(int irow) {
+      int offset = 0;
+
+      for(int r = 0; r < irow; r++) {
+         offset += excelRows != null && r < excelRows.length ? excelRows[r] : 1;
+      }
+
+      return offset;
    }
 
    /**
@@ -438,7 +454,8 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
       int startY = startRowIdx;
       int startX = startColIdx;
       Point p1 = exporter.getRowCol(new Point(startColIdx, startRowIdx));
-      startRowIdx = p1.y + 1;
+      // the lists start below the header, which can take more than one grid row
+      startRowIdx = p1.y + getRowGridOffset(1);
       startColIdx = p1.x;
 
       for(int i = 0; i < colCount; i++) {

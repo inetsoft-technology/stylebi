@@ -503,9 +503,11 @@ class OfflineExcelImportTest {
       assertEdited(importFile(file, box), box, table);
    }
 
-   @Test
-   void aDeletedRowIsStillFound() throws Exception {
-      ViewsheetSandbox box = open(viewsheet(form("My Table")));
+   // a row taller than a grid row of the sheet is merged over several grid rows (header, row)
+   @ParameterizedTest
+   @CsvSource({ "20, 20", "20, 40", "40, 20", "40, 40", "30, 25" })
+   void aDeletedRowIsStillFound(int headerHeight, int rowHeight) throws Exception {
+      ViewsheetSandbox box = open(viewsheet(form("My Table").withRowHeights(headerHeight, rowHeight)));
       Path file = change(export(box), book -> {
          Sheet sheet = book.getSheet(CURRENT_VIEW);
          Name name = book.getAllNames().stream()
@@ -517,6 +519,47 @@ class OfflineExcelImportTest {
 
       assertEquals(new TableResult("My Table", Outcome.IMPORTED, 0, 0, 2, 1, 2),
                    table(importFile(file, box), "My Table"));
+      assertEquals(List.of("Apple0", "Bread0"), rows(box, "My Table"));
+   }
+
+   // the import reads each row at the name of the row, so the name must be on the row's first grid row
+   @ParameterizedTest
+   @CsvSource({ "20, 20", "20, 40", "40, 20", "40, 40", "30, 25", "45, 61" })
+   void theNameOfEachRowIsOnTheRow(int headerHeight, int rowHeight) throws Exception {
+      Path file = export(open(viewsheet(form("My Table").withRowHeights(headerHeight, rowHeight))));
+
+      try(XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(file))) {
+         XSSFSheet sheet = book.getSheet(CURRENT_VIEW);
+         assertEquals("Name", cellText(sheet, reference(book, "My____Table_Header")));
+         List<String> rows = List.of("Apple0", "Bread0", "Cola0");
+
+         for(int r = 1; r <= rows.size(); r++) {
+            assertEquals(rows.get(r - 1),
+                         cellText(sheet, reference(book, "My____Table_" + r + "_1_TR")), "row " + r);
+         }
+      }
+   }
+
+   // the state of a row is in its name, a row below a taller one must not take the state of another row
+   @ParameterizedTest
+   @CsvSource({ "20, 20", "20, 40", "40, 40", "30, 25" })
+   void onlyTheRowChangedBeforeTheExportIsChanged(int headerHeight, int rowHeight) throws Exception {
+      ViewsheetSandbox box = open(viewsheet(form("My Table").withRowHeights(headerHeight, rowHeight)));
+      box.getFormTableLens("My Table").setObject(2, 0, "Bread0-EDIT");
+      Path file = export(box);
+      assertTrue(names(file).contains("My____Table_2_2_TR"), "premise: " + names(file));
+
+      assertEquals(new TableResult("My Table", Outcome.IMPORTED, 0, 1, 2, 0, 3),
+                   table(importFile(file, box), "My Table"));
+      assertEquals(List.of("Apple0", "Bread0-EDIT", "Cola0"), rows(box, "My Table"));
+   }
+
+   // the tables are 200 px apart, and the import stops at the first empty row, so they must not touch
+   @ParameterizedTest
+   @CsvSource({ "20, 40", "40, 20", "30, 40", "30, 25" })
+   void anEditIsImportedToATableWithTallRows(int headerHeight, int rowHeight) throws Exception {
+      assertRoundTrip(form("My Table").withRowHeights(headerHeight, rowHeight),
+                      form("Table1").withList(1).withRowHeights(headerHeight, rowHeight));
    }
 
    // --- checks -----------------------------------------------------------------------------
@@ -611,6 +654,12 @@ class OfflineExcelImportTest {
 
    private static String text(Sheet sheet, CellReference start, int row) {
       return sheet.getRow(start.getRow() + row).getCell(start.getCol()).getStringCellValue();
+   }
+
+   private static String cellText(Sheet sheet, CellReference ref) {
+      Row row = sheet.getRow(ref.getRow());
+      Cell cell = row == null ? null : row.getCell(ref.getCol());
+      return cell == null ? "" : cell.getStringCellValue();
    }
 
    private static boolean isValidName(String name) {
@@ -757,27 +806,34 @@ class OfflineExcelImportTest {
 
    // --- the dashboard ----------------------------------------------------------------------
 
-   private record FormTable(String name, boolean form, boolean title, int columns, int list) {
+   /** The heights are in pixels: 20 is one grid row of the export, and the default. */
+   private record FormTable(String name, boolean form, boolean title, int columns, int list,
+                            int headerHeight, int rowHeight)
+   {
       FormTable withoutTitle() {
-         return new FormTable(name, form, false, columns, list);
+         return new FormTable(name, form, false, columns, list, headerHeight, rowHeight);
       }
 
       FormTable withColumns(int columns) {
-         return new FormTable(name, form, title, columns, list);
+         return new FormTable(name, form, title, columns, list, headerHeight, rowHeight);
       }
 
       /** Give a column a drop-down list. */
       FormTable withList(int column) {
-         return new FormTable(name, form, title, columns, column);
+         return new FormTable(name, form, title, columns, column, headerHeight, rowHeight);
+      }
+
+      FormTable withRowHeights(int headerHeight, int rowHeight) {
+         return new FormTable(name, form, title, columns, list, headerHeight, rowHeight);
       }
    }
 
    private static FormTable form(String name) {
-      return new FormTable(name, true, true, 2, -1);
+      return new FormTable(name, true, true, 2, -1, 20, 20);
    }
 
    private static FormTable notForm(String name) {
-      return new FormTable(name, false, true, 2, -1);
+      return new FormTable(name, false, true, 2, -1, 20, 20);
    }
 
    private ViewsheetSandbox open(Viewsheet vs) throws Exception {
@@ -862,8 +918,20 @@ class OfflineExcelImportTest {
       }
 
       info.setColumnSelection(selection);
+      if(spec.headerHeight() != 20) {
+         info.setHeaderRowHeights(new int[] { spec.headerHeight() });
+         info.setUserHeaderRowHeight(true);
+      }
+
+      if(spec.rowHeight() != 20) {
+         info.setDataRowHeight(spec.rowHeight());
+         info.setUserDataRowHeight(true);
+      }
+
       table.setPixelOffset(new Point(0, 40 + index * 200));
-      table.setPixelSize(new Dimension(columns * 100, 120));
+      // the title, the header, the three rows and one row more: 120 for the default heights
+      table.setPixelSize(new Dimension(columns * 100,
+                                       40 + spec.headerHeight() + 3 * spec.rowHeight()));
       vs.addAssembly(table);
    }
 }

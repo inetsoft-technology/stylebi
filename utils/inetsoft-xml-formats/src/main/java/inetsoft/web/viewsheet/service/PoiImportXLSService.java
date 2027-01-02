@@ -483,7 +483,6 @@ public class PoiImportXLSService implements ImportXLSService {
 
       boolean noHeader = tableHeaderName == null;
       int rowIdx = noHeader ? 0 : 1;
-      int rowRefOffset = 0;
 
       List<FormTableRow> tableData = new ArrayList<>();
 
@@ -512,7 +511,6 @@ public class PoiImportXLSService implements ImportXLSService {
 
          if(isBlank(firstRow, firstCol, rowIdx, colCount, sheet)) {
             rowIdx++;
-            rowRefOffset ++;
             continue;
          }
 
@@ -589,9 +587,8 @@ public class PoiImportXLSService implements ImportXLSService {
          }
 
          int state = -1;
-         Cell stateCell = getCell(firstColCell.getRowIndex() - rowRefOffset,
-                                  firstCol, sheet);
-         Name stateName = PoiExcelVSUtil.getCellName(stateCell, sheet);
+         // the state is in the name of the row, which is on the row's first grid row
+         Name stateName = name;
 
          if(stateName != null) {
             String sname = stateName.getNameName();
