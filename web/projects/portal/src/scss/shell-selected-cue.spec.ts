@@ -197,15 +197,27 @@ describe("shell selected cue: the Zoom menus (PR19b)", () => {
          name: "viewer toolbar",
          path: join(app, "vsobjects", "viewer-app.component.html"),
          opts: "zoomOptions",
+         selector: ".zoom-menu:not(.mobile-zoom-menu)",
          levels: ["ZOOM_FIT_WIDTH", "ZOOM_FIT", "ZOOM_40", "ZOOM_60", "ZOOM_100", "ZOOM_140", "ZOOM_160"],
+      },
+      {
+         // #10162: the phone toolbar's own menu, presets only
+         name: "viewer mobile toolbar",
+         path: join(app, "vsobjects", "viewer-app.component.html"),
+         opts: "zoomOptions",
+         selector: ".mobile-zoom-menu",
+         levels: ["ZOOM_FIT_WIDTH", "ZOOM_FIT", "ZOOM_60", "ZOOM_100", "ZOOM_140"],
       },
    ];
 
    it("marks the selected level with aria-current", () => {
       for(const menu of MENUS) {
          const doc: Document = new JSDOM(readFileSync(menu.path, "utf-8")).window.document;
-         const zoomMenus: Element[] = Array.from(doc.querySelectorAll(".zoom-menu"));
-         expect(zoomMenus.length, `${menu.name}: one .zoom-menu`).toBe(1);
+         // every .zoom-menu of the template is listed above, so a new one cannot go unchecked
+         expect(doc.querySelectorAll(".zoom-menu").length, `${menu.name}: .zoom-menu count`)
+            .toBe(MENUS.filter(m => m.path === menu.path).length);
+         const zoomMenus: Element[] = Array.from(doc.querySelectorAll(menu.selector ?? ".zoom-menu"));
+         expect(zoomMenus.length, `${menu.name}: one menu`).toBe(1);
 
          const items: Element[] = Array.from(zoomMenus[0].querySelectorAll(".dropdown-item"));
          const option = (el: Element) => (el.getAttribute("(click)") || "").match(/zoomLayout\((\w+)\.(\w+)\)/);
