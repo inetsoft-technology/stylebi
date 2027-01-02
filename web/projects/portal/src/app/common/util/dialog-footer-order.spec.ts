@@ -182,9 +182,25 @@ const FOOTERS: string[] = [
 
 type Kind = "ok" | "cancel" | "apply";
 
-// the text of the footer div, and of its modern branch when it forks on vizShell. A vizShell block
-// without the primary button only forks part of the footer, so the whole footer is checked then.
-function footerParts(html: string): { whole: string, modern: string | null } {
+// the text from `from` through the brace that closes the first "{" after it
+function braceBlock(text: string, from: number): string {
+   let depth = 0;
+
+   for(const m of text.substring(from).matchAll(/[{}]/g)) {
+      depth += m[0] === "{" ? 1 : -1;
+
+      if(depth === 0) {
+         return text.substring(from, from + m.index + 1);
+      }
+   }
+
+   return text.substring(from);
+}
+
+// The text of the footer div, and of its modern branch when it forks on vizShell. A vizShell block
+// with no Apply, Cancel or primary in either branch only forks something else in the footer, so the
+// whole footer is checked then.
+function footerParts(html: string): { whole: string, modern: string | null, usesVizShell: boolean } {
    const footer = html.indexOf("modal-footer");
    expect(footer).toBeGreaterThan(-1);
    let depth = 1;
@@ -203,12 +219,14 @@ function footerParts(html: string): { whole: string, modern: string | null } {
    const start = whole.indexOf("@if (vizShell) {");
 
    if(start < 0) {
-      return { whole, modern: null };
+      return { whole, modern: null, usesVizShell: false };
    }
 
-   const els = whole.indexOf("} @else {", start);
-   const modern = whole.substring(start, els);
-   return { whole, modern: order(modern).includes("ok") ? modern : null };
+   const modern = braceBlock(whole, start);
+   const after = start + modern.length;
+   const main_ = /^\s*@else\b/.test(whole.substring(after)) ? braceBlock(whole, after) : "";
+   const forksButtons = order(modern + main_).length > 0;
+   return { whole, modern: forksButtons ? modern : null, usesVizShell: true };
 }
 
 function order(branch: string): Kind[] {
@@ -229,7 +247,7 @@ describe("dialog footer button order", () => {
    FOOTERS.forEach(file => {
       describe(file, () => {
          const html = readFileSync(join(appRoot, file), "utf-8");
-         const { whole, modern } = footerParts(html);
+         const { whole, modern, usesVizShell } = footerParts(html);
          const branch = modern ?? whole;
          const hasApply = order(branch).includes("apply");
 
@@ -244,8 +262,8 @@ describe("dialog footer button order", () => {
             }
          });
 
-         it("a forked footer has vizShell on the component", () => {
-            if(modern != null) {
+         it("a footer that uses vizShell has it on the component", () => {
+            if(usesVizShell) {
                const ts = readFileSync(join(appRoot, file.replace(/\.html$/, ".ts")), "utf-8");
                expect(ts).toContain("get vizShell()");
             }
