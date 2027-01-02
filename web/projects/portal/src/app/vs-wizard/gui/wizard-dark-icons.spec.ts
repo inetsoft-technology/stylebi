@@ -24,7 +24,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const src = join(__dirname, "..", "..", "..");
 const darkDir = join(src, "assets", "shell-dark", "vs-wizard");
 
-// the 50 distinct light icon names the wizard's object-type icon draws, plus the "Click to Add" plus
+// the 58 distinct light icon names the wizard's object-type icon draws, plus the "Click to Add" plus
 const component = readFileSync(join(__dirname, "object-wizard", "object-type-icon.component.ts"), "utf-8");
 const ICON_NAMES = [...new Set([...component.matchAll(/assets\/vs-wizard\/([\w-]+)\.svg/g)].map(m => m[1]))];
 const NAMES = [...ICON_NAMES, "plus"];
@@ -37,7 +37,7 @@ describe("wizardIconSrc", () => {
    });
 
    it("returns every light source unchanged in the light shell", () => {
-      expect(ICON_NAMES.length).toBe(50);
+      expect(ICON_NAMES.length).toBe(58);
 
       for(const n of NAMES) {
          expect(wizardIconSrc(light(n))).toBe(light(n));
@@ -46,11 +46,11 @@ describe("wizardIconSrc", () => {
       expect(wizardIconSrc(null)).toBeNull();
    });
 
-   it("returns the twin for the 13 in the dark shell, and the light file for the rest", () => {
+   it("returns the twin for the 18 in the dark shell, and the light file for the rest", () => {
       document.documentElement.classList.add("shell-dark");
       const rest = NAMES.filter(n => !WIZARD_DARK_ICON_STEMS.includes(n));
-      expect(WIZARD_DARK_ICON_STEMS.length).toBe(13);
-      expect(rest.length).toBe(38);
+      expect(WIZARD_DARK_ICON_STEMS.length).toBe(18);
+      expect(rest.length).toBe(41);
 
       for(const stem of WIZARD_DARK_ICON_STEMS) {
          expect(wizardIconSrc(light(stem))).toBe(`assets/shell-dark/vs-wizard/${stem}-dark.svg`);

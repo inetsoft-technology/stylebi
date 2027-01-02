@@ -16,10 +16,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Dark shell: 13 wizard icons have light-tuned neutrals and get a twin (assets/shell-dark/vs-wizard, scss/shell-dark-wizard-icons.spec.ts). shell-dark is written by the server and changes only on reload (as profiling-dialog.component.ts reads it); a themed page never has it. Light returns its input.
+// Dark shell: 18 wizard icons have light-tuned neutrals and get a twin (assets/shell-dark/vs-wizard, scss/shell-dark-wizard-icons.spec.ts). shell-dark is written by the server and changes only on reload (as profiling-dialog.component.ts reads it); a themed page never has it. Light returns its input.
 export const WIZARD_DARK_ICON_STEMS: readonly string[] = [
    "chart-histogram", "chart-icicle", "chart-radar", "chart-scatter-matrix", "chart-circle-packing",
    "gauge-10120", "gauge-10220", "gauge-10910", "gauge-10920", "gauge-13000",
+   "gauge-11000", "gauge-11010", "gauge-11040", "gauge-11060", "gauge-11070",
    "selection-list", "selection-tree", "plus"
 ];
 
