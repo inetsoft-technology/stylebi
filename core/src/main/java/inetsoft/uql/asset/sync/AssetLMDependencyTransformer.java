@@ -24,7 +24,13 @@ import inetsoft.util.Tool;
 import org.apache.commons.lang3.StringUtils;
 import org.w3c.dom.*;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.Objects;
 
 /**
  * AssetLMDependencyTransformer is a class to rename dependenies for ws/vs binding logic model
