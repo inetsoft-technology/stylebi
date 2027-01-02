@@ -105,12 +105,19 @@ async function openEditor(condition: TimeConditionModel, url: string,
    let posted: ScheduleTaskEditorModel = null;
    const model = dialogModel(condition, taskDefaultTime);
 
+   const answer = (task: ScheduleTaskEditorModel) => {
+      posted = task;
+      return HttpResponse.json(dialogModel(task.conditions[0] as TimeConditionModel));
+   };
+
    server.use(
       http.get("*/api/portal/schedule/edit", () => HttpResponse.json(model)),
-      http.post("*/api/portal/schedule/save", async ({ request }) => {
-         posted = await request.json() as ScheduleTaskEditorModel;
-         return HttpResponse.json(dialogModel(posted.conditions[0] as TimeConditionModel));
-      }),
+      http.post("*/api/portal/schedule/new", () => HttpResponse.json(model)),
+      http.post("*/api/portal/schedule/save", async ({ request }) =>
+         answer(await request.json() as ScheduleTaskEditorModel)),
+      // a new task is created by its first save (Bug #85245)
+      http.post("*/api/portal/schedule/create", async ({ request }) =>
+         answer((await request.json() as any).task)),
    );
 
    // the old code read window.location, so keep it the same as the router URL

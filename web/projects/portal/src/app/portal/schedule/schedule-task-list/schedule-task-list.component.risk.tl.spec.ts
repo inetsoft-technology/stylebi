@@ -212,6 +212,25 @@ describe("ScheduleTaskListComponent — risk tests", () => {
          await waitFor(() => expect(MODAL_MOCK.open).toHaveBeenCalled());
          expect(ROUTER_MOCK.navigate).not.toHaveBeenCalled();
       });
+
+      // Bug #85245, the editor saves the new task into the folder of the "path" parameter
+      it.each([
+         ["list view, no folder even with one selected in the tree", true, ""],
+         ["tree view, the selected folder", false, "/myFolder"],
+      ])("%s", async (_view, asList, path) => {
+         const { comp } = await renderScheduleTaskList();
+         comp.selectedNodes = [makeTreeNode("MyFolder", "/myFolder")];
+         comp.showTasksAsList = asList;
+
+         comp.newTask();
+
+         await waitFor(() => expect(ROUTER_MOCK.navigate).toHaveBeenCalledWith(
+            expect.any(Array),
+            expect.objectContaining({
+               queryParams: expect.objectContaining({ path, newTask: true }),
+            }),
+         ));
+      });
    });
 
    // -------------------------------------------------------------------------

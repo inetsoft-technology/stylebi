@@ -85,8 +85,32 @@ public class ScheduleTaskService {
    public ScheduleTaskDialogModel getNewTaskDialogModel(PortalNewTaskRequest model,
                                                         Principal principal) throws Exception
    {
-      return getNewTaskDialogModel(model.getConditionModel(), principal, true, false,
+      // Bug #85245, the Schedule tab's task isn't stored until its first save
+      return getNewTaskDialogModel(model.getConditionModel(), principal, false, false,
          model.getParentEntry(), null);
+   }
+
+   /**
+    * Bug #85245, the first save of a task the Schedule tab got from
+    * {@link #getNewTaskDialogModel(PortalNewTaskRequest, Principal)}: stores it in the folder,
+    * with nothing left behind when the save is refused.
+    *
+    * @param model          the task, its {@code oldTaskName} is ignored.
+    * @param parent         the task folder, null for the root folder.
+    * @param conditionModel the condition the new task was requested with, null for the default.
+    */
+   public ScheduleTaskDialogModel createPortalTask(ScheduleTaskEditorModel model,
+                                                   AssetEntry parent,
+                                                   ScheduleConditionModel conditionModel,
+                                                   String linkURI, Principal principal)
+      throws Exception
+   {
+      // the new task is the one the editor showed, the save restores from it the fields the
+      // principal may not change
+      ScheduleCondition condition = getNewTaskCondition(conditionModel, principal, null);
+      ScheduleTask task = createTask(model, parent, linkURI, principal, false,
+                                     ScheduleTaskScope.PERMITTED, true, condition);
+      return getDialogModel(task.getTaskId(), principal);
    }
 
    public ScheduleTaskDialogModel getNewTaskDialogModel(ScheduleConditionModel model,
@@ -139,7 +163,6 @@ public class ScheduleTaskService {
 
       String taskId = (owner != null ? owner.convertToKey() : principal.getName()) + ":" +
          catalog.getString("newTaskName");
-      ScheduleCondition condition;
       int duplicateNameIndex;
 
       for(duplicateNameIndex = 1; duplicateNameIndex < Integer.MAX_VALUE; duplicateNameIndex++) {
@@ -151,34 +174,8 @@ public class ScheduleTaskService {
 
       String taskName = catalog.getString("newTaskName") + duplicateNameIndex;
 
-      if(model instanceof TimeConditionModel) {
-         if(((TimeConditionModel) model).type() == TimeCondition.AT &&
-            !securityProvider.checkPermission(
-               principal, ResourceType.SCHEDULE_OPTION, "startTime", ResourceAction.READ))
-         {
-            model = null;
-         }
-      }
-
-      if(model != null) {
-         condition = scheduleConditionService.getConditionFromModel(model);
-
-         if(condition instanceof TimeCondition) {
-            TimeCondition timeCondition = (TimeCondition) condition;
-
-            if(timeCondition.getTimeRange() != null) {
-               timeCondition.setTimeZone(null);
-               timeCondition.setHour(1);
-               timeCondition.setMinute(30);
-            }
-         }
-      }
-      else {
-         condition = defaultNewTaskCondition(timeZoneId);
-      }
-
       ScheduleTask task = new ScheduleTask(taskName);
-      task.addCondition(condition);
+      task.addCondition(getNewTaskCondition(model, principal, timeZoneId));
       task.setOwner(owner);
 
       if(save) {
@@ -207,7 +204,54 @@ public class ScheduleTaskService {
          }
       }
 
-      return getDialogModel(taskId, principal, em);
+      if(save) {
+         return getDialogModel(taskId, principal, em);
+      }
+
+      // the same access check as on a stored task
+      if(!canDeleteTask(task, principal)) {
+         throw new SecurityException(String.format("Unauthorized access to resource \"%s\" by %s",
+            task, principal));
+      }
+
+      return createTaskDialogModel(task, taskId, taskName,
+         Calendar.getInstance().getTimeZone().getDisplayName(), principal, em);
+   }
+
+   /**
+    * The condition a new task starts with: the requested one, or the default when none is
+    * requested or the principal may not pick its start time.
+    */
+   private ScheduleCondition getNewTaskCondition(ScheduleConditionModel model,
+                                                 Principal principal, String timeZoneId)
+      throws Exception
+   {
+      if(model instanceof TimeConditionModel) {
+         if(((TimeConditionModel) model).type() == TimeCondition.AT &&
+            !securityProvider.checkPermission(
+               principal, ResourceType.SCHEDULE_OPTION, "startTime", ResourceAction.READ))
+         {
+            model = null;
+         }
+      }
+
+      if(model == null) {
+         return defaultNewTaskCondition(timeZoneId);
+      }
+
+      ScheduleCondition condition = scheduleConditionService.getConditionFromModel(model);
+
+      if(condition instanceof TimeCondition) {
+         TimeCondition timeCondition = (TimeCondition) condition;
+
+         if(timeCondition.getTimeRange() != null) {
+            timeCondition.setTimeZone(null);
+            timeCondition.setHour(1);
+            timeCondition.setMinute(30);
+         }
+      }
+
+      return condition;
    }
 
    /**
@@ -234,7 +278,7 @@ public class ScheduleTaskService {
 
       int index = taskName.indexOf(":");
       String label = index != -1 ? taskName.substring(index + 1) : taskName;
-      return createTaskDialogModel(taskName, label, zoneName, principal, em);
+      return createTaskDialogModel(task, taskName, label, zoneName, principal, em);
    }
 
    public boolean canDeleteInternalTask(ScheduleTask task, Principal principal) {
@@ -295,8 +339,8 @@ public class ScheduleTaskService {
       return getDialogModel(taskName, principal, false);
    }
 
-   private ScheduleTaskDialogModel createTaskDialogModel(String taskName, String label,
-                                                         String zoneName,
+   private ScheduleTaskDialogModel createTaskDialogModel(ScheduleTask task, String taskName,
+                                                         String label, String zoneName,
                                                          Principal principal, boolean em)
       throws Exception
    {
@@ -314,9 +358,9 @@ public class ScheduleTaskService {
          .name(taskName)
          .label(label)
          .taskDefaultTime(taskDefaultTime)
-         .taskOptionsPaneModel(getTaskOptions(taskName, principal))
-         .taskConditionPaneModel(getTaskConditions(taskName, principal))
-         .taskActionPaneModel(getTaskActions(taskName, principal, em))
+         .taskOptionsPaneModel(getTaskOptions(task, principal))
+         .taskConditionPaneModel(getTaskConditions(task, principal))
+         .taskActionPaneModel(getTaskActions(task, principal, em))
          .timeZone(zoneName)
          .timeZoneOptions(timeZoneOptions)
          .internalTask(ScheduleManager.isInternalTask(taskName))
@@ -481,6 +525,13 @@ public class ScheduleTaskService {
             "em.scheduler.taskNotFound", taskId));
       }
 
+      return getTaskConditions(task, principal);
+   }
+
+   /** The condition pane of a task, stored or not. */
+   private TaskConditionPaneModel getTaskConditions(ScheduleTask task, Principal principal)
+      throws Exception
+   {
       TaskConditionPaneModel.Builder builder = TaskConditionPaneModel.builder();
 
       // Bug #77973, the stored position identifies the condition when the editor saves it
@@ -521,6 +572,14 @@ public class ScheduleTaskService {
             "em.scheduler.taskNotFound", taskName));
       }
 
+      return getTaskActions(task, principal, em);
+   }
+
+   /** The action pane of a task, stored or not. */
+   private TaskActionPaneModel getTaskActions(ScheduleTask task, Principal principal, boolean em)
+      throws Exception
+   {
+      Catalog catalog = Catalog.getCatalog(principal);
       TaskActionPaneModel.Builder builder = TaskActionPaneModel.builder();
 
       // Bug #77973, the stored position (before the actions without a model are skipped)
@@ -1041,6 +1100,18 @@ public class ScheduleTaskService {
                                   ScheduleTaskScope scope, boolean store)
       throws Exception
    {
+      return createTask(model, parent, linkURI, principal, em, scope, store, null);
+   }
+
+   /**
+    * @param condition the condition the new task starts with, null for the default.
+    */
+   private ScheduleTask createTask(ScheduleTaskEditorModel model, AssetEntry parent,
+                                   String linkURI, Principal principal, boolean em,
+                                   ScheduleTaskScope scope, boolean store,
+                                   ScheduleCondition condition)
+      throws Exception
+   {
       Catalog catalog = Catalog.getCatalog(principal);
       String orgId = model.orgId();
       checkOrganizationAccess(orgId, principal);
@@ -1054,7 +1125,7 @@ public class ScheduleTaskService {
 
       try {
          return createTaskInOrganization(model, parent, linkURI, principal, em, scope, store,
-                                         catalog);
+                                         condition, catalog);
       }
       finally {
          if(!Tool.isEmptyString(orgId)) {
@@ -1066,7 +1137,7 @@ public class ScheduleTaskService {
    private ScheduleTask createTaskInOrganization(ScheduleTaskEditorModel model, AssetEntry parent,
                                                  String linkURI, Principal principal, boolean em,
                                                  ScheduleTaskScope scope, boolean store,
-                                                 Catalog catalog)
+                                                 ScheduleCondition condition, Catalog catalog)
       throws Exception
    {
       if(parent != null && scheduleTaskFolderService != null &&
@@ -1078,6 +1149,11 @@ public class ScheduleTaskService {
       }
 
       ScheduleTask task = newTask(model.taskName(), principal);
+
+      if(condition != null) {
+         task.setCondition(0, condition);
+      }
+
       IdentityID owner = model.options() == null || Tool.isEmptyString(model.options().owner()) ?
          null : getIdentityId(model.options().owner(), principal);
 

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { HttpClient, HttpParams } from "@angular/common/http";
-import { Component, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { Component, OnInit, ViewChild } from "@angular/core";
 import { UntypedFormBuilder, UntypedFormGroup, Validators, FormsModule, ReactiveFormsModule } from "@angular/forms";
 import { ActivatedRoute, ParamMap, Router } from "@angular/router";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
@@ -24,6 +24,7 @@ import { switchMap } from "rxjs/operators";
 import {
    IdentityId
 } from "../../../../../../em/src/app/settings/security/users/identity-id";
+import { PortalNewTaskRequest } from "../../../../../../shared/schedule/model/portal-new-task-request";
 import { ScheduleConditionModel } from "../../../../../../shared/schedule/model/schedule-condition-model";
 import { ScheduleTaskDialogModel } from "../../../../../../shared/schedule/model/schedule-task-dialog-model";
 import { ScheduleTaskEditorModel } from "../../../../../../shared/schedule/model/schedule-task-editor-model";
@@ -42,6 +43,7 @@ import { FormValidators } from "../../../../../../shared/util/form-validators";
 import { Tool } from "../../../../../../shared/util/tool";
 import { ComponentTool } from "../../../common/util/component-tool";
 import { GuiTool } from "../../../common/util/gui-tool";
+import { getStoredCondition } from "../../../common/util/schedule-condition.util";
 import { NotificationsComponent } from "../../../widget/notifications/notifications.component";
 import { RowsProblem } from "./schedule-footer-reason";
 import { actionProblem, conditionProblem } from "./schedule-row-validity";
@@ -50,6 +52,8 @@ import { TaskActionPane } from "./actions/task-action-pane.component";
 import { TaskConditionPane } from "./conditions/task-condition-pane.component";
 
 
+const NEW_TASKS_URI = "../api/portal/schedule/new";
+const CREATE_TASKS_URI = "../api/portal/schedule/create";
 const EDIT_TASKS_URI = "../api/portal/schedule/edit";
 const SAVE_TASKS_URI = "../api/portal/schedule/save";
 const SAVE_TASK_MESSAGE = "_#(js:em.schedule.task.saveSuccess)";
@@ -61,7 +65,7 @@ const REMOVE_TASKS_URI = "../api/portal/schedule/remove";
     styleUrls: ["./schedule-task-editor.component.scss"],
     imports: [FormsModule, ReactiveFormsModule, TaskConditionPane, TaskActionPane, TaskOptionsPane, NotificationsComponent]
 })
-export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
+export class ScheduleTaskEditorComponent implements OnInit {
    @ViewChild("notifications") notifications: NotificationsComponent;
    originalModel: ScheduleTaskDialogModel;
    model: ScheduleTaskDialogModel;
@@ -70,10 +74,12 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
    conditionListView: boolean;
    returnPath = "";
    newTask: boolean;
-   // The server creates a new task when the editor opens. It is kept only once the user saves it
-   // (Bug #85245); until then leaving the editor, by any route, removes it again.
+   // A new task is not stored on the server until its first save (Bug #85245), so there is
+   // nothing to remove when the editor, the browser tab or the page is closed before that.
    private savedOnce = false;
-   private discarded = false;
+   // what the new task was requested with, sent again when it is created
+   private newTaskRequest: PortalNewTaskRequest | null = null;
+   private pendingCreate: Promise<unknown> | null = null;
    isSaving: boolean = false;
    // The selected schedule and action, kept here because each pane is destroyed when its tab is left
    // (modern look). Reset when another task loads, kept across a save, clamped to the saved rows.
@@ -167,6 +173,20 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
       this.scheduleTaskNamesService.loadScheduleTaskNames();
       this.route.paramMap.pipe(
          switchMap((params: ParamMap) => {
+            this.savedOnce = false;
+            this.newTaskRequest = null;
+
+            // A new task is not stored, so it is requested again rather than read by its name,
+            // also when the page is reloaded.
+            if(this.route.snapshot?.queryParamMap?.get("newTask") == "true") {
+               this.newTaskRequest = {
+                  parentPath: this.route.snapshot.queryParamMap.get("path") || null,
+                  conditionModel: getStoredCondition()
+               };
+
+               return this.http.post(NEW_TASKS_URI, this.newTaskRequest);
+            }
+
             const options = {
                params: new HttpParams().set("name", params.get("task"))
             };
@@ -211,26 +231,6 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
             this.onCloseEditor();
          }
       );
-   }
-
-   ngOnDestroy(): void {
-      this.discardUnsavedNewTask();
-   }
-
-   /**
-    * Removes the placeholder task the server created for New Task when the user never saved it.
-    */
-   private discardUnsavedNewTask(): void {
-      if(!this.newTask || this.savedOnce || this.discarded || !this.model?.name) {
-         return;
-      }
-
-      this.discarded = true;
-      this.http.post(REMOVE_TASKS_URI, [this.getRemoveTaskModel()]).subscribe({
-         // a failed removal leaves the placeholder, as before this fix; it is not reported here
-         // because the editor is already gone
-         error: (error) => console.warn("Failed to remove the unsaved new task", error)
-      });
    }
 
    private getRemoveTaskModel(): ScheduleTaskModel {
@@ -346,6 +346,11 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
    }
 
    saveTask = () => {
+      // a second Save while the task is being created would be refused as a duplicate name
+      if(this.pendingCreate) {
+         return this.pendingCreate;
+      }
+
       this.isSaving = true;
       let taskName: string = this.model.label;
 
@@ -358,7 +363,13 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
          itemsIdentified: true
       };
 
-      return new Promise((resolve) => this.http.post<ScheduleTaskDialogModel>(SAVE_TASKS_URI, model)
+      const create = this.newTask && !this.savedOnce;
+      const request = create ?
+         this.http.post<ScheduleTaskDialogModel>(CREATE_TASKS_URI,
+            {...this.newTaskRequest, task: model}) :
+         this.http.post<ScheduleTaskDialogModel>(SAVE_TASKS_URI, model);
+
+      const saved = new Promise((resolve) => request
          .toPromise()
          .then((m) => {
             this.model = m;
@@ -382,7 +393,14 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
          })
          .finally(() => {
             this.isSaving = false;
+            this.pendingCreate = null;
          }));
+
+      if(create) {
+         this.pendingCreate = saved;
+      }
+
+      return saved;
    };
 
    onCloseEditor(): void {
@@ -398,7 +416,7 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
       this.savedOnce = true;
 
       // Bug #85245, the saved task is no longer a new one: a reload, Back or a bookmark of this
-      // address must not open it as a placeholder that Close would remove.
+      // address must not open another blank task.
       if(this.newTask && this.router && this.route) {
          this.router.navigate([], {
             relativeTo: this.route,
@@ -424,11 +442,17 @@ export class ScheduleTaskEditorComponent implements OnInit, OnDestroy {
          "_#(js:portal.schedule.cancel.confirm)").then(
          (result: string) => {
             if(result === "ok") {
+               // nothing is stored before the first save, so there is nothing to remove
+               if(this.newTask && !this.savedOnce) {
+                  this.originalModel = this.model;
+                  this.onCloseEditor();
+                  return;
+               }
+
                const taskModel = this.getRemoveTaskModel();
                this.http.post(REMOVE_TASKS_URI, [taskModel]).subscribe(
                   () => {
                      this.originalModel = this.model;
-                     this.discarded = true;
                      this.onCloseEditor();
                   },
                   (error) => {

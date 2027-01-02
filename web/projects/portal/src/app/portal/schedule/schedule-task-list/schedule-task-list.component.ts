@@ -722,8 +722,11 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
    private navigateToTaskEditor(name: string, taskDefaultTime: boolean = true,
                                 newTask: boolean = false): void
    {
-      let path = !!this.selectedNodes && this.selectedNodes.length != 0 ?
-         this.selectedNodes[0].data.path : "";
+      // Bug #85245, a new task is created in the folder of this path on its first save, so it
+      // must be the folder the task was requested in: none in list view, where the tree's
+      // selection is kept but not shown
+      const folder = newTask ? this.parentFolder : this.selectedNodes?.[0]?.data;
+      let path = folder?.path ?? "";
       this.router.navigate(["/portal/tab/schedule/tasks", Tool.byteEncode(name)],
          { queryParams: { taskDefaultTime: taskDefaultTime, path: path, newTask: newTask}});
    }

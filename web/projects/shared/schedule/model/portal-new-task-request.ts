@@ -19,6 +19,8 @@ import {AssetEntry} from "../../data/asset-entry";
 import {ScheduleConditionModel} from "./schedule-condition-model";
 
 export interface PortalNewTaskRequest {
-   parentEntry: AssetEntry;
+   parentEntry?: AssetEntry;
+   // the folder's path, used when the folder's entry is not at hand
+   parentPath?: string;
    conditionModel: ScheduleConditionModel;
 }
