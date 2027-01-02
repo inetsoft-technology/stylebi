@@ -221,7 +221,10 @@ class LegendVGraphTest {
    @ParameterizedTest
    @CsvSource({
       "300, 150, -38, false", "300, 150, 0, false", "300, 150, -0.1, true", "300, 150, 0, true",
-      "0.5, 0.4, -0.1, true", "0.5, 0.4, 0, true"
+      "0.5, 0.4, -0.1, true", "0.5, 0.4, 0, true",
+      "0.5, 0.4, -38, false", "0.5, 0.01, -38, false", "0.5, 0.4, 0, false",
+      "0.5, 0, 0, true", "0.5, 0, -0.1, true", "0.5, 0, -38, false",
+      "300, 0, 0, false", "300, 0, -0.1, true", "300, 0, -38, false", "300, 0.5, -38, false"
    })
    void movedLegendWithNonPositiveHeightKeepsItsTop(double px, double py, double height,
                                                     boolean ratioSize)

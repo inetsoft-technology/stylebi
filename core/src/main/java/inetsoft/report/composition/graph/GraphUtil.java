@@ -537,10 +537,12 @@ public class GraphUtil {
 
          // a saved non-positive height is ignored by the layout, so anchor the legend top to
          // the position instead of computing its bottom from a height that is not used
-         if(size != null && size.getHeight() <= 0 && pos.getY() > 0 &&
-            (pixelPos || size.getWidth() <= 1))
-         {
-            pos = new Point2D.Double(pos.getX(), -pos.getY());
+         if(size != null && size.getHeight() <= 0 && pos.getY() >= 0) {
+            // transformFixedPosition reads -0.0 as 0 from the bottom and |y| < 1 as a ratio,
+            // so a top under one pixel is anchored with the smallest negative ratio instead
+            double y = pos.getY() == 0 || pixelPos && pos.getY() < 1 ?
+               -Double.MIN_VALUE : -pos.getY();
+            pos = new Point2D.Double(pos.getX(), y);
             frame.getLegendSpec().setTopY(true);
          }
          else if(size != null) {
