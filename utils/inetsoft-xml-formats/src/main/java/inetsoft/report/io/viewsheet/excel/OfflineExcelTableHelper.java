@@ -262,13 +262,23 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
     * it; a row without a height (below the data) takes one grid row.
     */
    private int getRowGridOffset(int irow) {
-      int offset = 0;
-
-      for(int r = 0; r < irow; r++) {
-         offset += excelRows != null && r < excelRows.length ? excelRows[r] : 1;
+      if(excelRows == null) {
+         return irow;
       }
 
-      return offset;
+      // sum the grid rows once per excelRows, a table can have many rows
+      if(rowGridOffsets == null || rowGridOffsetsOf != excelRows) {
+         rowGridOffsets = new int[excelRows.length + 1];
+
+         for(int r = 0; r < excelRows.length; r++) {
+            rowGridOffsets[r + 1] = rowGridOffsets[r] + excelRows[r];
+         }
+
+         rowGridOffsetsOf = excelRows;
+      }
+
+      int n = excelRows.length;
+      return irow <= n ? rowGridOffsets[irow] : rowGridOffsets[n] + irow - n;
    }
 
    /**
@@ -482,4 +492,7 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
 
    private final OfflineExcelVSExporter exporter;
    private int titleExcelRowCount = -1;
+   // the grid rows above each row (getRowGridOffset), and the excelRows they were summed from
+   private int[] rowGridOffsets;
+   private int[] rowGridOffsetsOf;
 }

@@ -554,6 +554,67 @@ class OfflineExcelImportTest {
       assertEquals(List.of("Apple0", "Bread0-EDIT", "Cola0"), rows(box, "My Table"));
    }
 
+   // a row whose values are cleared keeps its name, and the row below must not take its state
+   @Test
+   void theRowBelowAClearedRowKeepsItsOwnState() throws Exception {
+      ViewsheetSandbox box = open(viewsheet(form("My Table")));
+      box.getFormTableLens("My Table").setObject(2, 0, "Bread0-EDIT");
+      Path file = change(export(box), book -> {
+         Sheet sheet = book.getSheet(CURRENT_VIEW);
+         CellReference bread = reference(book, "My____Table_2_2_TR");
+         sheet.getRow(bread.getRow()).forEach(cell -> cell.setCellValue(""));
+      });
+
+      assertEquals(new TableResult("My Table", Outcome.IMPORTED, 0, 0, 2, 1, 2),
+                   table(importFile(file, box), "My Table"));
+      assertEquals(List.of("Apple0", "Cola0"), rows(box, "My Table"));
+   }
+
+   // the list starts on the first row below the header, and the names of the empty rows below the
+   // three rows stay in the table (the heights leave room for one empty row)
+   @ParameterizedTest
+   @CsvSource({ "20, 20", "40, 20", "40, 40" })
+   void theListAndTheEmptyRowsStayInTheTable(int headerHeight, int rowHeight) throws Exception {
+      FormTable spec = form("My Table").withList(1).withRowHeights(headerHeight, rowHeight);
+      Path file = export(open(viewsheet(spec)));
+
+      try(XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(file))) {
+         XSSFSheet sheet = book.getSheet(CURRENT_VIEW);
+         int firstRow = -1;
+
+         for(Row row : sheet) {
+            Cell cell = row.getCell(0);
+
+            if(cell != null && cell.getCellType() == CellType.STRING &&
+               "Apple0".equals(cell.getStringCellValue()))
+            {
+               firstRow = row.getRowNum();
+            }
+         }
+
+         List<XSSFDataValidation> lists = sheet.getDataValidations();
+         assertEquals(1, lists.size(), "premise");
+         assertEquals(firstRow, lists.get(0).getRegions().getCellRangeAddress(0).getFirstRow());
+
+         // the table is at y 40, a grid row is 20 px
+         int end = (40 + 40 + headerHeight + 3 * rowHeight) / 20;
+         Set<String> rows = new TreeSet<>();
+         Pattern emptyRow = Pattern.compile("My____Table_([4-9]|\\d\\d+)_\\d_TR");
+
+         for(Name name : book.getAllNames()) {
+            if(emptyRow.matcher(name.getNameName()).matches() &&
+               name.getRefersToFormula().startsWith("'" + CURRENT_VIEW + "'!"))
+            {
+               rows.add(name.getNameName());
+               assertTrue(new CellReference(name.getRefersToFormula()).getRow() < end,
+                          name.getNameName() + " -> " + name.getRefersToFormula());
+            }
+         }
+
+         assertTrue(rows.contains("My____Table_4_3_TR"), "premise, an empty row is named: " + rows);
+      }
+   }
+
    // the tables are 200 px apart, and the import stops at the first empty row, so they must not touch
    @ParameterizedTest
    @CsvSource({ "20, 40", "40, 20", "30, 40", "30, 25" })
