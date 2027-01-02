@@ -18,13 +18,18 @@
 package inetsoft.uql.asset.sync;
 
 import inetsoft.report.CellBinding;
+import inetsoft.report.TableCellBinding;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.util.Tool;
 import org.apache.commons.lang3.StringUtils;
 import org.w3c.dom.*;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
 
@@ -204,6 +209,16 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
          elem.setAttribute("attribute", oattr.replace(oname, nname));
       }
 
+      String oname0 = oname + ":";
+      String nname0 = nname + ":";
+      // the child attribute of AliasDataRef, DateRangeRef and NumericRangeRef
+      Element attrRef = Tool.getChildNodeByTagName(elem, "attribute");
+      String attrVal = Tool.getValue(attrRef);
+
+      if(attrVal != null && attrVal.startsWith(oname0)) {
+         replaceCDATANode(attrRef, nname0 + attrVal.substring(oname0.length()));
+      }
+
       Element view = Tool.getChildNodeByTagName(elem, "view");
       String val = Tool.getValue(view);
 
@@ -211,8 +226,6 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
          replaceCDATANode(view, val.replace(oname, nname));
       }
 
-      String oname0 = oname + ":";
-      String nname0 = nname + ":";
       Element refVal = Tool.getChildNodeByTagName(elem, "refValue");
 
       if(refVal != null) {
@@ -265,6 +278,136 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
             replaceChildValue(elem, "rankingColValue", oname0, nname0, false);
             replaceChildValue(elem, "rankingColRValue", oname0, nname0, false);
          }
+      }
+
+      // fix sort by value, either Entity:attr or wrapped in an aggregate such as
+      // Sum(Entity:attr). The attribute renames of a split save are written against the new
+      // entity, so they only find this value if the entity rename moved it first.
+      renameEntityInValue(elem, "sortByColValue", oname0, nname0);
+      renameEntityInValue(elem, "sortByColRValue", oname0, nname0);
+   }
+
+   /**
+    * Replaces the entity prefix of every Entity:attr in a child value, where the prefix starts
+    * the value or follows an opening parenthesis or the ", " argument separator, so that another
+    * entity whose name ends with the old one is left alone. An entity name may contain a space
+    * (Order Details), so a space alone does not start a name.
+    */
+   private void renameEntityInValue(Element elem, String key, String oname0, String nname0) {
+      Element child = Tool.getChildNodeByTagName(elem, key);
+      String val = Tool.getValue(child);
+
+      if(val == null || !val.contains(oname0)) {
+         return;
+      }
+
+      StringBuilder buf = new StringBuilder();
+      int start = 0;
+      int idx;
+
+      while((idx = val.indexOf(oname0, start)) >= 0) {
+         char prev = idx == 0 ? 0 : val.charAt(idx - 1);
+         // VSAggregateRef.getFullName() writes "(" or ", " before an argument
+         boolean named = idx == 0 || prev == '(' ||
+            prev == ' ' && idx >= 2 && val.charAt(idx - 2) == ',';
+         buf.append(val, start, idx);
+         buf.append(named ? nname0 : oname0);
+         start = idx + oname0.length();
+      }
+
+      buf.append(val.substring(start));
+      String nval = buf.toString();
+
+      if(!nval.equals(val)) {
+         replaceCDATANode(child, nval);
+      }
+   }
+
+   /**
+    * An entity rename also changes the default names of the freehand cells bound to the entity
+    * (Cust:region is named Cust_region), so the group references of the other cells follow the
+    * cells of their layout. The attribute renames of a split save are written against the new
+    * entity, so they only find these references if the entity rename moved them first.
+    */
+   @Override
+   protected void renameCellBindings(Element doc, RenameInfo info) {
+      if(!info.isEntity()) {
+         super.renameCellBindings(doc, info);
+         return;
+      }
+
+      NodeList list = getChildNodes(doc, ".//cellBinding");
+      List<String> onames = new ArrayList<>();
+
+      for(int i = 0; i < list.getLength(); i++) {
+         onames.add(getRuntimeCellName((Element) list.item(i)));
+      }
+
+      super.renameCellBindings(doc, info);
+
+      // the runtime names of the cells of each layout, before and after the rename
+      Map<Node, Map<String, Set<String>>> cellNames = new HashMap<>();
+      Map<Node, Set<String>> keptNames = new HashMap<>();
+
+      for(int i = 0; i < list.getLength(); i++) {
+         Element binding = (Element) list.item(i);
+         Node layout = getTableLayout(binding);
+         String oname = onames.get(i);
+         String nname = getRuntimeCellName(binding);
+
+         if(oname != null && nname != null && !oname.equals(nname)) {
+            cellNames.computeIfAbsent(layout, k -> new HashMap<>())
+               .computeIfAbsent(oname, k -> new HashSet<>()).add(nname);
+         }
+         else if(nname != null) {
+            keptNames.computeIfAbsent(layout, k -> new HashSet<>()).add(nname);
+         }
+      }
+
+      for(int i = 0; i < list.getLength(); i++) {
+         Element binding = (Element) list.item(i);
+         Node layout = getTableLayout(binding);
+         Map<String, Set<String>> names = cellNames.getOrDefault(layout, Map.of());
+         Set<String> kept = keptNames.getOrDefault(layout, Set.of());
+
+         for(String key : new String[] { "mergeRowGrp", "mergeColGrp", "rowGroup", "colGroup" }) {
+            Element child = Tool.getChildNodeByTagName(binding, key);
+            String val = Tool.getValue(child);
+            Set<String> nnames = val == null ? null : names.get(val);
+
+            // a name that is still the name of another cell, or that changed to two names,
+            // is kept
+            if(nnames != null && nnames.size() == 1 && !kept.contains(val)) {
+               replaceCDATANode(child, nnames.iterator().next());
+            }
+         }
+      }
+   }
+
+   /**
+    * Get the layout of a freehand table that a cell belongs to.
+    */
+   private static Node getTableLayout(Element binding) {
+      Node node = binding.getParentNode();
+
+      while(node != null && !"tableLayout".equals(node.getNodeName())) {
+         node = node.getParentNode();
+      }
+
+      return node == null ? binding.getOwnerDocument() : node;
+   }
+
+   /**
+    * Get the name that the other cells use for a cell, see TableCellBinding.getRuntimeCellName().
+    */
+   private static String getRuntimeCellName(Element binding) {
+      try {
+         TableCellBinding cell = new TableCellBinding();
+         cell.parseXML(binding);
+         return cell.getRuntimeCellName();
+      }
+      catch(Exception e) {
+         return null;
       }
    }
 

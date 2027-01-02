@@ -284,7 +284,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          }
 
          renames = infos;
-         infos = splitColumnRenames(infos);
+         infos = splitColumnRenames(splitModelRenames(infos));
 
          if(bookmarksOnly) {
             new VSBookmarkRenamer(this, asset, root).rename(infos);
@@ -415,6 +415,116 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    private static boolean isWorksheetColumn(RenameInfo info) {
       return info.isWorksheet() && info.isColumn() && info.getParentRenameInfo() == null &&
          info.getOldName() != null && info.getNewName() != null;
+   }
+
+   /**
+    * Split the entity and attribute renames of a logical model if a name takes the old name of
+    * another one in the same save (amount to qty and qty to qty_old, or a swap), so that they
+    * can be applied one after another. The entities are renamed first, through temporary names
+    * if they are chained. The attributes are renamed after that, with the new entity on both
+    * sides, so that a later entity rename can't take them again, and through temporary names if
+    * they are chained. The renames of the list are not changed, they are shared by all
+    * dependents.
+    *
+    * @return the same list if there is nothing to split.
+    */
+   static List<RenameInfo> splitModelRenames(List<RenameInfo> infos) {
+      List<RenameInfo> entities = infos.stream()
+         .filter(AssetDependencyTransformer::isModelEntity).toList();
+      List<RenameInfo> attributes = infos.stream()
+         .filter(AssetDependencyTransformer::isModelAttribute)
+         .map(AssetDependencyTransformer::inNewEntity).toList();
+
+      if(!isChained(entities) && !isChained(attributes)) {
+         return infos;
+      }
+
+      List<RenameInfo> split = new ArrayList<>();
+      boolean added = false;
+
+      for(RenameInfo info : infos) {
+         if(!isModelEntity(info) && !isModelAttribute(info)) {
+            split.add(info);
+         }
+         else if(!added) {
+            addModelRenames(split, entities, true);
+            addModelRenames(split, attributes, false);
+            added = true;
+         }
+      }
+
+      return split;
+   }
+
+   /**
+    * Add the renames of entities or attributes, through temporary names if they are chained.
+    */
+   private static void addModelRenames(List<RenameInfo> split, List<RenameInfo> renames,
+                                       boolean entities)
+   {
+      String letters = isChained(renames) ? getUnusedLetters(renames) : null;
+
+      if(letters == null) {
+         split.addAll(renames);
+         return;
+      }
+
+      List<RenameInfo> finals = new ArrayList<>();
+
+      for(RenameInfo info : renames) {
+         String temp = getTemporaryName(letters, finals.size());
+         RenameInfo first;
+         RenameInfo last;
+
+         if(entities) {
+            first = info.copyWithNames(info.getOldName(), temp);
+            first.setTable(temp);
+            last = info.copyWithNames(temp, info.getNewName());
+            last.setOldEntity(temp);
+         }
+         else {
+            // the attribute of the temporary name is in the new entity too
+            temp = info.getTable() + "." + temp;
+            first = info.copyWithNames(info.getOldName(), temp);
+            last = info.copyWithNames(temp, info.getNewName());
+         }
+
+         split.add(first);
+         finals.add(last);
+      }
+
+      split.addAll(finals);
+   }
+
+   /**
+    * Get the rename of an attribute in its new entity, as it is found after the entity renames.
+    * The entity is the same part of both names that the model transformer reads.
+    */
+   private static RenameInfo inNewEntity(RenameInfo info) {
+      String entity = info.getTable();
+      String oentity = info.getOldEntity() == null ? entity : info.getOldEntity();
+
+      if(entity.equals(oentity)) {
+         return info;
+      }
+
+      RenameInfo copy = info.copyWithNames(
+         entity + info.getOldName().substring(oentity.length()), info.getNewName());
+      copy.setOldEntity(entity);
+      return copy;
+   }
+
+   private static boolean isModelEntity(RenameInfo info) {
+      return info.isLogicalModel() && info.isEntity() && info.getOldName() != null &&
+         info.getNewName() != null && !info.getOldName().equals(info.getNewName());
+   }
+
+   private static boolean isModelAttribute(RenameInfo info) {
+      String entity = info.getTable();
+      String oentity = info.getOldEntity() == null ? entity : info.getOldEntity();
+      return info.isLogicalModel() && info.isColumn() && !info.isEntity() && entity != null &&
+         info.getOldName() != null && info.getOldName().startsWith(oentity + ".") &&
+         info.getNewName() != null && info.getNewName().startsWith(entity + ".");
    }
 
    /**
