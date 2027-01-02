@@ -156,8 +156,10 @@
                           title="_#(Run Now)" aria-label="_#(Run Now)"></button>
                         <button type="button"
                           class="btn icon-hover-bg schedule-button p-0 icon-size-medium stop-icon"
+                          [class.disable-actions-fade]="!isRunning(task)"
+                          [attr.aria-disabled]="isRunning(task) ? null : true"
                           (click)="stopTask(task)"
-                          title="_#(Stop Now)" aria-label="_#(Stop Now)"></button>
+                          [attr.title]="getStopTitle(task)" aria-label="_#(Stop Now)"></button>
                         <button type="button"
                           class="btn icon-hover-bg schedule-button p-0 icon-size-medium"
                           [class.disable-actions-fade]="isToggleTasksEnabledDisabled(task)"

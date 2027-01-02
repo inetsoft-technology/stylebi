@@ -17,6 +17,7 @@
  */
 export interface ScheduleTaskStatusModel {
    lastRunStatus: string;
+   running?: boolean;
    nextRunStatus: string;
    lastRunStart: number;
    lastRunEnd: number;

@@ -53,7 +53,9 @@ describe("ScheduleTaskListComponent - keyboard (#84938)", () => {
       expect(buttons.every(b => b.type === "button")).toBe(true);
       expect(buttons.map(b => b.getAttribute("aria-label")))
          .toEqual(["_#(Edit)", "_#(Run Now)", "_#(Stop Now)", "_#(Disable)"]);
-      expect(buttons.map(b => b.getAttribute("aria-label"))).toEqual(buttons.map(b => b.title));
+      // an idle task's Stop Now says why it is unavailable instead
+      expect(buttons.map(b => b.title)).toEqual(
+         ["_#(Edit)", "_#(Run Now)", "_#(js:schedule.task.stopNotRunning)", "_#(Disable)"]);
    });
 
    it("names the Enable button for a disabled task", async () => {

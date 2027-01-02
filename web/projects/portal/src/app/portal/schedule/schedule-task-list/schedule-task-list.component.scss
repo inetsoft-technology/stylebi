@@ -837,3 +837,14 @@
     @include sort.off;
   }
 }
+
+// An idle task's Stop Now is faded like any unavailable row action, but stays hoverable so that
+// its title can say why (Bug #85261). stopTask() ignores the click.
+.actiones-container .stop-icon.disable-actions-fade {
+  pointer-events: auto;
+  cursor: default;
+
+  &:hover {
+    background-color: transparent;
+  }
+}

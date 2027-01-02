@@ -27,11 +27,14 @@ export class ScheduleChangeService implements OnDestroy {
    private connection: StompClientConnection;
    onChange = new EventEmitter<ScheduleTaskChange>();
    onFolderChange = new EventEmitter();
+   onReconnect = new EventEmitter<void>();
 
    constructor(private stompClient: StompClientService, private zone: NgZone) {
       this.stompClient.connect("../vs-events").subscribe(
          (connection) => {
             this.connection = connection;
+            this.subscriptions.add(connection.onReconnected.subscribe(
+               () => this.zone.run(() => this.onReconnect.emit())));
             this.subscriptions.add(connection.subscribe(
                   "/user/schedule-changed",
                   (message) => this.zone.run(() => this.taskChanged(JSON.parse(message.frame.body))))

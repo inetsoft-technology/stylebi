@@ -33,6 +33,14 @@ export class StompClientChannel {
    private client: Stomp.Client = null;
    private pendingMessages: PendingMessage[] = [];
    private topics = new Map<string, StompTopic>();
+   private connectedBefore = false;
+
+   /**
+    * Emits each time the connection is restored after having been lost, once the topics are
+    * subscribed again. Messages sent by the server during the gap are not redelivered, so a
+    * subscriber that keeps server state has to reload it.
+    */
+   readonly reconnected = new Subject<void>();
 
    get transport(): string {
       // undefined while disconnected
@@ -51,6 +59,12 @@ export class StompClientChannel {
                this.sendToQueue(message.destination, message.headers, message.body);
             });
             this.pendingMessages = [];
+
+            if(this.connectedBefore) {
+               this.reconnected.next();
+            }
+
+            this.connectedBefore = true;
          }
       });
    }

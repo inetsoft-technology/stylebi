@@ -133,6 +133,9 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
    schedulerHealth: PortalSchedulerHealthModel;
 
    private subscriptions: Subscription;
+   // task list requests in flight, and the changes pushed while they were
+   private loadsInFlight = 0;
+   private changesDuringLoad: ScheduleTaskChange[] = [];
 
    INIT_TREE_PANE_SIZE = 0;
    treePaneSize: number = 20;
@@ -155,8 +158,17 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
    ngOnInit(): void {
       this.subscriptions = this.scheduleChangeService.onChange.subscribe(
          (change) => {
+            if(this.loadsInFlight > 0) {
+               this.changesDuringLoad.push(change);
+            }
+
             this.mergeChange(change);
          }
+      );
+
+      // a run may have started or ended while the connection was down
+      this.subscriptions.add(
+         this.scheduleChangeService.onReconnect.subscribe(() => this.loadTasks())
       );
 
       this.subscriptions.add(this.route.queryParamMap
@@ -301,16 +313,29 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
          return;
       }
 
+      this.loadsInFlight++;
       this.http.post(GET_SCHEDULED_TASKS_URI, this.showTasksAsList ? null : this.currentFolder).subscribe(
          (list: ScheduleTaskList) => {
             this.initTaskList(list);
+            // the response may have been built before a change that has already arrived
+            this.changesDuringLoad.forEach((change) => this.mergeChange(change));
+            this.endLoad();
             this.loading = false;
          },
-         (error) => this.handleError(error)
+         (error) => {
+            this.endLoad();
+            this.handleError(error);
+         }
       );
 
       if(freshListAndTree && !this.showTasksAsList) {
          this.loadTaskFolderTree();
+      }
+   }
+
+   private endLoad(): void {
+      if(--this.loadsInFlight == 0) {
+         this.changesDuringLoad = [];
       }
    }
 
@@ -643,7 +668,19 @@ export class ScheduleTaskListComponent implements OnInit, OnDestroy, AfterConten
       );
    }
 
+   isRunning(task: ScheduleTaskModel): boolean {
+      return !!task?.status?.running;
+   }
+
+   getStopTitle(task: ScheduleTaskModel): string {
+      return this.isRunning(task) ? "_#(js:Stop Now)" : "_#(js:schedule.task.stopNotRunning)";
+   }
+
    stopTask(task: ScheduleTaskModel): void {
+      if(!this.isRunning(task)) {
+         return;
+      }
+
       const params = new HttpParams().set("name", Tool.byteEncode(this.getTaskName(task)));
       const options = { params: params };
 
