@@ -35,6 +35,7 @@ import { ConditionOperation } from "../../common/data/condition/condition-operat
 import { ConditionValueType } from "../../common/data/condition/condition-value-type";
 import { ExpressionType } from "../../common/data/condition/expression-type";
 import { VSConditionPairingScope } from "../../composer/gui/wiz/editor-context";
+import { CustomSelectComponent } from "../custom-select/custom-select.component";
 import { FormulaEditorDialog } from "../formula-editor/formula-editor-dialog.component";
 import { BinaryConditionEditor } from "./binary-condition-editor.component";
 import { ConditionEditor } from "./condition-editor.component";
@@ -162,7 +163,8 @@ describe("viewsheet condition pairing scope threading (bug #80459)", () => {
    async function renderItemPane(operation: ConditionOperation) {
       await render(ConditionItemPane, {
          componentImports: [StubFieldCombo, FormsModule, StubOneOf, StubBinary,
-                            StubConditionEditor, FormulaEditorDialog, ConditionOperationPipe],
+                            StubConditionEditor, FormulaEditorDialog, ConditionOperationPipe,
+                            CustomSelectComponent],
          schemas: [NO_ERRORS_SCHEMA],
          componentProperties: {
             provider: makeProvider({
