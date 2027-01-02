@@ -15,34 +15,36 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<table class="table table-hover table-sm w-100 parameter-table-grid" wScrollableFlexTable>
-  <thead class="parameter-table-grid__head">
-    <tr>
-      <th>_#(Name)</th>
-      <th>_#(Value)</th>
-      <th>_#(Data Type)</th>
-      <th>_#(Action)</th>
-    </tr>
-  </thead>
-  <tbody>
-    @for (param of parameters; track $index; let i = $index) {
+<div class="parameter-table-shell">
+  <table class="table table-hover table-sm w-100 parameter-table-grid" wScrollableFlexTable>
+    <thead class="parameter-table-grid__head">
       <tr>
-        <td>{{ param.name }}</td>
-        <td [title]="getParamValue(param)">{{ getParamValue(param) }}</td>
-        <td>{{ param.array ? "Array" : param.type | titlecase }}</td>
-        <td>
-          <span class="icon-hover-bg edit-icon icon-size-medium icon-color-default" aria-label="_#(Edit)" title="_#(Edit)" (click)="openParameterDialog(i)"></span>
-          <span class="icon-hover-bg trash-icon icon-size-medium icon-color-default" aria-label="_#(Delete)" title="_#(Delete)" (click)="removeParameter(i)"></span>
-        </td>
+        <th>_#(Name)</th>
+        <th>_#(Value)</th>
+        <th>_#(Data Type)</th>
+        <th>_#(Action)</th>
       </tr>
-    }
-    @if (!parameters || parameters.length == 0) {
-      <tr>
-        <td class="text-center align-middle" colspan="4">_#(Empty)</td>
-      </tr>
-    }
-  </tbody>
-</table>
+    </thead>
+    <tbody>
+      @for (param of parameters; track $index; let i = $index) {
+        <tr>
+          <td>{{ param.name }}</td>
+          <td [title]="getParamValue(param)">{{ getParamValue(param) }}</td>
+          <td>{{ param.array ? "Array" : param.type | titlecase }}</td>
+          <td>
+            <span class="icon-hover-bg edit-icon icon-size-medium icon-color-default" aria-label="_#(Edit)" title="_#(Edit)" (click)="openParameterDialog(i)"></span>
+            <span class="icon-hover-bg trash-icon icon-size-medium icon-color-default" aria-label="_#(Delete)" title="_#(Delete)" (click)="removeParameter(i)"></span>
+          </td>
+        </tr>
+      }
+      @if (!parameters || parameters.length == 0) {
+        <tr>
+          <td class="text-center align-middle" colspan="4">_#(Empty)</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
 <button type="button" class="btn btn-secondary" (click)="openParameterDialog()">_#(Add)</button>
 <button type="button" class="btn btn-secondary clear_all_id" (click)="clearAllParameters()"
 [disabled]="!parameters || parameters.length == 0">_#(Clear All)</button>

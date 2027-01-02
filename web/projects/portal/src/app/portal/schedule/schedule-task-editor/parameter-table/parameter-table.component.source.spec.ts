@@ -25,18 +25,37 @@ import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const scss = readFileSync(join(__dirname, "parameter-table.component.scss"), "utf-8")
-   .replace(/\r\n/g, "\n");
+const read = (file: string) => readFileSync(join(__dirname, file), "utf-8");
+const scss = read("parameter-table.component.scss");
+
+/** The declarations of the rule with exactly this selector, ignoring how it is formatted. */
+function declarations(selector: string): string[] {
+   const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
+   const rules = scss.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "").matchAll(/([^{}]+)\{([^{}]*)\}/g);
+   const rule = Array.from(rules).find(([, head]) => normalize(head) === selector);
+
+   return rule ? rule[2].split(";").map(normalize).filter(Boolean) : [];
+}
 
 describe("parameter table row surface (#86385)", () => {
-   it("paints the grid with the card colour only in the light modern look", () => {
-      const gate = ":host-context(body.viz-shell):host-context(html:not(.custom-theme):not(.shell-dark))";
+   const gate = ":host-context(body.viz-shell):host-context(html:not(.custom-theme):not(.shell-dark))";
 
-      expect(scss).toContain(
-         `${gate} .parameter-table-grid {\n    background-color: var(--inet-card-bg-color);\n}`);
+   it("frames the table on the card colour only in the light modern look", () => {
+      expect(declarations(`${gate} .parameter-table-shell`)).toEqual(expect.arrayContaining([
+         "background-color: var(--inet-card-bg-color)",
+         "border: 1px solid var(--inet-table-border-color)"
+      ]));
+      expect(declarations(".parameter-table-shell")).toEqual([]);
    });
 
-   it("leaves the ungated grid transparent", () => {
-      expect(scss).toMatch(/\n\.parameter-table-grid \{[^}]*background-color: transparent;/);
+   it("leaves the grid transparent so the frame colour shows through", () => {
+      expect(declarations(".parameter-table-grid")).toContain("background-color: transparent");
+   });
+
+   it("wraps the grid in the frame", () => {
+      const template = new DOMParser()
+         .parseFromString(read("parameter-table.component.html"), "text/html");
+
+      expect(template.querySelector(".parameter-table-shell > .parameter-table-grid")).not.toBeNull();
    });
 });
