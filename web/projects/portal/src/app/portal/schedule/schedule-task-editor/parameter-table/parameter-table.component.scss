@@ -27,14 +27,6 @@ thead, tbody tr {
     table-layout: fixed;
 }
 
-.parameter-table-shell {
-    margin-bottom: var(--inet-space-3);
-    border: 1px solid var(--inet-table-border-color);
-    border-radius: var(--inet-radius-md);
-    overflow: hidden;
-    background-color: var(--inet-card-bg-color);
-}
-
 .parameter-table-grid {
     margin-bottom: 0;
     border-collapse: separate;
@@ -43,8 +35,12 @@ thead, tbody tr {
 }
 
 // The editor panel behind this table is tinted in the light modern look, and a hovered row barely
-// differs from it; the rows sit on the card colour like the other task editor tables (#86385).
-:host-context(body.viz-shell):host-context(html:not(.custom-theme):not(.shell-dark)) .parameter-table-grid {
+// differs from it; the table sits in a framed card like the other task editor tables (#86385).
+:host-context(body.viz-shell):host-context(html:not(.custom-theme):not(.shell-dark)) .parameter-table-shell {
+    margin-bottom: var(--inet-space-3);
+    border: 1px solid var(--inet-table-border-color);
+    border-radius: var(--inet-radius-md);
+    overflow: hidden;
     background-color: var(--inet-card-bg-color);
 }
 
