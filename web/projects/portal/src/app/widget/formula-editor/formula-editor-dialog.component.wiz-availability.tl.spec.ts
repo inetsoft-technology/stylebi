@@ -30,6 +30,7 @@ import { render } from "@testing-library/angular";
 import { of, Subject } from "rxjs";
 import { FollowFocusService } from "../../composer/gui/wiz/services/follow-focus.service";
 import { provideWizAvailable } from "../../composer/gui/wiz/services/wiz-availability.test-helpers";
+import { CustomSelectComponent } from "../custom-select/custom-select.component";
 import { FixedDropdownService } from "../fixed-dropdown/fixed-dropdown.service";
 import { FormulaEditorDialog } from "./formula-editor-dialog.component";
 import { FormulaEditorService } from "./formula-editor.service";
@@ -62,7 +63,8 @@ async function renderDialog(wizService: boolean, pairingEnabled = true) {
 
    return render(FormulaEditorDialog, {
       schemas: [NO_ERRORS_SCHEMA],
-      componentImports: [FormsModule, ReactiveFormsModule, ConnectToClaudeStub],
+      componentImports: [FormsModule, ReactiveFormsModule, ConnectToClaudeStub,
+                         CustomSelectComponent],
       providers: [
          { provide: FormulaEditorService, useValue: editorService },
          { provide: NgbModal, useValue: { open: vi.fn() } },

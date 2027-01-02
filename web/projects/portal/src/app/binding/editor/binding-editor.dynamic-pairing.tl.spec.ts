@@ -49,7 +49,7 @@ import { BindingService } from "../services/binding.service";
 import { TableEditorService } from "../services/table/table-editor.service";
 import { AggregateEditor } from "./chart/field/aggregate-editor.component";
 import { CalculatePaneDialog } from "./chart/field/calculate-pane-dialog.component";
-import { renderChartFieldmc } from "./chart/field/chart-fieldmc.component.test-helpers";
+import { inputOf, renderChartFieldmc } from "./chart/field/chart-fieldmc.component.test-helpers";
 import { DimensionEditor } from "./chart/field/dimension-editor.component";
 import { FormulaOption } from "./formula-option.component";
 import { SortOption } from "./sort-option.component";
@@ -167,8 +167,8 @@ describe("chart-fieldmc hands its shelf and index to its dropdown panes", () => 
                          { fieldType: "yfields", index: 1 });
       const editor = document.querySelector("dimension-editor");
 
-      expect(editor?.getAttribute("ng-reflect-binding-shelf")).toBe("y");
-      expect(editor?.getAttribute("ng-reflect-binding-index")).toBe("1");
+      expect(inputOf(editor, "bindingShelf")).toBe("y");
+      expect(inputOf(editor, "bindingIndex")).toBe(1);
    });
 
    it("an x measure reaches aggregate-editor", async () => {
@@ -176,8 +176,8 @@ describe("chart-fieldmc hands its shelf and index to its dropdown panes", () => 
       await openDropdown(aggregate, { fieldType: "xfields", index: 3 });
       const editor = document.querySelector("aggregate-editor");
 
-      expect(editor?.getAttribute("ng-reflect-binding-shelf")).toBe("x");
-      expect(editor?.getAttribute("ng-reflect-binding-index")).toBe("3");
+      expect(inputOf(editor, "bindingShelf")).toBe("x");
+      expect(inputOf(editor, "bindingIndex")).toBe(3);
    });
 });
 
@@ -343,8 +343,8 @@ describe("crosstab panes", () => {
                             ".fieldEditIcon i.dimension-setting-icon") as HTMLElement);
       const option = document.querySelector("aggregate-option");
 
-      expect(option?.getAttribute("ng-reflect-binding-shelf")).toBe("aggregates");
-      expect(option?.getAttribute("ng-reflect-binding-index")).toBe("2");
+      expect(inputOf(option, "bindingShelf")).toBe("aggregates");
+      expect(inputOf(option, "bindingIndex")).toBe(2);
    });
 
    it("group-option names the crosstab dimension's sort, ranking and date level", async () => {

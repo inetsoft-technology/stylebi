@@ -91,7 +91,8 @@ async function renderLegend(props: any): Promise<any> {
          model: {
             legendFormatGeneralPaneModel: {
                title: "L", titleValue: "L", visible: true, position: 4, style: 0, fillColor: "#000000",
-               symbolSize: 10, positionChoices: [], positionLabels: []
+               symbolSize: 10, positionChoices: [], positionLabels: [],
+               padding: { top: 0, bottom: 0, left: 0, right: 0, followsDefault: true }
             },
             dimension: true, time: false, aliasPaneModel: { aliasList: [] }
          },
