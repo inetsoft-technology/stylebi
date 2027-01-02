@@ -17,6 +17,7 @@
  */
 package inetsoft.web.portal.controller;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.SecurityEngine;
@@ -24,6 +25,7 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
+import inetsoft.web.admin.schedule.model.PortalCreateTaskRequest;
 import inetsoft.web.admin.schedule.model.PortalNewTaskRequest;
 import org.junit.jupiter.api.*;
 import org.mockito.ArgumentCaptor;
@@ -63,5 +65,48 @@ class ScheduleTaskControllerNewTaskParentTest {
       assertEquals(AssetEntry.Type.SCHEDULE_TASK_FOLDER, parent.getType());
       assertNotEquals("orgb", parent.getOrgID());
       verify(folderService).checkFolderPermission("Mine", principal, ResourceAction.READ);
+   }
+
+   /** Bug #85245, the body the editor posts on the first save of a new task. */
+   @Test
+   void createRequestReadsTheEditorsBody() throws Exception {
+      String json = """
+         {"parentPath": "Mine",
+          "conditionModel": {"conditionType": "TimeCondition", "type": 5, "hour": 6},
+          "task": {"taskName": "Task1", "oldTaskName": "admin:Task1", "itemsIdentified": true,
+             "conditions": [{"conditionType": "TimeCondition", "type": 5, "hour": 6}],
+             "actions": [],
+             "options": {"enabled": true, "deleteIfNotScheduledToRun": false,
+                         "securityEnabled": true, "idType": 0}}}""";
+
+      PortalCreateTaskRequest request =
+         new ObjectMapper().readValue(json, PortalCreateTaskRequest.class);
+
+      assertEquals("Mine", request.getParentPath());
+      assertNotNull(request.getConditionModel());
+      assertEquals("Task1", request.getTask().taskName());
+      assertEquals(1, request.getTask().conditions().size());
+      assertTrue(request.getTask().options().enabled());
+   }
+
+   /** Bug #85245, the first save names the folder by its path, in the user's organization. */
+   @Test
+   void createUsesTheFolderOfUserOrg() throws Exception {
+      ScheduleTaskService taskService = mock(ScheduleTaskService.class);
+      ScheduleTaskController controller = new ScheduleTaskController(
+         taskService, mock(ScheduleTaskFolderService.class), mock(SecurityEngine.class),
+         mock(ScheduleManager.class));
+      Principal principal = mock(Principal.class);
+      PortalCreateTaskRequest request = new PortalCreateTaskRequest();
+      request.setParentPath("Mine");
+
+      controller.createTask(request, "link", principal);
+
+      ArgumentCaptor<AssetEntry> parent = ArgumentCaptor.forClass(AssetEntry.class);
+      verify(taskService).createPortalTask(
+         isNull(), parent.capture(), isNull(), eq("link"), eq(principal));
+      assertEquals("Mine", parent.getValue().getPath());
+      assertEquals(AssetEntry.Type.SCHEDULE_TASK_FOLDER, parent.getValue().getType());
+      assertEquals(AssetRepository.GLOBAL_SCOPE, parent.getValue().getScope());
    }
 }

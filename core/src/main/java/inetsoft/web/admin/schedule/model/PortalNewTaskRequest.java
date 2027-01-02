@@ -36,6 +36,18 @@ public class PortalNewTaskRequest {
       this.conditionModel = conditionModel;
    }
 
+   /**
+    * The path of the task folder, used by a client that doesn't have the folder's entry.
+    */
+   public String getParentPath() {
+      return parentPath;
+   }
+
+   public void setParentPath(String parentPath) {
+      this.parentPath = parentPath;
+   }
+
    private AssetEntry parentEntry;
+   private String parentPath;
    private ScheduleConditionModel conditionModel;
 }

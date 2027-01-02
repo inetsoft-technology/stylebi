@@ -18,11 +18,13 @@
 package inetsoft.web.admin.schedule;
 
 import inetsoft.sree.AnalyticRepository;
+import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.schedule.*;
 import inetsoft.sree.security.*;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.uql.XPrincipal;
+import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.util.Identity;
 import inetsoft.util.MessageException;
 import inetsoft.util.audit.ActionRecord;
@@ -597,6 +599,77 @@ class ScheduleTaskServiceScopeTest {
       when(securityProvider.checkPermission(principal, ResourceType.SECURITY_USER,
                                             owner.convertToKey(), ResourceAction.ADMIN))
          .thenReturn(true);
+   }
+
+   /** Bug #85245, opening New Task on the Schedule tab stores nothing. */
+   @Test
+   void aNewPortalTaskIsNotStored() throws Exception {
+      when(scheduleConditionService.getConditionModel(any(), eq(principal)))
+         .thenReturn(mock(ScheduleConditionModel.class));
+      when(scheduleService.getViewsheets(principal)).thenReturn(new AssetEntry[0]);
+      sutilStatic.when(() -> SUtil.getEmails(any(IdentityID.class))).thenReturn(new String[0]);
+
+      try(MockedStatic<SreeEnv> sreeEnv = mockStatic(SreeEnv.class)) {
+         sreeEnv.when(() -> SreeEnv.getProperty(anyString())).thenReturn("");
+
+         // the action pane asks the security engine which actions the user may add
+         ScheduleTaskService drafting = new ScheduleTaskService(
+            analyticRepository, scheduleManager, scheduleService, scheduleConditionService,
+            securityProvider, null, mock(SecurityEngine.class));
+         ScheduleTaskDialogModel draft =
+            drafting.getNewTaskDialogModel(new PortalNewTaskRequest(), principal);
+
+         assertEquals(TASK_ID, draft.name());
+         assertEquals("Task1", draft.label());
+         assertTrue(draft.taskOptionsPaneModel().enabled());
+         assertEquals(1, draft.taskConditionPaneModel().conditions().size());
+         assertTrue(draft.taskActionPaneModel().actions().isEmpty());
+      }
+
+      verify(scheduleManager, never()).setScheduleTask(anyString(), any(), any(), any());
+      assertTrue(auditedRows().isEmpty());
+      assertNothingWritten();
+   }
+
+   @Test
+   void theFirstSaveOfAPortalTaskStoresItWithTheRequestedCondition() throws Exception {
+      ScheduleConditionModel requested = mock(ScheduleConditionModel.class);
+      TimeCondition condition = TimeCondition.at(6, 15, 0);
+      when(scheduleConditionService.getConditionFromModel(requested)).thenReturn(condition);
+      List<ScheduleCondition> storedFirst = new ArrayList<>();
+      doAnswer(inv -> {
+         ScheduleTask task = inv.getArgument(1);
+         storedFirst.add(task.getCondition(0));
+         stored.put(inv.getArgument(0), task);
+         return null;
+      }).when(scheduleManager).setScheduleTask(anyString(), any(), any(), any());
+      ScheduleTaskService spied = spy(service);
+      doReturn(null).when(spied).getDialogModel(anyString(), any());
+      doReturn(null).when(spied).getDialogModel(anyString(), any(), anyBoolean());
+
+      spied.createPortalTask(model("ignored", options(null)), null, requested, "", principal);
+
+      assertEquals(List.of(condition), storedFirst);
+      verify(scheduleService).saveTask(eq(TASK_ID), any(ScheduleTask.class), eq(principal),
+                                       eq(false));
+      verify(spied).getDialogModel(TASK_ID, principal);
+      assertEquals(ActionRecord.ACTION_NAME_CREATE, auditedRows().get(0).getActionName());
+      assertEquals(1, auditedRows().size());
+   }
+
+   @Test
+   void aRefusedFirstSaveOfAPortalTaskLeavesNothing() throws Exception {
+      doAnswer(inv -> {
+         stored.put(inv.getArgument(0), inv.getArgument(1));
+         return null;
+      }).when(scheduleManager).setScheduleTask(anyString(), any(), any(), any());
+      when(scheduleService.updateTaskName(any(), any(), any(), any()))
+         .thenThrow(new Exception("the save failed"));
+
+      assertThrows(Exception.class, () -> service.createPortalTask(
+         model("ignored", options(null)), null, null, "", principal));
+
+      verify(scheduleManager).removeScheduleTask(TASK_ID, principal, false);
    }
 
    private void store(String taskId, IdentityID owner) {

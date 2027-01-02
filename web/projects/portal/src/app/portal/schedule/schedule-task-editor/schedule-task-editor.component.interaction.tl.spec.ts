@@ -214,6 +214,8 @@ describe("ScheduleTaskEditorComponent - interaction", () => {
          const route = createScheduleTaskEditorRouteStub("Nightly", queryParams);
          const editor = createScheduleTaskEditor({ route, timeZoneService });
          vi.spyOn(editor.http, "get").mockReturnValue(of(serverModel()));
+         // a new task is requested, not read by its name (Bug #85245)
+         vi.spyOn(editor.http, "post").mockReturnValue(of(serverModel()));
          editor.comp.ngOnInit();
          return { ...editor, timeZoneService };
       }

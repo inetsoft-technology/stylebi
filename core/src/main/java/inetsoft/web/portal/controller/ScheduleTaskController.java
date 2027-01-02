@@ -81,16 +81,8 @@ public class ScheduleTaskController {
       @RequestBody(required = false) PortalNewTaskRequest model, Principal principal)
       throws Exception
    {
-      AssetEntry parentEntry = model.getParentEntry();
-
-      // Bug #77379, the organization of the client's folder entry isn't trusted, the task is
-      // created in a folder of the user's organization
-      if(parentEntry != null) {
-         parentEntry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
-                                      AssetEntry.Type.SCHEDULE_TASK_FOLDER,
-                                      parentEntry.getPath(), null);
-         model.setParentEntry(parentEntry);
-      }
+      AssetEntry parentEntry = getParentFolder(model);
+      model.setParentEntry(parentEntry);
 
       if(parentEntry != null && !scheduleTaskFolderService.checkFolderPermission(
          parentEntry.getPath(), principal, ResourceAction.READ))
@@ -100,6 +92,45 @@ public class ScheduleTaskController {
       }
 
       return scheduleTaskService.getNewTaskDialogModel(model, principal);
+   }
+
+   /**
+    * Bug #85245, stores a new task on its first save. {@link #getNewTaskDialogModel} stores
+    * nothing, so a task that is never saved leaves nothing behind.
+    *
+    * @param request   the new task.
+    * @param principal the user
+    *
+    * @return the dialog model of the stored task
+    */
+   @Secured({
+      @RequiredPermission(resourceType = ResourceType.PORTAL_TAB, resource = "Schedule"),
+      @RequiredPermission(
+         resourceType = ResourceType.SCHEDULER,
+         resource = "*",
+         actions = ResourceAction.ACCESS
+      )
+   })
+   @PostMapping("/api/portal/schedule/create")
+   public ScheduleTaskDialogModel createTask(@RequestBody PortalCreateTaskRequest request,
+                                             @LinkUri String linkURI, Principal principal)
+      throws Exception
+   {
+      // the service checks the permission on the folder
+      return scheduleTaskService.createPortalTask(
+         request.getTask(), getParentFolder(request), request.getConditionModel(), linkURI,
+         principal);
+   }
+
+   /**
+    * Bug #77379, the organization of the client's folder entry isn't trusted, the task is
+    * created in a folder of the user's organization.
+    */
+   private static AssetEntry getParentFolder(PortalNewTaskRequest request) {
+      String path = request.getParentEntry() != null ?
+         request.getParentEntry().getPath() : request.getParentPath();
+      return path == null ? null : new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.SCHEDULE_TASK_FOLDER, path, null);
    }
 
    /**
