@@ -533,8 +533,18 @@ public class GraphUtil {
 
       // change to from top of the graph
       if(pos != null) {
-         if(size != null) {
-            if(pos.getX() > 1 || pos.getY() > 1) {
+         boolean pixelPos = pos.getX() > 1 || pos.getY() > 1;
+
+         // a saved non-positive height is ignored by the layout, so anchor the legend top to
+         // the position instead of computing its bottom from a height that is not used
+         if(size != null && size.getHeight() <= 0 && pos.getY() > 0 &&
+            (pixelPos || size.getWidth() <= 1))
+         {
+            pos = new Point2D.Double(pos.getX(), -pos.getY());
+            frame.getLegendSpec().setTopY(true);
+         }
+         else if(size != null) {
+            if(pixelPos) {
                pos = new Point2D.Double(pos.getX(), -(pos.getY() + size.getHeight()));
             }
             else if(pos.getX() <= 1 && pos.getY() <= 1 &&

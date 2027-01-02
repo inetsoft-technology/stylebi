@@ -30,6 +30,9 @@ import inetsoft.graph.guide.legend.LegendItem;
 import inetsoft.graph.internal.DimensionD;
 import inetsoft.graph.scale.CategoricalScale;
 import inetsoft.graph.visual.GraphVO;
+import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.uql.viewsheet.graph.LegendDescriptor;
+import inetsoft.uql.viewsheet.graph.LegendsDescriptor;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
@@ -199,6 +202,42 @@ class LegendVGraphTest {
       if(height > 0) {
          assertEquals(height, size.getHeight(), 1);
       }
+   }
+
+   private static Legend movedLegend(Point2D pos, Dimension2D size) {
+      DataSet data = data();
+      CategoricalColorFrame color = stateColors(data);
+      LegendDescriptor desc = new LegendDescriptor();
+      desc.setPosition(pos);
+      desc.setPreferredSize(size);
+      GraphUtil.setPositionSize(color, desc, new LegendsDescriptor());
+      EGraph graph = graph(data, color);
+      graph.setLegendLayout(GraphConstants.IN_PLACE);
+      return Plotter.getPlotter(graph).plotAndLayout(data, 0, 0, 600, 400)
+         .getLegendGroup().getLegend(0);
+   }
+
+   // Bug #86402, a legend moved in the UI and saved with a non-positive height was drawn too high
+   @ParameterizedTest
+   @CsvSource({
+      "300, 150, -38, false", "300, 150, 0, false", "300, 150, -0.1, true", "300, 150, 0, true",
+      "0.5, 0.4, -0.1, true", "0.5, 0.4, 0, true"
+   })
+   void movedLegendWithNonPositiveHeightKeepsItsTop(double px, double py, double height,
+                                                    boolean ratioSize)
+   {
+      Legend natural = movedLegend(new Point2D.Double(px, py), null);
+      Dimension2D nsize = natural.getSize();
+      Dimension2D valid = px <= 1 ?
+         new DimensionD(nsize.getWidth() / 600, nsize.getHeight() / 400) :
+         new DimensionD(nsize.getWidth(), nsize.getHeight());
+      Legend expected = movedLegend(new Point2D.Double(px, py), valid);
+      double width = ratioSize ? nsize.getWidth() / 600 : nsize.getWidth();
+      Legend actual = movedLegend(new Point2D.Double(px, py), new DimensionD(width, height));
+
+      assertEquals(expected.getPosition().getY(), actual.getPosition().getY(), 1,
+                   "top " + actual.getPosition() + " expected " + expected.getPosition());
+      assertEquals(expected.getPosition().getX(), actual.getPosition().getX(), 1);
    }
 
    @Test
