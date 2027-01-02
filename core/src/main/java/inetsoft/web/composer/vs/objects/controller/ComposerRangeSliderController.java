@@ -18,6 +18,7 @@
 package inetsoft.web.composer.vs.objects.controller;
 
 import inetsoft.web.composer.vs.objects.event.ConvertToRangeSliderEvent;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.Undoable;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -32,6 +33,7 @@ import java.security.Principal;
  * Controller that processes VS Selection List events.
  */
 @Controller
+@RequiresComposerAccess
 public class ComposerRangeSliderController {
    /**
     * Creates a new instance of <tt>ComposerRangeSliderController</tt>.

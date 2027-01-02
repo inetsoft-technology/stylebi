@@ -2085,6 +2085,15 @@ export class EditableObjectContainer extends AbstractActionComponent
       return line.getAngle();
    }
 
+   // The icons hang below the start point, or above it when the line itself runs down and to the
+   // right through that spot and there is room above.
+   getLineIconsTop(): number {
+      const line = this.lineModel;
+      const startTop = line.objectFormat.top + line.startTop;
+      const downRight = line.endLeft > line.startLeft && line.endTop > line.startTop;
+      return downRight && startTop >= 21 ? startTop - 21 : startTop + 5;
+   }
+
    getLineLength(): number {
       const vsLine: VSLineModel = this.vsObject as VSLineModel;
       const start: Point = new Point(vsLine.startLeft, vsLine.startTop);

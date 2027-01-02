@@ -408,6 +408,84 @@ async function renderTextFixture(modelOverrides: Partial<VSTextModel> = {}): Pro
 
 afterEach(() => vi.restoreAllMocks());
 
+describe("VSText - hidden pane (Bug #85522)", () => {
+   function element(size: number) {
+      const el = document.createElement("div");
+
+      for(const name of ["clientWidth", "clientHeight", "offsetWidth", "scrollHeight"]) {
+         Object.defineProperty(el, name, { value: size, configurable: true, writable: true });
+      }
+
+      return el;
+   }
+
+   it("should not emit an auto size height measured while hidden", () => {
+      const { comp } = createTextComponent({ model: { autoSize: true } });
+      const emit = vi.spyOn(comp.textHeightChanged, "emit");
+      (comp as any).objectContentTextarea = null;
+      (comp as any).objectContentTd = { nativeElement: element(0) };
+
+      comp.ngAfterViewInit();
+
+      expect(emit).not.toHaveBeenCalled();
+
+      comp.ngAfterViewChecked();
+      (comp as any).objectContentTd = { nativeElement: element(20) };
+      vi.useFakeTimers();
+
+      try {
+         // shown again: measured after the check that found it visible, not during it
+         comp.ngAfterViewChecked();
+         comp.ngAfterViewChecked();
+
+         expect(emit).not.toHaveBeenCalled();
+
+         vi.runAllTimers();
+
+         // plus the 1px and 6px borders of the object container
+         expect(emit).toHaveBeenCalledTimes(1);
+         expect(emit).toHaveBeenCalledWith(27);
+      }
+      finally {
+         vi.useRealTimers();
+      }
+   });
+
+   it("should stop waiting if auto size is turned off while hidden", () => {
+      const { comp } = createTextComponent({ model: { autoSize: true } });
+      (comp as any).objectContentTextarea = null;
+      (comp as any).objectContentTd = { nativeElement: element(0) };
+      comp.ngAfterViewInit();
+      comp.model.autoSize = false;
+      (comp as any).objectContentTd = { nativeElement: element(20) };
+      vi.useFakeTimers();
+
+      try {
+         comp.ngAfterViewChecked();
+         vi.runAllTimers();
+         comp.ngAfterViewChecked();
+
+         expect(vi.getTimerCount()).toBe(0);
+      }
+      finally {
+         vi.useRealTimers();
+      }
+   });
+
+   it("should not cache the client size measured while hidden", () => {
+      const { comp } = createTextComponent();
+      const el: any = element(0);
+      (comp as any).objectContentTd = { nativeElement: el };
+
+      (comp as any).updateClientSize();
+      el.clientWidth = 90;
+      el.clientHeight = 16;
+      (comp as any).updateClientSize();
+
+      expect((comp as any)._clientHeight).toBe(16);
+   });
+});
+
 describe("VSText - single-pass interaction", () => {
    // ─── Group 1: lifecycle and actions ──────────────────────────────────────
 

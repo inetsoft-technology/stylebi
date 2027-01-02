@@ -89,6 +89,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
@@ -185,6 +186,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       this.rid = boxRid != null ? boxRid : XSessionService.getService().createSessionID(XSessionService.VIEWSHEET, null);
       this.parentVsIds = parentVsIds;
       this.thisLock = new UpgradableReadWriteLock(JavaScriptEngine::isScriptThread);
+      // before any query, so results cached before the last source read are not accepted
+      this.touchTS = ViewsheetRefreshTimes.get(entry);
       setViewsheet(vs, true);
 
       if(reset) {
@@ -233,6 +236,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       this.dmap = source.dmap.copyData();
       this.dKeyMap = source.dKeyMap.copyData();
       this.readTimes = source.readTimes.copyData();
+      outputMaxRows.putAll(source.outputMaxRows);
       this.fmap = new ConcurrentHashMap<>(source.fmap);
       this.fgens = new ConcurrentHashMap<>(source.fgens);
       this.scriptChangedFormSet = copyOf(source.scriptChangedFormSet);
@@ -598,6 +602,112 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    public void markParametersApplied() {
       parametersApplied = true;
       parametersAppliedAssemblies.clear();
+   }
+
+   /**
+    * Reload the base worksheet of this viewsheet and of the embedded viewsheets that match
+    * {@code affected}, after the stored worksheet was rewritten by a data source rename, and drop
+    * the data cached from the old definition. The assemblies, selections, variables and undo
+    * history are not changed, and the selections are applied to the new worksheet.
+    *
+    * @param rep      the asset repository.
+    * @param affected tests whether a viewsheet's base worksheet was rewritten.
+    * @param initial  the initial state of this viewsheet, which (Home) is built from.
+    */
+   public void reloadBaseWorksheets(AssetRepository rep, Predicate<Viewsheet> affected,
+                                    Viewsheet initial)
+      throws Exception
+   {
+      lockWrite();
+
+      try {
+         // closed while waiting for the lock, don't build a worksheet sandbox on it again
+         if(disposed) {
+            return;
+         }
+
+         Set<Viewsheet> reloaded = Collections.newSetFromMap(new IdentityHashMap<>());
+         reloadBaseWorksheets(rep, vs, affected, reloaded);
+
+         if(!reloaded.isEmpty()) {
+            resetReloaded(reloaded);
+         }
+
+         // the initial state is another sheet after a bookmark or undo replaced this one. One
+         // without a worksheet, restored after failover, is loaded in full when it is used
+         if(initial != null && initial != vs && initial.getBaseWorksheet() != null) {
+            reloadBaseWorksheets(rep, initial, affected, new HashSet<>());
+         }
+      }
+      finally {
+         unlockWrite();
+      }
+   }
+
+   private static void reloadBaseWorksheets(AssetRepository rep, Viewsheet sheet,
+                                            Predicate<Viewsheet> affected,
+                                            Set<Viewsheet> reloaded)
+      throws Exception
+   {
+      if(affected.test(sheet)) {
+         sheet.reloadBaseWorksheetKeepingData(rep);
+         reloaded.add(sheet);
+      }
+
+      for(Assembly assembly : sheet.getAssemblies()) {
+         if(assembly instanceof Viewsheet child) {
+            reloadBaseWorksheets(rep, child, affected, reloaded);
+         }
+      }
+   }
+
+   private void resetReloaded(Set<Viewsheet> reloaded) {
+      if(this == root || reloaded.contains(vs)) {
+         boolean applied = parametersApplied;
+         resetRuntime();
+
+         // otherwise the next reset writes the passed parameters over the user's input values
+         if(applied) {
+            markParametersApplied();
+         }
+
+         reapplySelections();
+
+         for(Assembly assembly : vs.getAssemblies()) {
+            resetDataMap(assembly.getName());
+            clearGraph(assembly.getName());
+         }
+      }
+
+      for(ViewsheetSandbox box : bmap.values()) {
+         box.resetReloaded(reloaded);
+      }
+   }
+
+   /**
+    * Put the conditions of the current selections on the tables of a reloaded worksheet. They
+    * are runtime state of the worksheet tables, which a copy read from storage doesn't have,
+    * and resetRuntime() doesn't apply the selections.
+    */
+   private void reapplySelections() {
+      if(wbox == null) {
+         return;
+      }
+
+      Set<String> tables = vs.getSelectionAssemblyStream()
+         .flatMap(selection -> getDependentTableNames(selection).stream())
+         .filter(Objects::nonNull)
+         .collect(Collectors.toSet());
+
+      for(String table : tables) {
+         try {
+            applySelectionConditions(Set.of(table));
+         }
+         catch(Exception ex) {
+            LOG.warn("Failed to apply the selections to table {} of viewsheet {}",
+                     table, getSheetName(), ex);
+         }
+      }
    }
 
    /**
@@ -8265,6 +8375,25 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Get the row limit that was applied to the data an output assembly's value was last computed
+    * from, whatever set it: a data source, a query's or table's max rows, or the server.
+    * @param name the name of an output assembly of this viewsheet.
+    * @return the applied max rows, or 0 if the data was not cut.
+    */
+   public int getOutputAppliedMaxRows(String name) {
+      return outputMaxRows.getOrDefault(name, 0);
+   }
+
+   void setOutputAppliedMaxRows(String name, int max) {
+      if(max > 0) {
+         outputMaxRows.put(name, max);
+      }
+      else {
+         outputMaxRows.remove(name);
+      }
+   }
+
+   /**
     * Reset the data map.
     * @param name the specified assembly name.
     */
@@ -8354,6 +8483,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       else if(id == Viewsheet.REMOVE_ASSEMBLY) {
          removeItemOfVariableTable(cmd);
          dmap.removeAll(cmd);
+         outputMaxRows.remove(cmd);
          dKeyMap.removeAll(cmd);
          readTimes.removeAll(cmd);
          tmap.remove(cmd);
@@ -8387,6 +8517,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          dmap.rename(oname, nname);
          dKeyMap.rename(oname, nname);
          readTimes.rename(oname, nname);
+         Integer max = outputMaxRows.remove(oname);
+         setOutputAppliedMaxRows(nname, max == null ? 0 : max);
 
          Object obj = tmap.remove(oname);
 
@@ -11784,6 +11916,12 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          throw new RuntimeException(Catalog.getCatalog().getString("write.back.timeout.failed"));
       }
 
+      if(latestWs != null && isSourceRenamed(ws, latestWs)) {
+         throw new MessageException(
+            Catalog.getCatalog().getString("write.back.source.changed"), LogLevel.WARN, false,
+            ConfirmException.ERROR);
+      }
+
       engine.setSheet(wentry, ws, getUser(), true);
       syncSavedEmbeddedData(vs);
 
@@ -11795,6 +11933,30 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             orvs.setNeedRefresh(true);
          }
       }
+   }
+
+   /**
+    * Check if a data source was renamed or moved in the stored worksheet since {@code ws} was
+    * loaded. The rename rewrites the stored worksheet without changing its modification time, so
+    * writing {@code ws} back would restore the old data source name.
+    */
+   private static boolean isSourceRenamed(Worksheet ws, Worksheet latestWs) {
+      for(Assembly assembly : ws.getAssemblies()) {
+         if(assembly instanceof BoundTableAssembly table &&
+            latestWs.getAssembly(assembly.getName()) instanceof BoundTableAssembly latest)
+         {
+            SourceInfo source = table.getSourceInfo();
+            SourceInfo latestSource = latest.getSourceInfo();
+
+            if(source != null && latestSource != null &&
+               !Tool.equals(source.getPrefix(), latestSource.getPrefix()))
+            {
+               return true;
+            }
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -12329,6 +12491,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    private ViewsheetScope initScope; // script scope after onInit
    private final DataMap dmap; // data map
    private final DataMap dKeyMap; // data map
+   // the max rows applied to the data of an output assembly's value, overwritten by each query
+   private final Map<String, Integer> outputMaxRows = new ConcurrentHashMap<>();
    private final VariableTable myvars; // variables without a worksheet sandbox
    private final Map<String, FormTableLens> fmap; // form table map
    // the times each form table is reset, a form table built across a reset isn't cached

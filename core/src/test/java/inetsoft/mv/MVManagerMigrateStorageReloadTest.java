@@ -39,6 +39,7 @@ import org.mockito.MockedStatic;
 import java.io.*;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.NoSuchFileException;
 import java.util.*;
 import java.util.concurrent.locks.Lock;
 
@@ -137,6 +138,51 @@ class MVManagerMigrateStorageReloadTest {
       verify(s.blobStorage, never()).deleteBlobStorage();
    }
 
+   // Bug #85358: a resumed id change accepts what the interrupted run already moved, and goes on
+   // without a materialized view file that is gone. A change that is not resumed does neither
+   @Test
+   void resumeAcceptsDataThatWasAlreadyRenamed() throws Exception {
+      Scenario s = new Scenario(Map.of("mv1_orgB", new XFile("mv1_orgB", new ArrayList<>())),
+                                List.of("mv1_orgA"), List.of("mv1_orgB"));
+      s.resume = true;
+      s.run(false);
+
+      assertTrue(s.map.containsKey("mv1_orgB"));
+      verify(s.savedViews.get(0)).save(nullable(String.class), eq("orgB"), eq(false));
+      verify(s.blobStorage).deleteBlobStorage();
+   }
+
+   @Test
+   void firstRunDoesNotAcceptDataThatWasAlreadyRenamed() throws Exception {
+      Scenario s = new Scenario(Map.of("mv1_orgB", new XFile("mv1_orgB", new ArrayList<>())),
+                                List.of("mv1_orgA"), List.of("mv1_orgB"));
+
+      assertThrows(RuntimeException.class, () -> s.run(false));
+      verify(s.blobStorage, never()).deleteBlobStorage();
+   }
+
+   @Test
+   void resumeSkipsAViewFileThatIsGone() throws Exception {
+      Scenario s = new Scenario(Map.of("mv2_orgA", new XFile("mv2_orgA", new ArrayList<>())),
+                                List.of("mv1_orgA", "mv2_orgA"), List.of());
+      s.goneFiles.add("mv1_orgA");
+      s.resume = true;
+      s.run(false);
+
+      assertTrue(s.map.containsKey("mv2_orgB"));
+      verify(s.blobStorage).deleteBlobStorage();
+   }
+
+   @Test
+   void firstRunFailsOnAViewFileThatIsGone() throws Exception {
+      Scenario s = new Scenario(Map.of(), List.of("mv1_orgA"), List.of());
+      s.goneFiles.add("mv1_orgA");
+
+      RuntimeException ex = assertThrows(RuntimeException.class, () -> s.run(false));
+      assertInstanceOf(NoSuchFileException.class, ex.getCause());
+      verify(s.blobStorage, never()).deleteBlobStorage();
+   }
+
    private static final class Scenario {
       final Map<String, XFile> map = new HashMap<>();
       final List<String> oldNames;
@@ -146,6 +192,9 @@ class MVManagerMigrateStorageReloadTest {
       int fsXmlReads;
       boolean fsXmlPresent = true;
       XFileSystem fsOverride;
+      boolean resume;
+      final Set<String> goneFiles = new HashSet<>();
+      final List<MV> savedViews = new ArrayList<>();
       @SuppressWarnings("unchecked")
       final BlobStorage<MVStorage.Metadata> blobStorage = mock(BlobStorage.class);
 
@@ -239,7 +288,14 @@ class MVManagerMigrateStorageReloadTest {
                when(mv.getDef()).thenReturn(def);
                MV orig = mock(MV.class);
                when(orig.clone(oldId)).thenReturn(mv);
-               when(mvStorage.get(file, oldId)).thenReturn(orig);
+               savedViews.add(mv);
+
+               if(goneFiles.contains(oldName)) {
+                  when(mvStorage.get(file, oldId)).thenThrow(new NoSuchFileException(file));
+               }
+               else {
+                  when(mvStorage.get(file, oldId)).thenReturn(orig);
+               }
             }
 
             when(mvStorage.listFiles(oldId)).thenReturn(files);
@@ -248,11 +304,13 @@ class MVManagerMigrateStorageReloadTest {
             f.setAccessible(true);
             f.set(manager, cluster);
             java.lang.reflect.Method m = MVManager.class.getDeclaredMethod(
-               "migrateMVStorage", Organization.class, Organization.class, boolean.class);
+               "migrateMVStorage", Organization.class, Organization.class, boolean.class,
+               Map.class);
             m.setAccessible(true);
 
             try {
-               m.invoke(manager, new Organization(oldId), new Organization(newId), copy);
+               m.invoke(manager, new Organization(oldId), new Organization(newId), copy,
+                        resume ? new HashMap<String, String>() : null);
             }
             catch(java.lang.reflect.InvocationTargetException e) {
                if(e.getCause() instanceof Exception) {

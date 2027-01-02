@@ -18,8 +18,11 @@
 package inetsoft.uql.elasticrest;
 
 import com.sun.net.httpserver.HttpServer;
+import inetsoft.report.internal.Util;
+import inetsoft.report.lens.xnode.XNodeTableLens;
 import inetsoft.sree.PropertiesEngine;
 import inetsoft.uql.VariableTable;
+import inetsoft.uql.XTable;
 import inetsoft.uql.XTableNode;
 import inetsoft.uql.asset.ConfirmException;
 import inetsoft.util.*;
@@ -132,6 +135,8 @@ class ElasticRestRuntimeCappedSearchTest {
          PropertiesEngine propertiesEngine = mock(PropertiesEngine.class);
          when(propertiesEngine.getProperty(anyString(), anyString(), anyBoolean()))
             .thenAnswer(invocation -> invocation.getArgument(1));
+         // read by XNodeTable when a lens is built over a result
+         when(propertiesEngine.getProperty("replet.streaming", false)).thenReturn("false");
          when(context.getBean(PropertiesEngine.class)).thenReturn(propertiesEngine);
          when(context.getBean(XSwapper.class)).thenReturn(mock(XSwapper.class));
          ConfigurationContext.getContext().setApplicationContext(context);
@@ -187,6 +192,42 @@ class ElasticRestRuntimeCappedSearchTest {
          responseBody = searchResponse(3, "{\"value\":3,\"relation\":\"eq\"}");
          assertNotNull(runQuery(false));
          assertNull(CoreTool.getUserMessage());
+      }
+
+      @Test
+      void cappedSearchMarksTheResultWithTheHitsReturned() {
+         responseBody = searchResponse(3, "{\"value\":10000,\"relation\":\"gte\"}");
+         XTableNode table = runQuery(false);
+
+         assertNotNull(table);
+         assertEquals(3, table.getAppliedMaxRows());
+         assertEquals(3, appliedMaxRowsOfLens(table));
+      }
+
+      @Test
+      void cappedSearchMarksAnExpandedTableToo() {
+         responseBody = searchResponse(3, "{\"value\":221,\"relation\":\"eq\"}");
+         XTableNode table = runQuery(true);
+
+         assertNotNull(table);
+         assertEquals(3, appliedMaxRowsOfLens(table));
+      }
+
+      @Test
+      void completeSearchLeavesTheResultUnmarked() {
+         responseBody = searchResponse(221, "{\"value\":221,\"relation\":\"eq\"}");
+         XTableNode table = runQuery(false);
+
+         assertNotNull(table);
+         assertEquals(0, table.getAppliedMaxRows());
+         assertEquals(0, appliedMaxRowsOfLens(table));
+      }
+
+      // what completeness checks and the viewer's row limit notice read
+      private int appliedMaxRowsOfLens(XTableNode table) {
+         XNodeTableLens lens = new XNodeTableLens(table);
+         lens.moreRows(XTable.EOT);
+         return Util.getAppliedMaxRows(lens);
       }
 
       private XTableNode runQuery(boolean expanded) {

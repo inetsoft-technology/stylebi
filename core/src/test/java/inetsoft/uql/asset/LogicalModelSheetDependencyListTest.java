@@ -30,6 +30,7 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.sync.DependencyStorageService;
 import inetsoft.uql.asset.sync.RenameTransformHandler;
 import inetsoft.uql.erm.*;
+import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.TableVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
@@ -73,6 +74,9 @@ import static org.mockito.Mockito.*;
 @SreeHome
 @Tag("core")
 class LogicalModelSheetDependencyListTest {
+   @Autowired
+   private DataSourceRegistry registry;
+
    @BeforeEach
    void setUp(TestInfo info) throws Exception {
       principal = ThreadContext.getContextPrincipal();
@@ -223,6 +227,37 @@ class LogicalModelSheetDependencyListTest {
 
       assertListed(dash.getPath());
       assertEquals(Set.of(), paths(city.getOuterDependencies()));
+   }
+
+   /**
+    * Bug #85472: every write to the asset store queues behind a running storage export, so saving
+    * an unchanged worksheet on three tables must only write the sheet and its parent folder.
+    */
+   @Test
+   void unchangedResaveOfThreeTablesWritesOnlyTheSheetAndItsFolder() throws Exception {
+      IndexedStorage storage = spy(new BlobIndexedStorage(blobStorageManager));
+      engine = new TestEngine(storage);
+      AssetUtil.setAssetRepository(false, engine);
+      AssetEntry ws = sheet(AssetEntry.Type.WORKSHEET, prefix + "ws");
+      XDataSource stored = new TestDataSource(DATA_SOURCE);
+      stored.addOuterDependency(ws);
+      when(repository.getDataSource(DATA_SOURCE)).thenAnswer(i -> (XDataSource) stored.clone());
+      Worksheet sheet = new Worksheet();
+
+      for(int i = 0; i < 3; i++) {
+         BoundTableAssembly table = new BoundTableAssembly(sheet, "t" + i);
+         table.setSourceInfo(new SourceInfo(XSourceInfo.PHYSICAL_TABLE, DATA_SOURCE, "T" + i));
+         sheet.addAssembly(table);
+      }
+
+      save(ws, sheet);
+      clearInvocations(storage, registry);
+
+      save(ws, sheet);
+
+      verify(registry, never()).setDataSource(
+         any(), any(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean());
+      verify(storage, times(2)).putXMLSerializable(anyString(), any());
    }
 
    /**
@@ -498,6 +533,11 @@ class LogicalModelSheetDependencyListTest {
       }
 
       @Bean
+      DataSourceRegistry dataSourceRegistry() {
+         return mock(DataSourceRegistry.class);
+      }
+
+      @Bean
       ScheduleManager scheduleManager() {
          return mock(ScheduleManager.class);
       }
@@ -528,4 +568,16 @@ class LogicalModelSheetDependencyListTest {
    private XLogicalModel model;
    private XAttribute name;
    private XAttribute city;
+
+   private static final class TestDataSource extends XDataSource {
+      TestDataSource(String name) {
+         super("test");
+         setName(name);
+      }
+
+      @Override
+      public inetsoft.uql.schema.UserVariable[] getParameters() {
+         return new inetsoft.uql.schema.UserVariable[0];
+      }
+   }
 }

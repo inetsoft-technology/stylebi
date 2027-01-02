@@ -65,6 +65,7 @@ import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -391,5 +392,40 @@ class LogoutFilterTest {
       SRPrincipal principal = mock(SRPrincipal.class, withSettings().lenient());
       when(principal.getName()).thenReturn("alice" + IdentityID.KEY_DELIMITER + "default");
       return principal;
+   }
+
+   // Bug #86117, the EM target keeps the path a gateway strips from the request
+
+   @ParameterizedTest(name = "{0} header={1} context={2}")
+   @CsvSource(nullValues = "none", value = {
+      "/logout, none, '', /em, http://localhost/",
+      "/logout, none, /sree, /sree/em, http://localhost/sree/",
+      "/logout, https://host, /sree, /sree/em, https://host/sree/",
+      "/logout, https://host/sree, '', /sree/em, https://host/sree/",
+      "/logout, https://host/test, '', /test/em, https://host/test/",
+      "/sessionexpired, https://host/test, '', /test/em, https://host/test/"
+   })
+   void doFilter_fromEm_redirectsToPublicEmPath(String path, String header, String contextPath,
+                                                String em, String linkUri)
+      throws Exception
+   {
+      for(boolean secured : new boolean[] { false, true }) {
+         when(mockEngine.isSecurityEnabled()).thenReturn(secured);
+         MockHttpServletRequest request = request("GET", path);
+         request.setContextPath(contextPath);
+         request.setRequestURI(contextPath + path);
+         request.setQueryString("fromEm=true");
+
+         if(header != null) {
+            request.addHeader("X-Inetsoft-Remote-Uri", header);
+         }
+
+         MockHttpServletResponse response = new MockHttpServletResponse();
+         filter.doFilter(request, response, chain);
+
+         String expected = secured ? linkUri + "login.html?requestedUrl=" +
+            java.net.URLEncoder.encode(em, "UTF-8") : em;
+         assertEquals(expected, response.getRedirectedUrl());
+      }
    }
 }

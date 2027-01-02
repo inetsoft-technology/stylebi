@@ -17,6 +17,7 @@
  */
 package inetsoft.util.health;
 
+import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.util.ConfigurationContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
@@ -32,7 +33,8 @@ public class HealthService {
                         ReportFailureHealthService reportFailureHealthService,
                         SchedulerHealthService schedulerHealthService,
                         SecurityProviderHealthService securityProviderHealthService,
-                        FileSystemHealthService fileSystemHealthService)
+                        FileSystemHealthService fileSystemHealthService,
+                        Cluster cluster)
    {
       this.cacheSwapHealthService = cacheSwapHealthService;
       this.deadlockHealthService = deadlockHealthService;
@@ -41,6 +43,7 @@ public class HealthService {
       this.schedulerHealthService = schedulerHealthService;
       this.securityProviderHealthService = securityProviderHealthService;
       this.fileSystemHealthService = fileSystemHealthService;
+      this.cluster = cluster;
    }
 
    public static HealthService getInstance() {
@@ -55,7 +58,8 @@ public class HealthService {
          reportFailureHealthService.getStatus(),
          schedulerHealthService.getStatus(),
          securityProviderHealthService.getStatus(),
-         fileSystemHealthService.getStatus());
+         fileSystemHealthService.getStatus(),
+         ClusterHealthService.getTlsStatus(cluster));
    }
 
    private final CacheSwapHealthService cacheSwapHealthService;
@@ -65,4 +69,5 @@ public class HealthService {
    private final SchedulerHealthService schedulerHealthService;
    private final SecurityProviderHealthService securityProviderHealthService;
    private final FileSystemHealthService fileSystemHealthService;
+   private final Cluster cluster;
 }

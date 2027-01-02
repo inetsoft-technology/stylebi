@@ -1243,7 +1243,7 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
 
          for(AssetObject asset : dinfo.getAssetObjects()) {
             List<RenameInfo> infos = dinfo.getRenameInfo(asset).stream()
-               .filter(info -> info.isDataSource() || info.isDataSourceFolder())
+               .filter(WorksheetEngine::isDataSourceRename)
                .toList();
 
             if(!infos.isEmpty()) {
@@ -1262,6 +1262,37 @@ public abstract class WorksheetEngine extends SheetLibraryEngine implements Work
 
       applyRenames(dataSourceRenames);
       return true;
+   }
+
+   @Override
+   public String getPendingDataSourceName(String rid, String dataSource, Assembly assembly) {
+      String name = dataSource;
+
+      for(RenameDependencyInfo dinfo : renameInfoMap.getOrDefault(rid, List.of())) {
+         for(AssetObject asset : dinfo.getAssetObjects()) {
+            for(RenameInfo info : dinfo.getRenameInfo(asset)) {
+               // the rename of a logical model's source doesn't change the source in a SQL query
+               if(isDataSourceRename(info) &&
+                  !(info.isLogicalModel() && assembly instanceof SQLBoundTableAssembly) &&
+                  name.equals(removeCubePrefix(info.getOldName())))
+               {
+                  name = removeCubePrefix(info.getNewName());
+               }
+            }
+         }
+      }
+
+      return name;
+   }
+
+   // the rename of a cube data source names it with this prefix
+   private static String removeCubePrefix(String name) {
+      return name != null && name.startsWith(Assembly.CUBE_VS) ?
+         name.substring(Assembly.CUBE_VS.length()) : name;
+   }
+
+   private static boolean isDataSourceRename(RenameInfo info) {
+      return info.isDataSource() || info.isDataSourceFolder();
    }
 
    /**

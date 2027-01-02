@@ -32,6 +32,8 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.util.*;
+
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -167,7 +169,17 @@ public class CalcTableLensTest {
       return groupLens("toList(data['id'])", formula);
    }
 
+   private RuntimeCalcTableLens strictGroupLens(String formula) {
+      CalcTableLens calc = sourceLens("toList(data['id'])", formula);
+      calc.setStrictLookup(true);
+      return calc.process0();
+   }
+
    private RuntimeCalcTableLens groupLens(String groupFormula, String formula) {
+      return sourceLens(groupFormula, formula).process0();
+   }
+
+   private CalcTableLens sourceLens(String groupFormula, String formula) {
       DefaultTableLens data = new DefaultTableLens(new Object[][] {
          { "id", "amt" },
          { 1, 10 },
@@ -186,7 +198,104 @@ public class CalcTableLensTest {
       calc.setFormula(1, 0, groupFormula);
       calc.setExpansion(1, 0, CalcTableLens.EXPAND_VERTICAL);
       calc.setFormula(1, 1, formula);
-      return calc.process0();
+      return calc;
+   }
+
+   /**
+    * Bug #85714: by default a lookup of a column the data does not have reads as blank, so a
+    * saved dashboard does not turn into error cells.
+    */
+   @Test
+   public void testMissingColumnReadsAsBlankByDefault() {
+      String[] blank = {
+         "sum(data[\"NOPE\"])", "data[\"amt@NOPE:b\"]", "sum(data[\"amt@NOPE:b\"])",
+         "field[\"NOPE\"]" };
+
+      for(String formula : blank) {
+         Object value = boundGroupLens(formula).getObject(1, 1);
+         Assertions.assertTrue(value == null || "".equals(value),
+                               formula + " should be blank, got: " + value);
+      }
+
+      // a condition that cannot be evaluated does not filter
+      Object total = boundGroupLens("sum(data[\"amt?NOPE > 1\"])").getObject(1, 1);
+      Assertions.assertEquals(60.0, ((Number) total).doubleValue());
+   }
+
+   /**
+    * Bug #85714: missing columns in the detail, subtotal and grand total cells of a grouped
+    * table leave those cells blank and do not spread to the cells that sum them.
+    */
+   @Test
+   public void testMissingColumnInGroupedTableWithSubtotals() {
+      DefaultTableLens data = new DefaultTableLens(new Object[][] {
+         { "region", "id", "amt" },
+         { "East", 1, 10 }, { "East", 2, 20 }, { "West", 3, 30 } });
+      CalcTableVSAssembly assembly = new CalcTableVSAssembly();
+      assembly.setScriptTable(data);
+      assembly.setScriptEnv(new GraalJavaScriptEnv());
+
+      // row 1 is the detail, row 2 the region subtotal and row 3 the grand total
+      CalcTableLens calc = new CalcTableLens(4, 4);
+      calc.setElement(assembly);
+      calc.setFormula(1, 0, "toList(data['region'])");
+      calc.setCellName(1, 0, "region");
+      calc.setExpansion(1, 0, CalcTableLens.EXPAND_VERTICAL);
+      calc.setFormula(1, 1, "toList(data['id@region:$region'])");
+      calc.setCellName(1, 1, "id");
+      calc.setExpansion(1, 1, CalcTableLens.EXPAND_VERTICAL);
+      calc.setRowGroup(1, 1, "region");
+      calc.setFormula(1, 2, "sum(data['amt@id:$id'])");
+      calc.setCellName(1, 2, "amt");
+      calc.setRowGroup(1, 2, "id");
+      calc.setFormula(1, 3, "sum(data['amt@v:$region'])");
+      calc.setCellName(1, 3, "missing");
+      calc.setRowGroup(1, 3, "id");
+      calc.setFormula(2, 2, "sum($amt)");
+      calc.setCellName(2, 2, "subtotal");
+      calc.setRowGroup(2, 2, "region");
+      calc.setFormula(2, 3, "sum($missing)");
+      calc.setRowGroup(2, 3, "region");
+      calc.setFormula(3, 2, "sum($subtotal)");
+      calc.setFormula(3, 3, "sum(data['amt@NOPE:b'])");
+
+      RuntimeCalcTableLens table = calc.process0();
+      List<List<Object>> cells = new ArrayList<>();
+
+      for(int r = 1; table.moreRows(r); r++) {
+         cells.add(Arrays.asList(table.getObject(r, 2), table.getObject(r, 3)));
+      }
+
+      // East detail twice, East subtotal, West detail, West subtotal, grand total
+      Assertions.assertEquals(
+         Arrays.asList(Arrays.asList(10.0, null), Arrays.asList(20.0, null),
+                       Arrays.asList(30.0, null), Arrays.asList(30.0, null),
+                       Arrays.asList(30.0, null), Arrays.asList(60.0, null)),
+         cells);
+   }
+
+   /**
+    * Bug #85714: a strict copy of a lens reports the missing column of the formula that looks
+    * it up, not of a cell that only reads the error, and leaves the source lens lenient.
+    */
+   @Test
+   public void testStrictCopyReportsFormulaErrorAndLeavesSourceAlone() {
+      String formula = "sum(data[\"amt@NOPE:b\"])";
+      CalcTableLens source = sourceLens("toList(data['id'])", formula);
+      RuntimeCalcTableLens before = source.process0();
+      Assertions.assertNull(before.getFormulaError(formula));
+
+      CalcTableLens copy = source.clone();
+      copy.setStrictLookup(true);
+      RuntimeCalcTableLens strict = copy.process0();
+      Assertions.assertTrue(String.valueOf(strict.getObject(1, 1)).startsWith("ERROR"));
+      Assertions.assertTrue(strict.getFormulaError(formula).contains("\"NOPE\" not found"));
+      Assertions.assertNull(strict.getFormulaError("toList(data['id'])"));
+
+      Assertions.assertFalse(source.isStrictLookup());
+      Assertions.assertEquals(formula, source.getFormula(1, 1));
+      Object after = source.process0().getObject(1, 1);
+      Assertions.assertFalse(String.valueOf(after).startsWith("ERROR"), "got: " + after);
    }
 
    /**
@@ -198,7 +307,7 @@ public class CalcTableLensTest {
    @Test
    public void testFieldMissColumnFailsLoudOnEveryInstance() {
       for(String col : new String[] { "NOPE", "amt" }) {
-         RuntimeCalcTableLens calc = boundGroupLens("Sum(field[\"" + col + "\"])");
+         RuntimeCalcTableLens calc = strictGroupLens("Sum(field[\"" + col + "\"])");
          Assertions.assertTrue(calc.getRowCount() >= 4, "rows: " + calc.getRowCount());
 
          for(int r = 1; r <= 3; r++) {
@@ -220,7 +329,7 @@ public class CalcTableLensTest {
    @Test
    public void testStrictFieldStringCoercionDoesNotThrow() {
       for(String f : new String[] { "'' + field", "String(field)", "`${field}`" }) {
-         RuntimeCalcTableLens calc = boundGroupLens(f);
+         RuntimeCalcTableLens calc = strictGroupLens(f);
          Object value = calc.getObject(1, 1);
          Assertions.assertFalse(value instanceof String && ((String) value).startsWith("ERROR"),
             f + " should not error, got: " + value);
@@ -244,7 +353,7 @@ public class CalcTableLensTest {
     */
    @Test
    public void testDataMissColumnFailsLoud() {
-      RuntimeCalcTableLens calc = boundGroupLens("sum(data[\"NOPE\"])");
+      RuntimeCalcTableLens calc = strictGroupLens("sum(data[\"NOPE\"])");
 
       for(int r = 1; r <= 3; r++) {
          Object value = calc.getObject(r, 1);
@@ -254,7 +363,7 @@ public class CalcTableLensTest {
             "error should name the column: " + value);
       }
 
-      calc = boundGroupLens("sum(data[\"amt\"])");
+      calc = strictGroupLens("sum(data[\"amt\"])");
       Assertions.assertEquals(60.0, ((Number) calc.getObject(1, 1)).doubleValue());
    }
 
@@ -266,7 +375,7 @@ public class CalcTableLensTest {
    @Test
    public void testDataMissConditionNameFailsLoud() {
       for(String cond : new String[] { "NOPE > 1", "id == NOPE", "field['NOPE'] > 1" }) {
-         RuntimeCalcTableLens calc = boundGroupLens("sum(data[\"amt?" + cond + "\"])");
+         RuntimeCalcTableLens calc = strictGroupLens("sum(data[\"amt?" + cond + "\"])");
 
          for(int r = 1; r <= 3; r++) {
             Object value = calc.getObject(r, 1);
@@ -282,7 +391,7 @@ public class CalcTableLensTest {
          { "amt?parseInt('1') == 1", "60.0" }, { "amt?typeof NOPE == 'undefined'", "60.0" } };
 
       for(String[] control : controls) {
-         RuntimeCalcTableLens calc = boundGroupLens("sum(data[\"" + control[0] + "\"])");
+         RuntimeCalcTableLens calc = strictGroupLens("sum(data[\"" + control[0] + "\"])");
          Assertions.assertEquals(Double.parseDouble(control[1]),
             ((Number) calc.getObject(1, 1)).doubleValue(), control[0]);
       }

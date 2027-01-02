@@ -108,7 +108,7 @@ public class QuantileWrapper extends TargetStrategyWrapper {
     */
    @Override
    public String generateXmlContents() {
-      return "<quantileCount val=\"" + numberOfQuantiles + "\"/>";
+      return "<quantileCount val=\"" + Tool.encodeHTMLAttribute("" + numberOfQuantiles) + "\"/>";
    }
 
    @Override

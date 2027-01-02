@@ -598,10 +598,18 @@ public class NamedCellRange extends CellRange {
 
    /**
     * Whether a condition that names something undefined should fail loud: only for a strict
-    * reference, and only when there is a condition (Bug #78685).
+    * reference or strict condition, and only when there is a condition (Bug #78685).
     */
    private boolean strictCondition() {
-      return strictMissing && condition != null && condition.length() > 0;
+      return (strictMissing || strictCondition) && condition != null && condition.length() > 0;
+   }
+
+   /**
+    * Set whether a condition that fails to evaluate should throw, without also requiring the
+    * referenced columns to exist. Default is off.
+    */
+   public void setStrictCondition(boolean strictCondition) {
+      this.strictCondition = strictCondition;
    }
 
    /**
@@ -802,6 +810,7 @@ public class NamedCellRange extends CellRange {
    private boolean summary; // true if selecting summary cell only
    private boolean expression; // true if colexpr is an express
    private boolean strictMissing = false;
+   private boolean strictCondition = false;
    private Map<String, GroupSpec> groupspecs = new HashMap<>(); // group -> GroupSpec
 
    private static final Logger LOG =

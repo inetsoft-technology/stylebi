@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.asset.sync;
 
+import inetsoft.report.CellBinding;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.util.Tool;
 import org.apache.commons.lang3.StringUtils;
@@ -25,6 +26,7 @@ import org.w3c.dom.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 
 /**
  * AssetLMDependencyTransformer is a class to rename dependenies for ws/vs binding logic model
@@ -113,21 +115,13 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
             replaceCDATANode(snode, nname);
          }
       }
-      else if(info.isDataSource()) {
+      else if(info.isDataSource() || info.isDataSourceFolder()) {
          Element pnode = Tool.getChildNodeByTagName(elem, "prefix");
          String opre = Tool.getValue(pnode);
 
-         if(opre != null && opre.endsWith(oname)) {
-            replaceCDATANode(pnode, opre.replace(oname, nname));
-         }
-      }
-      else if(info.isDataSourceFolder()) {
-         Element pnode = Tool.getChildNodeByTagName(elem, "prefix");
-         String opre = Tool.getValue(pnode);
-
-         // Match exactly or at path boundary to avoid false positives (e.g., "folder1" matching "f1")
-         if(opre != null && (opre.equals(oname) || opre.endsWith("/" + oname))) {
-            replaceCDATANode(pnode, opre.replace(oname, nname));
+         // The prefix is a full data source path, match exactly.
+         if(opre != null && opre.equals(oname)) {
+            replaceCDATANode(pnode, nname);
          }
       }
       else if(info.getType() == (RenameInfo.LOGIC_MODEL | RenameInfo.FOLDER)) {
@@ -286,6 +280,12 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
          super.renameCellBinding(binding, new RenameInfo(oname1, nname1, info.getType(),
             info.getSource(), info.getTable()));
       }
+      else if(info.isEntity() &&
+         ("" + CellBinding.BIND_COLUMN).equals(Tool.getAttribute(binding, "type")))
+      {
+         renameCellValue(binding, info, name -> name.startsWith(oname + ":") ?
+            nname + name.substring(oname.length()) : name);
+      }
       else if(info.isEntity()) {
          Element valueNode = Tool.getChildNodeByTagName(binding, "value");
          String val = Tool.getValue(valueNode);
@@ -317,12 +317,27 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
             info.getSource(), info.getTable()));
       }
       else if(info.isEntity()) {
-         String val = Tool.getValue(apath);
-
-         if(val != null && val.startsWith(oname + ":")) {
-            replaceCDATANode(apath, val.replace(oname, nname));
-         }
+         renameTablePath(apath, info, getColumnRename(info));
       }
+   }
+
+   @Override
+   protected UnaryOperator<String> getColumnRename(RenameInfo info) {
+      String oname = info.getOldName();
+      String nname = info.getNewName();
+
+      if(oname == null || nname == null) {
+         return UnaryOperator.identity();
+      }
+
+      if(info.isEntity()) {
+         return name -> name.startsWith(oname + ":") ?
+            nname + name.substring(oname.length()) : name;
+      }
+
+      // a viewsheet has Entity:attribute for Entity.attribute
+      return super.getColumnRename(new RenameInfo(replaceLast(oname, ".", ":"),
+                                                  replaceLast(nname, ".", ":"), info.getType()));
    }
 
    @Override
@@ -335,7 +350,15 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
       String oname = info.getOldName();
       String nname = info.getNewName();
 
-      if(info.isColumn() || info.isSource()) {
+      if(info.isColumn()) {
+         // a binding names a model column entity:attribute, and an attribute may contain dots
+         String entity = info.getTable();
+         String oentity = info.getOldEntity() == null ? entity : info.getOldEntity();
+
+         super.renameVSBinding(binding, new RenameInfo(toBindingName(oname, oentity),
+            toBindingName(nname, entity), info.getType(), info.getSource()));
+      }
+      else if(info.isSource()) {
          super.renameVSBinding(binding, info);
       }
       else if(info.isEntity()) {
@@ -360,6 +383,15 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
             replaceCDATANode(col2, val2.replace(oname, nname));
          }
       }
+   }
+
+   // convert entity.attribute to entity:attribute
+   private static String toBindingName(String name, String entity) {
+      if(name == null || entity == null || !name.startsWith(entity + ".")) {
+         return name;
+      }
+
+      return entity + ":" + name.substring(entity.length() + 1);
    }
 
    @Override

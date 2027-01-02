@@ -20,33 +20,35 @@ package inetsoft.uql.asset.sync;
 import inetsoft.mv.MVDef;
 import inetsoft.mv.MVManager;
 import inetsoft.report.CellBinding;
+import inetsoft.report.TableCellBinding;
+import inetsoft.report.TableLayout;
 import inetsoft.report.XSessionManager;
 import inetsoft.report.composition.execution.AssetDataCache;
-import inetsoft.sree.internal.cluster.Cluster;
-import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.sree.store.port.TransformerUtil;
-import inetsoft.uql.XPrincipal;
 import inetsoft.uql.XQueryWrapper;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.uql.asset.internal.ScriptRefQuoting;
 import inetsoft.uql.erm.XLogicalModel;
 import inetsoft.uql.erm.XPartition;
 import inetsoft.uql.erm.vpm.VirtualPrivateModel;
-import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.kpicard.KpiCard;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleFooter;
 import inetsoft.uql.xmla.Domain;
 import inetsoft.util.*;
+import inetsoft.web.RecycleUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.w3c.dom.*;
 
-import javax.xml.parsers.ParserConfigurationException;
-import java.io.*;
+import java.io.File;
 import java.util.*;
+import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * AssetDependencyTransformer is a class to rename dependenies for vs/ws binding query/lm/ws:
@@ -66,8 +68,29 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       this.asset = asset;
    }
 
+   /**
+    * Rename the dependencies of an asset.
+    *
+    * @param renameBookmarks <tt>true</tt> to rename in the bookmarks of a stored viewsheet too.
+    */
    public static List<RenameDependencyInfo> renameDep(AssetEntry asset, File assetFile,
-                                                      List<RenameInfo> infos)
+                                                      List<RenameInfo> infos,
+                                                      boolean renameBookmarks)
+   {
+      return renameDep(asset, assetFile, infos, renameBookmarks, false);
+   }
+
+   /**
+    * Rename in the bookmarks of a stored viewsheet only, its document is not changed.
+    */
+   static void renameBookmarks(AssetEntry viewsheet, List<RenameInfo> infos) {
+      renameDep(viewsheet, null, infos, true, true);
+   }
+
+   private static List<RenameDependencyInfo> renameDep(AssetEntry asset, File assetFile,
+                                                       List<RenameInfo> infos,
+                                                       boolean renameBookmarks,
+                                                       boolean bookmarksOnly)
    {
       if(infos == null || infos.size() == 0) {
          return null;
@@ -188,8 +211,18 @@ public class AssetDependencyTransformer extends DependencyTransformer {
             dependencyTransformer = new QueryDatasourceDependencyTransformer(asset);
          }
 
+         if(bookmarksOnly && !(dependencyTransformer instanceof AssetDependencyTransformer)) {
+            continue;
+         }
+
          if(dependencyTransformer != null) {
             dependencyTransformer.setAssetFile(assetFile);
+
+            if(dependencyTransformer instanceof AssetDependencyTransformer assetTransformer) {
+               assetTransformer.renameBookmarks = renameBookmarks;
+               assetTransformer.bookmarksOnly = bookmarksOnly;
+            }
+
             causeDepInfos.add(dependencyTransformer.process(rinfos));
          }
       }
@@ -216,7 +249,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       }
       catch(Exception e) {
          LOG.warn("Failed to rename dependency assets: ", e);
-         assetFailed();
+         documentFailed(asset);
       }
 
       return null;
@@ -248,6 +281,18 @@ public class AssetDependencyTransformer extends DependencyTransformer {
             root = doc.getDocumentElement();
          }
 
+         if(asset.isViewsheet()) {
+            infos = orderTableRenames(infos);
+         }
+
+         renames = infos;
+         infos = splitColumnRenames(infos);
+
+         if(bookmarksOnly) {
+            new VSBookmarkRenamer(this, asset, root).rename(infos);
+            return null;
+         }
+
          if(asset.isViewsheet() || asset.isWorksheet()) {
             causeInfos = renameSheets(root, infos, asset.isViewsheet());
          }
@@ -260,6 +305,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          }
          else {
             saveAssets(storage, identifier, doc);
+
+            if(asset.isViewsheet() && renameBookmarks) {
+               new VSBookmarkRenamer(this, asset, root).rename(infos);
+            }
          }
       }
 
@@ -269,6 +318,169 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       }
 
       return causeInfos;
+   }
+
+   /**
+    * Order the renames so that they can be applied one after another. The table renames of a
+    * worksheet go first, because its column renames name the new table. If a table takes the old
+    * name of another one, the tables go through temporary names to keep them apart. A rename
+    * caused by a model entity is left out, no table was renamed.
+    */
+   static List<RenameInfo> orderTableRenames(List<RenameInfo> infos) {
+      return putTableRenamesFirst(
+         infos.stream().filter(info -> !info.isCausedByEntity()).toList());
+   }
+
+   /**
+    * Order the renames of a schedule task, whose query is found by the name of its table. Only
+    * done if a table or column takes the old name of another one. The renames caused by a model
+    * entity are kept, they rename the query parameters.
+    */
+   static List<RenameInfo> orderTaskRenames(List<RenameInfo> infos) {
+      List<RenameInfo> tables = infos.stream().filter(RenameInfo::isWorksheetTable).toList();
+      return isChained(tables) || splitColumnRenames(infos) != infos ?
+         splitColumnRenames(putTableRenamesFirst(infos)) : infos;
+   }
+
+   private static List<RenameInfo> putTableRenamesFirst(List<RenameInfo> infos) {
+      List<RenameInfo> tables = new ArrayList<>();
+      List<RenameInfo> others = new ArrayList<>();
+
+      for(RenameInfo info : infos) {
+         if(info.isWorksheetTable()) {
+            tables.add(info);
+         }
+         else {
+            others.add(info);
+         }
+      }
+
+      List<RenameInfo> ordered = new ArrayList<>();
+
+      if(isChained(tables)) {
+         List<RenameInfo> finals = new ArrayList<>();
+
+         for(RenameInfo info : tables) {
+            String temp = "__rename_temp_" + finals.size() + "__";
+            ordered.add(new RenameInfo(info.getOldName(), temp, info.getType(), info.getSource()));
+            finals.add(new RenameInfo(temp, info.getNewName(), info.getType(), info.getSource()));
+         }
+
+         ordered.addAll(finals);
+      }
+      else {
+         ordered.addAll(tables);
+      }
+
+      ordered.addAll(others);
+      return ordered;
+   }
+
+   /**
+    * Split the column renames of a worksheet if a column takes the old name of another one, so
+    * that they can be applied one after another. All columns get a temporary name first, and
+    * the new name after that. The columns of all tables are compared, because a script may name
+    * a column without its table. The renames caused by another one are left as they are.
+    *
+    * @return the same list if there is nothing to split.
+    */
+   static List<RenameInfo> splitColumnRenames(List<RenameInfo> infos) {
+      List<RenameInfo> columns = infos.stream()
+         .filter(AssetDependencyTransformer::isWorksheetColumn).toList();
+      String letters = isChained(columns) ? getUnusedLetters(columns) : null;
+
+      if(letters == null) {
+         return infos;
+      }
+
+      List<RenameInfo> split = new ArrayList<>();
+      List<RenameInfo> finals = new ArrayList<>();
+      int last = 0;
+
+      for(RenameInfo info : infos) {
+         if(!isWorksheetColumn(info)) {
+            split.add(info);
+            continue;
+         }
+
+         String temp = getTemporaryName(letters, finals.size());
+         split.add(info.copyWithNames(info.getOldName(), temp));
+         finals.add(info.copyWithNames(temp, info.getNewName()));
+         last = split.size();
+      }
+
+      // a later rename may change the table that the columns are found by
+      split.addAll(last, finals);
+      return split;
+   }
+
+   private static boolean isWorksheetColumn(RenameInfo info) {
+      return info.isWorksheet() && info.isColumn() && info.getParentRenameInfo() == null &&
+         info.getOldName() != null && info.getNewName() != null;
+   }
+
+   /**
+    * Check if a new name, or the column in a new name like Sum(column), is also an old name.
+    */
+   private static boolean isChained(List<RenameInfo> infos) {
+      Set<String> onames = new HashSet<>();
+      infos.forEach(info -> onames.add(info.getOldName()));
+      return infos.stream().map(RenameInfo::getNewName).anyMatch(
+         name -> onames.contains(name) || onames.contains(getAggregatedColumn(name)));
+   }
+
+   /**
+    * Get letters for temporary names that no renamed column uses. They are letters of the Yi
+    * script, because only a letter can be renamed everywhere in a script.
+    *
+    * @return the letters, or null if there are none left.
+    */
+   private static String getUnusedLetters(List<RenameInfo> columns) {
+      for(char first = TEMP_FIRST; first + TEMP_LETTERS <= TEMP_LAST; first += TEMP_LETTERS) {
+         StringBuilder letters = new StringBuilder();
+
+         for(int i = 0; i < TEMP_LETTERS; i++) {
+            letters.append((char) (first + i));
+         }
+
+         String used = letters.toString();
+
+         if(columns.stream().allMatch(info -> StringUtils.containsNone(info.getOldName(), used) &&
+            StringUtils.containsNone(info.getNewName(), used)))
+         {
+            return used;
+         }
+      }
+
+      return null;
+   }
+
+   private static String getTemporaryName(String letters, int index) {
+      StringBuilder name = new StringBuilder();
+
+      for(int i = 0; i < TEMP_LENGTH; i++) {
+         name.append(letters.charAt(index % letters.length()));
+         index /= letters.length();
+      }
+
+      return name.toString();
+   }
+
+   /**
+    * Get the column of a name like Sum(column), or null if it is not such a name.
+    */
+   public static String getAggregatedColumn(String name) {
+      int left = name == null ? -1 : name.indexOf('(');
+      return left > 0 && name.endsWith(")") &&
+         AggregateFormula.getFormula(name.substring(0, left)) != null ?
+         name.substring(left + 1, name.length() - 1) : null;
+   }
+
+   /**
+    * Check if only the bookmarks are renamed, after all assets of the task.
+    */
+   boolean isBookmarksOnly() {
+      return bookmarksOnly;
    }
 
    protected RenameDependencyInfo renameAutoDrills(Element doc, List<RenameInfo> rinfos) {
@@ -339,6 +551,15 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    private List<RenameInfo> renameSheet(Element doc, RenameInfo info, boolean isVS) {
+      if(isVS && info.isWorksheet() && (info.isTable() || info.isColumn())) {
+         boolean renamed = isRenamedLevel(doc, info);
+         renameLevel(doc, info, renamed);
+         renameScripts(doc, info, renamed);
+         renameOtherScripts(doc, info);
+
+         return new ArrayList<>();
+      }
+
       // rename depedency for vs
       if(isVS) {
          renameMV(info);
@@ -347,6 +568,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          // rename sourceinfo/selectiontable/bindinginfo for query/lm
          if(info.isSource() || info.isDataSource() || info.isDataSourceFolder()) {
             renameVSSource(doc, info);
+
+            if(isWorksheetMove(info)) {
+               renameQueryWorksheet(doc, info);
+            }
 
             return new ArrayList<>();
          }
@@ -423,83 +648,165 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          causeRenameInfos.stream().forEach(rinfo -> rinfo.setParentRenameInfo(info));
       }
 
-      if(isVS && isSameVSSource0(doc, info)) {
-         renameBookMarks(info);
-      }
-
       return causeRenameInfos;
    }
 
    /**
-    * Rename the binding source info for vs bookmarks.
-    * @param info rename info.
+    * Rename a table or column of a worksheet in a viewsheet, and in the viewsheets embedded in it.
+    * Each of them has its own base, and only the bindings on the renamed worksheet are changed.
     */
-   private void renameBookMarks(RenameInfo info) {
-      if(asset != null) {
-         AssetRepository repository = AssetUtil.getAssetRepository(false);
+   private void renameLevel(Element level, RenameInfo info, boolean renamed) {
+      if(renamed && info.isTable()) {
+         renameVSTable(level, info);
+      }
+      else if(renamed) {
+         renameSheet(level, info, true, new ArrayList<>());
+      }
+      else if(info.isTable()) {
+         // the group names its own worksheet
+         renameVSCalcTableCellAssetNamedGroup(level, info);
+      }
 
-         try {
-            List<IdentityID> users = repository.getBookmarkUsers(asset);
+      NodeList assemblies = getChildNodes(level, ASSET_DEPEND_ELEMENTS);
 
-            if(users != null) {
-               for(IdentityID user : users) {
-                  String lockKey = VSBookmark.getLockKey(asset.toIdentifier(), user.convertToKey());
-                  Cluster cluster = Cluster.getInstance();
-                  cluster.lockKey(lockKey);
+      for(int i = 0; i < assemblies.getLength(); i++) {
+         Element assembly = (Element) assemblies.item(i);
 
-                  try {
-                     VSBookmark vsBookmark = repository.getVSBookmark(asset, new XPrincipal(user), true);
-                     String[] bookMarkNames = vsBookmark.getBookmarks();
-
-                     if(bookMarkNames == null || bookMarkNames.length == 0) {
-                        continue;
-                     }
-
-                     for(String bookMarkName : bookMarkNames) {
-                        renameBookMark(vsBookmark, bookMarkName, info);
-                     }
-
-                     repository.setVSBookmark(asset, vsBookmark, new XPrincipal(user));
-                  }
-                  finally {
-                     cluster.unlockKey(lockKey);
-                  }
-               }
-            }
-         }
-         catch(Exception e) {
-            LOG.debug("Failed to rename binding source info for vs bookmarks", e);
+         if("Viewsheet".equals(DependencyTool.getVSAssemblyType(assembly))) {
+            renameLevel(assembly, info, isRenamedLevel(assembly, info));
          }
       }
    }
 
    /**
-    * Rename the binding source info for a bookmark.
-    * @param vsBookmark vs bookmark.
-    * @param bookMarkName rename bookmark name.
-    * @param info rename info.
+    * Rename a worksheet table or column in the scripts of a viewsheet, once for the document.
+    *
+    * @param renamed <tt>true</tt> if the viewsheet is based on the renamed worksheet.
     */
-   private void renameBookMark(VSBookmark vsBookmark, String bookMarkName, RenameInfo info)
-      throws IOException, ParserConfigurationException
+   protected void renameScripts(Element doc, RenameInfo info, boolean renamed) {
+   }
+
+   /**
+    * Rename a worksheet table in the <code>runQuery</code> calls of the scripts that
+    * {@link #renameScripts} leaves out: onClick, calculated fields, formula cells and dynamic
+    * values.
+    */
+   protected void renameOtherScripts(Element doc, RenameInfo info) {
+   }
+
+   /**
+    * Check if a rename moves a worksheet to a name that its scripts must follow. A worksheet in
+    * the recycle bin is deleted, and a new one may take its name.
+    */
+   static boolean isWorksheetMove(RenameInfo info) {
+      if(!info.isWorksheet() || !info.isSource() || info.getOldName() == null ||
+         info.getNewName() == null)
+      {
+         return false;
+      }
+
+      AssetEntry entry = AssetEntry.createAssetEntry(info.getNewName());
+      return entry != null && entry.isWorksheet() &&
+         !RecycleUtils.isInRecycleBin(entry.getPath());
+   }
+
+   /**
+    * Point the <code>runQuery</code> calls of all scripts at the new name of a worksheet.
+    */
+   void renameQueryWorksheet(Element doc, RenameInfo info) {
+      AssetEntry oentry = AssetEntry.createAssetEntry(info.getOldName());
+      AssetEntry nentry = AssetEntry.createAssetEntry(info.getNewName());
+
+      if(oentry == null || nentry == null) {
+         return;
+      }
+
+      for(ViewsheetScripts.Script script : ViewsheetScripts.getScripts(doc)) {
+         String text = script.getText();
+
+         if(!text.contains("ws:")) {
+            continue;
+         }
+
+         String ntext = ScriptTableRenamer.replaceLiterals(
+            text, query -> getMovedQuery(query, oentry, nentry));
+
+         if(!ntext.equals(text)) {
+            script.setText(ntext);
+         }
+      }
+   }
+
+   /**
+    * Get the <code>runQuery</code> argument for the new name of a worksheet, or null if the
+    * argument doesn't name the worksheet or the new name can't be written in one.
+    */
+   private static String getMovedQuery(String query, AssetEntry oentry, AssetEntry nentry) {
+      AssetEntry entry = ViewsheetScripts.getWorksheet(query, oentry.getOrgID());
+
+      if(entry == null || !isSameEntry(entry, oentry)) {
+         return null;
+      }
+
+      // ws:scope:path or ws:scope:path:table, a part with a colon is quoted
+      String[] parts = Tool.splitWithDelim(query, ":", (char) 0);
+
+      if(parts.length < 3) {
+         return null;
+      }
+
+      String scope = parts[1];
+
+      if(entry.getScope() != nentry.getScope() ||
+         !Tool.equals(getUserName(entry), getUserName(nentry)))
+      {
+         scope = nentry.getScope() == AssetRepository.GLOBAL_SCOPE ?
+            "global" : nentry.getUser().getName();
+      }
+
+      String path = parts[2];
+      String quote = path.startsWith("\"") ? "\"" : path.startsWith("'") ? "'" : "";
+      String table = parts.length > 3 ? query.substring(
+         parts[0].length() + parts[1].length() + parts[2].length() + 2) : "";
+
+      // quote the new name only if it is not read back without it
+      for(String q : new String[] { quote, "", "'", "\"" }) {
+         String nquery = parts[0] + ":" + scope + ":" + q + nentry.getPath() + q + table;
+         AssetEntry result = ViewsheetScripts.getWorksheet(nquery, nentry.getOrgID());
+
+         if(result != null && isSameEntry(result, nentry) &&
+            Tool.equals(result.getProperty("table.name"), entry.getProperty("table.name")))
+         {
+            return nquery;
+         }
+      }
+
+      return null;
+   }
+
+   /**
+    * Rename a worksheet table or column in a script that is stored in the state of an assembly.
+    *
+    * @param names the names the viewsheet uses for something else.
+    */
+   protected void renameStateScript(Element script, RenameInfo info, boolean renamed,
+                                    Set<String> names)
    {
-      Object bookmarkData = vsBookmark.getBookmarkData(bookMarkName);
-      Document document = null;
+   }
 
-      if(bookmarkData instanceof byte[]) {
-         byte[] bytes = (byte[]) bookmarkData;
+   /**
+    * Get the names that the scripts of a viewsheet use for something else than a worksheet table.
+    */
+   protected Set<String> getScriptNames(Element sheet) {
+      return Set.of();
+   }
 
-         try(InputStream in = new BufferedInputStream(new ByteArrayInputStream(bytes))) {
-            document = Tool.parseXML(in, "UTF-8", false, false);
-            renameBookMarkAssemblies(document.getDocumentElement(), info);
-         }
-      }
-
-      if(document != null) {
-         try(ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            XMLTool.write(document, out);
-            vsBookmark.setBookmarkData(bookMarkName, out.toByteArray());
-         }
-      }
+   /**
+    * Get the names in the viewsheet of this transformer before the renames, or null if no scripts
+    * were renamed.
+    */
+   protected Set<String> getScriptNames() {
+      return null;
    }
 
    private void renameMV(RenameInfo info) {
@@ -580,7 +887,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
 
          // For Embed Viewsheet
          if("Viewsheet".equals(assmblyType)) {
-            renameSheet(assembly, info, true, causeRenameInfos);
+            // renameLevel() visits it for a worksheet
+            if(!info.isWorksheet()) {
+               renameSheet(assembly, info, true, causeRenameInfos);
+            }
          }
          // For viewsheet binding query/lm/ws
          else if(isVS) {
@@ -600,45 +910,27 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    /**
-    * Rename the binding source for assemblies of bookmark.
-    * @param bookMark book mark element.
-    * @param info rename info.
-    */
-   private void renameBookMarkAssemblies(Element bookMark, RenameInfo info) {
-      NodeList assemblies = getChildNodes(bookMark, "./assembly");
-
-      for(int i = 0; i < assemblies.getLength(); i++) {
-         Element assembly = (Element) assemblies.item(i);
-         String assmblyType = DependencyTool.getVSAssemblyType(assembly);
-
-         if("Viewsheet".equals(assmblyType)) {
-            renameBookMarkAssemblies(assembly, info);
-         }
-         else {
-            renameViewsheetAssembly(assembly, info, false, true);
-         }
-      }
-   }
-
-   /**
-    * Transform vs calcfields expression.
+    * Transform vs calcfields expression. There is one allcalc element per table or model, and
+    * only the one of the renamed column's or entity's own table or model is changed.
     */
    protected void renameVSCalcRefs(Element doc, RenameInfo info) {
-      Element table = getChildNode(doc, "./allcalc/tname");
+      NodeList blocks = getChildNodes(doc, "./allcalc");
 
-      if(table != null) {
-         String tableName = Tool.getValue(table);
+      for(int i = 0; i < blocks.getLength(); i++) {
+         Element block = (Element) blocks.item(i);
+         Element table = getChildNode(block, "./tname");
 
-         if(!Tool.equals(info.getSource(), tableName) && !Tool.equals(info.getTable(), tableName)) {
-            return;
+         if(table != null &&
+            !Tool.equals(VSBookmarkRenamer.getColumnSource(info), Tool.getValue(table)))
+         {
+            continue;
          }
-      }
 
-      NodeList expRefs = getChildNodes(doc, "./allcalc/values/value/dataRef/dataRef");
+         NodeList expRefs = getChildNodes(block, "./values/value/dataRef/dataRef");
 
-      for(int i = 0; i < expRefs.getLength(); i++) {
-         Element expRef = (Element) expRefs.item(i);
-         renameExpressionRef(expRef, info, ":");
+         for(int j = 0; j < expRefs.getLength(); j++) {
+            renameExpressionRef((Element) expRefs.item(j), info, ":");
+         }
       }
    }
 
@@ -646,10 +938,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
     * Transform datarefs of all aggregates.
     */
    protected void renameVSAllAggrs(Element doc, RenameInfo info) {
-      Element elem = getChildNode(doc, "./allaggr");
+      NodeList blocks = getChildNodes(doc, "./allaggr");
 
-      if(elem != null) {
-         renameViewsheetAssembly(elem, info, true);
+      for(int i = 0; i < blocks.getLength(); i++) {
+         renameViewsheetAssembly((Element) blocks.item(i), info, true);
       }
    }
 
@@ -698,8 +990,8 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    private void renameNodeValue(Element doc, RenameInfo info, String path) {
       NodeList list = getChildNodes(doc, path);
 
-      if(list != null && list.getLength() > 0) {
-         Element tname = (Element)list.item(0);
+      for(int i = 0; list != null && i < list.getLength(); i++) {
+         Element tname = (Element) list.item(i);
          String val = Tool.getValue(tname);
 
          if(Tool.equals(val, info.getOldName())) {
@@ -713,18 +1005,12 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    private void renameViewsheetAssembly(Element assembly, RenameInfo info, boolean isAllAggs) {
-      renameViewsheetAssembly(assembly, info, isAllAggs, false);
-   }
-
-   private void renameViewsheetAssembly(Element assembly, RenameInfo info, boolean isAllAggs,
-                                        boolean isBookMark)
-   {
       // when info is table, Only go here when changing entity
       if(info.isTable()) {
          renameVSTable(assembly, info);
       }
       else if(info.isColumn()) {
-         renameVSColumns(assembly, info, isAllAggs, isBookMark);
+         renameVSColumns(assembly, info, isAllAggs);
       }
    }
 
@@ -779,6 +1065,10 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    protected void renameScript(Element doc, RenameInfo info) {
+   }
+
+   // only a worksheet has named groups
+   protected void renameVSCalcTableCellAssetNamedGroup(Element doc, RenameInfo info) {
    }
 
    // query, do nothing. LM and ws, fix its table name and entity name.
@@ -1130,6 +1420,9 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       renameVSColumns(assembly, info, isAllAggs, false);
    }
 
+   /**
+    * @param isBookMark <tt>true</tt> for a bookmark state whose source is checked already.
+    */
    protected void renameVSColumns(Element assembly, RenameInfo info, boolean isAllAggs,
                                   boolean isBookMark)
    {
@@ -1140,9 +1433,13 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          return;
       }
 
+      // the names of the freehand cells before the cell bindings are renamed
+      Map<Element, List<String>> cellNames = getLinkedCellNames(assembly);
+
       renameDataRefs(assembly, info);
       renameBindingInfos(assembly, info);
       renameCellBindings(assembly, info);
+      renameHyperlinkFields(assembly, info, cellNames);
       renameTablePaths(assembly, info);
       renameSelectionMeasureValue(assembly, info);
       renameVSFieldValue(assembly, info);
@@ -1195,6 +1492,248 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       String entity = info.getTable() + ".";
       return info.isLogicalModel() && name.startsWith(entity) ?
          info.getTable() + ":" + name.substring(entity.length()) : name;
+   }
+
+   /**
+    * Rename the fields that the hyperlink parameters take their values from. The values of the
+    * constant parameters (ParameterField2) are not names and are kept.
+    *
+    * @param cellNames the cell names of the freehand tables before the rename, by assembly info.
+    */
+   protected void renameHyperlinkFields(Element assembly, RenameInfo info,
+                                        Map<Element, List<String>> cellNames)
+   {
+      NodeList list = getChildNodes(assembly, ".//Hyperlink/ParameterField");
+
+      if(list.getLength() == 0) {
+         return;
+      }
+
+      UnaryOperator<String> rename = getColumnRename(info);
+      Map<Element, Map<String, String>> cellRenames = new HashMap<>();
+      cellNames.forEach((assemblyInfo, names) ->
+         cellRenames.put(assemblyInfo, getCellRenames(assemblyInfo, names)));
+
+      for(int i = 0; i < list.getLength(); i++) {
+         Element param = (Element) list.item(i);
+         String field = Tool.getAttribute(param, "Field");
+
+         if(field == null) {
+            continue;
+         }
+
+         Map<String, String> cells = getCellRenamesOf(param, cellRenames);
+         // a field of a freehand table is the name of a cell, not of a column
+         String nfield = cells != null ?
+            cells.getOrDefault(field, field) : renameFullName(param, info, field, rename);
+
+         if(!nfield.equals(field)) {
+            if(field.equals(Tool.getAttribute(param, "Label"))) {
+               param.setAttribute("Label", nfield);
+            }
+
+            param.setAttribute("Field", nfield);
+         }
+      }
+   }
+
+   private static Map<String, String> getCellRenamesOf(Node node,
+                                                       Map<Element, Map<String, String>> renames)
+   {
+      while(node != null) {
+         Map<String, String> cells = renames.get(node);
+
+         if(cells != null) {
+            return cells;
+         }
+
+         node = node.getParentNode();
+      }
+
+      return null;
+   }
+
+   /**
+    * Get the runtime names of the cells of the freehand tables which have hyperlink parameters.
+    */
+   private Map<Element, List<String>> getLinkedCellNames(Element assembly) {
+      NodeList list = getChildNodes(assembly, ".//assemblyInfo[tableLayout]");
+      Map<Element, List<String>> names = new LinkedHashMap<>();
+
+      for(int i = 0; i < list.getLength(); i++) {
+         Element assemblyInfo = (Element) list.item(i);
+
+         if(getChildNodes(assemblyInfo, ".//Hyperlink/ParameterField").getLength() > 0) {
+            TableLayout layout = parseTableLayout(assemblyInfo);
+
+            // without the names of the cells no field of the table can be renamed
+            names.put(assemblyInfo, layout == null ? List.of() : getCellNames(layout));
+         }
+      }
+
+      return names;
+   }
+
+   /**
+    * Get the cell names which were changed by the renames of the cell bindings. A name given to
+    * a cell by the user is not changed, even if it is the name of the renamed column.
+    */
+   private Map<String, String> getCellRenames(Element assemblyInfo, List<String> onames) {
+      if(onames.isEmpty()) {
+         return Map.of();
+      }
+
+      TableLayout layout = parseTableLayout(assemblyInfo);
+      List<String> nnames = layout == null ? onames : getCellNames(layout);
+      Map<String, String> renames = new HashMap<>();
+      Set<String> found = new HashSet<>();
+
+      for(int i = 0; i < Math.min(onames.size(), nnames.size()); i++) {
+         String oname = onames.get(i);
+
+         // the first cell of a name is the one that is read
+         if(oname != null && nnames.get(i) != null && found.add(oname)) {
+            renames.put(oname, nnames.get(i));
+         }
+      }
+
+      // a header text is read before a cell of the same name
+      for(int c = 0; layout != null && layout.getRowCount() > 0 && c < layout.getColCount(); c++) {
+         CellBinding binding = layout.getCellBinding(0, c);
+
+         if(binding != null && binding.getType() == CellBinding.BIND_TEXT) {
+            renames.remove(binding.getValue());
+         }
+      }
+
+      return renames;
+   }
+
+   private static List<String> getCellNames(TableLayout layout) {
+      List<String> names = new ArrayList<>();
+
+      for(int r = 0; r < layout.getRowCount(); r++) {
+         for(int c = 0; c < layout.getColCount(); c++) {
+            TableCellBinding binding = (TableCellBinding) layout.getCellBinding(r, c);
+            names.add(binding == null ? null : layout.getRuntimeCellName(binding));
+         }
+      }
+
+      return names;
+   }
+
+   private TableLayout parseTableLayout(Element assemblyInfo) {
+      try {
+         TableLayout layout = new TableLayout();
+         layout.parseXML(Tool.getChildNodeByTagName(assemblyInfo, "tableLayout"));
+         return layout;
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to read a freehand table layout of {}, its hyperlink parameters " +
+                     "are not renamed", asset, e);
+         return null;
+      }
+   }
+
+   /**
+    * Get the function that gives a column its new name, or the same name if it is not renamed.
+    */
+   protected UnaryOperator<String> getColumnRename(RenameInfo info) {
+      String oname = info.getOldName();
+      String nname = info.getNewName();
+
+      return oname == null || nname == null ?
+         UnaryOperator.identity() : name -> name.equals(oname) ? nname : name;
+   }
+
+   /**
+    * Rename the column in a name like column, Sum(column), Year(column), DataGroup(column), the
+    * name of a measure with a calculator like "Running Sum: Sum(column)", or of a measure used
+    * twice like Sum(column).1. A real column or a calculated field with the whole name is not
+    * taken for a wrapped column.
+    */
+   private String renameFullName(Element elem, RenameInfo info, String name,
+                                 UnaryOperator<String> rename)
+   {
+      String nname = rename.apply(name);
+
+      if(!nname.equals(name)) {
+         return nname;
+      }
+
+      nname = renameWrappedColumn(name, rename);
+      return nname.equals(name) || !isAggregateOfRenamed(elem, info, name) ? name : nname;
+   }
+
+   private static String renameWrappedColumn(String name, UnaryOperator<String> rename) {
+      Matcher duplicate = DUPLICATE_NAME.matcher(name);
+
+      if(duplicate.matches()) {
+         String base = duplicate.group(1);
+         String nbase = renameWrappedColumn(base, rename);
+         return nbase.equals(base) ? name : nbase + duplicate.group(2);
+      }
+
+      if(CALCULATOR_NAME.matcher(name).lookingAt()) {
+         return renameCalculatedColumn(name, rename);
+      }
+
+      int left = name.indexOf('(');
+
+      if(left <= 0 || !name.endsWith(")")) {
+         return name;
+      }
+
+      String function = name.substring(0, left);
+      String args = name.substring(left + 1, name.length() - 1);
+      AggregateFormula formula = AggregateFormula.getFormula(function);
+      String nargs = args;
+
+      if(formula == null) {
+         boolean grouped = DATE_GROUP_NAMES.contains(function) ||
+            !NamedRangeRef.getBaseName(name).equals(name);
+         nargs = grouped ? rename.apply(args) : args;
+      }
+      else if(formula.isTwoColumns() && args.contains(", ")) {
+         // a column name may have a comma, so try every place
+         for(int i = args.indexOf(", "); i >= 0 && nargs.equals(args); i = args.indexOf(", ", i + 1))
+         {
+            String first = args.substring(0, i);
+            String second = args.substring(i + 2);
+            nargs = rename.apply(first) + ", " + rename.apply(second);
+         }
+      }
+      else if(formula.hasN() && args.matches("(?s).*, \\d+")) {
+         int comma = args.lastIndexOf(", ");
+         nargs = rename.apply(args.substring(0, comma)) + args.substring(comma);
+      }
+      else {
+         nargs = rename.apply(args);
+      }
+
+      return nargs.equals(args) ? name : function + "(" + nargs + ")";
+   }
+
+   /**
+    * Rename the measure after the prefix of a calculator. The prefix is kept as it is, also a
+    * dimension in it, because the calculator keeps its own dimension name in a rename.
+    */
+   private static String renameCalculatedColumn(String name, UnaryOperator<String> rename) {
+      // the dimension in the prefix may have a colon too, so try every place
+      for(int i = name.indexOf(": "); i >= 0; i = name.indexOf(": ", i + 1)) {
+         String measure = name.substring(i + 2);
+         String nmeasure = rename.apply(measure);
+
+         if(nmeasure.equals(measure)) {
+            nmeasure = renameWrappedColumn(measure, rename);
+         }
+
+         if(!nmeasure.equals(measure)) {
+            return name.substring(0, i + 2) + nmeasure;
+         }
+      }
+
+      return name;
    }
 
    private void renameSelectionColumnValue(Element assembly, RenameInfo info) {
@@ -1316,7 +1855,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    // check for column and entity.
-   private boolean isSameVSSource(Element elem, RenameInfo info, boolean isAllAggs) {
+   boolean isSameVSSource(Element elem, RenameInfo info, boolean isAllAggs) {
       // For rename column and entity, should check source is the same or not. Others no need.
       if(!info.isColumn() && !info.isEntity()) {
          return true;
@@ -1332,7 +1871,9 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          return Tool.equals(source, getString(elem, "./assemblyInfo/sourceInfo/source/text()"));
       }
       else if("GaugeVSAssembly".equals(assmblyType) || "ImageVSAssembly".equals(assmblyType)
-         || "TextVSAssembly".equals(assmblyType))
+         || "TextVSAssembly".equals(assmblyType) || "CylinderVSAssembly".equals(assmblyType) ||
+         "ThermometerVSAssembly".equals(assmblyType) ||
+         "SlidingScaleVSAssembly".equals(assmblyType))
       {
          return Tool.equals(source, getString(elem, "./assemblyInfo/bindingInfo/table/text()"));
       }
@@ -1481,10 +2022,23 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       // for expression:
       // vs: field['Customer:Region']
       // ws: field['Order.Discount']
+      // A script expression gets the quote that keeps it valid JS, field["Customer's Total"].
+      // A SQL expression keeps field['...'], the only form the SQL push-down reads (Bug #86280).
+      boolean script = !entity && isScriptExpression(elem);
       field = "field['" + oname + (entity ? "" : "']");
-      nfield = "field['" + nname + (entity ? "" : "']");
+      nfield = script ? "field" + ScriptRefQuoting.bracket(nname, '\'') :
+         "field['" + nname + (entity ? "" : "']");
 
       if(content.indexOf(field) != -1) {
+         content = Tool.replaceAll(content, field, nfield);
+         changed = true;
+      }
+
+      // the formula editor writes field["Customer's Total"] for a name with a single quote
+      field = "field[\"" + oname + (entity ? "" : "\"]");
+      nfield = entity ? "field[\"" + nname : "field" + ScriptRefQuoting.bracket(nname, '"');
+
+      if(!oname.equals(nname) && content.indexOf(field) != -1) {
          content = Tool.replaceAll(content, field, nfield);
          changed = true;
       }
@@ -1492,6 +2046,17 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       if(changed) {
          replaceCDATANode(elem, content);
       }
+   }
+
+   /**
+    * Check if an expression element is a script expression, i.e. the column or calculated field
+    * that holds it has the sql option off. The option is written only when it is off.
+    */
+   private static boolean isScriptExpression(Element elem) {
+      Node parent = elem.getParentNode();
+
+      return parent instanceof Element && "dataRef".equals(((Element) parent).getTagName()) &&
+         "false".equals(((Element) parent).getAttribute("sql"));
    }
 
    // To be override by logic model, query and ws, only change attribute and view data.
@@ -1603,8 +2168,13 @@ public class AssetDependencyTransformer extends DependencyTransformer {
 
    // To be override by logic model, query and ws, only change column value and view data.
    protected void renameVSBinding(Element binding, RenameInfo info) {
-      String oname = info.getOldName().replace(".", ":");
-      String nname = info.getNewName().replace(".", ":");
+      String oname = info.getOldName();
+      String nname = info.getNewName();
+
+      // an empty column2Value would otherwise match a missing old name
+      if(oname == null || nname == null) {
+         return;
+      }
 
       // for query and model, change source name, for ws, change table name.
       if(info.isSource() || info.isTable()) {
@@ -1622,7 +2192,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
          Element col2 = Tool.getChildNodeByTagName(binding, "column2Value");
          String val2 = Tool.getValue(col2);
 
-         if(Tool.equals(cval, oname)) {
+         if(Tool.equals(val2, oname)) {
             replaceCDATANode(col2, nname);
          }
       }
@@ -1664,6 +2234,14 @@ public class AssetDependencyTransformer extends DependencyTransformer {
 
          for(int i = 0; i < list.getLength(); i++) {
             Element assembly = (Element) list.item(i);
+
+            // renameLevel() visits it for a worksheet
+            if(info.isWorksheet() && info.isTable() &&
+               "Viewsheet".equals(DependencyTool.getVSAssemblyType(assembly)))
+            {
+               continue;
+            }
+
             NodeList slist = getChildNodes(assembly, getVSSourcePath());
 
             for(int j = 0; j < slist.getLength(); j++) {
@@ -1673,13 +2251,13 @@ public class AssetDependencyTransformer extends DependencyTransformer {
                   replaceCDATANode(sinfo, nname);
                }
             }
+         }
 
-            for(int j = 0; j < list2.getLength(); j++) {
-               Element sinfo = (Element) list2.item(j);
+         for(int i = 0; i < list2.getLength(); i++) {
+            Element sinfo = (Element) list2.item(i);
 
-               if(Tool.equals(oname, Tool.getValue(sinfo))) {
-                  replaceCDATANode(sinfo, nname);
-               }
+            if(Tool.equals(oname, Tool.getValue(sinfo))) {
+               replaceCDATANode(sinfo, nname);
             }
          }
 
@@ -1692,16 +2270,9 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       for(int i = 0; i < list.getLength(); i++) {
          Element sinfo = (Element) list.item(i);
 
-         if(info.isDataSource()) {
-            Element pnode = Tool.getChildNodeByTagName(sinfo, "prefix");
-            String opre = Tool.getValue(pnode);
-
-            if(opre != null && opre.endsWith(oname)) {
-               replaceCDATANode(pnode, opre.replace(oname, nname));
-            }
-         }
-         else if(info.isDataSourceFolder()) {
-            replaceChildValue(sinfo, "prefix", oname, nname, false);
+         // The prefix is a full data source path, match exactly.
+         if(info.isDataSource() || info.isDataSourceFolder()) {
+            replaceChildValue(sinfo, "prefix", oname, nname, true);
          }
       }
    }
@@ -1803,8 +2374,7 @@ public class AssetDependencyTransformer extends DependencyTransformer {
 
       String oname = info.getOldName();
       String nname = info.getNewName();
-      replaceChildValue(binding, "value", oname, nname, true);
-      replaceChildValue(binding, "formula", oname, nname, false);
+      renameCellValue(binding, info, name -> name.equals(oname) ? nname : name);
 
       // For freehand table, its cell name can be used default cell name, it will create according
       // to column name, so rename column will re-create new default cell name, then bindings such
@@ -1817,6 +2387,201 @@ public class AssetDependencyTransformer extends DependencyTransformer {
       replaceChildValue(binding, "mergeColGrp", odname, ndname, true);
       replaceChildValue(binding, "rowGroup", odname, ndname, true);
       replaceChildValue(binding, "colGroup", odname, ndname, true);
+   }
+
+   @Override
+   protected void renameTablePath(Element apath, RenameInfo info) {
+      renameTablePath(apath, info, getColumnRename(info));
+   }
+
+   /**
+    * Rename in a table data path, which may have names like Sum(column) or Year(column).
+    */
+   protected void renameTablePath(Element apath, RenameInfo info, UnaryOperator<String> rename) {
+      String value = Tool.getValue(apath);
+
+      if(value != null) {
+         String nvalue = renameFullName(apath, info, value, rename);
+
+         if(!nvalue.equals(value)) {
+            replaceCDATANode(apath, nvalue);
+         }
+      }
+   }
+
+   /**
+    * Rename the columns in the value and formula of a cell bound to a column. A table converted
+    * from a crosstab has the aggregate in the value too, like Sum(column). A real column of that
+    * name is read first at runtime, so it is not taken for an aggregate.
+    *
+    * @param rename gets the new name of a column, or the same name if it is not renamed.
+    */
+   protected void renameCellValue(Element binding, RenameInfo info, UnaryOperator<String> rename) {
+      Element valueNode = Tool.getChildNodeByTagName(binding, "value");
+      String value = Tool.getValue(valueNode);
+
+      if(value != null) {
+         String column = getAggregatedColumn(value);
+         String nvalue = rename.apply(value);
+
+         if(nvalue.equals(value) && column != null && !rename.apply(column).equals(column) &&
+            isAggregateOfRenamed(binding, info, value))
+         {
+            nvalue = value.substring(0, value.indexOf('(') + 1) + rename.apply(column) + ")";
+         }
+
+         if(!nvalue.equals(value)) {
+            replaceCDATANode(valueNode, nvalue);
+         }
+      }
+
+      Element formulaNode = Tool.getChildNodeByTagName(binding, "formula");
+      String formula = Tool.getValue(formulaNode);
+
+      if(formula != null) {
+         String nformula = renameSecondColumn(formula, rename);
+
+         if(!nformula.equals(formula)) {
+            replaceCDATANode(formulaNode, nformula);
+         }
+      }
+   }
+
+   /**
+    * Rename the second column in the formula of a cell, like Correlation(column).
+    *
+    * @param rename gets the new name of a column, or the same name if it is not renamed.
+    *
+    * @return the new formula, or the same formula if the column is not renamed.
+    */
+   public static String renameSecondColumn(String formula, UnaryOperator<String> rename) {
+      int left = formula.indexOf('(');
+      int right = formula.lastIndexOf(')');
+
+      if(left > 0 && right > left) {
+         AggregateFormula aggregate = AggregateFormula.getFormula(formula.substring(0, left));
+
+         if(aggregate != null && aggregate.isTwoColumns()) {
+            String column = formula.substring(left + 1, right);
+            String ncolumn = rename.apply(column);
+
+            if(!ncolumn.equals(column)) {
+               return formula.substring(0, left + 1) + ncolumn + formula.substring(right);
+            }
+         }
+      }
+
+      return formula;
+   }
+
+   /**
+    * Check if a cell value like Sum(column) is an aggregate of a column of the renamed source,
+    * and not a column or calculated field of that name.
+    */
+   private boolean isAggregateOfRenamed(Element binding, RenameInfo info, String value) {
+      Element level = getSheetLevel(binding);
+
+      return (level == null || (!info.isWorksheet() || isRenamedLevel(level, info)) &&
+         !isCalcField(level, VSBookmarkRenamer.getColumnSource(info), value)) &&
+         !isSourceColumn(info, value);
+   }
+
+   /**
+    * Check if the renamed table had a column of a name before the renames.
+    */
+   protected boolean isSourceColumn(RenameInfo info, String name) {
+      return false;
+   }
+
+   private static boolean isCalcField(Element level, String table, String name) {
+      // a bookmark has the fields one level deeper
+      Element state = Tool.getChildNodeByTagName(level, "state_viewsheet_calc");
+      NodeList calcs = Tool.getChildNodesByTagName(state == null ? level : state, "allcalc");
+
+      for(int i = 0; i < calcs.getLength(); i++) {
+         Element calc = (Element) calcs.item(i);
+
+         if(Tool.equals(table, Tool.getChildValueByTagName(calc, "tname"))) {
+            NodeList refs = getChildNodes(calc, "./values/value/dataRef/dataRef");
+
+            for(int j = 0; j < refs.getLength(); j++) {
+               if(name.equals(Tool.getAttribute((Element) refs.item(j), "name"))) {
+                  return true;
+               }
+            }
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Get the viewsheet, or the viewsheet embedded in it, that an element belongs to.
+    */
+   static Element getSheetLevel(Element elem) {
+      Node node = elem;
+
+      while(node instanceof Element parent) {
+         if("Viewsheet".equals(DependencyTool.getVSAssemblyType(parent))) {
+            return parent;
+         }
+
+         node = node.getParentNode();
+      }
+
+      return null;
+   }
+
+   /**
+    * Check if the rename of a worksheet table or column applies to a viewsheet, or to a viewsheet
+    * embedded in it. The names are only unique within the worksheet, so its own base must be the
+    * renamed one. If that can't be told, the rename applies.
+    *
+    * @param level the element of the viewsheet, see {@link #getSheetLevel}.
+    */
+   boolean isRenamedLevel(Element level, RenameInfo info) {
+      Element node = Tool.getChildNodeByTagName(level, "worksheetEntry");
+      node = node == null ? null : Tool.getChildNodeByTagName(node, "assetEntry");
+
+      if(node == null) {
+         return true;
+      }
+
+      try {
+         AssetEntry base = AssetEntry.createAssetEntry(node);
+         AssetEntry ws = AssetEntry.createAssetEntry(info.getSource());
+
+         if(ws == null || base.isWorksheet() && isSameEntry(base, ws) || !isStored(ws)) {
+            return true;
+         }
+
+         // the worksheet itself was renamed too, and this is still its old name
+         base.setOrgID(asset.getOrgID());
+         return base.isWorksheet() && !isStored(base);
+      }
+      catch(Exception e) {
+         LOG.debug("Failed to read a base worksheet of {}", asset, e);
+         return true;
+      }
+   }
+
+   private static boolean isStored(AssetEntry entry) throws Exception {
+      return AssetUtil.getAssetRepository(false).getStorage(entry)
+         .contains(entry.toIdentifier(true), entry.getOrgID());
+   }
+
+   /**
+    * Check if two entries are the same sheet of an organization. An old entry has no organization
+    * in its user.
+    */
+   static boolean isSameEntry(AssetEntry entry1, AssetEntry entry2) {
+      return entry1.getScope() == entry2.getScope() &&
+         Tool.equals(entry1.getPath(), entry2.getPath()) &&
+         Tool.equals(getUserName(entry1), getUserName(entry2));
+   }
+
+   private static String getUserName(AssetEntry entry) {
+      return entry.getUser() == null ? null : entry.getUser().getName();
    }
 
    private String getDefaultCellName(String name) {
@@ -1872,8 +2637,30 @@ public class AssetDependencyTransformer extends DependencyTransformer {
    }
 
    protected AssetEntry asset;
+   // the renames in their order, before chained columns are split
+   protected List<RenameInfo> renames = List.of();
+   private boolean renameBookmarks = true;
+   private boolean bookmarksOnly = false;
    public static final String ASSET_DEPEND_ELEMENTS = "./assemblies/oneAssembly/assembly |" +
       " ./assemblies/oneAssembly/assembly/oneAssembly/assembly";
 
+   // the functions in the names of date groups, see DateRangeRef.getRangeValue()
+   private static final Set<String> DATE_GROUP_NAMES = Set.of(
+      "Year", "Quarter", "Month", "Week", "Day", "Hour", "Minute", "Second", "QuarterOfYear",
+      "MonthOfYear", "WeekOfYear", "DayOfMonth", "DayOfWeek", "HourOfDay", "MinuteOfHour",
+      "SecondOfMinute", "None", "DayOfYear", "DayOfQuarter", "WeekOfMonth", "WeekOfQuarter",
+      "MonthOfQuarter", "MonthOfQuarterOfWeek", "MonthOfWeek", "MonthOfWeekN", "QuarterOfWeek",
+      "QuarterOfWeekN", "YearOfWeek");
+   // how the prefixes of the calculators start, see AbstractCalc.getPrefix0()
+   private static final Pattern CALCULATOR_NAME = Pattern.compile(
+      "(?:% of |(?:% )?Change from |Compound Growth|Moving |Running |Value of )");
+   // a name like Sum(column).1 of a measure which is used more than once
+   private static final Pattern DUPLICATE_NAME =
+      Pattern.compile("(.*\\))(\\.\\d+)", Pattern.DOTALL);
+   // the letters for the temporary names of columns
+   private static final char TEMP_FIRST = '\uA000';
+   private static final char TEMP_LAST = '\uA48C';
+   private static final int TEMP_LETTERS = 32;
+   private static final int TEMP_LENGTH = 6;
    private static final Logger LOG = LoggerFactory.getLogger(AssetDependencyTransformer.class);
 }

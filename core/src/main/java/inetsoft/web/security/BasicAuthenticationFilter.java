@@ -593,7 +593,9 @@ public class BasicAuthenticationFilter extends AbstractSecurityFilter {
 
       return Arrays.stream(provider.getUsers())
          .filter(u -> !u.equals(IdentityID.getIdentityIDFromKey(principal.getName())))
-         .filter(u -> checkLoginAs(principal, provider, u))
+         // a user that can't be checked is not offered
+         .filter(u -> Boolean.TRUE.equals(AuthenticationChain.lookupListedUser(
+            provider, u, () -> checkLoginAs(principal, provider, u))))
          .map(u -> new NameLabelTuple.Builder()
             .label(siteAdmin && LicenseManager.isEnterprise() ? (provider.getOrgNameFromID(u.getOrgID()) + ":" + u.getName()) : u.getName())
             .name(u.convertToKey())

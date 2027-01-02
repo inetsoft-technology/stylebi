@@ -165,6 +165,31 @@ public class AzureCloudRunnerConfig implements Serializable {
       this.memory = memory;
    }
 
+   /**
+    * The URL of an existing Key Vault secret that holds the master password. If set together with
+    * {@link #getMasterPasswordIdentityId()}, the runner job refers to the secret instead of
+    * containing the password.
+    */
+   public String getMasterPasswordKeyVaultUrl() {
+      return masterPasswordKeyVaultUrl;
+   }
+
+   public void setMasterPasswordKeyVaultUrl(String masterPasswordKeyVaultUrl) {
+      this.masterPasswordKeyVaultUrl = masterPasswordKeyVaultUrl;
+   }
+
+   /**
+    * The resource ID of the user-assigned managed identity that the runner job reads
+    * {@link #getMasterPasswordKeyVaultUrl()} with.
+    */
+   public String getMasterPasswordIdentityId() {
+      return masterPasswordIdentityId;
+   }
+
+   public void setMasterPasswordIdentityId(String masterPasswordIdentityId) {
+      this.masterPasswordIdentityId = masterPasswordIdentityId;
+   }
+
    private String tenantId;
    private String subscriptionId;
    private String clientId;
@@ -178,4 +203,6 @@ public class AzureCloudRunnerConfig implements Serializable {
    private String containerRegistryPassword;
    private double cpu = 1;
    private String memory = "2Gi";
+   private String masterPasswordKeyVaultUrl;
+   private String masterPasswordIdentityId;
 }

@@ -63,23 +63,24 @@ public class LibManagerProvider {
          return getManager();
       }
 
+      LibManager manager;
       lock.lock();
       try {
-         LibManager manager = managers.get(orgID);
+         manager = managers.get(orgID);
 
          if(manager == null) {
             manager = new LibManager(new NoopLibrarySecurity(), orgID, cluster, blobStorageManager);
             managers.put(orgID, manager);
          }
-         else {
-            manager.getStorage();
-         }
-
-         return manager;
       }
       finally {
          lock.unlock();
       }
+
+      // Reopens storage that was closed behind the manager's back. It takes the manager's monitor,
+      // so it must run without the provider lock: a thread holding that monitor may call back here.
+      manager.getStorage();
+      return manager;
    }
 
    /**

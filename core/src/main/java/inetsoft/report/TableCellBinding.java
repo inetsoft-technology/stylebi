@@ -475,25 +475,25 @@ public class TableCellBinding extends GroupableCellBinding {
       super.writeContents(writer);
 
       if(name != null) {
-         writer.println("<name><![CDATA[" + name + "]]></name>");
+         writer.println("<name><![CDATA[" + Tool.cdataText(name) + "]]></name>");
       }
 
       if(mergeRowGroup != null) {
-         writer.println("<mergeRowGrp><![CDATA[" + mergeRowGroup +
+         writer.println("<mergeRowGrp><![CDATA[" + Tool.cdataText(mergeRowGroup) +
             "]]></mergeRowGrp>");
       }
 
       if(mergeColGroup != null) {
-         writer.println("<mergeColGrp><![CDATA[" + mergeColGroup +
+         writer.println("<mergeColGrp><![CDATA[" + Tool.cdataText(mergeColGroup) +
             "]]></mergeColGrp>");
       }
 
       if(rowGroup != null) {
-         writer.println("<rowGroup><![CDATA[" + rowGroup + "]]></rowGroup>");
+         writer.println("<rowGroup><![CDATA[" + Tool.cdataText(rowGroup) + "]]></rowGroup>");
       }
 
       if(colGroup != null) {
-         writer.println("<colGroup><![CDATA[" + colGroup + "]]></colGroup>");
+         writer.println("<colGroup><![CDATA[" + Tool.cdataText(colGroup) + "]]></colGroup>");
       }
 
       if(formula != null) {
@@ -513,12 +513,13 @@ public class TableCellBinding extends GroupableCellBinding {
       }
 
       if(source != null) {
-         writer.print("<source><![CDATA[" + source + "]]></source>");
+         writer.print("<source><![CDATA[" + Tool.cdataText(source) + "]]></source>");
          writer.print("<sourceType>" + sourceType + "</sourceType>");
 
          if(sourcePrefix != null) {
             writer.print(
-               "<sourcePrefix><![CDATA[" + sourcePrefix + "]]></sourcePrefix>");
+               "<sourcePrefix><![CDATA[" + Tool.cdataText(sourcePrefix) +
+               "]]></sourcePrefix>");
          }
       }
    }

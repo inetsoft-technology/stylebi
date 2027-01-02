@@ -162,6 +162,19 @@ public class VSBookmarkInfo implements XMLSerializable {
     */
    public void setLastModified(long lastModifyTime) {
       this.lastModifyTime = lastModifyTime;
+      this.modifyTimeUnknown = false;
+   }
+
+   /**
+    * Check if the stored bookmark has no modified time, so that {@link #getLastModified()} is
+    * only the time it was read.
+    */
+   public boolean isModifyTimeUnknown() {
+      return modifyTimeUnknown;
+   }
+
+   void setModifyTimeUnknown(boolean modifyTimeUnknown) {
+      this.modifyTimeUnknown = modifyTimeUnknown;
    }
 
    /**
@@ -205,6 +218,9 @@ public class VSBookmarkInfo implements XMLSerializable {
       writer.print("<readOnly>");
       writer.print("<![CDATA[" + readOnly + "]]>");
       writer.println("</readOnly>");
+      writer.print("<lastModifyTime>");
+      writer.print("<![CDATA[" + lastModifyTime + "]]>");
+      writer.println("</lastModifyTime>");
       writer.println("</bookmarkInfo>");
    }
 
@@ -226,6 +242,10 @@ public class VSBookmarkInfo implements XMLSerializable {
 
       owner = IdentityID.getIdentityIDFromKey(Tool.getChildValueByTagName(tag, "owner"));
       readOnly = "true".equals(Tool.getChildValueByTagName(tag, "readOnly"));
+
+      // 0 for state written without it, e.g. by an older node
+      String modified = Tool.getChildValueByTagName(tag, "lastModifyTime");
+      lastModifyTime = modified == null ? 0 : Long.parseLong(modified);
    }
 
    @Override
@@ -246,6 +266,7 @@ public class VSBookmarkInfo implements XMLSerializable {
    private int type;
    private IdentityID owner;
    private long lastModifyTime;
+   private boolean modifyTimeUnknown;
    private long lastAccessedTime = -1;
    private long createTime = -1;
 }

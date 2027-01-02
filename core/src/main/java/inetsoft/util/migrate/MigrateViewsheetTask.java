@@ -198,21 +198,25 @@ public class MigrateViewsheetTask extends MigrateDocumentTask {
 
          if(link != null && !link.isEmpty() ) {
             AssetEntry entry = AssetEntry.createAssetEntry(link);
+            IdentityID owner = entry.getUser();
 
-            if(getNewOrganization() != null && getNewOrganization() instanceof Organization) {
-               link = entry.cloneAssetEntry((Organization) getNewOrganization()).toIdentifier();
-            }
-            else if(getOldName().equals(entry.getUser().getName())) {
-               link = entry.cloneAssetEntry(entry.getOrgID(), getNewName()).toIdentifier();
-            }
+            if(!isUnrelatedReference(owner == null ? null : owner.getName())) {
+               if(getNewOrganization() != null && getNewOrganization() instanceof Organization) {
+                  link = entry.cloneAssetEntry((Organization) getNewOrganization()).toIdentifier();
+               }
+               else if(getOldName().equals(entry.getUser().getName())) {
+                  link = entry.cloneAssetEntry(entry.getOrgID(), getNewName()).toIdentifier();
+               }
 
-            hyperlinkElem.setAttribute("Link", link);
+               hyperlinkElem.setAttribute("Link", link);
+            }
          }
       }
 
       String bookmarkUser = hyperlinkElem.getAttribute("BookmarkUser");
 
-      if(bookmarkUser != null) {
+      // Bug #85509, getAttribute() returns "" for an absent attribute, don't add one
+      if(!bookmarkUser.isEmpty()) {
          hyperlinkElem.setAttribute("BookmarkUser", updateIdentity(bookmarkUser));
       }
    }

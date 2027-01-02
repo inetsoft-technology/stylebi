@@ -36,6 +36,7 @@ import inetsoft.report.StyleConstants;
 import inetsoft.report.composition.execution.VSAQuery;
 import inetsoft.report.composition.graph.calc.AbstractColumn;
 import inetsoft.report.composition.graph.calc.ChangeColumn;
+import inetsoft.report.composition.graph.calc.ChangeCalc;
 import inetsoft.report.composition.region.ChartArea;
 import inetsoft.report.filter.*;
 import inetsoft.report.internal.GraphColumns;
@@ -4499,14 +4500,14 @@ public abstract class GraphGenerator {
 
          elements.add(area);
 
-         if(desc.getPlotDescriptor().isPointLine()) {
-            PointElement point = new PointElement();
-            String markerShape = desc.getPlotDescriptor().getMarkerShape();
-            int markerSize = desc.getPlotDescriptor().getMarkerSize();
+         String markerShape = desc.getPlotDescriptor().getMarkerShape();
+         int markerSize = desc.getPlotDescriptor().getMarkerSize();
 
-            if(markerShape != null) {
-               point.setShapeFrame(new StaticShapeFrame(mapMarkerShape(markerShape)));
-            }
+         // the point line flag alone adds no points to an area chart, it may be left over from
+         // a line or point chart (#84841). only an explicitly chosen marker does.
+         if(desc.getPlotDescriptor().isPointLine() && (markerShape != null || markerSize > 0)) {
+            PointElement point = new PointElement();
+            point.setShapeFrame(new StaticShapeFrame(mapMarkerShape(markerShape)));
 
             if(markerSize > 0) {
                point.setSizeFrame(new StaticSizeFrame(markerSize));
@@ -4515,6 +4516,14 @@ public abstract class GraphGenerator {
             point.setHint("_show_point_", "true");
             point.setHint(GraphElement.HINT_ALPHA, 1);
             point.setHint(GraphElement.HINT_SHINE, "false");
+
+            // stack the values as the area does, so the points are on the area edges
+            if(GraphTypes.isStack(chartType)) {
+               point.setCollisionModifier(GraphElement.MOVE_NONE);
+               point.setStackGroup(true);
+               point.setStackValue(true);
+            }
+
             elements.add(point);
          }
       }
@@ -5021,7 +5030,7 @@ public abstract class GraphGenerator {
                !GraphTypes.isPoint(chartType) && !GraphTypes.isLine(chartType)) &&
             elem.getHint("_sparkline_point_") == null &&
             // show point stack setting handled in creation logic already. (52519)
-            !(showPoint && elem instanceof PointElement))
+            !((showPoint || GraphTypes.isArea(chartType)) && elem instanceof PointElement))
          {
             // if as one line, don't stack values. otherwise the values will accumulate like
             // a running total. this will only draw line across one point on each x tick. (62520)
@@ -7633,6 +7642,8 @@ public abstract class GraphGenerator {
 
       List<String> labels = new ArrayList<>();
       List<String> generated = new ArrayList<>();
+      // measures named in the title of this axis
+      List<ChartAggregateRef> aggs = new ArrayList<>();
 
       if(type.equals("x")) {
          if(xdims.size() > 0 && xconsumed) {
@@ -7660,6 +7671,7 @@ public abstract class GraphGenerator {
                labels.add(label);
                generated.add(generatedMeasureTitle(xmeasures.get(i), agg, refLabel,
                                                    xmeasurelabels));
+               aggs.add(agg);
             }
          }
 
@@ -7696,6 +7708,7 @@ public abstract class GraphGenerator {
                   labels.add(label);
                   generated.add(generatedMeasureTitle(xmeasures.get(i), agg, refLabel,
                                                       xmeasurelabels));
+                  aggs.add(agg);
                }
             }
          }
@@ -7716,7 +7729,7 @@ public abstract class GraphGenerator {
          for(int i = ymeasures.size() - 1; i >= 0; i--) {
             ChartAggregateRef agg = getAggregateRef(ymeasures.get(i));
 
-            if(agg == null || agg.isSecondaryY() && axis2) {
+            if(agg == null || agg.isSecondaryY() && axis2 || isDonutTotalMeasure(agg)) {
                continue;
             }
 
@@ -7729,6 +7742,7 @@ public abstract class GraphGenerator {
                labels.add(label);
                generated.add(generatedMeasureTitle(ymeasures.get(i), agg, refLabel,
                                                    ymeasurelabels));
+               aggs.add(agg);
             }
          }
 
@@ -7753,6 +7767,7 @@ public abstract class GraphGenerator {
             labels.add(label);
             generated.add(generatedMeasureTitle(ymeasures.get(i), agg, refLabel,
                                                 ymeasurelabels));
+            aggs.add(agg);
          }
 
          textId = localMap.get("Secondary Y Axis Title");
@@ -7760,7 +7775,7 @@ public abstract class GraphGenerator {
 
       boolean titleOK = labels.size() > 0;
 
-      if((title != null && title.length() > 0) &&
+      if((title != null && title.length() > 0) && !isNameOfChangeMeasure(title, aggs) &&
          ((!maxMode && titleDesc.isVisible()) ||
           (maxMode && titleDesc.isMaxModeVisible(vizContext))))
       {
@@ -7829,6 +7844,29 @@ public abstract class GraphGenerator {
       }
 
       return text;
+   }
+
+   /**
+    * Check if a stored axis title is only the name of a measure that the axis shows as a date
+    * comparison change. Such a title would read like the value of the measure, so the title is
+    * built from the measure labels instead.
+    */
+   private boolean isNameOfChangeMeasure(String title, List<ChartAggregateRef> aggs) {
+      if(!(info instanceof VSChartInfo) || !((VSChartInfo) info).isAppliedDateComparison()) {
+         return false;
+      }
+
+      return aggs.stream().anyMatch(
+         agg -> agg.getCalculator() instanceof ChangeCalc && agg instanceof VSChartAggregateRef &&
+            (agg.getCalculator().getPrefixView() + Tool.localize(title))
+               .equals(((VSChartAggregateRef) agg).getCaption()));
+   }
+
+   /**
+    * Check if this is the internal measure a donut draws its center total from.
+    */
+   private boolean isDonutTotalMeasure(ChartAggregateRef agg) {
+      return info.isDonut() && agg.getName() != null && agg.getName().contains("Total@");
    }
 
    /**

@@ -36,14 +36,14 @@
                (contextmenu)="onOpenContextMenu($event)">
     </vs-crosstab>
   }
-  @if (showError) {
+  @if (showError || wrongAssemblyType) {
     <div class="error-crosstab txt-danger">
       <span class="error-label">
         _#(Failed to generate crosstab)
       </span>
     </div>
   }
-  @if (!showError && timeoutError) {
+  @if (!showError && !wrongAssemblyType && timeoutError) {
     <div class="error-crosstab txt-danger">
       <span class="error-label">
         _#(vs.viewsheet.crosstab.timeout)

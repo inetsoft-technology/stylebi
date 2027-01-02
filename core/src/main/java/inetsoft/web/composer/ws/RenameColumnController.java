@@ -187,7 +187,7 @@ public class RenameColumnController extends WorksheetController {
             }
          }
          else {
-            renameExpression(exp, ocolumn.getName(), nref, acceptFunc);
+            renameExpression(exp, ocolumn.getName(), nref, acceptFunc, tcolumn.isSQL());
          }
       }
 
@@ -673,13 +673,13 @@ public class RenameColumnController extends WorksheetController {
 
          if(ref instanceof ExpressionRef) {
             renameTableColumnExpression((ExpressionRef) ref, namedColtable.getName(), ocolumn,
-               ncolumn);
+               ncolumn, ((ColumnRef) column).isSQL());
          }
       }
    }
 
    private static void renameTableColumnExpression(ExpressionRef ref, String changedTable,
-                                              ColumnRef ocolumn, ColumnRef ncolumn)
+                                              ColumnRef ocolumn, ColumnRef ncolumn, boolean sql)
    {
       final StringBuilder sb = new StringBuilder();
 
@@ -687,7 +687,8 @@ public class RenameColumnController extends WorksheetController {
          if(pref != null && Tool.equals(pref.val, changedTable) && token.isRef() &&
             token.val.equals(ocolumn.getName()) && (cref == null || !"[".equals(cref.val)))
          {
-            sb.append(new ScriptIterator.Token(token.type, ncolumn.getName(), token.length));
+            // Bug #86280: keep the script valid JS when the new name has a quote
+            ScriptRefQuoting.appendRenamedRef(sb, token, pref, ncolumn.getName(), sql);
          }
          // Bug #78234: the former TEXT-token "['x']" substring branch is retired. A real
          // field['x'] access is tokenized as a ref (never TEXT), so that branch only ever fired on
@@ -756,8 +757,14 @@ public class RenameColumnController extends WorksheetController {
       String name = ncolumn.getAlias() != null ? ncolumn.getName() : ncolumn.getAttribute();
       AttributeRef newAttr = new AttributeRef(column.getEntity(), name);
       ColumnRef newMirrorCol = new ColumnRef(newAttr);
-      newMirrorCol.setOldName(ocolumn.getOldName());
-      newMirrorCol.setLastOldName(ocolumn.getLastOldName());
+      // Bug #86282: a column of a multi-source table or mirror keeps its own saved names, which
+      // tell a save whether its output name changed. The source's names would report a kept alias
+      // (e.g. a join's amount_1) as renamed from the source's column. A column that follows the
+      // rename and has no saved name takes the source's.
+      ColumnRef savedNames = byIdentity &&
+         (column.getOldName() != null || !Tool.isEmptyString(column.getAlias())) ? column : ocolumn;
+      newMirrorCol.setOldName(savedNames.getOldName());
+      newMirrorCol.setLastOldName(savedNames.getLastOldName());
       // Match every consumer against a snapshot of the pre-rename identity: a condition can
       // share this exact ColumnRef object and renameMirrorConditionList renames it in place,
       // after which the live object no longer matches the lists processed later.
@@ -883,7 +890,7 @@ public class RenameColumnController extends WorksheetController {
 
                renameExpression((ExpressionRef) col.getDataRef(),
                   base.getName() + "." + oldName,
-                  base.getName() + "." + newName, null);
+                  base.getName() + "." + newName, null, col.isSQL());
             }
          }
       }
@@ -1307,12 +1314,13 @@ public class RenameColumnController extends WorksheetController {
     * @param column the specified expression column.
     * @param oname  the specified original name.
     * @param nname  the specified new name.
+    * @param sql    true if the expression column is a SQL expression.
     */
    private static void renameExpression(ExpressionRef column, String oname, String nname,
-                                        Function<String, Boolean> acceptFunc)
+                                        Function<String, Boolean> acceptFunc, boolean sql)
    {
       String exp = column.getExpression();
-      column.setExpression(Util.renameScriptRefDepended(oname, nname, exp, acceptFunc));
+      column.setExpression(Util.renameScriptRefDepended(oname, nname, exp, acceptFunc, sql));
    }
 
    private final RenameColumnServiceProxy renameColumnService;

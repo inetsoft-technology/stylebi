@@ -36,6 +36,7 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.Catalog;
+import inetsoft.util.DefaultComparator;
 import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.command.SetVSBindingModelCommand;
@@ -181,45 +182,36 @@ public class ComposerGroupColumnsService {
             "composer.vs.group.namedGroupNotSupported"));
       }
 
+      // the other refs of the same column get the new grouping (see syncNamedGroup), so their
+      // own manual order lists have to follow it. This reads the groups, so it must be done
+      // before they are changed below.
+      if(cinfo instanceof VSChartInfo && !refs.isEmpty()) {
+         for(VSDimensionRef sibling : getSameColumnRefs((VSChartInfo) cinfo, refs)) {
+            updateManualOrder(sibling, (SNamedGroupInfo) refs.get(0).getNamedGroupInfo(),
+                              value, groupName, group);
+         }
+      }
+
       for(VSDimensionRef ref : refs) {
-         List manualOrder = ref.getManualOrderList();
-         boolean manualSort = manualOrder != null && manualOrder.size() > 0;
+         SNamedGroupInfo groupInfo = (SNamedGroupInfo) ref.getNamedGroupInfo();
+         updateManualOrder(ref, groupInfo, value, groupName, group);
 
          // Rename existing group.
          if(value.length == 1 && groupName != null) {
-            List cols = ((SNamedGroupInfo) ref.getNamedGroupInfo()).getGroupValue(value[0]);
-            ref.getNamedGroupInfo().removeGroup(value[0]);
-            ((SNamedGroupInfo) ref.getNamedGroupInfo()).setGroupValue(group, cols);
-
-            int index = manualOrder != null ? manualOrder.indexOf(value[0]) : -1;
-
-            if(manualSort && index != -1) {
-               manualOrder.remove(index);
-               ref.setManualOrderList(manualOrder);
+            List cols = groupInfo.getGroupValue(value[0]);
+            groupInfo.removeGroup(value[0]);
+            groupInfo.setGroupValue(group, cols);
+         }
+         // Ungroup. Nothing to do if the item is not a group.
+         else if(group == null) {
+            if(groupInfo != null && groupInfo.getGroupValue(value[0]) != null) {
+               groupInfo.removeGroup(value[0]);
             }
          }
          else {
-            if(manualSort) {
-               for(String val: value) {
-                  int index = manualOrder.indexOf(val);
-
-                  if(index >= 0) {
-                     manualOrder.remove(index);
-                  }
-               }
-
-               manualOrder.add(group);
-               ref.setManualOrderList(manualOrder);
-            }
-
-            if(group == null && ((SNamedGroupInfo) ref.getNamedGroupInfo()).getGroupValue(value[0]) != null) {
-               ref.getNamedGroupInfo().removeGroup(value[0]);
-            }
-            else {
-               setGroupInfo(ref, group, value);
-               ref.setDataType(XSchema.STRING);
-               ref.setGroupType("0");
-            }
+            setGroupInfo(ref, group, value);
+            ref.setDataType(XSchema.STRING);
+            ref.setGroupType("0");
          }
 
          syncDimensionRef(cinfo, ref);
@@ -440,10 +432,6 @@ public class ComposerGroupColumnsService {
     * Update group info in ref
     */
    private void setGroupInfo(VSDimensionRef ref, String group, String[] val) {
-      if(group == null) {
-         return;
-      }
-
       SNamedGroupInfo groupInfo = (SNamedGroupInfo) ref.getNamedGroupInfo();
 
       if(groupInfo == null) {
@@ -474,6 +462,142 @@ public class ComposerGroupColumnsService {
       }
 
       groupInfo.setGroupValue(group, value0);
+   }
+
+   /**
+    * Get the axis and aesthetic dimension refs, other than the given ones, that are bound to the
+    * same column as the given refs.
+    */
+   private List<VSDimensionRef> getSameColumnRefs(VSChartInfo info, List<VSDimensionRef> refs) {
+      List<Object> all = new ArrayList<>();
+      Collections.addAll(all, info.getXFields());
+      Collections.addAll(all, info.getYFields());
+
+      if(info.supportsGroupFields()) {
+         Collections.addAll(all, info.getGroupFields());
+      }
+
+      all.add(info.getPathField());
+
+      for(AestheticRef aesthetic : info.getAestheticRefs(false)) {
+         all.add(aesthetic.getDataRef());
+      }
+
+      String name = refs.get(0).getName();
+
+      return all.stream()
+         .filter(ref -> ref instanceof VSDimensionRef)
+         .map(ref -> (VSDimensionRef) ref)
+         .filter(ref -> Tool.equals(name, ref.getName()))
+         .filter(ref -> refs.stream().noneMatch(primary -> primary == ref))
+         .collect(Collectors.toList());
+   }
+
+   /**
+    * Keep the manual order list of a ref consistent with a group/ungroup/rename operation, so
+    * that the items which replace others take their position in the list. A ref without a manual
+    * order list is left alone.
+    *
+    * @param ref       the ref whose list is updated.
+    * @param groupInfo the named groups before the operation, may be null.
+    * @param value     the selected items.
+    * @param prevName  the old group name if this is a rename, otherwise null.
+    * @param group     the new group name, null to ungroup.
+    */
+   private void updateManualOrder(VSDimensionRef ref, SNamedGroupInfo groupInfo, String[] value,
+                                  String prevName, String group)
+   {
+      List<?> manualOrder = ref.getManualOrderList();
+
+      if(manualOrder == null || manualOrder.isEmpty()) {
+         return;
+      }
+
+      List<String> order = manualOrder.stream()
+         .map(ComposerGroupColumnsService::toOrderValue)
+         .collect(Collectors.toList());
+
+      // rename
+      if(value.length == 1 && prevName != null) {
+         int index = order.indexOf(value[0]);
+
+         if(index < 0 || Tool.equals(value[0], group)) {
+            return;
+         }
+
+         order.set(index, group);
+
+         // the new name replaces a group of that name, don't list it twice
+         for(int i = order.size() - 1; i >= 0; i--) {
+            if(i != index && Tool.equals(order.get(i), group)) {
+               order.remove(i);
+            }
+         }
+      }
+      // ungroup, the members take the place of the group
+      else if(group == null) {
+         List<?> members = groupInfo == null ? null : groupInfo.getGroupValue(value[0]);
+
+         if(members == null || !order.contains(value[0])) {
+            return;
+         }
+
+         String dtype = ref.getDataType();
+         DefaultComparator comparator = new DefaultComparator();
+         List<String> sorted = members.stream()
+            .map(ComposerGroupColumnsService::toOrderValue)
+            .distinct()
+            .sorted((a, b) -> comparator.compare(Tool.getData(dtype, a), Tool.getData(dtype, b)))
+            .collect(Collectors.toList());
+
+         order.removeIf(item -> !Tool.equals(item, value[0]) && sorted.contains(item));
+         int index = order.indexOf(value[0]);
+         order.remove(index);
+         order.addAll(index, sorted);
+      }
+      // group, add to a group or merge groups
+      else {
+         Set<String> replaced = Arrays.stream(value)
+            .map(ComposerGroupColumnsService::toOrderValue)
+            .collect(Collectors.toSet());
+         // an extended group keeps its position, otherwise the group takes the place of the
+         // first listed item
+         int anchor = replaced.contains(group) ? order.indexOf(group) : -1;
+
+         for(int i = 0; anchor < 0 && i < order.size(); i++) {
+            if(replaced.contains(order.get(i))) {
+               anchor = i;
+            }
+         }
+
+         replaced.add(group);
+         List<String> result = new ArrayList<>();
+
+         for(int i = 0; i < order.size(); i++) {
+            if(i == anchor) {
+               result.add(group);
+            }
+            else if(!replaced.contains(order.get(i))) {
+               result.add(order.get(i));
+            }
+         }
+
+         if(anchor < 0) {
+            result.add(group);
+         }
+
+         order = result;
+      }
+
+      ref.setManualOrderList(order);
+   }
+
+   /**
+    * Normalize an item of a manual order list or a group. A manual order list holds null for an
+    * empty value while a group holds an empty string.
+    */
+   private static String toOrderValue(Object value) {
+      return value == null || "".equals(value) ? null : value.toString();
    }
 
    /**

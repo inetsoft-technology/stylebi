@@ -95,6 +95,12 @@ public interface LdapAuthenticationProviderModel {
    @Nullable
    Boolean startTls();
 
+   @Nullable
+   String disabledAttr();
+
+   @Nullable
+   String disabledValue();
+
    @Value.Default
    default boolean searchTree() {
       return false;

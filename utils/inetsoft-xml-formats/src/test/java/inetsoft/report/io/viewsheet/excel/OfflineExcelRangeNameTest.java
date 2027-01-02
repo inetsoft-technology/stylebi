@@ -62,28 +62,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("integration")
 class OfflineExcelRangeNameTest {
    @ParameterizedTest
-   @CsvSource({
-      // cell references
-      "T1,__T1", "fy24,__fy24", "XFD1048576,__XFD1048576", "XFE1,XFE1", "T1048577,T1048577",
-      "T0,T0", "T01,__T01", "T1Sales,T1Sales", "Orders1,Orders1",
-      // rows, with anything after the number
-      "R1,__R1", "R1C1,__R1C1", "R1Sales,__R1Sales", "r5.T,__r5.T", "R1048576x,__R1048576x",
-      "R1048577x,R1048577x", "R20240101Sales,R20240101Sales", "R0Sales,R0Sales",
-      "R007x,__R007x",
-      // columns
-      "C2024,__C2024", "C16384x,__C16384x", "C16385x,C16385x", "C20240101,C20240101",
-      "RC5x,__RC5x", "RC16385x,RC16385x",
-      // words
-      "R,__R", "c,__c", "RC,__RC", "TRUE,__TRUE", "false,__false", "RCA,RCA", "Region,Region",
-      "Sales$,__Sales_", "Sales_,Sales_", "R1$,__R1_", "_R1Sales,_R1Sales"
-   })
-   void onlyANameExcelRefusesIsChanged(String table, String expected) {
-      assertEquals(expected, PoiExcelVSUtil.getRangeBaseName(table));
-   }
-
-   @ParameterizedTest
-   @CsvSource({ "T1,__T1", "Q1,__Q1", "R1C1,__R1C1", "C2024,__C2024", "R1Sales,__R1Sales",
-                "Sales$,__Sales_", "Orders1,Orders1", "C20240101,C20240101" })
+   // Bug #85977 names the cells, see PoiExcelVSUtilCellReferenceTest for the names it changes
+   @CsvSource({ "T1,_T1", "Q1,_Q1", "R1C1,_R1C1", "C2024,_C2024", "R1Sales,_R1Sales",
+                "Sales$,Sales_", "Orders1,Orders1", "C20240101,C20240101" })
    void anExportedFormTableIsReadBack(String table, String base, @TempDir Path dir)
       throws Exception
    {
@@ -109,11 +90,11 @@ class OfflineExcelRangeNameTest {
 
       try(XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(file))) {
          List<String> names = book.getAllNames().stream().map(Name::getNameName).toList();
+         // the header's and the data rows' names are built from the table's name plus a suffix, so
+         // they are legal as they are
+         String header = PoiExcelVSUtil.TableCellNames.of(table).header();
          assertTrue(names.contains(base), "the title's name: " + names);
-         assertTrue(names.contains(base + "_Header"), "the header's name: " + names);
-         assertTrue(names.contains(base + "0_DATA"), "the list's name: " + names);
-         assertTrue(names.stream().allMatch(n -> n.startsWith(base)),
-                    "every name starts with " + base + ": " + names);
+         assertTrue(names.contains(header), "the header's name: " + names);
       }
 
       TableCheck check = new PoiImportXLSService()

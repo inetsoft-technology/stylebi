@@ -77,11 +77,35 @@ public class OneDriveRuntime extends TabularRuntime implements TabularCatalogPro
    public XTableNode runQuery(TabularQuery query, VariableTable params) {
       OneDriveQuery oneDriveQuery = (OneDriveQuery) query;
 
-      if(oneDriveQuery.getTempFile() == null) {
+      File current = oneDriveQuery.getTempFile();
+
+      if(current == null || !current.exists()) {
          oneDriveQuery.loadFile();
       }
 
       File dataFile = oneDriveQuery.getTempFile();
+
+      // without the file the table would hold only its header row, fail the query so the reason
+      // reaches the user instead of an empty table
+      if(dataFile == null && oneDriveQuery.getPath() != null &&
+         oneDriveQuery.getLoadFailure() != null)
+      {
+         throw new RuntimeException(oneDriveQuery.getLoadFailure());
+      }
+
+      String path = oneDriveQuery.getPath();
+
+      // Bug #85911, a sheet that can't be read would leave only the header row
+      if(dataFile != null && path != null && OneDriveFileUtil.isExcel(path)) {
+         String sheet =
+            oneDriveQuery.getExcelSheet() == null ? "Sheet1" : oneDriveQuery.getExcelSheet();
+         String error = OneDriveFileUtil.getSheetError(dataFile, path, sheet);
+
+         if(error != null) {
+            throw new RuntimeException(error);
+         }
+      }
+
       String[] originalHeaders = null;
 
       if(oneDriveQuery.isUnpivotData()) {
@@ -107,6 +131,11 @@ public class OneDriveRuntime extends TabularRuntime implements TabularCatalogPro
 
                header = OneDriveFileUtil.getTextHeader(file, oneDriveQuery.getPath(), oneDriveQuery.resolveEncoding(),
                                                      delimiter, oneDriveQuery.isRemoveQuotation(), oneDriveQuery.isFirstRowHeader());
+            }
+
+            if(header == null) {
+               throw new RuntimeException(
+                  OneDriveFileUtil.getUnreadableError(oneDriveQuery.getPath()));
             }
 
             originalHeaders = new String[header.getChildCount()];

@@ -1791,7 +1791,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
       }
 
       String name = sheetName + "." + assembly.getAbsoluteName();
-      Sheet newSheet = book.createSheet(getSheetName(name));
+      Sheet newSheet = book.createSheet(getNewSheetName(name));
       VSTableLens table = lens;
 
       XSSFCellStyle style = (XSSFCellStyle) book.createCellStyle();
@@ -1812,6 +1812,22 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
 
       fixMergeCells(newSheet, table);
       fixCellContent(newSheet, table, style);
+   }
+
+   /**
+    * Get the name of a new sheet. Different names can be cut to the same end, or differ only in
+    * the case, which Excel ignores.
+    */
+   private String getNewSheetName(String name) {
+      String base = getSheetName(name);
+      String newName = base;
+
+      for(int i = 1; book.getSheet(newName) != null; i++) {
+         String suffix = "_" + i;
+         newName = base.substring(0, Math.min(base.length(), 31 - suffix.length())) + suffix;
+      }
+
+      return newName;
    }
 
    private void fixMergeCells(Sheet newSheet, VSTableLens table) {

@@ -19,6 +19,7 @@ import { Component, Input } from "@angular/core";
 import { ChartBindingModel } from "../../data/chart/chart-binding-model";
 import { GraphTypes } from "../../../common/graph-types";
 import { ChartDataEditor } from "./chart-data-editor.component";
+import { CityParentType, getMissingCityParent } from "../../util/geo-util";
 
 
 @Component({
@@ -34,6 +35,10 @@ export class ChartDataPane {
 
    isMapChart(): boolean {
       return this.bindingModel && GraphTypes.isGeo(this.bindingModel.chartType);
+   }
+
+   get missingCityParent(): CityParentType {
+      return getMissingCityParent(this.bindingModel);
    }
 
    isTreemap(): boolean {

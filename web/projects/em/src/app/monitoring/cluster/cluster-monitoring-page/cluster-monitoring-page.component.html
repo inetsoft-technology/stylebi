@@ -16,13 +16,17 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 @if (reportClusterVisible) {
+  @let nodes = reportClusterStatus | async;
   <mat-card appearance="outlined" class="flex-col">
     <em-cluster-monitoring-view
       [monitoringTableInfo]="reportClusterTableInfo"
-      [dataSource]="reportClusterStatus | async"
+      [dataSource]="nodes"
       [trackByProp]="'server'"
       (selectionChanged)="updateSelectedNodes($event)">
     </em-cluster-monitoring-view>
+    @if (isTlsDisabled(nodes)) {
+      <div class="cluster-tls-note">_#(Cluster TLS): _#(Disabled) (_#(em.cluster.tls.disabledNote))</div>
+    }
     @if (reportClusterPauseVisible) {
       <div class="button-row">
         <button mat-raised-button

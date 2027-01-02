@@ -93,7 +93,8 @@ public final class SingleNodeRmi {
    static final class LoopbackServerSocketFactory implements RMIServerSocketFactory {
       @Override
       public ServerSocket createServerSocket(int port) throws IOException {
-         return new ServerSocket(port, 50, InetAddress.getByName(HOST));
+         // Bound to HOST (127.0.0.1, loopback) only, so this socket's traffic never goes over a network
+         return new ServerSocket(port, 50, InetAddress.getByName(HOST)); // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
       }
 
       @Override

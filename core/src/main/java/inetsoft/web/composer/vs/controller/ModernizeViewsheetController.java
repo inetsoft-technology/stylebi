@@ -19,6 +19,7 @@ package inetsoft.web.composer.vs.controller;
 
 import inetsoft.web.composer.vs.event.ModernizeViewsheetEvent;
 import inetsoft.web.composer.vs.event.SwitchVizMarkEvent;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.*;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
@@ -47,6 +48,7 @@ public class ModernizeViewsheetController {
    @Undoable
    @LoadingMask
    @HandleAssetExceptions
+   @RequiresComposerAccess
    @MessageMapping("composer/viewsheet/modernize")
    public void modernize(@Payload(required = false) ModernizeViewsheetEvent event,
                          Principal principal, CommandDispatcher commandDispatcher,
@@ -64,6 +66,7 @@ public class ModernizeViewsheetController {
    @Undoable
    @LoadingMask
    @HandleAssetExceptions
+   @RequiresComposerAccess
    @MessageMapping("composer/viewsheet/switch-mark")
    public void switchMark(@Payload SwitchVizMarkEvent event, Principal principal,
                           CommandDispatcher commandDispatcher, @LinkUri String linkUri)

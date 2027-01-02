@@ -49,20 +49,19 @@ import org.apache.ignite.spi.discovery.tcp.internal.TcpDiscoveryNode;
 import org.apache.ignite.spi.discovery.tcp.ipfinder.TcpDiscoveryIpFinder;
 import org.apache.ignite.spi.discovery.tcp.ipfinder.multicast.TcpDiscoveryMulticastIpFinder;
 import org.apache.ignite.spi.discovery.tcp.ipfinder.vm.TcpDiscoveryVmIpFinder;
-import org.apache.ignite.ssl.SslContextFactory;
 import org.apache.ignite.transactions.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.cache.Cache;
+import javax.cache.configuration.Factory;
 import javax.cache.expiry.ExpiryPolicy;
+import javax.net.ssl.SSLContext;
 import java.io.*;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.security.PrivateKey;
-import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
@@ -84,29 +83,15 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
     * without TLS when TLS is required.
     */
    static IgniteConfiguration getStartupConfig(Path workDir) {
-      ClusterConfig clusterConfig = InetsoftConfig.getInstance().getCluster();
-      checkTlsPolicy(clusterConfig);
-      IgniteConfiguration config = getDefaultConfig(workDir);
-
-      // the settings can be present but unusable (wrong password, bad PEM, unreadable file, key
-      // store that cannot be written), which only shows when the SSL context factory is built
-      if(!clusterConfig.isSingleNode() && !clusterConfig.isTlsDisabled() &&
-         config.getSslContextFactory() == null)
-      {
-         throw new IllegalStateException(
-            "Cluster mode requires TLS, but TLS could not be set up from the configured CA " +
-            "settings; see the errors logged above. Check cluster.caKeyPassword, " +
-            "cluster.caCertificate or cluster.caCertificateFile, cluster.caKey or " +
-            "cluster.caKeyFile, and that the home directory is writable.");
-      }
-
-      return config;
+      checkTlsPolicy(InetsoftConfig.getInstance().getCluster());
+      return getDefaultConfig(workDir);
    }
 
    /**
     * Checks that a node that is not in single node mode has the cluster TLS settings, or that TLS
     * has been turned off on purpose with {@code cluster.tlsDisabled}. Without TLS nothing
-    * authenticates a node that joins the cluster.
+    * authenticates a node that joins the cluster. A cloud runner has a certificate from the server
+    * instead of the CA settings.
     *
     * @throws IllegalStateException if TLS is required but not completely configured.
     */
@@ -116,36 +101,28 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
       }
 
       if(clusterConfig.isTlsDisabled()) {
-         LOG.warn("Cluster TLS is turned off by cluster.tlsDisabled. Nothing authenticates the " +
-                  "nodes that join the cluster: any node that can reach the discovery port " +
-                  "can join it. If the CA settings are not complete, the thin-client port " +
-                  "(10800 and up) is also unauthenticated, so anyone who can reach it can read " +
-                  "cluster data and node attributes. Configure cluster.caCertificate, " +
-                  "cluster.caKey and cluster.caKeyPassword and remove cluster.tlsDisabled to " +
-                  "secure the cluster.");
+         LOG.warn("Cluster TLS is turned off by cluster.tlsDisabled, even if the CA settings " +
+                  "are complete. Nothing authenticates the nodes that join the cluster: any node " +
+                  "that can reach the discovery port can join it. The thin-client port (10800 " +
+                  "and up) is also unauthenticated, so anyone who can reach it can read cluster " +
+                  "data and node attributes. Configure the cluster CA and remove " +
+                  "cluster.tlsDisabled to secure the cluster. {}", ClusterTls.HELP);
          return;
       }
 
-      List<String> missing = new ArrayList<>();
-
-      if(clusterConfig.getCaCertificate() == null && clusterConfig.getCaCertificateFile() == null) {
-         missing.add("cluster.caCertificate or cluster.caCertificateFile");
+      if(clusterConfig.runnerCredential() != null) {
+         clusterConfig.runnerCredential().checkValidity();
+         return;
       }
 
-      if(clusterConfig.getCaKey() == null && clusterConfig.getCaKeyFile() == null) {
-         missing.add("cluster.caKey or cluster.caKeyFile");
-      }
-
-      if(clusterConfig.getCaKeyPassword() == null) {
-         missing.add("cluster.caKeyPassword");
-      }
+      List<String> missing = ClusterTls.getMissingSettings(clusterConfig);
 
       if(!missing.isEmpty()) {
          throw new IllegalStateException(
             "Cluster mode requires TLS, but these settings are missing: " +
             String.join(", ", missing) + ". Configure them, or set cluster.singleNode to true " +
             "for a single node, or set cluster.tlsDisabled to true to run the cluster without " +
-            "TLS (any node that can reach the discovery port can then join).");
+            "TLS (any node that can reach the discovery port can then join). " + ClusterTls.HELP);
       }
    }
 
@@ -366,7 +343,7 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
       }
 
       config.setWorkDirectory(workDir.toString());
-      SslContextFactory sslContextFactory = createSslContextFactory(clusterConfig);
+      Factory<SSLContext> sslContextFactory = createSslContextFactory(clusterConfig);
 
       if(clientMode) {
          TcpDiscoverySpi discoverySpi = new TcpDiscoverySpi();
@@ -586,122 +563,34 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
       return null;
    }
 
-   private static SslContextFactory createSslContextFactory(ClusterConfig clusterConfig) {
-      SSLCertificateHelper helper = PasswordEncryption.newInstance().getSSLCertificateHelper();
-      PrivateKey privateKey = getCAPrivateKey(clusterConfig, helper);
-      X509Certificate certificate = getCACertificate(clusterConfig, helper);
-
-      File keyStoreFile = new File(ConfigurationContext.getContext().getHome(), "node.jks")
-         .getAbsoluteFile();
-      File trustStoreFile = new File(ConfigurationContext.getContext().getHome(), "trust.jks")
-         .getAbsoluteFile();
-
-      if(privateKey != null && certificate != null &&
-         (!isKeyStore(keyStoreFile) || !isKeyStore(trustStoreFile)))
-      {
-         char[] password = clusterConfig.getCaKeyPassword().toCharArray();
-         SSLCertificateHelper.CertificateAndKey nodeCertificate = null;
-
-         try {
-            nodeCertificate =
-               helper.generateCertificate(certificate, privateKey, helper.getChildDN(certificate, Tool.getIP()), password);
-         }
-         catch(Exception e) {
-            LOG.error("Failed to generate node SSL certificate", e);
-         }
-
-         if(nodeCertificate != null) {
-            try {
-               helper.saveKeyStore(
-                  keyStoreFile.getAbsolutePath(), nodeCertificate.certificate(),
-                  nodeCertificate.privateKey(), certificate, password);
-            }
-            catch(Exception e) {
-               LOG.error("Failed to save node key store", e);
-               deletePartialStore(keyStoreFile);
-            }
-
-            try {
-               helper.saveKeyStore(trustStoreFile.getAbsolutePath(), certificate, password);
-            }
-            catch(Exception e) {
-               LOG.error("Failed to save trust store", e);
-               deletePartialStore(trustStoreFile);
-            }
-         }
-      }
-
-      if(privateKey != null && certificate != null &&
-         isKeyStore(keyStoreFile) && isKeyStore(trustStoreFile))
-      {
-         SslContextFactory factory = new SslContextFactory();
-         char[] password = clusterConfig.getCaKeyPassword().toCharArray();
-         factory.setKeyStoreFilePath(keyStoreFile.getAbsolutePath());
-         factory.setKeyStoreFilePath(keyStoreFile.getAbsolutePath());
-         factory.setKeyStorePassword(password);
-         factory.setTrustStoreFilePath(trustStoreFile.getAbsolutePath());
-         factory.setTrustStorePassword(password);
-         return factory;
-      }
-
-      return null;
-   }
-
    /**
-    * An empty file is left behind by a failed save and is not a key store.
+    * Creates the factory of the SSL contexts of this node.
+    *
+    * @return the factory or {@code null} if the node does not use TLS.
     */
-   private static boolean isKeyStore(File file) {
-      return file.isFile() && file.length() > 0;
-   }
-
-   /**
-    * Deletes a key store that could not be written completely, so that it is not taken for a
-    * usable one now or on the next start.
-    */
-   private static void deletePartialStore(File file) {
-      if(file.isFile() && !file.delete()) {
-         LOG.error("Failed to delete the incomplete key store {}", file);
-      }
-   }
-
-   private static PrivateKey getCAPrivateKey(ClusterConfig clusterConfig,
-                                             SSLCertificateHelper helper)
-   {
-      if(clusterConfig.getCaKeyPassword() != null) {
-         char[] password = clusterConfig.getCaKeyPassword().toCharArray();
-
-         try {
-            if(clusterConfig.getCaKey() != null) {
-               return helper.loadPrivateKeyPEM(clusterConfig.getCaKey(), password);
-            }
-            else if(clusterConfig.getCaKeyFile() != null) {
-               return helper.loadPrivateKeyFile(clusterConfig.getCaKeyFile(), password);
-            }
-         }
-         catch(Exception e) {
-            LOG.error("Failed to load CA private key", e);
-         }
+   private static Factory<SSLContext> createSslContextFactory(ClusterConfig clusterConfig) {
+      if(clusterConfig.isTlsDisabled()) {
+         return null;
       }
 
-      return null;
-   }
+      // a cloud runner has a certificate from the server and never the CA key
+      if(!clusterConfig.isSingleNode() && clusterConfig.runnerCredential() != null) {
+         return clusterConfig.runnerCredential().sslContextFactory();
+      }
 
-   private static X509Certificate getCACertificate(ClusterConfig clusterConfig,
-                                                   SSLCertificateHelper helper)
-   {
       try {
-         if(clusterConfig.getCaCertificate() != null) {
-            return helper.loadCertificatePEM(clusterConfig.getCaCertificate());
-         }
-         else if(clusterConfig.getCaCertificateFile() != null) {
-            return helper.loadCertificateFile(clusterConfig.getCaCertificateFile());
-         }
+         return ClusterTls.createNodeContextFactory(
+            clusterConfig, Paths.get(ConfigurationContext.getContext().getHome()));
       }
-      catch(Exception e) {
-         LOG.error("Failed to load CA certificate", e);
-      }
+      catch(ClusterTlsException e) {
+         if(!clusterConfig.isSingleNode()) {
+            throw e;
+         }
 
-      return null;
+         // a single node only listens on the loopback address and does not need TLS
+         LOG.error("The configured cluster CA is not used: {}", e.getDetail(), e);
+         return null;
+      }
    }
 
    private static AddressResolver getAddressResolver(String localIP, ClusterConfig clusterConfig) {
@@ -990,6 +879,27 @@ public final class IgniteCluster implements inetsoft.sree.internal.cluster.Clust
    @Override
    public String getMinorityIslandMessage() {
       return islandDetector == null ? null : islandDetector.getMinorityMessage();
+   }
+
+   @Override
+   public ClusterTlsStatus getTlsStatus() {
+      // the configuration that Ignite was started with, not ClusterConfig
+      return getTlsStatus(ignite.configuration());
+   }
+
+   /**
+    * Gets the TLS status of a node that runs with a configuration.
+    */
+   static ClusterTlsStatus getTlsStatus(IgniteConfiguration config) {
+      Map<String, ?> attributes = config.getUserAttributes();
+
+      // a single node can also have an SSL context factory, but it has no peers on other hosts
+      if(attributes != null && attributes.containsKey(SingleNodeIsolation.PROOF_ATTR)) {
+         return ClusterTlsStatus.NOT_APPLICABLE;
+      }
+
+      return config.getSslContextFactory() == null ?
+         ClusterTlsStatus.DISABLED : ClusterTlsStatus.ENABLED;
    }
 
    @Override

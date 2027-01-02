@@ -326,6 +326,9 @@ export class VSChartService extends ChartService {
                height += diff;
             }
 
+            // dragging past the legend's own edge must not produce an empty or negative size
+            width = Math.max(width, legendContainer.minSize.width);
+            height = Math.max(height, legendContainer.minSize.height);
             break;
          default:
             break;

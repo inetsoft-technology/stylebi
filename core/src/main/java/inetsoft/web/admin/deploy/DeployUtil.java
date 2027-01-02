@@ -22,6 +22,7 @@ import inetsoft.sree.internal.DeploymentInfo;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.OrganizationManager;
+import inetsoft.uql.viewsheet.SheetExtensionSupport;
 import inetsoft.uql.XDataSource;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
@@ -244,6 +245,11 @@ public class DeployUtil {
    }
 
    /**
+    * The name that the alias is recorded under in the entry properties of the jar info.
+    */
+   public static final String ENTRY_ALIAS_KEY = "__entryAlias";
+
+   /**
     * Set alias for asset.
     */
    public static void setAssetAlias(XAsset asset, PartialDeploymentJarInfo info) throws Exception {
@@ -264,18 +270,7 @@ public class DeployUtil {
          return;
       }
 
-      AssetRepository engine = AssetUtil.getAssetRepository(false);
-      IndexedStorage store = engine.getStorage(entry);
-      AssetEntry pentry = entry.getParent();
-      inetsoft.uql.asset.internal.AssetFolder folder =
-         (inetsoft.uql.asset.internal.AssetFolder)
-            store.getXMLSerializable(pentry.toIdentifier(), null);
-
-      if(folder == null) {
-         return;
-      }
-
-      AssetEntry entry0 = folder.getEntry(entry);
+      AssetEntry entry0 = getStoredEntry(entry);
 
       if(entry0 == null) {
          return;
@@ -292,6 +287,52 @@ public class DeployUtil {
       if(desc != null) {
          info.getFolderDescription().put(entry0.getPath(), desc);
       }
+
+      HashMap<String, String> properties = new HashMap<>();
+
+      for(String name : SheetExtensionSupport.get().getPortableEntryProperties()) {
+         String value = entry0.getProperty(name);
+
+         if(value != null) {
+            properties.put(name, value);
+         }
+      }
+
+      if(!properties.isEmpty()) {
+         // the folder alias keys carry the exporting organization and are not found when the
+         // asset is imported into another organization or folder, so keep the alias here too
+         if(alias != null) {
+            properties.put(ENTRY_ALIAS_KEY, alias);
+         }
+
+         info.getEntryProperties().put(getEntryPropertiesKey(entry), properties);
+      }
+   }
+
+   /**
+    * Gets the entry of a sheet as it is stored in its parent folder, with its alias and
+    * properties.
+    *
+    * @return the stored entry, or {@code null} if it does not exist.
+    */
+   public static AssetEntry getStoredEntry(AssetEntry entry) throws Exception {
+      AssetRepository engine = AssetUtil.getAssetRepository(false);
+      IndexedStorage store = engine.getStorage(entry);
+      AssetEntry pentry = entry.getParent();
+      inetsoft.uql.asset.internal.AssetFolder folder =
+         (inetsoft.uql.asset.internal.AssetFolder)
+            store.getXMLSerializable(pentry.toIdentifier(), null);
+      return folder == null ? null : folder.getEntry(entry);
+   }
+
+   /**
+    * Gets the key of a sheet entry in {@link PartialDeploymentJarInfo#getEntryProperties()}.
+    * It does not contain the organization, which may differ where the asset is imported.
+    */
+   public static String getEntryPropertiesKey(AssetEntry entry) {
+      IdentityID user = entry.getUser();
+      return entry.getType().name() + "^" + entry.getScope() + "^" +
+         (user == null ? "" : user.getName()) + "^" + entry.getPath();
    }
 
    /**

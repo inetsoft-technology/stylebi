@@ -23,6 +23,8 @@ import org.bouncycastle.asn1.x500.RDN;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x500.style.BCStyle;
 import org.bouncycastle.asn1.x500.style.IETFUtils;
+import org.bouncycastle.asn1.x509.BasicConstraints;
+import org.bouncycastle.asn1.x509.Extension;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.cert.jcajce.*;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
@@ -92,7 +94,7 @@ public class BouncyCastleSSLCertificateHelper implements SSLCertificateHelper {
    @Override
    public CertificateAndKey generateCertificate(X509Certificate issuerCertificate,
                                                 PrivateKey issuerKey, String subjectDN,
-                                                char[] password) throws Exception
+                                                Date notBefore, Date notAfter) throws Exception
    {
       KeyPairGenerator keyGen = KeyPairGenerator.getInstance("RSA", provider);
       keyGen.initialize(2048);
@@ -101,12 +103,12 @@ public class BouncyCastleSSLCertificateHelper implements SSLCertificateHelper {
       JcaX509CertificateHolder issuerHolder = new JcaX509CertificateHolder(issuerCertificate);
       X500Name issuerName = issuerHolder.getSubject();
       X500Name certName = new X500Name(subjectDN);
-      BigInteger serialNumber = BigInteger.valueOf(System.currentTimeMillis());
-      Date validFrom = new Date(System.currentTimeMillis());
-      Date validUntil = issuerHolder.getNotAfter();
+      BigInteger serialNumber = new BigInteger(159, new SecureRandom()).add(BigInteger.ONE);
 
       JcaX509v3CertificateBuilder certBuilder = new JcaX509v3CertificateBuilder(
-         issuerName, serialNumber, validFrom, validUntil, certName, certPair.getPublic());
+         issuerName, serialNumber, notBefore, notAfter, certName, certPair.getPublic());
+      // the holder of an issued certificate must not be able to issue more of them
+      certBuilder.addExtension(Extension.basicConstraints, true, new BasicConstraints(false));
 
       ContentSigner signer = new JcaContentSignerBuilder("SHA256WithRSA")
          .setProvider(provider)

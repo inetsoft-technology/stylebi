@@ -28,6 +28,10 @@ import org.springframework.web.bind.support.WebDataBinderFactory;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.ModelAndViewContainer;
 
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.regex.Pattern;
+
 /**
  * Class that handles endpoint method arguments that are annotated with {@link LinkUri}.
  */
@@ -124,8 +128,72 @@ public class LinkUriArgumentResolver implements
       return baseUri + remainingPath;
    }
 
+   /**
+    * Gets the context path as the browser sees it: the path a gateway adds in front of this
+    * application (from the X-Inetsoft-Remote-Uri header) followed by the servlet context path.
+    * Use it to build URLs that are sent to the browser, never to match request paths. Without the
+    * header, or if its path is not a plain absolute path, this is the servlet context path.
+    *
+    * @param request the HTTP request object.
+    *
+    * @return the public context path, without a trailing slash.
+    */
+   public static String getPublicContextPath(HttpServletRequest request) {
+      return getRemotePath(request.getHeader(REMOTE_URI_HEADER)) + request.getContextPath();
+   }
+
+   /**
+    * Gets the raw path of the remote URI, or an empty string if there is none or it is not safe to
+    * put at the start of a redirect.
+    */
+   private static String getRemotePath(String remoteUri) {
+      if(remoteUri == null) {
+         return "";
+      }
+
+      String path;
+
+      try {
+         path = new URI(remoteUri).getRawPath();
+      }
+      catch(URISyntaxException e) {
+         return "";
+      }
+
+      if(path == null) {
+         return "";
+      }
+
+      if(path.endsWith("/")) {
+         path = path.substring(0, path.length() - 1);
+      }
+
+      if(path.isEmpty()) {
+         return "";
+      }
+
+      String[] segments = path.split("/", -1);
+
+      if(!segments[0].isEmpty()) {
+         return "";
+      }
+
+      for(int i = 1; i < segments.length; i++) {
+         // browsers also treat %2e as a dot segment
+         String decodedDots = segments[i].replace("%2e", ".").replace("%2E", ".");
+
+         if(!PATH_SEGMENT.matcher(segments[i]).matches() || ".".equals(decodedDots) ||
+            "..".equals(decodedDots))
+         {
+            return "";
+         }
+      }
+
+      return path;
+   }
+
    private static String getRemoteUri(HttpServletRequest request) {
-      String remoteUri = request.getHeader("X-Inetsoft-Remote-Uri");
+      String remoteUri = request.getHeader(REMOTE_URI_HEADER);
 
       if(remoteUri != null) {
          StringBuilder uri = new StringBuilder();
@@ -174,4 +242,9 @@ public class LinkUriArgumentResolver implements
    private static String buildLinkUri(HttpServletRequest request, String requestScheme) {
       return requestScheme + "://" + getRequestHost(request) + request.getContextPath() + "/";
    }
+
+   private static final String REMOTE_URI_HEADER = "X-Inetsoft-Remote-Uri";
+   // the characters RFC 3986 allows in a path segment
+   private static final Pattern PATH_SEGMENT =
+      Pattern.compile("[A-Za-z0-9._~!$&'()*+,;=:@%-]+");
 }

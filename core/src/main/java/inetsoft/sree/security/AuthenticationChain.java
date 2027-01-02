@@ -31,6 +31,7 @@ import org.slf4j.LoggerFactory;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 
 /**
  * {@code AuthenticationChain} wraps a list of authentication providers. When authorizing or getting
@@ -95,6 +96,26 @@ public class AuthenticationChain
    }
 
    /**
+    * The stamp of the provider that owns the user. Unlike {@link #getUser}, a failing earlier
+    * provider is not skipped: whether it owns the user is unknown, and another provider's stamp
+    * would read as a changed password. Each provider is asked for the stamp first, because
+    * {@link #getUser} of a provider whose store is down may answer "no such user".
+    */
+   @Override
+   public String getCredentialStamp(IdentityID userIdentity) {
+      for(AuthenticationProvider p : getProviders()) {
+         String stamp = p.getCredentialStamp(userIdentity);
+
+         // an owner that cannot tell ends the search too
+         if(stamp != null || p.getUser(userIdentity) != null) {
+            return stamp;
+         }
+      }
+
+      return null;
+   }
+
+   /**
     * Finds the provider that owns a user, together with the user. A provider whose lookup
     * fails is not the owner: it is skipped and the next provider is asked. Use this instead of
     * calling {@code getUser} on each provider when only the owner is wanted.
@@ -127,6 +148,35 @@ public class AuthenticationChain
    }
 
    /**
+    * Asks the provider that owns the user. The owner is only looked up when some provider reports
+    * the name as disabled, so this is cheap enough to call on every request.
+    */
+   @Override
+   public boolean isDirectoryDisabled(IdentityID userIdentity) {
+      boolean reported = false;
+
+      for(AuthenticationProvider p : getProviders()) {
+         try {
+            reported |= p.isDirectoryDisabled(userIdentity);
+         }
+         catch(RuntimeException e) {
+            if(e instanceof ShutdownException) {
+               throw e;
+            }
+
+            warnSkippedProvider(p, userIdentity, e);
+         }
+      }
+
+      if(!reported) {
+         return false;
+      }
+
+      UserOwner owner = findUserOwner(userIdentity);
+      return owner != null && owner.provider().isDirectoryDisabled(userIdentity);
+   }
+
+   /**
     * Logs, at most once per provider per minute, that a provider failed a user lookup and was
     * skipped. The stack trace is logged at debug level only.
     */
@@ -145,6 +195,29 @@ public class AuthenticationChain
       }
 
       LOG.debug("Provider {} failed to look up user {}", name, user, e);
+   }
+
+   /**
+    * Looks up, or checks, one user of a list of users. A failure is logged and answered with
+    * <tt>null</tt>, so that one account can't fail the whole list (Bug #85755). The caller must
+    * treat <tt>null</tt> as "leave this user out". Only use this where leaving a user out hides
+    * it or denies access, never where the list is saved back.
+    *
+    * @return the result of the lookup, or <tt>null</tt> if it failed.
+    */
+   public static <T> T lookupListedUser(AuthenticationProvider provider, IdentityID user,
+                                        Supplier<T> lookup)
+   {
+      try {
+         return lookup.get();
+      }
+      catch(ShutdownException e) {
+         throw e;
+      }
+      catch(RuntimeException e) {
+         warnSkippedProvider(provider, user, e);
+         return null;
+      }
    }
 
    /**

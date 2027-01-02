@@ -1052,7 +1052,7 @@ class ClusterJobStoreTriggerReleaseTest {
     * A MockCluster whose replicated maps keep and hand out serialized copies, like an Ignite
     * replicated cache, and whose topology is the nodes the test put in it.
     */
-   private static final class IgniteLikeCluster extends MockCluster {
+   static final class IgniteLikeCluster extends MockCluster {
       @Override
       public <K, V> DistributedMap<K, V> getReplicatedMap(String name) {
          return new CopyingMap<>(super.getReplicatedMap(name));

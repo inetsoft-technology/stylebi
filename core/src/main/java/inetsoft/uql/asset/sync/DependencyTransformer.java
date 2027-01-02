@@ -41,7 +41,6 @@ import java.io.*;
 import java.rmi.RemoteException;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -98,23 +97,24 @@ public abstract class DependencyTransformer {
          return true;
       }
 
-      AtomicBoolean failed = new AtomicBoolean();
-      AtomicBoolean previous = TRANSFORM_FAILED.get();
-      TRANSFORM_FAILED.set(failed);
+      TransformResult result = new TransformResult();
+      TransformResult previous = TRANSFORM_RESULT.get();
+      TRANSFORM_RESULT.set(result);
 
       try {
          transformAssets(Arrays.asList(dinfo.getAssetObjects()), dinfo, false);
+         new HostBookmarkTransformer(dinfo, result.unchanged).transform(false);
       }
       finally {
          if(previous == null) {
-            TRANSFORM_FAILED.remove();
+            TRANSFORM_RESULT.remove();
          }
          else {
-            TRANSFORM_FAILED.set(previous);
+            TRANSFORM_RESULT.set(previous);
          }
       }
 
-      return !failed.get();
+      return !result.failed;
    }
 
    /**
@@ -136,7 +136,7 @@ public abstract class DependencyTransformer {
       }
 
       AssetObject[] entries = dinfo.getAssetObjects();
-      AtomicBoolean failed = new AtomicBoolean();
+      TransformResult result = new TransformResult();
       CompletableFuture<Boolean> completion = new CompletableFuture<>();
 
       int nthread = DependencyTool.getThreadNumber(entries.length);
@@ -163,22 +163,32 @@ public abstract class DependencyTransformer {
             @Override
             protected void doRun() {
                setPriority(pri);
-               TRANSFORM_FAILED.set(failed);
+               TRANSFORM_RESULT.set(result);
 
                try {
                   transformAssets(list, dinfo, true);
                }
                catch(RuntimeException | Error e) {
-                  failed.set(true);
+                  result.failed = true;
                   throw e;
                }
                finally {
-                  TRANSFORM_FAILED.remove();
-
-                  // the last transform thread to end reports the result
+                  // the last transform thread to end does the hosts and reports the result
                   if(running.decrementAndGet() == 0) {
-                     completion.complete(!failed.get());
+                     try {
+                        new HostBookmarkTransformer(dinfo, result.unchanged).transform(true);
+                     }
+                     catch(Throwable e) {
+                        result.failed = true;
+                        LOG.error("Failed to rename in the bookmarks of the dashboards that " +
+                                     "embed a renamed one: task {}", dinfo.getTaskId(), e);
+                     }
+                     finally {
+                        completion.complete(!result.failed);
+                     }
                   }
+
+                  TRANSFORM_RESULT.remove();
                }
             }
          }));
@@ -229,13 +239,19 @@ public abstract class DependencyTransformer {
    private static void transformAssets(List<AssetObject> list, RenameDependencyInfo dinfo,
                                        boolean stopOnInterrupt)
    {
-      for(AssetObject entry : list) {
+      for(int i = 0; i < list.size(); i++) {
          if(stopOnInterrupt && Thread.currentThread().isInterrupted()) {
-            assetFailed();
+            list.subList(i, list.size()).forEach(DependencyTransformer::documentFailed);
             return;
          }
 
-         transformAsset(entry, dinfo);
+         try {
+            transformAsset(list.get(i), dinfo);
+         }
+         catch(RuntimeException | Error e) {
+            list.subList(i, list.size()).forEach(DependencyTransformer::documentFailed);
+            throw e;
+         }
       }
    }
 
@@ -245,10 +261,23 @@ public abstract class DependencyTransformer {
     * incomplete. Called by the transformers that log and swallow a failure of one asset.
     */
    static void assetFailed() {
-      AtomicBoolean failed = TRANSFORM_FAILED.get();
+      TransformResult result = TRANSFORM_RESULT.get();
 
-      if(failed != null) {
-         failed.set(true);
+      if(result != null) {
+         result.failed = true;
+      }
+   }
+
+   /**
+    * Reports that the document of a dependent asset still has the old names. Unlike a failure in
+    * its bookmarks, this keeps the bookmarks of the dashboards that embed it from being renamed.
+    */
+   static void documentFailed(AssetObject asset) {
+      TransformResult result = TRANSFORM_RESULT.get();
+
+      if(result != null) {
+         result.failed = true;
+         result.unchanged.add(asset);
       }
    }
 
@@ -275,7 +304,7 @@ public abstract class DependencyTransformer {
          }
          else {
             causeRenameDepsInfos = AssetDependencyTransformer.renameDep((AssetEntry) entry,
-                  dinfo.getAssetFile(entry), dinfo.getRenameInfo(entry));
+                  dinfo.getAssetFile(entry), dinfo.getRenameInfo(entry), dinfo.isUpdateStorage());
          }
 
          if(!(causeRenameDepsInfos == null || causeRenameDepsInfos.size() == 0)) {
@@ -566,7 +595,13 @@ public abstract class DependencyTransformer {
       List<RenameInfo> rinfos = new ArrayList<>();
 
       for(String source : childrenSources) {
-         String nsource = source.replace(oldDatasourceFolder + "/", newDatasourceFolder + "/");
+         String nsource = source;
+
+         // only the leading folder, a later segment may end with the same text
+         if(source.startsWith(oldDatasourceFolder + "/")) {
+            nsource = newDatasourceFolder + source.substring(oldDatasourceFolder.length());
+         }
+
          XDataSource ds = null;
 
          try {
@@ -1301,7 +1336,8 @@ public abstract class DependencyTransformer {
          else if(!isTotal && val != null && (Tool.equals(val, oname) ||
             val.startsWith(oname + "/") || val.startsWith(oname + "^_^")) && !Tool.equals(val, nname))
          {
-            replaceCDATANode(valueElem, val.replace(oname, nname));
+            // only the leading path, a table or model segment may contain the same text
+            replaceCDATANode(valueElem, nname + val.substring(oname.length()));
          }
       }
    }
@@ -1820,6 +1856,12 @@ public abstract class DependencyTransformer {
 
    protected static final XPath xpath = XPathFactory.newInstance().newXPath();
    private static final Logger LOG = LoggerFactory.getLogger(DependencyTransformer.class);
-   // the failure flag of the renameDep run that the current thread transforms assets for
-   private static final ThreadLocal<AtomicBoolean> TRANSFORM_FAILED = new ThreadLocal<>();
+   // the result of the renameDep run that the current thread transforms assets for
+   private static final ThreadLocal<TransformResult> TRANSFORM_RESULT = new ThreadLocal<>();
+
+   private static final class TransformResult {
+      private volatile boolean failed;
+      // the assets whose documents could not be transformed
+      private final Set<AssetObject> unchanged = ConcurrentHashMap.newKeySet();
+   }
 }

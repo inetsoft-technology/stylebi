@@ -470,10 +470,11 @@
   <div class="line-icons-position"
        [style.display]="vsObject.active? null : 'none'"
        [style.left.px]="vsObject.objectFormat.left + lineModel.startLeft + 5"
-       [style.top.px]="vsObject.objectFormat.top + lineModel.startTop + 5"
+       [style.top.px]="getLineIconsTop()"
        [style.z-index]="zIndex + 1">
-    <i [class]="actions.scriptAction?.icon"
-       *ngIf="actions && actions.scriptAction && actions.scriptAction.visible()"
+    <i class="javascript-icon script-icon-position"
+       [style.left]="selected && lineLocked ? '18px' : null"
+       *ngIf="lineScriptPresent"
        (click)="actions.scriptAction.action($event)"></i>
     <i class="locked-icon lock-icon disable-actions"
        *ngIf="selected && lineLocked"></i>

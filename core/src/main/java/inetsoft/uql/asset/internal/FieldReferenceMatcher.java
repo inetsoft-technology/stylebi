@@ -142,11 +142,10 @@ public final class FieldReferenceMatcher {
                out.add(bracket(nname));
             }
          }
-         else if(token.type == ScriptIterator.Token.DOUBLE_REF || nname.indexOf('\'') >= 0) {
-            out.add("[\"" + nname + "\"]");
-         }
          else {
-            out.add("['" + nname + "']");
+            // keep the author's quote unless the new name contains it (Bug #86280)
+            out.add(ScriptRefQuoting.bracket(
+               nname, token.type == ScriptIterator.Token.DOUBLE_REF ? '"' : '\''));
          }
       }
 
@@ -168,21 +167,11 @@ public final class FieldReferenceMatcher {
    }
 
    private static String bracket(String name) {
-      return name.indexOf('\'') >= 0 ? "[\"" + name + "\"]" : "['" + name + "']";
+      return ScriptRefQuoting.bracket(name, '\'');
    }
 
    private static boolean isIdentifier(String name) {
-      if(name.isEmpty() || !Character.isJavaIdentifierStart(name.charAt(0))) {
-         return false;
-      }
-
-      for(int i = 1; i < name.length(); i++) {
-         if(!Character.isJavaIdentifierPart(name.charAt(i))) {
-            return false;
-         }
-      }
-
-      return true;
+      return ScriptRefQuoting.isIdentifier(name);
    }
 
    private static List<Piece> tokenize(String expr) {

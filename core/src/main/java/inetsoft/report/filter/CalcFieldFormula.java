@@ -614,13 +614,19 @@ public class CalcFieldFormula implements PercentageFormula, Formula2 {
    }
 
    private static String legacyIdentifier(String name) {
-      String nname = name.toUpperCase(java.util.Locale.ROOT);
+      StringBuilder buf = new StringBuilder();
+      name.toUpperCase(java.util.Locale.ROOT).codePoints()
+         .forEach(c -> buf.appendCodePoint(isScriptIdentifierPart(c) ? c : '_'));
+      return buf.toString();
+   }
 
-      for(char illegalChar : illegalChars) {
-         nname = nname.replace(illegalChar, '_');
-      }
-
-      return nname;
+   /**
+    * Check if a code point may appear in a script (ECMAScript) identifier.
+    */
+   private static boolean isScriptIdentifierPart(int c) {
+      // the zero width (non-)joiners are legal. U+2E2F is a letter to java but not to ECMAScript
+      return c == '$' || c == 0x200C || c == 0x200D ||
+         Character.isUnicodeIdentifierPart(c) && !Character.isIdentifierIgnorable(c) && c != 0x2E2F;
    }
 
    /**
@@ -752,8 +758,4 @@ public class CalcFieldFormula implements PercentageFormula, Formula2 {
    private transient String runtimeFormula;
 
    private static final ScriptCache scriptCache = new ScriptCache(100, 60000);
-   private static char[] illegalChars = {'~', '`', '!', '@', '^', '&', '*', '/',
-                                       '+', '-', '=', '?', '>', '<', '(', ')',
-                                       '[', ']', '{', '}', '\'', '\'', ':', ';',
-                                       ' ', ',', '.', '|', '#'};
 }

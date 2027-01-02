@@ -222,19 +222,16 @@ public class TableArray implements ArrayObject, ScriptArrayScope {
          // strictly, independent of whether this table array itself is in
          // strict-missing mode, so a condition that fails to evaluate fails the column
          // loud instead of silently selecting every row of the looked-up table
-         // (#79226). A bare, condition-less reference is unaffected, and so is a
+         // (#79226). Only the condition is strict: a missing value or group column still
+         // reads as no match, since a '?' may come from a data value concatenated into
+         // the reference (#84841). A bare, condition-less reference is unaffected, and so is a
          // condition on a self (non-by-name) array -- e.g. a calc-table data['col?cond']
          // range, or FormulaFunctions.toArray() -- which keeps today's behavior (strict
          // only when the owning table array is already a calc table, per the existing
          // strictMissing check above); tests for that narrower scope already pin down
          // its own, deliberately non-strict default (Bug #78685).
          if(isBaseTableReference() && range instanceof NamedCellRange) {
-            NamedCellRange namedRange = (NamedCellRange) range;
-            String condition = namedRange.getCondition();
-
-            if(condition != null && !condition.isEmpty()) {
-               namedRange.setStrictMissing(true);
-            }
+            ((NamedCellRange) range).setStrictCondition(true);
          }
 
          boolean subtable = id.startsWith("*");

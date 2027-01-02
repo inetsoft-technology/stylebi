@@ -19,6 +19,7 @@ package inetsoft.util.health;
 
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.cluster.Cluster;
+import inetsoft.sree.internal.cluster.ClusterTlsStatus;
 import inetsoft.sree.internal.cluster.DistributedMap;
 import inetsoft.storage.KeyValueStorage;
 import inetsoft.storage.KeyValueStorageManager;
@@ -105,6 +106,29 @@ public class ClusterHealthService {
          return new ClusterHealthStatus(false, "Cluster not initialized");
       }
 
+      ClusterHealthStatus status = checkStatus();
+      // the cluster must not be used any more after close()
+      ClusterTlsStatus tlsStatus = executor.isShutdown() ? null : getTlsStatus(cluster);
+      return new ClusterHealthStatus(status.isReady(), status.getMessage(), tlsStatus);
+   }
+
+   /**
+    * Gets the TLS status for the health output. It only reads the configuration of the local
+    * node, so it needs no probe thread, and a failure never changes the health of the node.
+    *
+    * @return the TLS status, or {@code null} if it is not known.
+    */
+   static ClusterTlsStatus getTlsStatus(Cluster cluster) {
+      try {
+         return cluster.getTlsStatus();
+      }
+      catch(Exception e) {
+         LOG.debug("Failed to get the cluster TLS status", e);
+         return null;
+      }
+   }
+
+   private ClusterHealthStatus checkStatus() {
       Probe probe;
       boolean started = false;
 

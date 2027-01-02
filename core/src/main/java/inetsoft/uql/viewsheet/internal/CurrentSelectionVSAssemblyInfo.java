@@ -523,7 +523,7 @@ public class CurrentSelectionVSAssemblyInfo extends ContainerVSAssemblyInfo
 
          for(int i = 0; i < outNames.size(); i++) {
             writer.print("<name>");
-            writer.print("<![CDATA[" + outNames.get(i) + "]]>");
+            writer.print("<![CDATA[" + Tool.cdataText(outNames.get(i)) + "]]>");
             writer.print("</name>");
          }
 
@@ -534,10 +534,10 @@ public class CurrentSelectionVSAssemblyInfo extends ContainerVSAssemblyInfo
          writer.print("<titles>");
 
          for(int i = 0; i < outTitles.size(); i++) {
-            writer.print("<title>");
-            writer.print("<![CDATA[" +
-               (outTitles.get(i) == null ? "" :
-               Tool.localize(outTitles.get(i).toString())) + "]]>");
+            String title = outTitles.get(i) == null ? "" :
+               Tool.localize(outTitles.get(i).toString());
+            writer.print("<title" + Tool.cdataDataAttr(title) + ">");
+            writer.print("<![CDATA[" + Tool.cdataData(title) + "]]>");
             writer.print("</title>");
          }
 
@@ -548,9 +548,9 @@ public class CurrentSelectionVSAssemblyInfo extends ContainerVSAssemblyInfo
          writer.print("<values>");
 
          for(int i = 0; i < outTitles.size(); i++) {
-            writer.print("<value>");
-            writer.print("<![CDATA[" + (outValues.get(i) == null ? "(none)" :
-               outValues.get(i)) + "]]>");
+            String value = outValues.get(i) == null ? "(none)" : outValues.get(i);
+            writer.print("<value" + Tool.cdataDataAttr(value) + ">");
+            writer.print("<![CDATA[" + Tool.cdataData(value) + "]]>");
             writer.print("</value>");
          }
 
@@ -592,7 +592,7 @@ public class CurrentSelectionVSAssemblyInfo extends ContainerVSAssemblyInfo
             outTitles = new ArrayList<>();
 
             for(int i = 0; i < slist.getLength(); i++) {
-               outTitles.add(Tool.getValue(slist.item(i)));
+               outTitles.add(Tool.getCDATAData(slist.item(i)));
             }
          }
       }
@@ -606,7 +606,7 @@ public class CurrentSelectionVSAssemblyInfo extends ContainerVSAssemblyInfo
             outValues = new ArrayList<>();
 
             for(int i = 0; i < slist.getLength(); i++) {
-               outValues.add(Tool.getValue(slist.item(i)));
+               outValues.add(Tool.getCDATAData(slist.item(i)));
             }
          }
       }

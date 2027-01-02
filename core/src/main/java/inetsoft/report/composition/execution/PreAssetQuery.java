@@ -369,16 +369,15 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
-    * Merge where clause.
-    * @return <tt>true</tt> if fully merged, <tt>false</tt> otherwise.
+    * Separate a condition list into the groups between its top level junctions. If every
+    * junction is AND each item is its own group.
+    *
+    * @param conds the condition list.
+    *
+    * @return the index ranges (from, to) of the items of each group, <tt>null</tt> if the
+    * list cannot be separated because a junction of its top level is OR.
     */
-   protected boolean mergeWhere(VariableTable vars) throws Exception {
-      ColumnSelection columns = getTable().getColumnSelection();
-      ConditionList conds = getPreConditionList();
-      ConditionList oldConds = conds.clone();
-      ConditionList newConds = new ConditionList();
-
-      boolean mergeSuccess = true;
+   static List<int[]> getTopLevelGroups(ConditionList conds) {
       boolean allAnd = true;
       int minLevel = Integer.MAX_VALUE;
 
@@ -390,36 +389,51 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          }
       }
 
-      // The list can be separated if the junctions of its top level are all AND. An OR
-      // nested inside a group (e.g. the range of a composite slider) does not matter, the
-      // group is kept or removed as a whole. Bug #83806.
-      boolean onlyAndJunction = true;
-
       for(int i = 1; i < conds.getSize(); i += 2) {
          if(conds.getItem(i).getLevel() == minLevel &&
             conds.getJunction(i) == JunctionOperator.OR)
          {
-            onlyAndJunction = false;
-            break;
+            return null;
          }
       }
+
+      List<int[]> groups = new ArrayList<>();
+      int groupStart = 0;
+
+      // a group is the items between two top level junctions
+      for(int i = 1; i <= conds.getSize(); i += 2) {
+         if(i == conds.getSize() ||
+            allAnd || conds.getItem(i).getLevel() == minLevel)
+         {
+            groups.add(new int[] { groupStart, i - 1 });
+            groupStart = i + 1;
+         }
+      }
+
+      return groups;
+   }
+
+   /**
+    * Merge where clause.
+    * @return <tt>true</tt> if fully merged, <tt>false</tt> otherwise.
+    */
+   protected boolean mergeWhere(VariableTable vars) throws Exception {
+      ColumnSelection columns = getTable().getColumnSelection();
+      ConditionList conds = getPreConditionList();
+      ConditionList oldConds = conds.clone();
+      ConditionList newConds = new ConditionList();
+
+      boolean mergeSuccess = true;
+
+      // The list can be separated if the junctions of its top level are all AND. An OR
+      // nested inside a group (e.g. the range of a composite slider) does not matter, the
+      // group is kept or removed as a whole. Bug #83806.
+      List<int[]> groups = getTopLevelGroups(conds);
+      boolean onlyAndJunction = groups != null;
 
       // Only separates the condition list if it has no top level OR junctions
       if(onlyAndJunction) {
          SQLHelper sqlHelper = getSQLHelper(getUniformSQL());
-         List<int[]> groups = new ArrayList<>();
-         int groupStart = 0;
-
-         // a group is the items between two top level junctions; if every junction is
-         // an AND each item is its own group
-         for(int i = 1; i <= conds.getSize(); i += 2) {
-            if(i == conds.getSize() ||
-               allAnd || conds.getItem(i).getLevel() == minLevel)
-            {
-               groups.add(new int[] { groupStart, i - 1 });
-               groupStart = i + 1;
-            }
-         }
 
          // from the last group so the indexes of the other groups stay valid
          List<List<HierarchyItem>> removed = new ArrayList<>();
@@ -5753,13 +5767,16 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             int sqlType = ((ColumnRef) item.getAttribute()).getSqlType();
             field.setSqlType(sqlType);
          }
-         // Bug #85425: a column of a free SQL query has no sql type. When it is typed double it
-         // can be a high-scale decimal on the database (DECIMAL(12,4) / 3), which the Double of
-         // a long fraction (0.3333333333333333) never equals in decimal space.
+         // Bug #85425: a column with no sql type, such as one of a free SQL query, typed double
+         // can be a decimal on the database with more digits than the double of its value
+         // (DECIMAL(12,4) / 3, or / 6 * 3), which never equals that double in decimal space.
+         // The column's own type is checked too, so a condition saved as double on a column
+         // that is now text is not cast to double.
          else if(item.getAttribute() != null &&
-            XSchema.DOUBLE.equals(item.getAttribute().getDataType()))
+            XSchema.DOUBLE.equals(item.getAttribute().getDataType()) &&
+            XSchema.DOUBLE.equals(column.getDataType()))
          {
-            field.setCompareLongDoubleAsDouble(true);
+            field.setCompareAsDouble(true);
          }
 
          // the hook, not createCondNode, so an Oracle blank pair is honoured (#83180)
@@ -6095,6 +6112,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     * Post condition list handler.
     */
    protected class PostConditionListHandler extends PreConditionListHandler {
+      // true while the node of a condition on an aggregate that may be an integer is created
+      private boolean integralResultPossible;
+
       /**
        * Constructor.
        */
@@ -6112,10 +6132,21 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
                                            VariableTable vars) {
          DataRef ref = item.getAttribute();
 
-         if(!(ref instanceof AggregateRef)) {
-            return super.createItem(item, vars);
-         }
+         // the aggregate is on the item itself, or found by the column the item names
+         AggregateRef compared = ref instanceof AggregateRef aref ?
+            aref : findAggregate(ref);
+         integralResultPossible = compared != null && isIntegralResultPossible(compared);
 
+         try {
+            return ref instanceof AggregateRef ?
+               createAggregateItem(item, vars) : super.createItem(item, vars);
+         }
+         finally {
+            integralResultPossible = false;
+         }
+      }
+
+      private XFilterNodeItem createAggregateItem(ConditionItem item, VariableTable vars) {
          AggregateRef aggregate = (AggregateRef) item.getAttribute();
          Condition cond = (Condition) item.getXCondition();
          XExpression field;
@@ -6142,6 +6173,80 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          XFilterNode node = createItemNode(item, cond, field, vars);
 
          return new XFilterNodeItem(node, item.getLevel());
+      }
+
+      /**
+       * Bug #85575: the sql SUM or COUNT of an integer column is an integer, while StyleBI
+       * declares it double. The database types a "?" from the aggregate and narrows a
+       * fraction bound to it (Derby and HSQLDB turn 1626.5 into 1626), so write the fraction
+       * of such a comparison as a literal.
+       */
+      @Override
+      protected boolean isFractionalLiteralValue(Condition cond, Object value) {
+         if(super.isFractionalLiteralValue(cond, value)) {
+            return true;
+         }
+
+         String type = cond.getType();
+         int op = cond.getOperation();
+
+         return integralResultPossible &&
+            (XSchema.DOUBLE.equals(type) || XSchema.FLOAT.equals(type) ||
+             XSchema.DECIMAL.equals(type)) &&
+            op != XCondition.LIKE && op != XCondition.STARTING_WITH &&
+            op != XCondition.CONTAINS &&
+            // the check of a finite number with a fraction, of a number or its text
+            Condition.getFractionalIntegralValue(XSchema.INTEGER, value) != null;
+      }
+
+      private AggregateRef findAggregate(DataRef ref) {
+         AggregateInfo info = gmerged ? ginfo : getAggregateInfo();
+         ColumnRef column = findColumn(ref);
+         return column == null ? null : info.getAggregate(column);
+      }
+
+      /**
+       * Check if the database may type the result of an aggregate as an integer. A result
+       * that is a fraction (AVG etc.) or is built on a column known to be decimal or floating
+       * point is compared as before.
+       */
+      private boolean isIntegralResultPossible(AggregateRef aggregate) {
+         AggregateFormula formula = aggregate.getFormula();
+
+         if(AggregateFormula.COUNT_ALL.equals(formula) ||
+            AggregateFormula.COUNT_DISTINCT.equals(formula))
+         {
+            return true;
+         }
+
+         if(!AggregateFormula.SUM.equals(formula) && !AggregateFormula.SUMSQ.equals(formula) &&
+            !AggregateFormula.SUMWT.equals(formula) && !AggregateFormula.MIN.equals(formula) &&
+            !AggregateFormula.MAX.equals(formula) ||
+            // MAX/MIN of a character column is text
+            getCharacterAggregateSqlType(aggregate) != -1)
+         {
+            return false;
+         }
+
+         DataRef secondary = aggregate.getSecondaryColumn();
+         return isIntegralSourcePossible(aggregate.getDataRef()) &&
+            (secondary == null || isIntegralSourcePossible(secondary));
+      }
+
+      private boolean isIntegralSourcePossible(DataRef ref) {
+         DataRef column = ref instanceof ColumnRef ? findColumn(ref) : ref;
+         int sqlType = getIntegralSourceSqlType(column);
+
+         if(AggregateRef.isIntegralSqlType(sqlType) ||
+            sqlType == AggregateRef.UNKNOWN_SQL_TYPE)
+         {
+            return true;
+         }
+
+         // a character type on a summed column is the VARCHAR default that assets saved
+         // before Bug #71789 hold, not the type of the column
+         return column != null && getBaseAttribute(column) instanceof AttributeRef attr &&
+            attr.isSqlTypeSet() && attr.getSqlType() == java.sql.Types.VARCHAR;
       }
 
       private boolean isRealAggregate(AggregateRef aggregate) {

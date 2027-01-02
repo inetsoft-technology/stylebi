@@ -20,6 +20,7 @@ package inetsoft.web.viewsheet.service;
 import inetsoft.report.TableLens;
 import jakarta.servlet.http.HttpServletResponse;
 
+import java.awt.Point;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.function.BiConsumer;
@@ -111,6 +112,21 @@ public class ExportResponse {
       this.fitCharts = fitCharts;
    }
 
+   /**
+    * The viewsheet position drawn at the top-left pixel of an exported PNG, for a caller that
+    * looks for an assembly in the image. Set after a PNG export of a single state to a stream;
+    * <tt>null</tt> for other formats, for an HTTP response, and for several states (bookmarks),
+    * whose images are stacked and have no common origin.
+    */
+   public Point getImageOrigin() {
+      return imageOrigin;
+   }
+
+   public void setImageOrigin(Point imageOrigin) {
+      this.imageOrigin = imageOrigin;
+   }
+
+   private Point imageOrigin;
    private BiConsumer<String, TableLens> tableObserver;
    private boolean fitCharts;
    private boolean auditExport = true;

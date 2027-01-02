@@ -472,10 +472,8 @@ public final class VSUtil {
             name = name.substring(2, name.length() - 1);
 
             if(Tool.equals(oname, name)) {
-               name = "$(" + nname + ")";
+               cond.setValue(i, "$(" + nname + ")");
             }
-
-            cond.setValue(i, name);
          }
          else if(val instanceof ExpressionValue) {
             ExpressionValue expVal = (ExpressionValue) val;

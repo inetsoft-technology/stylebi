@@ -15,7 +15,10 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { ClusterTlsStatus } from "./cluster-tls-status";
+
 export interface ReportClusterNodeModel {
    server: string;
    status: string;
+   tls?: ClusterTlsStatus;
 }

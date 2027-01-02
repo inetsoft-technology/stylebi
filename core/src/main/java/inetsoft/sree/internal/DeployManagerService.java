@@ -37,6 +37,7 @@ import inetsoft.uql.tabular.TabularDataSource;
 import inetsoft.uql.util.Config;
 import inetsoft.uql.util.Identity;
 import inetsoft.uql.util.XUtil;
+import inetsoft.uql.viewsheet.SheetExtensionSupport;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.uql.viewsheet.VSBookmark;
@@ -1586,6 +1587,8 @@ public class DeployManagerService {
 
                entry.setAlias(alias);
                entry.setProperty("description", desc);
+               applyPortableEntryProperties(file, names, entry, jarInfo,
+                                            config != null && config.isOverwriting());
 
                try(InputStream input2 = new FileInputStream(file)) {
                   if(input2.available() > 0) {
@@ -1739,6 +1742,61 @@ public class DeployManagerService {
       }
 
       return true;
+   }
+
+   /**
+    * Sets the {@link SheetExtensionSupport#getPortableEntryProperties() portable entry
+    * properties} on the entry of an imported sheet. The import replaces the stored entry, so
+    * the values that the jar does not have are taken from the entry that it overwrites.
+    *
+    * @param file        the file of the sheet in the jar.
+    * @param names       the temp file names to asset identifiers.
+    * @param entry       the entry that the sheet is imported to.
+    * @param jarInfo     the jar info.
+    * @param overwriting whether an existing sheet is overwritten.
+    */
+   private void applyPortableEntryProperties(File file, Map<String, String> names,
+                                             AssetEntry entry, PartialDeploymentJarInfo jarInfo,
+                                             boolean overwriting)
+      throws Exception
+   {
+      Set<String> keys = SheetExtensionSupport.get().getPortableEntryProperties();
+
+      if(keys.isEmpty()) {
+         return;
+      }
+
+      // the entry may have been moved to a target folder, the jar info has it as it was
+      // exported, so identify it by the file
+      XAsset source = DeployHelper.getAsset(file, names);
+      Map<String, String> recorded = source instanceof AbstractSheetAsset sheet ?
+         jarInfo.getEntryProperties().get(
+            DeployUtil.getEntryPropertiesKey(sheet.getAssetEntry())) : null;
+      AssetEntry existing = overwriting ? DeployUtil.getStoredEntry(entry) : null;
+      boolean marked = false;
+
+      for(String key : keys) {
+         String value = recorded == null ? null : recorded.get(key);
+
+         if(value == null && existing != null) {
+            value = existing.getProperty(key);
+         }
+
+         if(value != null) {
+            entry.setProperty(key, value);
+            marked = true;
+         }
+      }
+
+      if(entry.getAlias() == null) {
+         String alias = recorded == null ? null : recorded.get(DeployUtil.ENTRY_ALIAS_KEY);
+
+         if(alias == null && marked && existing != null) {
+            alias = existing.getAlias();
+         }
+
+         entry.setAlias(alias);
+      }
    }
 
    /**

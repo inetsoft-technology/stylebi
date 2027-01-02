@@ -31,17 +31,22 @@ import inetsoft.report.LibManagerProvider;
 import inetsoft.report.TableCellBinding;
 import inetsoft.report.TableLayout;
 import inetsoft.report.lens.DefaultTableLens;
+import inetsoft.storage.KeyValueStorageManager;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.XDataSource;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.XRepository;
 import inetsoft.uql.asset.sync.DependenciesInfo;
 import inetsoft.uql.asset.sync.DependencyStorageService;
+import inetsoft.uql.asset.sync.DependencyStorageServiceTestAccess;
 import inetsoft.uql.asset.sync.RenameTransformObject;
 import inetsoft.uql.erm.XEntity;
 import inetsoft.uql.erm.XLogicalModel;
+import inetsoft.uql.service.DataSourceRegistry;
+import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.CalcTableVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.util.ThreadContext;
@@ -58,19 +63,26 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.rmi.RemoteException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -98,13 +110,20 @@ class LocalDependencyHandlerTest {
       public DependencyStorageService dependencyStorageService() {
          return mock(DependencyStorageService.class);
       }
+
+      @Bean
+      public DataSourceRegistry dataSourceRegistry() {
+         return mock(DataSourceRegistry.class);
+      }
    }
 
    @BeforeEach
    void setUp() {
       // the context is cached across test methods, so drop the previous method's stubbing
-      reset(dependencyStorageService);
-      handler = new LocalDependencyHandler(mock(XRepository.class));
+      reset(dependencyStorageService, dataSourceRegistry);
+      repository = mock(XRepository.class);
+      handler = new LocalDependencyHandler(repository);
+      dataSources.clear();
    }
 
    @AfterEach
@@ -688,5 +707,187 @@ class LocalDependencyHandlerTest {
    private static final String LOGICAL_MODEL_NAME = "logicalModel";
    private static final String EXTENDED_NAME = "additionalConnection";
    private static final String SCRIPT_NAME = "formatShortDollar";
+   /*
+    * Bug #85472: a save removed the sheet from the lists of its data sources and added it again,
+    * writing the data source once per table each time, and every write queued behind a running
+    * storage export. A data source is now written at most once per save, and only if its list
+    * really changes.
+    */
+   @Test
+   void unchangedResaveDoesNotWriteTheDataSource() throws Exception {
+      AssetEntry ws = worksheetEntry();
+      storeDataSource("a", ws);
+
+      handler.updateSheetDependencies(tables("a", "a", "a"), tables("a", "a", "a"), ws, false);
+
+      assertDataSourceWrites(0);
+      assertEquals(Set.of(ws), outers("a"));
+   }
+
+   @Test
+   void dataSourceMissingTheSheetIsHealed() throws Exception {
+      AssetEntry ws = worksheetEntry();
+      storeDataSource("a");
+
+      handler.updateSheetDependencies(tables("a", "a"), tables("a", "a"), ws, false);
+
+      assertDataSourceWrites(1);
+      assertEquals(Set.of(ws), outers("a"));
+   }
+
+   @Test
+   void firstSaveAndDeleteWriteTheDataSourceOnce() throws Exception {
+      AssetEntry ws = worksheetEntry();
+      storeDataSource("a");
+
+      handler.updateSheetDependencies(tables("a", "a", "a"), null, ws, false);
+
+      assertDataSourceWrites(1);
+      assertEquals(Set.of(ws), outers("a"));
+
+      handler.updateSheetDependencies(tables("a", "a", "a"), ws, false);
+
+      assertDataSourceWrites(2);
+      assertEquals(Set.of(), outers("a"));
+   }
+
+   @Test
+   void removedAndAddedSourcesAreEachWrittenOnce() throws Exception {
+      AssetEntry ws = worksheetEntry();
+      storeDataSource("a", ws);
+      storeDataSource("b");
+
+      handler.updateSheetDependencies(tables("b", "b"), tables("a", "a"), ws, false);
+
+      assertDataSourceWrites(2);
+      assertEquals(Set.of(), outers("a"));
+      assertEquals(Set.of(ws), outers("b"));
+   }
+
+   // the data source is read again when it is written, after the other tables were processed
+   @Test
+   void editMadeWhileTheSheetIsProcessedSurvives() throws Exception {
+      AssetEntry ws = worksheetEntry();
+      AssetEntry other = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, "/other", null);
+      storeDataSource("a");
+      AtomicInteger reads = new AtomicInteger();
+      when(repository.getDataSource("a")).thenAnswer(i -> {
+         XDataSource copy = (XDataSource) dataSources.get("a").clone();
+
+         // someone else saves the data source right after the second table read it
+         if(reads.incrementAndGet() == 2) {
+            XDataSource edited = dataSources.get("a");
+            edited.setDescription("edited");
+            edited.addOuterDependency(other);
+         }
+
+         return copy;
+      });
+
+      handler.updateSheetDependencies(tables("a", "a"), null, ws, false);
+
+      assertEquals("edited", dataSources.get("a").getDescription());
+      assertEquals(Set.of(ws, other), outers("a"));
+   }
+
+   // a later table that fails doesn't lose what was collected before it
+   @Test
+   void changesAreWrittenWhenALaterTableFails() throws Exception {
+      AssetEntry ws = worksheetEntry();
+      storeDataSource("a");
+      when(repository.getDataSource("broken")).thenThrow(new RemoteException("broken"));
+
+      handler.updateSheetDependencies(tables("a", "broken"), null, ws, false);
+
+      assertEquals(Set.of(ws), outers("a"));
+   }
+
+   @Test
+   void importBatchWritesAfterTheDeferredAdditions() throws Exception {
+      AssetEntry ws = worksheetEntry();
+      storeDataSource("a", ws);
+      DependencyStorageService service =
+         DependencyStorageServiceTestAccess.create(keyValueStorageManager);
+
+      try(DependencyStorageService.Batch batch = service.beginBatch()) {
+         handler.updateSheetDependencies(tables("a", "a"), tables("a", "a"), ws, false);
+
+         // the removal is written right away, once, and the addition is deferred
+         assertDataSourceWrites(1);
+         assertEquals(Set.of(), outers("a"));
+      }
+
+      assertDataSourceWrites(2);
+      assertEquals(Set.of(ws), outers("a"));
+   }
+
+   private static AssetEntry worksheetEntry() {
+      return new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, "/ws", null);
+   }
+
+   /** A worksheet with one physical table per data source name. */
+   private static Worksheet tables(String... names) {
+      Worksheet ws = new Worksheet();
+
+      for(int i = 0; i < names.length; i++) {
+         BoundTableAssembly table = new BoundTableAssembly(ws, "t" + i);
+         table.setSourceInfo(new SourceInfo(XSourceInfo.PHYSICAL_TABLE, names[i], "T" + i));
+         ws.addAssembly(table);
+      }
+
+      return ws;
+   }
+
+   /** Stores a data source; reads return copies and writes replace it, like the registry. */
+   private void storeDataSource(String name, AssetEntry... outers) throws Exception {
+      XDataSource source = new TestDataSource(name);
+
+      for(AssetEntry entry : outers) {
+         source.addOuterDependency(entry);
+      }
+
+      dataSources.put(name, source);
+      when(repository.getDataSource(name))
+         .thenAnswer(i -> (XDataSource) dataSources.get(name).clone());
+      doAnswer(i -> {
+         XDataSource saved = i.getArgument(0);
+         dataSources.put(saved.getName(), (XDataSource) saved.clone());
+         return null;
+      }).when(dataSourceRegistry).setDataSource(
+         any(XDataSource.class), isNull(), eq(false), eq(false), eq(false), eq(true));
+   }
+
+   private Set<Object> outers(String name) {
+      return new HashSet<>(Arrays.asList(dataSources.get(name).getOuterDependencies()));
+   }
+
+   private void assertDataSourceWrites(int count) {
+      verify(dataSourceRegistry, times(count)).setDataSource(
+         any(XDataSource.class), isNull(), eq(false), eq(false), eq(false), eq(true));
+   }
+
+   @Autowired
+   private DataSourceRegistry dataSourceRegistry;
+
+   @Autowired
+   private KeyValueStorageManager keyValueStorageManager;
+
+   private final Map<String, XDataSource> dataSources = new HashMap<>();
+   private XRepository repository;
+
    private static final String HELPER_SCRIPT_NAME = "helperFunc";
+
+   private static final class TestDataSource extends XDataSource {
+      TestDataSource(String name) {
+         super("test");
+         setName(name);
+      }
+
+      @Override
+      public inetsoft.uql.schema.UserVariable[] getParameters() {
+         return new inetsoft.uql.schema.UserVariable[0];
+      }
+   }
 }

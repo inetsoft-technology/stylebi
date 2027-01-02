@@ -301,13 +301,13 @@ public class ComboBoxVSAssemblyInfo extends ListInputVSAssemblyInfo {
 
       if(minDate.getDValue() != null) {
          writer.print("<minDate>");
-         writer.print("<![CDATA[" + minDate.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(minDate.getDValue()) + "]]>");
          writer.println("</minDate>");
       }
 
       if(maxDate.getDValue() != null) {
          writer.print("<maxDate>");
-         writer.print("<![CDATA[" + maxDate.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(maxDate.getDValue()) + "]]>");
          writer.println("</maxDate>");
       }
    }

@@ -420,8 +420,8 @@ public class TableDataPath implements XMLSerializable, DataSerializable,
       writer.println("<path>");
 
       for(int i = 0; i < path.length; i++) {
-         writer.print("<aPath>");
-         writer.print("<![CDATA[" + path[i] + "]]>");
+         writer.print("<aPath" + Tool.cdataDataAttr(path[i]) + ">");
+         writer.print("<![CDATA[" + Tool.cdataData(path[i]) + "]]>");
          writer.println("</aPath>");
       }
 
@@ -473,7 +473,7 @@ public class TableDataPath implements XMLSerializable, DataSerializable,
 
       for(int i = 0; i < pathnodes.getLength(); i++) {
          Element apathnode = (Element) pathnodes.item(i);
-         this.path[i] = Tool.getValue(apathnode);
+         this.path[i] = Tool.getCDATAData(apathnode);
          this.path[i] = this.path[i] == null ? "" : this.path[i];
       }
    }

@@ -21,6 +21,7 @@ import inetsoft.util.CancelledException;
 import inetsoft.util.Tool;
 import inetsoft.web.composer.vs.richtitle.RichTitlePreviewModel;
 import inetsoft.web.factory.RemainingPath;
+import inetsoft.web.security.RequiresComposerAccess;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -41,6 +42,7 @@ public class KpiCardDialogController {
     * Makes the present state of the form its new base: before Advanced opens on it, and with the
     * title Advanced was closed with.
     */
+   @RequiresComposerAccess
    @PostMapping("/api/composer/vs/kpi-card/title")
    public KpiCardPaneModel getTitle(@RequestBody KpiCardTitleRequest request) {
       return request.pane() == null || request.pane().card() == null ? null :
@@ -52,6 +54,7 @@ public class KpiCardDialogController {
     * @return the card with the form's settings, null if the object is no card, or no content if a
     *         newer preview took its place.
     */
+   @RequiresComposerAccess
    @PostMapping("/api/composer/vs/kpi-card/preview/{objectId}/**")
    public ResponseEntity<KpiCardPreviewModel> preview(
       @RequestBody KpiCardPreviewRequest request, @PathVariable("objectId") String objectId,
@@ -66,6 +69,7 @@ public class KpiCardDialogController {
     * @return the draft of Advanced, null if the object is no card that is drawn, or no content if
     *         a newer preview took its place.
     */
+   @RequiresComposerAccess
    @PostMapping("/api/composer/vs/kpi-card/advanced-preview/{objectId}/**")
    public ResponseEntity<RichTitlePreviewModel> previewAdvanced(
       @RequestBody KpiCardPreviewRequest request, @PathVariable("objectId") String objectId,

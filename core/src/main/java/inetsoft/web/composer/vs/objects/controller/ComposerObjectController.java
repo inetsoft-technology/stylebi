@@ -20,6 +20,7 @@ package inetsoft.web.composer.vs.objects.controller;
 import inetsoft.web.composer.vs.event.CopyVSObjectsEvent;
 import inetsoft.web.composer.vs.objects.event.*;
 import inetsoft.web.factory.RemainingPath;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.Undoable;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -62,6 +63,7 @@ public class ComposerObjectController {
     *
     * @throws Exception if unable to get/edit runtime viewsheet
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("composer/viewsheet/objects/addNew")
@@ -73,6 +75,7 @@ public class ComposerObjectController {
                                               principal, dispatcher, linkUri);
    }
 
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("composer/viewsheet/objects/multiresize")
@@ -90,6 +93,7 @@ public class ComposerObjectController {
       }
    }
 
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("composer/viewsheet/objects/multimove")
@@ -118,6 +122,7 @@ public class ComposerObjectController {
     *
     * @throws Exception if unable to get/edit runtime viewsheet
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("composer/viewsheet/objects/move")
@@ -138,6 +143,7 @@ public class ComposerObjectController {
     *
     * @throws Exception if unable to get/edit runtime viewsheet
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("composer/viewsheet/objects/copymove")
@@ -158,6 +164,7 @@ public class ComposerObjectController {
     *
     * @throws Exception if unable to get/edit runtime viewsheet
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("composer/viewsheet/objects/resize")
@@ -178,6 +185,7 @@ public class ComposerObjectController {
     *
     * @throws Exception if unable to get/edit runtime viewsheet
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("composer/viewsheet/objects/resizeTitle")
@@ -189,6 +197,7 @@ public class ComposerObjectController {
                                                    principal, dispatcher, linkUri);
    }
 
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("composer/viewsheet/objects/removeAll")
@@ -229,6 +238,7 @@ public class ComposerObjectController {
     *
     * @throws Exception if unable to check dependencies
     */
+   @RequiresComposerAccess
    @PostMapping(
       value="/api/composer/viewsheet/objects/checkAssemblyInUse/**"
    )
@@ -249,6 +259,7 @@ public class ComposerObjectController {
     *
     * @throws Exception if unable to get/edit runtime viewsheet
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("composer/viewsheet/objects/changeZIndex")
@@ -290,6 +301,7 @@ public class ComposerObjectController {
     */
    @Undoable
    @LoadingMask
+   @RequiresComposerAccess
    @MessageMapping("composer/viewsheet/objects/changeRichTitle")
    public void changeRichTitle(@Payload ChangeRichTitleEvent event, Principal principal,
                                CommandDispatcher dispatcher) throws Exception
@@ -325,6 +337,7 @@ public class ComposerObjectController {
     *
     * @throws Exception if unable to retrieve/edit object.
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("composer/viewsheet/objects/lock")
@@ -344,6 +357,7 @@ public class ComposerObjectController {
     *
     * @throws Exception if unable to get/edit runtime viewsheet
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("composer/viewsheet/objects/moveFromContainer")

@@ -74,20 +74,21 @@ public class AssetSQLTableDependencyTransformer extends AssetDependencyTransform
       String nname = info.getNewName();
 
       //For sql binding, its prefix and source is all datasource's full name.
-      // Match exactly or at path boundary to avoid false positives (e.g., "folder1" matching "f1")
+      // Both are full data source paths, match exactly. "G/SRC" is not "SRC", and a second
+      // rename info must not rewrite an already renamed "F/SRC" again.
       if(info.isDataSource() || info.isDataSourceFolder()) {
          Element snode = Tool.getChildNodeByTagName(elem, "prefix");
          String sval = Tool.getValue(snode);
 
-         if(sval != null && (sval.equals(oname) || sval.endsWith("/" + oname))) {
-            replaceCDATANode(snode, sval.replace(oname, nname));
+         if(sval != null && sval.equals(oname)) {
+            replaceCDATANode(snode, nname);
          }
 
          snode = Tool.getChildNodeByTagName(elem, "source");
          sval = Tool.getValue(snode);
 
-         if(sval != null && (sval.equals(oname) || sval.endsWith("/" + oname))) {
-            replaceCDATANode(snode, sval.replace(oname, nname));
+         if(sval != null && sval.equals(oname)) {
+            replaceCDATANode(snode, nname);
          }
       }
    }
@@ -502,6 +503,13 @@ public class AssetSQLTableDependencyTransformer extends AssetDependencyTransform
 
    @Override
    protected void renameTablePath(Element apath, RenameInfo info) {
+   }
+
+   // no column is renamed
+   @Override
+   protected void renameHyperlinkFields(Element assembly, RenameInfo info,
+                                        Map<Element, List<String>> cellNames)
+   {
    }
 
    @Override

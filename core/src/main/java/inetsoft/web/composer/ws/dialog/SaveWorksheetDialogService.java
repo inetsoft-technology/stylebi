@@ -80,7 +80,8 @@ public class SaveWorksheetDialogService extends WorksheetControllerService {
       RuntimeWorksheet rws = super.getWorksheetEngine().getWorksheet(runtimeId, principal);
 
       try {
-         SaveWorksheetDialogModelValidator validator = process(rws, model, principal, false);
+         SaveWorksheetDialogModelValidator validator =
+            addMissingDataSourceWarning(rws, process(rws, model, principal, false), principal);
          AssetEntry oentry = rws.getEntry();
 
          if((validator == null || Tool.isEmptyString(validator.alreadyExists())
@@ -106,6 +107,37 @@ public class SaveWorksheetDialogService extends WorksheetControllerService {
       }
 
       return null;
+   }
+
+   /**
+    * Adds the missing data source warning to the question that the dialog asks before it saves.
+    */
+   private SaveWorksheetDialogModelValidator addMissingDataSourceWarning(
+      RuntimeWorksheet rws, SaveWorksheetDialogModelValidator validator, Principal principal)
+   {
+      String question = validator == null ? null : validator.alreadyExists();
+
+      // the save is refused anyway
+      if(catalog.getString("common.overwriteForbidden").equals(question) ||
+         validator != null && !Tool.isEmptyString(validator.permissionDenied()))
+      {
+         return validator;
+      }
+
+      Catalog userCatalog = Catalog.getCatalog(principal);
+      String warning = getMissingDataSourceWarning(rws, userCatalog);
+
+      if(warning == null) {
+         return validator;
+      }
+
+      if(Tool.isEmptyString(question)) {
+         question = userCatalog.getString("designer.composition.worksheetEngine.goOnAnyway");
+      }
+
+      return SaveWorksheetDialogModelValidator.builder()
+         .alreadyExists(warning + ".\n" + question)
+         .build();
    }
 
    @ClusterWriteMethod

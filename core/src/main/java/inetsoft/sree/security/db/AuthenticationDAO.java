@@ -157,6 +157,20 @@ class AuthenticationDAO {
     *         must not be loaded either, but the result must not be cached.
     */
    private Ambiguity isAmbiguousUser(Handle handle, IdentityID user) {
+      if(provider.isCacheEnabled() || provider.isIgnoreCache()) {
+         return queryAmbiguousUser(handle, user);
+      }
+
+      // without the cache, the roles and emails lookups of a user in one scope share the check
+      Ambiguity result = PermissionRequestScope.memoIfPresent(this, "ambiguousUser", user, () -> {
+         Ambiguity answer = queryAmbiguousUser(handle, user);
+         return answer == Ambiguity.FAILED ? null : answer;
+      });
+
+      return result != null ? result : Ambiguity.FAILED;
+   }
+
+   private Ambiguity queryAmbiguousUser(Handle handle, IdentityID user) {
       if(user == null || user.name == null || StringUtils.isBlank(provider.getUserQuery())) {
          return Ambiguity.NONE;
       }
@@ -787,7 +801,7 @@ class AuthenticationDAO {
     * to one user. If the values differ, the database tells the names apart (for example on a
     * case-sensitive database) and they are used. Users without a candidate, which is the normal
     * case, run no extra roles or emails query. Without the cache, the user list query is run
-    * for every lookup that returns values, see {@link #getUserIndex}.
+    * once per {@link PermissionRequestScope}, see {@link #getUserIndex}.
     *
     * @param values the result of the query for the requested user.
     * @param query  runs the same query for another user.
@@ -843,7 +857,9 @@ class AuthenticationDAO {
     */
    private IdentityIndex getUserIndex(Handle handle) {
       if(!provider.isCacheEnabled() || provider.isIgnoreCache()) {
-         return indexIdentities(queryUserList(handle));
+         // no cache load time to key on, so the index lives for the request scope only
+         return PermissionRequestScope.memo(this, "userIndex", NO_CACHE,
+                                            () -> indexIdentities(queryUserList(handle)));
       }
 
       if(!provider.isMultiTenant()) {
@@ -857,6 +873,8 @@ class AuthenticationDAO {
       return PermissionRequestScope.memo(this, "userIndex", provider.getCacheLoadTime(),
                                          () -> indexIdentities(queryUserList(handle)));
    }
+
+   private static final String NO_CACHE = "noCache";
 
    private List<IdentityID> queryUserList(Handle handle) {
       return handle.createQuery(provider.getUserListQuery())

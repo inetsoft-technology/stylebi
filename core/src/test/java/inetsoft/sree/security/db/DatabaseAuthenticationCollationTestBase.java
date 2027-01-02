@@ -233,6 +233,6 @@ abstract class DatabaseAuthenticationCollationTestBase {
    static final String JOINED_USER_ROLE_LIST =
       "SELECT U.NAME, UR.ROLE_NAME FROM U JOIN UR ON U.NAME = UR.USER_NAME";
    private static int dbCounter = 0;
-   private String url;
-   private DatabaseAuthenticationProvider provider;
+   String url;
+   DatabaseAuthenticationProvider provider;
 }

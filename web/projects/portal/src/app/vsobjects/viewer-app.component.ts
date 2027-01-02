@@ -4459,6 +4459,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    }
 
    shareEmail(): void {
+      if(this.isShareEmailDisabled()) {
+         return;
+      }
+
       const options: SlideOutOptions = {backdrop: "static", popup: true, size: "lg"};
       this.dialogService.open(this.shareEmailDialog, options).result.then(
          () => {
@@ -4469,10 +4473,18 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    }
 
    shareFacebook(): void {
+      if(this.isShareFacebookDisabled()) {
+         return;
+      }
+
       this.shareService.shareViewsheetOnFacebook(this.assetId);
    }
 
    shareHangouts(): void {
+      if(this.isShareHangoutsDisabled()) {
+         return;
+      }
+
       const options: SlideOutOptions = {backdrop: "static", popup: true};
       this.dialogService.open(this.shareHangoutsDialog, options).result.then(
          () => {
@@ -4483,10 +4495,18 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    }
 
    shareLinkedin(): void {
+      if(this.isShareLinkedInDisabled()) {
+         return;
+      }
+
       this.shareService.shareViewsheetOnLinkedIn(this.assetId);
    }
 
    shareSlack(): void {
+      if(this.isShareSlackDisabled()) {
+         return;
+      }
+
       const options: SlideOutOptions = {backdrop: "static", popup: true};
       this.dialogService.open(this.shareSlackDialog, options).result.then(
          () => {
@@ -4497,6 +4517,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    }
 
    shareTwitter(): void {
+      if(this.isShareTwitterDisabled()) {
+         return;
+      }
+
       this.shareService.shareViewsheetOnTwitter(this.assetId, this.viewsheetName);
    }
 

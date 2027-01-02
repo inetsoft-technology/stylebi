@@ -420,13 +420,13 @@ public class ImageVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
 
       if(image != null) {
          writer.print("<image>");
-         writer.print("<![CDATA[" + image + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(image) + "]]>");
          writer.println("</image>");
       }
 
       if(imageValue.getDValue() != null) {
          writer.print("<imageValue>");
-         writer.print("<![CDATA[" + imageValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(imageValue.getDValue()) + "]]>");
          writer.println("</imageValue>");
       }
 

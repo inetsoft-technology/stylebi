@@ -20,6 +20,9 @@ import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { GeoProvider } from "../../../../common/data/geo-provider";
 import { ComponentTool } from "../../../../common/util/component-tool";
 import { GuiTool } from "../../../../common/util/gui-tool";
+import {
+   CITY_LAYER, CityParentType, getCityParentType, hasParentGeoField
+} from "../../../util/geo-util";
 import { ChartGeoRef } from "../../../data/chart/chart-geo-ref";
 import { FeatureMappingInfo } from "../../../data/chart/feature-mapping-info";
 import { GeoMappingDialog } from "./geo-mapping-dialog.component";
@@ -68,6 +71,21 @@ export class GeoOptionPane implements OnInit {
 
    get chartGeoModel(): ChartGeoRef {
       return this.provider.getChartGeoModel();
+   }
+
+   /**
+    * The kind of parent area to suggest when the City layer is selected and no other bound geo
+    * field can act as the parent, so city names are matched alone. Null if no hint is needed.
+    */
+   get missingCityParent(): CityParentType {
+      if(!this.layerVisible ||
+         Number(this.chartGeoModel?.option?.layerValue) !== CITY_LAYER ||
+         hasParentGeoField(this.provider.getBindingModel(), this.refName))
+      {
+         return null;
+      }
+
+      return getCityParentType(this.mapType);
    }
 
    private populateMappingStatus(): void {

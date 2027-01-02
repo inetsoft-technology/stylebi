@@ -112,6 +112,30 @@ public class GoogleCloudRunnerConfig implements Serializable {
       this.memory = memory;
    }
 
+   /**
+    * An existing Secret Manager secret that holds the master password, as a name in the project of
+    * the runner jobs or as projects/PROJECT/secrets/NAME. If set, the runner job refers to the
+    * secret instead of containing the password.
+    */
+   public String getMasterPasswordSecret() {
+      return masterPasswordSecret;
+   }
+
+   public void setMasterPasswordSecret(String masterPasswordSecret) {
+      this.masterPasswordSecret = masterPasswordSecret;
+   }
+
+   /**
+    * The version of {@link #getMasterPasswordSecret()}. If not set, latest is used.
+    */
+   public String getMasterPasswordSecretVersion() {
+      return masterPasswordSecretVersion;
+   }
+
+   public void setMasterPasswordSecretVersion(String masterPasswordSecretVersion) {
+      this.masterPasswordSecretVersion = masterPasswordSecretVersion;
+   }
+
    private String projectId;
    private String location;
    private String serviceAccountFile;
@@ -121,4 +145,6 @@ public class GoogleCloudRunnerConfig implements Serializable {
    private String vpcSubnet;
    private String cpu = "2";
    private String memory = "2Gi";
+   private String masterPasswordSecret;
+   private String masterPasswordSecretVersion;
 }

@@ -468,6 +468,17 @@ public class ADAuthenticationProvider extends LdapAuthenticationProvider {
    }
 
    @Override
+   protected String getDisabledFilter() {
+      // the ACCOUNTDISABLE bit of userAccountControl, tested with the bitwise AND matching rule
+      return "userAccountControl:1.2.840.113556.1.4.803:=2";
+   }
+
+   @Override
+   protected String getDisabledUnreadableFilter() {
+      return "!(userAccountControl=*)";
+   }
+
+   @Override
    protected boolean supportsNamingListener() {
       return false;
    }

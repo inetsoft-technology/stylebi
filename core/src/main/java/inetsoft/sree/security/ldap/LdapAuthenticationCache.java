@@ -36,11 +36,13 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 
 class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener, ObjectChangeListener {
    public LdapAuthenticationCache(LdapAuthenticationProvider provider) {
       this.provider = provider;
+      this.activeProvider = () -> LoadCacheTask.isActiveProvider(provider);
       this.cluster = Cluster.getInstance();
       this.debouncer = new DefaultDebouncer<>();
       prefix = "LdapSecurity:" + provider.getProviderName();
@@ -58,12 +60,28 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
       this.identityMap = cluster.getReplicatedMap(prefix + ".identityMap");
       this.identityRoleMap = cluster.getReplicatedMap(prefix + ".identityRoleMap");
       this.commonNames = cluster.getReplicatedMap(prefix + ".commonNames");
+      this.disabledUsers = cluster.getReplicatedMap(prefix + ".disabledUsers");
+
+      // Every instance of a live provider reloads periodically, not only the one that did the
+      // first load: that one is closed when the provider is reconfigured, and its node may leave
+      // the cluster. A reload that is not yet due does nothing.
+      scheduleReload(provider.getCacheRefreshDelay());
    }
 
    @Override
    public void close() throws Exception {
       removeListeners();
-      executor.shutdown();
+
+      synchronized(this) {
+         // shutdown() alone would keep the delayed reload, and the thread, until it is due. A load
+         // that is already running is not interrupted.
+         if(scheduledReload != null) {
+            scheduledReload.cancel(false);
+         }
+
+         executor.shutdown();
+      }
+
       debouncer.close();
    }
 
@@ -85,21 +103,15 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
       long next = -1;
 
       try {
-         if(!Tool.equals(cluster.getServiceOwner(prefix), cluster.getLocalMember())) {
-            next =
-               cluster.submit(prefix, new LoadCacheTask(provider.getProviderName(), force))
-                  .get(10L, TimeUnit.MINUTES);
-         }
-         else {
-            next = new LoadCacheTask(provider.getProviderName(), force).call();
-         }
+         next = runLoadTask(force);
       }
       catch(Exception e) {
          LOG.warn("Failed to refresh LDAP authentication cache", e);
       }
 
-      if(reschedule && next > 0L) {
-         executor.schedule(() -> refresh(false, true), next, TimeUnit.MILLISECONDS);
+      if(reschedule) {
+         // a failed load is retried, so that a directory outage does not end the periodic reload
+         scheduleReload(next > 0L ? next : getRetryDelay());
       }
 
       listenerLock.lock();
@@ -113,6 +125,124 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
       finally {
          listenerLock.unlock();
       }
+   }
+
+   /**
+    * Schedules the next periodic load, replacing any pending one.
+    */
+   private synchronized void scheduleReload(long delay) {
+      if(delay <= 0L || executor.isShutdown()) {
+         return;
+      }
+
+      if(scheduledReload != null) {
+         scheduledReload.cancel(false);
+      }
+
+      try {
+         scheduledReload = executor.schedule(() -> {
+            // a provider that is only used to test a configuration stops here
+            if(activeProvider.getAsBoolean()) {
+               refresh(false, true);
+            }
+         }, delay, TimeUnit.MILLISECONDS);
+      }
+      catch(RejectedExecutionException e) {
+         LOG.debug("The cache was closed, not scheduling a reload", e);
+      }
+   }
+
+   private long getRetryDelay() {
+      return Math.max(minRetryDelay, Math.min(provider.getCacheRefreshDelay(), MAX_RETRY_DELAY));
+   }
+
+   void setMinRetryDelay(long minRetryDelay) {
+      this.minRetryDelay = minRetryDelay;
+   }
+
+   void setActiveProvider(BooleanSupplier activeProvider) {
+      this.activeProvider = activeProvider;
+   }
+
+   public boolean isDisabled(String name) {
+      // the map outlives a configuration change, so the setting is checked too
+      return provider.getDisabledFilter() != null && disabledUsers.containsKey(name);
+   }
+
+   /**
+    * Updates the disabled state of a single user, read from the directory between two loads.
+    *
+    * @param name     the lower-cased user name.
+    * @param disabled if the directory reports the user as disabled.
+    */
+   public void setDisabled(String name, boolean disabled) {
+      boolean changed = disabled ?
+         disabledUsers.put(name, Boolean.TRUE) == null : disabledUsers.remove(name) != null;
+
+      if(changed) {
+         usersMap.remove(name);
+      }
+   }
+
+   /**
+    * Reads the disabled users. A failure does not fail the load.
+    *
+    * @return the disabled user names, or {@code null} to keep the ones already known.
+    */
+   private Set<String> readDisabledUsers() {
+      String filter = provider.getDisabledFilter();
+
+      if(filter == null) {
+         return Collections.emptySet();
+      }
+
+      Set<String> disabled;
+
+      try {
+         disabled = provider.getClient().getDisabledUsers(filter);
+      }
+      catch(Exception e) {
+         LOG.warn(
+            "Failed to read the disabled users of security provider {}, keeping the previous list",
+            provider.getProviderName(), e);
+         return null;
+      }
+
+      LOG.info("Security provider {} has {} disabled users", provider.getProviderName(),
+               disabled.size());
+      String unreadable = provider.getDisabledUnreadableFilter();
+
+      if(unreadable != null) {
+         try {
+            int count = provider.getClient().getDisabledUsers(unreadable).size();
+
+            if(count > 0) {
+               LOG.warn(
+                  "The disabled state of {} users of security provider {} can't be read, they " +
+                  "are treated as enabled. Check the read permissions of the LDAP administrator.",
+                  count, provider.getProviderName());
+            }
+         }
+         catch(Exception e) {
+            LOG.debug("Failed to check if the disabled state can be read", e);
+         }
+      }
+
+      return disabled;
+   }
+
+   /**
+    * Loads the directory on the cluster node that owns this cache.
+    *
+    * @return the delay until the next load.
+    */
+   long runLoadTask(boolean force) throws Exception {
+      if(!Tool.equals(cluster.getServiceOwner(prefix), cluster.getLocalMember())) {
+         return cluster.submit(prefix, new LoadCacheTask(provider.getProviderName(), force))
+            .get(10L, TimeUnit.MINUTES);
+      }
+
+      return new LoadCacheTask(provider.getProviderName(), force).call();
    }
 
    Future<Long> load(boolean force) {
@@ -132,8 +262,14 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
          Map<String, String> newUserDns = provider.getClient().getUsers();
          Map<String, String> newGroupDns = provider.getClient().getGroups();
          Map<String, String> newRoleDns = provider.getClient().getRoles();
+         Set<String> newDisabledUsers = readDisabledUsers();
 
          try(DistributedTransaction tx = cluster.startTx()) {
+            if(newDisabledUsers != null) {
+               disabledUsers.removeAll(new HashSet<>(disabledUsers.keySet()));
+               newDisabledUsers.forEach(name -> disabledUsers.put(name, Boolean.TRUE));
+            }
+
             lists.removeAll(new HashSet<>(lists.keySet()));
             lists.put(USER_LIST, new TreeSet<>(Arrays.asList(newIndividualUsers)));
             lists.put(EMAIL_LIST, new TreeSet<>(Arrays.asList(newIndividualEmails)));
@@ -267,8 +403,17 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
 
    public User getUser(String name) {
       validateListeners();
-      return usersMap.computeIfAbsent(
-         name, k -> provider.getClient().getUser(new IdentityID(name, Organization.getDefaultOrganizationID())));
+      return usersMap.computeIfAbsent(name, k -> {
+         User user = provider.getClient().getUser(
+            new IdentityID(name, Organization.getDefaultOrganizationID()));
+
+         if(isDisabled(name)) {
+            return new User(user.getIdentityID(), user.getEmails(), user.getGroups(),
+                            user.getRoles(), user.getLocale(), user.getPassword(), false);
+         }
+
+         return user;
+      });
    }
 
    public Group getGroup(String name) {
@@ -471,6 +616,10 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
    private final DistributedMap<IdentityKey, String[]> identityMap;
    private final DistributedMap<IdentityKey, String[]> identityRoleMap;
    private final DistributedMap<String, String> commonNames;
+   private final DistributedMap<String, Boolean> disabledUsers;
+   private volatile BooleanSupplier activeProvider;
+   private ScheduledFuture<?> scheduledReload;
+   private long minRetryDelay = 60000L;
    private boolean listenersAdded = false;
    private LdapContext dirContext;
    private EventDirContext eventContext;
@@ -481,6 +630,7 @@ class LdapAuthenticationCache implements AutoCloseable, NamespaceChangeListener,
    private static final Logger LOG = LoggerFactory.getLogger(LdapAuthenticationCache.class);
    private static final String USER_LIST = "individualUsers";
    private static final String EMAIL_LIST = "individualEmails";
+   private static final long MAX_RETRY_DELAY = 300000L;
 
    private final class LoadTask implements Callable<Long> {
       public LoadTask(boolean force) {

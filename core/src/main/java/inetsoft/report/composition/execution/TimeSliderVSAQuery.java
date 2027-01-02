@@ -2064,6 +2064,9 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
       int length = tinfo.getLength();
       int olength = length;
       int pos = -1;
+      // the first tick that matches the saved start only by a different case, used when no
+      // tick spells it exactly (e.g. an MV that folds the case variants into one tick)
+      int foldPos = -1;
       int curr = assembly.getCurrentPos();
       int counter = 0;
       Object mobj = assembly.getSelectedMin();
@@ -2165,6 +2168,12 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
          {
             pos = counter;
          }
+         else if(foldPos < 0 && mobj instanceof String && !Tool.isCaseSensitive() &&
+            (Tool.compare(vstr.toString(), (String) mobj, false, false) == 0 ||
+             Tool.compare(caption.toString(), (String) mobj, false, false) == 0))
+         {
+            foldPos = counter;
+         }
 
          if(MessageFormat.isMessageFormat(fmt)) {
             label = new StringBuilder(fmt.format(objs));
@@ -2183,6 +2192,10 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
       }
 
       SelectionList slist2 = new SelectionList();
+
+      if(pos < 0 && foldPos >= 0) {
+         pos = foldPos;
+      }
 
       if((hint & ALL) == ALL) {
          pos = 0;

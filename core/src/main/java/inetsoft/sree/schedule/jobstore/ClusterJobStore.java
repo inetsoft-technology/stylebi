@@ -1295,6 +1295,49 @@ public class ClusterJobStore implements JobStore, Serializable {
       return runningJobs.get(jobKey);
    }
 
+   /**
+    * Gets the record of the run with the given fire instance id.
+    *
+    * @return the job and its run record, or null if no run with that id is recorded.
+    */
+   Map.Entry<JobKey, RunningJob> findRun(String fireInstanceId) {
+      for(Map.Entry<JobKey, RunningJob> entry : runningJobs.entrySet()) {
+         if(fireInstanceId.equals(entry.getValue().getFireInstanceId())) {
+            return entry;
+         }
+      }
+
+      return null;
+   }
+
+   /**
+    * Takes over a run whose owner left the cluster, so this node can complete it (Bug #85842). Only
+    * one node succeeds, and another one can take the run over again if this node leaves too. The
+    * record is kept until the run is completed.
+    *
+    * @return the claimed record, or null if the run is not recorded any more, its owner is still in
+    *         the cluster, or the topology cannot be read.
+    */
+   RunningJob claimAbandonedRun(JobKey jobKey, String fireInstanceId) {
+      return inTransaction(TX_TIMEOUT, () -> {
+         RunningJob run = runningJobs.getForUpdate(jobKey);
+
+         if(run == null || !fireInstanceId.equals(run.getFireInstanceId())) {
+            return null;
+         }
+
+         Set<String> liveNodes = getLiveNodes();
+
+         if(liveNodes == null || liveNodes.contains(run.getOwnerNode())) {
+            return null;
+         }
+
+         RunningJob claimed = run.claimedBy(getLocalNodeId(), getLocalMember());
+         runningJobs.set(jobKey, claimed);
+         return claimed;
+      });
+   }
+
    @Override
    public void setInstanceId(String instanceId) {
       this.instanceId = instanceId;
@@ -1422,7 +1465,7 @@ public class ClusterJobStore implements JobStore, Serializable {
     * Removes the running record of a job when the run that made it completes. The completion of a
     * run whose record was replaced after it stopped being honoured leaves the new one alone.
     */
-   private void endRun(JobKey jobKey, OperableTrigger trigger) {
+   void endRun(JobKey jobKey, OperableTrigger trigger) {
       try {
          inTransaction(TX_TIMEOUT, () -> {
             RunningJob run = runningJobs.getForUpdate(jobKey);
@@ -1575,6 +1618,13 @@ public class ClusterJobStore implements JobStore, Serializable {
    private static long getEffectiveTaskTimeout() {
       long timeout = ScheduleTask.getTaskTimeout();
       return timeout > 0 ? timeout : ScheduleTask.DEFAULT_TASK_TIMEOUT;
+   }
+
+   /**
+    * Gets how long after it started a cloud runner run may still be executing.
+    */
+   static long getCloudRunBound() {
+      return getEffectiveTaskTimeout() + CLOUD_RUN_LAUNCH_MARGIN;
    }
 
    /**

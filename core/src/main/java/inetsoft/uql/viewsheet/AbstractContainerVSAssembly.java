@@ -115,6 +115,7 @@ public abstract class AbstractContainerVSAssembly extends AbstractVSAssembly
     */
    @Override
    public void renameDepended(String oname, String nname) {
+      super.renameDepended(oname, nname);
       String[] arr = getAssemblies();
 
       for(int i = 0; i < arr.length; i++) {

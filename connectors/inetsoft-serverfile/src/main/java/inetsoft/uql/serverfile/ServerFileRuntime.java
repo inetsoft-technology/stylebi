@@ -21,6 +21,7 @@ import inetsoft.uql.*;
 import inetsoft.uql.schema.XTypeNode;
 import inetsoft.uql.table.*;
 import inetsoft.uql.tabular.*;
+import inetsoft.uql.util.filereader.ExcelFileSupport;
 import inetsoft.util.Catalog;
 import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
@@ -28,8 +29,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -89,42 +94,156 @@ public class ServerFileRuntime extends TabularRuntime implements TabularCatalogP
          files.add(dataFile);
       }
 
-      String[] originalHeaders = null;
+      // Bug #86297, with Unpivot Data the header is read up front, so report a missing or
+      // unopenable file here, before the column load below reads it
+      File first = null;
 
       if(sfQuery.isUnpivotData()) {
-         XTypeNode header = null;
-         File file = ServerFileUtil.getFirstFile(dataFile);
+         if(!dataFile.exists()) {
+            throw new MessageException(Catalog.getCatalog().getString(
+               "data.file.notFound", dataFile.getName()));
+         }
 
-         if(file != null) {
-            if(ServerFileUtil.isExcel(file.getAbsolutePath())) {
-               String sheet =
-                  sfQuery.getExcelSheet() == null ? "Sheet1" : sfQuery.getExcelSheet();
-               header = ServerFileUtil.getExcelHeader(file, sfQuery.getEncoding(),
-                  sheet, sfQuery.isFirstRowHeader());
-            }
-            else {
-               String delimiter;
+         first = ServerFileUtil.getFirstFile(dataFile);
 
-               if(sfQuery.isTab()) {
-                  delimiter = "\t";
-               }
-               else {
-                  delimiter = sfQuery.getDelimiter();
-               }
-
-               header = ServerFileUtil.getTextHeader(file, sfQuery.resolveEncoding(),
-                  delimiter, sfQuery.isRemoveQuotation(), sfQuery.isFirstRowHeader());
-            }
-
-            originalHeaders = new String[header.getChildCount()];
-
-            for(int i = 0; i < header.getChildCount(); i++) {
-               originalHeaders[i] = header.getChild(i).getName();
-            }
+         // an unopenable first file fails the query instead of giving a table without rows
+         if(first != null && !canOpen(first)) {
+            throw notReadable(first);
          }
       }
 
-      return new ServerFileTableNode(files, sfQuery, originalHeaders);
+      // the lazy column load sets a missing sheet to the first sheet of the first workbook, so
+      // resolve the sheet after it, as the data read does
+      sfQuery.getColumns();
+      String sheet = sfQuery.getExcelSheet() == null ? "Sheet1" : sfQuery.getExcelSheet();
+      String[] originalHeaders = null;
+
+      if(sfQuery.isUnpivotData()) {
+         XTypeNode header = first == null ? null : readHeader(first, sfQuery, sheet);
+         File unopened = null;
+
+         // Bug #85994, a folder file without the sheet is skipped when the data is read, so
+         // take the header from the first file that has one
+         for(int i = 0; header == null && i < files.size(); i++) {
+            File file = files.get(i);
+
+            if(!file.equals(first)) {
+               if(canOpen(file)) {
+                  header = readHeader(file, sfQuery, sheet);
+               }
+               else if(ServerFileUtil.isExcel(file.getAbsolutePath())) {
+                  unopened = file;
+               }
+               else {
+                  // the data read stops at an unopenable text file, and no file before it
+                  // has a header, so the query would give no row and no error
+                  throw notReadable(file);
+               }
+            }
+         }
+
+         if(header == null && unopened != null) {
+            throw notReadable(unopened);
+         }
+
+         // no file has a header (e.g. an empty folder), so no row is unpivoted
+         originalHeaders = new String[header == null ? 0 : header.getChildCount()];
+
+         for(int i = 0; i < originalHeaders.length; i++) {
+            originalHeaders[i] = header.getChild(i).getName();
+         }
+      }
+
+      ServerFileTableNode node = new ServerFileTableNode(files, sfQuery, originalHeaders);
+
+      // Bug #85994, a sheet that no file of the query has gives an error, not a table with
+      // only the header row. The first rows are read here instead of on the first next(), and
+      // the sheet names are read only when no file gave a row, so a query with data reads
+      // nothing more.
+      if(!node.next() && isSheetMissing(files, sheet)) {
+         node.close();
+         throw new MessageException(Catalog.getCatalog().getString(
+            "data.file.sheetNotFound", sheet, dataFile.getName()));
+      }
+
+      node.rewind();
+      return node;
+   }
+
+   /**
+    * Reads the header of a data file, or returns null if it can't be read or has no column.
+    */
+   private static XTypeNode readHeader(File file, ServerFileQuery sfQuery, String sheet) {
+      // Bug #86297, an empty text file gives a header with one unnamed column
+      if(file.length() == 0) {
+         return null;
+      }
+
+      XTypeNode header;
+
+      if(ServerFileUtil.isExcel(file.getAbsolutePath())) {
+         header = ServerFileUtil.getExcelHeader(file, sfQuery.getEncoding(), sheet,
+            sfQuery.isFirstRowHeader());
+      }
+      else {
+         String delimiter = sfQuery.isTab() ? "\t" : sfQuery.getDelimiter();
+         header = ServerFileUtil.getTextHeader(file, sfQuery.resolveEncoding(), delimiter,
+            sfQuery.isRemoveQuotation(), sfQuery.isFirstRowHeader());
+      }
+
+      // Bug #86297, a header-only sheet gives a header without columns
+      return header == null || header.getChildCount() == 0 ? null : header;
+   }
+
+   /**
+    * Checks if the file can be opened for reading. File.canRead() ignores the ACL on Windows,
+    * so the file is opened.
+    */
+   private static boolean canOpen(File file) {
+      try(InputStream ignore = new FileInputStream(file)) {
+         return true;
+      }
+      catch(IOException ex) {
+         LOG.warn("Failed to open file {}", file, ex);
+         return false;
+      }
+   }
+
+   private static MessageException notReadable(File file) {
+      return new MessageException(Catalog.getCatalog().getString(
+         "data.file.notReadable", file.getName()));
+   }
+
+   /**
+    * Checks if no file of the query can give data because the sheet is missing: every file is
+    * an Excel workbook without the sheet. A text file, a workbook with the sheet, or a workbook
+    * whose sheet names can't be read keeps the query running as before, and so does an empty
+    * file list.
+    */
+   private static boolean isSheetMissing(List<File> files, String sheet) {
+      if(files.isEmpty() || sheet.isBlank()) {
+         return false;
+      }
+
+      for(File file : files) {
+         if(!ServerFileUtil.isExcel(file.getAbsolutePath())) {
+            return false;
+         }
+
+         try {
+            String[] sheets = ExcelFileSupport.getInstance().getSheetNames(file);
+
+            if(sheets == null || Arrays.asList(sheets).contains(sheet)) {
+               return false;
+            }
+         }
+         catch(Exception ex) {
+            LOG.debug("Failed to read the sheet names of {}", file, ex);
+            return false;
+         }
+      }
+
+      return true;
    }
 
    @Override

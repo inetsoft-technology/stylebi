@@ -26,6 +26,7 @@ import inetsoft.report.lens.CalcTableLens;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.ConditionList;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.sync.AssetDependencyTransformer;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.util.XNamedGroupInfo;
@@ -37,6 +38,7 @@ import org.w3c.dom.Element;
 
 import java.io.PrintWriter;
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 /**
  * CalcTableVSAssembly represents one formula table assembly contained in a
@@ -371,17 +373,67 @@ public class CalcTableVSAssembly extends TableDataVSAssembly implements FormulaT
    @Override
    public void renameBindingCol(String oname, String nname) {
       super.renameBindingCol(oname, nname);
+      renameCellBindings(oname, nname);
+   }
+
+   /**
+    * Rename a reference in the value and formula of the cells bound to a column. A table
+    * converted from a crosstab has the aggregate in the value too, like Sum(column), and an
+    * aggregate of two columns has the second one in the formula, like Correlation(column).
+    */
+   public void renameCellBindings(String oname, String nname) {
       TableLayout layout = getTableLayout();
 
       if(oname == null || layout == null) {
          return;
       }
 
+      UnaryOperator<String> rename = name -> oname.equals(name) ? nname : name;
+
       for(TableCellBinding cell : LayoutTool.getTableCellBindings(layout, 0)) {
-         if(oname.equals(cell.getValue())) {
-            cell.setValue(nname);
+         String value = cell.getValue();
+
+         if(value != null) {
+            String column = AssetDependencyTransformer.getAggregatedColumn(value);
+
+            if(oname.equals(value)) {
+               cell.setValue(nname);
+            }
+            // a field or column of the whole name is read first, so it's not an aggregate
+            else if(oname.equals(column) && !isColumnOrCalcField(value)) {
+               cell.setValue(value.substring(0, value.indexOf('(') + 1) + nname + ")");
+            }
+         }
+
+         String formula = cell.getFormula();
+
+         if(formula != null) {
+            cell.setFormula(AssetDependencyTransformer.renameSecondColumn(formula, rename));
          }
       }
+   }
+
+   /**
+    * Check if the source table has a calculated field or a column of a name.
+    */
+   private boolean isColumnOrCalcField(String name) {
+      Viewsheet vs = getViewsheet();
+      String table = getTableName();
+
+      if(vs == null || table == null) {
+         return false;
+      }
+
+      CalculateRef[] calcs = vs.getCalcFields(table);
+
+      if(calcs != null && Arrays.stream(calcs).anyMatch(calc -> name.equals(calc.getName()))) {
+         return true;
+      }
+
+      Worksheet ws = vs.getBaseWorksheet();
+      Assembly assembly = ws == null ? null : ws.getAssembly(table);
+      return assembly instanceof TableAssembly &&
+         ((TableAssembly) assembly).getColumnSelection(true).getAttribute(name) != null;
    }
 
    /**

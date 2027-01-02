@@ -17,6 +17,7 @@
  */
 package inetsoft.sree.internal.cluster.ignite;
 
+import inetsoft.sree.internal.cluster.TestCertificateAuthority;
 import inetsoft.test.*;
 import inetsoft.util.ConfigurationContext;
 import inetsoft.util.LocalPasswordEncryptionFactory;
@@ -60,6 +61,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.*;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.Date;
 import java.util.UUID;
@@ -203,6 +205,60 @@ class IgniteClusterTlsStartupTest {
       clusterConfig.setCaKeyPassword(WRONG_PASSWORD);
       clusterConfig.setTlsDisabled(true);
       assertNull(IgniteCluster.getStartupConfig(tempDir).getSslContextFactory());
+   }
+
+   /**
+    * The exemption wins over a complete CA, so no part of the node stays on TLS.
+    */
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void exemptionTurnsTlsOffWithUsableSettings(boolean clientMode) {
+      clusterConfig.setTlsDisabled(true);
+      clusterConfig.setClientMode(clientMode);
+      IgniteConfiguration config = IgniteCluster.getStartupConfig(tempDir);
+      assertNull(config.getSslContextFactory());
+
+      if(!clientMode) {
+         assertFalse(config.getClientConnectorConfiguration().isSslEnabled());
+      }
+
+      assertFalse(Files.exists(
+         Path.of(ConfigurationContext.getContext().getHome()).resolve("node.jks")));
+   }
+
+   @Test
+   void exemptionTurnsTlsOffForASingleNodeToo() {
+      clusterConfig.setTlsDisabled(true);
+      clusterConfig.setSingleNode(true);
+      assertNull(IgniteCluster.getStartupConfig(tempDir).getSslContextFactory());
+   }
+
+   @Test
+   void missingSettingsFailStartup() {
+      InetsoftConfig.getInstance().setCluster(new ClusterConfig());
+      IllegalStateException ex = assertThrows(
+         IllegalStateException.class, () -> IgniteCluster.getStartupConfig(tempDir));
+      assertTrue(ex.getMessage().contains("settings are missing"), ex.getMessage());
+   }
+
+   @Test
+   void runnerCredentialIsUsedWithoutCertificateAuthority() throws Exception {
+      TestCertificateAuthority ca = TestCertificateAuthority.create();
+      ClusterConfig runner = new ClusterConfig();
+      runner.setClientMode(true);
+      runner.useRunnerCredential(ca.issue("runner", Duration.ofHours(1)));
+      InetsoftConfig.getInstance().setCluster(runner);
+      assertNotNull(IgniteCluster.getStartupConfig(tempDir).getSslContextFactory().create());
+      // the key of a runner stays in memory
+      assertFalse(Files.exists(
+         Path.of(ConfigurationContext.getContext().getHome()).resolve("node.jks")));
+
+      runner.setTlsDisabled(true);
+      assertNull(IgniteCluster.getStartupConfig(tempDir).getSslContextFactory());
+
+      runner.setTlsDisabled(false);
+      runner.useRunnerCredential(ca.issue("runner", Duration.ofMinutes(-1)));
+      assertThrows(IllegalStateException.class, () -> IgniteCluster.getStartupConfig(tempDir));
    }
 
    @Test

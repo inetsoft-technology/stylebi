@@ -17,6 +17,7 @@
  */
 package inetsoft.sree.internal.cluster.ignite;
 
+import inetsoft.sree.internal.cluster.TestCertificateAuthority;
 import inetsoft.test.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,6 +34,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -106,6 +108,30 @@ class ClusterFileTransferTest {
          String link = server.addTransferFile(newFile("secret-payload"));
          File received = client.getTransferFile(link);
          assertEquals("secret-payload", Files.readString(received.toPath()));
+      }
+   }
+
+   /**
+    * Bug #85244: a cloud runner has a certificate of its own instead of the CA key.
+    */
+   @Test
+   void runnerCredentialIsUsedInBothDirections() throws Exception {
+      TestCertificateAuthority ca = TestCertificateAuthority.create();
+      SSLContext node = ca.issue("node", Duration.ofHours(1)).sslContextFactory().create();
+      SSLContext runner = ca.issue("runner", Duration.ofHours(1)).sslContextFactory().create();
+      SSLContext expired = ca.issue("runner", Duration.ofMinutes(-1)).sslContextFactory().create();
+
+      try(ClusterFileTransfer server = new ClusterFileTransfer(freePort(), loopback, node);
+          ClusterFileTransfer client = new ClusterFileTransfer(freePort(), loopback, runner);
+          ClusterFileTransfer badClient = new ClusterFileTransfer(freePort(), loopback, expired))
+      {
+         String link = server.addTransferFile(newFile("from the server"));
+         assertThrows(IOException.class, () -> badClient.getTransferFile(link));
+         File received = client.getTransferFile(link);
+         assertEquals("from the server", Files.readString(received.toPath()));
+
+         received = server.getTransferFile(client.addTransferFile(newFile("from the runner")));
+         assertEquals("from the runner", Files.readString(received.toPath()));
       }
    }
 

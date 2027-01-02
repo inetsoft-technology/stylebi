@@ -21,7 +21,12 @@ import inetsoft.sree.SreeEnv;
 import inetsoft.uql.util.Identity;
 import org.slf4j.LoggerFactory;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HexFormat;
 
 /**
  * A skeletal implementation of an authentication provider.
@@ -250,6 +255,41 @@ public abstract class AbstractAuthenticationProvider
    }
 
    protected void loadCredential(String secretId) {
+   }
+
+   /**
+    * Digests the stored password of a user for {@link #getCredentialStamp}, so that the stored
+    * hash itself never leaves the provider. The parts are length prefixed, so that moving
+    * characters from one part to the next changes the digest.
+    *
+    * @param algorithm the hash algorithm, may be {@code null}.
+    * @param salt      the salt, may be {@code null}.
+    * @param password  the stored password hash.
+    *
+    * @return the digest, or {@code null} if there is no stored password.
+    */
+   public static String digestCredential(String algorithm, String salt, String password) {
+      if(password == null || password.isEmpty()) {
+         return null;
+      }
+
+      try {
+         MessageDigest digest = MessageDigest.getInstance("SHA-256");
+
+         for(String part : new String[] { algorithm, salt, password }) {
+            byte[] bytes = part == null ? null : part.getBytes(StandardCharsets.UTF_8);
+            digest.update(ByteBuffer.allocate(4).putInt(bytes == null ? -1 : bytes.length).flip());
+
+            if(bytes != null) {
+               digest.update(bytes);
+            }
+         }
+
+         return HexFormat.of().formatHex(digest.digest());
+      }
+      catch(NoSuchAlgorithmException e) {
+         throw new IllegalStateException(e);
+      }
    }
 
    private String providerName;

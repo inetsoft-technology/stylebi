@@ -46,9 +46,17 @@ package inetsoft.web.admin.cluster;
  *      and true for one that succeeds.
  * [G8] resumeServers reports true (not omitted) for a server already resumed, without calling
  *      resumeServer for it.
+ *
+ * Bug #85244: show whether each running server uses TLS.
+ *
+ * [G9] getClusterStatus returns the TLS status that each running server reported, null for a
+ *      stopped one, and the REST model writes it as "enabled", "disabled" or "notApplicable".
  */
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.cluster.ClusterTlsStatus;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.web.cluster.ServerClusterClient;
 import inetsoft.web.cluster.ServerClusterStatus;
@@ -56,7 +64,7 @@ import org.junit.jupiter.api.*;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
-import java.util.Map;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -239,5 +247,43 @@ class ClusterServiceTest {
          assertEquals(Map.of("node1", true), result);
          verify(construction.constructed().get(0), never()).resumeServer(anyString());
       }
+   }
+
+   // [G9] the TLS status of each server, not of the local one
+   @Test
+   void getClusterStatus_returnsTlsStatusOfEachRunningServer() {
+      Map<String, ServerClusterStatus> statuses = new LinkedHashMap<>();
+      statuses.put("node1", status(ServerClusterStatus.Status.OK, ClusterTlsStatus.ENABLED));
+      statuses.put("node2", status(ServerClusterStatus.Status.OK, ClusterTlsStatus.DISABLED));
+      statuses.put("node3", status(ServerClusterStatus.Status.OK, ClusterTlsStatus.NOT_APPLICABLE));
+      statuses.put("node4", status(ServerClusterStatus.Status.DOWN, ClusterTlsStatus.ENABLED));
+      statuses.put("node5", status(ServerClusterStatus.Status.OK, null));
+
+      try(MockedConstruction<ServerClusterClient> ignored =
+             mockConstruction(ServerClusterClient.class, (mockClient, context) -> {
+                when(mockClient.getConfiguredServers()).thenReturn(statuses.keySet());
+                when(mockClient.getStatus(anyString()))
+                   .thenAnswer(inv -> statuses.get(inv.<String>getArgument(0)));
+             }))
+      {
+         JsonNode json = new ObjectMapper().valueToTree(service.getClusterStatus());
+
+         assertEquals("enabled", json.get(0).get("tls").asText());
+         assertEquals("disabled", json.get(1).get("tls").asText());
+         assertEquals("Running", json.get(1).get("status").asText());
+         assertEquals("notApplicable", json.get(2).get("tls").asText());
+         assertEquals("Stopped", json.get(3).get("status").asText());
+         assertTrue(json.get(3).get("tls").isNull());
+         assertTrue(json.get(4).get("tls").isNull());
+      }
+   }
+
+   private static ServerClusterStatus status(ServerClusterStatus.Status state,
+                                             ClusterTlsStatus tls)
+   {
+      ServerClusterStatus status = new ServerClusterStatus();
+      status.setStatus(state);
+      status.setTlsStatus(tls);
+      return status;
    }
 }

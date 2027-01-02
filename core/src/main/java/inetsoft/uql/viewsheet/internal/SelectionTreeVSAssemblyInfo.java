@@ -434,37 +434,37 @@ public class SelectionTreeVSAssemblyInfo extends SelectionBaseVSAssemblyInfo {
 
       if(getParentID() != null && getParentID().length() > 0) {
          writer.print("<parentID>");
-         writer.print("<![CDATA[" + getParentID() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(getParentID()) + "]]>");
          writer.println("</parentID>");
       }
 
       if(parentValue.getDValue() != null) {
          writer.print("<parentValue>");
-         writer.print("<![CDATA[" + parentValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(parentValue.getDValue()) + "]]>");
          writer.println("</parentValue>");
       }
 
       if(getID() != null && getID().length() > 0) {
          writer.print("<id>");
-         writer.print("<![CDATA[" + getID() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(getID()) + "]]>");
          writer.println("</id>");
       }
 
       if(childValue.getDValue() != null) {
          writer.print("<childValue>");
-         writer.print("<![CDATA[" + childValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(childValue.getDValue()) + "]]>");
          writer.println("</childValue>");
       }
 
       if(getLabel() != null && getLabel().length() > 0) {
          writer.print("<label>");
-         writer.print("<![CDATA[" + getLabel() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(getLabel()) + "]]>");
          writer.println("</label>");
       }
 
       if(labelValue.getDValue() != null) {
          writer.print("<labelValue>");
-         writer.print("<![CDATA[" + labelValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(labelValue.getDValue()) + "]]>");
          writer.println("</labelValue>");
       }
    }

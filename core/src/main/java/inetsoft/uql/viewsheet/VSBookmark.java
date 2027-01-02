@@ -657,6 +657,7 @@ public class VSBookmark implements XMLSerializable {
          bmap.put(name, bytes);
          VSBookmarkInfo info = new VSBookmarkInfo(name, type, user, readOnly, lastModifyTime, lastAccessTime,
                  createTime);
+         info.setModifyTimeUnknown(modifyTimeNode == null);
          bookmarksInfo.put(name, info);
       }
    }

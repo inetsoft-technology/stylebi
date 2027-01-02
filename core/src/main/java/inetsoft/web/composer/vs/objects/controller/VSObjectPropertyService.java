@@ -264,6 +264,9 @@ public class VSObjectPropertyService {
       }
 
       boolean renamed = false;
+      // the pre-conditions as info was given them, before the rename changes them
+      ConditionList oconds = vsAssembly instanceof DynamicBindableVSAssembly bindable &&
+         bindable.getPreConditionList() != null ? bindable.getPreConditionList().clone() : null;
 
       if(!oldName.equals(newName)) {
          // rename all bind assemblies before rename assembly.
@@ -409,8 +412,18 @@ public class VSObjectPropertyService {
 
       int hint = 0;
 
+      if(renamed && oconds != null) {
+         keepRenamedConditions(info, oconds,
+                               ((DynamicBindableVSAssembly) assembly).getPreConditionList());
+      }
+
       hint = assembly.setVSAssemblyInfo(info);
 
+      // info was cloned before the rename, so it restored the old name in this component's
+      // references to itself
+      if(renamed) {
+         assembly.renameDepended(oldName, newName);
+      }
       if(oinfo instanceof TextVSAssemblyInfo textBefore) {
          KpiCardService.afterEdit(assembly, textBefore);
       }
@@ -830,6 +843,30 @@ public class VSObjectPropertyService {
          vs.getAssembly(tableName) instanceof TableVSAssembly)
       {
          this.coreLifecycleService.refreshVSAssembly(rvs, tableName, commandDispatcher);
+      }
+   }
+
+   /**
+    * Give info the renamed pre-conditions, unless it carries a change to them. Otherwise it
+    * would restore the old names and be taken as a data change, and the renaming that follows
+    * would turn a condition that reads its own component into a new dependency cycle.
+    *
+    * @param info   the info that is being applied.
+    * @param oconds the pre-conditions before the rename.
+    * @param nconds the pre-conditions after the rename.
+    */
+   private void keepRenamedConditions(VSAssemblyInfo info, ConditionList oconds,
+                                      ConditionList nconds)
+   {
+      if(info instanceof OutputVSAssemblyInfo output &&
+         Tool.equals(oconds, output.getPreConditionList()))
+      {
+         output.setPreConditionList(nconds.clone());
+      }
+      else if(info instanceof DataVSAssemblyInfo data &&
+         Tool.equals(oconds, data.getPreConditionList()))
+      {
+         data.setPreConditionList(nconds.clone());
       }
    }
 

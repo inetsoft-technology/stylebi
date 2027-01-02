@@ -35,6 +35,7 @@ import inetsoft.uql.asset.internal.ScriptIterator;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.XUtil;
+import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.composer.ws.assembly.WorksheetEventUtil;
 import inetsoft.web.composer.ws.event.WSInsertColumnsEvent;
@@ -56,6 +57,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class WorksheetControllerService {
@@ -79,6 +81,45 @@ public class WorksheetControllerService {
 
    protected DataSourceRegistry getDataSourceRegistry() {
       return dataSourceRegistry;
+   }
+
+   /**
+    * Gets the warning for a worksheet that uses a data source which no longer exists, e.g. one
+    * that was moved while the worksheet was open. Saving would store the old name, which can't be
+    * read. An open worksheet is only told of a move when its stored copy depends on the data
+    * source, so nothing else reports one that only its unsaved tables use (Bug #85724).
+    *
+    * @param rws     the open worksheet.
+    * @param catalog the catalog of the user.
+    *
+    * @return the warning, without a final period, or {@code null} if there is nothing to warn of.
+    */
+   protected String getMissingDataSourceWarning(RuntimeWorksheet rws, Catalog catalog) {
+      Worksheet ws = rws.getWorksheet();
+      List<String> missing = new ArrayList<>();
+
+      WorksheetDataSources.find(ws).forEach((dataSource, tables) -> {
+         String names = tables.stream()
+            .filter(table -> !dataSourceExists(getWorksheetEngine().getPendingDataSourceName(
+               rws.getID(), dataSource, ws.getAssembly(table))))
+            .collect(Collectors.joining(", "));
+
+         if(!names.isEmpty()) {
+            missing.add(names + " (" + dataSource + ")");
+         }
+      });
+
+      return missing.isEmpty() ? null :
+         catalog.getString("composer.ws.missingDataSources", String.join(", ", missing));
+   }
+
+   private boolean dataSourceExists(String name) {
+      DataSourceRegistry registry = getDataSourceRegistry();
+
+      return registry.getDataSource(name) != null ||
+         // stored but can't be loaded, e.g. its connector isn't installed: the name is still right
+         registry.containObject(new AssetEntry(
+            AssetRepository.QUERY_SCOPE, AssetEntry.Type.DATA_SOURCE, name, null));
    }
 
    @Autowired

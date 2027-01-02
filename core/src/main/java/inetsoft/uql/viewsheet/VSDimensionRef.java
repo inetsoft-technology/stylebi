@@ -304,8 +304,13 @@ public class VSDimensionRef extends AbstractDataRef implements ContentObject, XD
       NamedRangeRef ref0 = new NamedRangeRef(getFullName(), ref);
 
       if(ref instanceof AttributeRef && caption != null) {
-         caption = NamedRangeRef.getName(
-            ((AttributeRef) ref).getCaption(), Integer.parseInt(groupType));
+         String ccaption = ((AttributeRef) ref).getCaption();
+
+         // a column without a caption must not erase a caption set on this ref
+         // (e.g. the field title of a chart binding)
+         if(ccaption != null && !ccaption.isEmpty()) {
+            caption = NamedRangeRef.getName(ccaption, Integer.parseInt(groupType));
+         }
       }
 
       // @by robertwang, bug #6733. Allways set the NamedRangeRef data type to string,

@@ -23,6 +23,9 @@ import inetsoft.util.Tool;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * AssetLMDependencyTransformer is a class to rename dependenies for ws/vs binding logic model
  *
@@ -179,16 +182,17 @@ public class AssetPhyTableDependencyTransformer extends AssetDependencyTransform
          Element node = Tool.getChildNodeByTagName(elem, "prefix");
          String opre = Tool.getValue(node);
 
-         // Match exactly or at path boundary to avoid false positives (e.g., "folder1" matching "f1")
-         if(opre != null && (opre.equals(oname) || opre.endsWith("/" + oname))) {
-            replaceCDATANode(node, opre.replace(oname, nname));
+         // Full data source paths, match exactly. There is one info per table, so an already
+         // renamed "F/SRC" must not be rewritten again.
+         if(opre != null && opre.equals(oname)) {
+            replaceCDATANode(node, nname);
          }
 
          node = Tool.getChildNodeByTagName(elem, "source");
          opre = Tool.getValue(node);
 
-         if(opre != null && (opre.equals(oname) || opre.endsWith("/" + oname))) {
-            replaceCDATANode(node, opre.replace(oname, nname));
+         if(opre != null && opre.equals(oname)) {
+            replaceCDATANode(node, nname);
          }
       }
    }
@@ -203,6 +207,13 @@ public class AssetPhyTableDependencyTransformer extends AssetDependencyTransform
 
    @Override
    protected void renameTablePath(Element apath, RenameInfo info) {
+   }
+
+   // no column is renamed
+   @Override
+   protected void renameHyperlinkFields(Element assembly, RenameInfo info,
+                                        Map<Element, List<String>> cellNames)
+   {
    }
 
    @Override

@@ -28,11 +28,14 @@
  *
  * HTTP: GeoProvider mocks — direct instantiation, mirrors getGeoData/changeMapType endpoints
  *
+ *   Group 6 [Risk 2] — City layer hint: shown unless a bound geo field is on a lower layer
+ *
  * Suspected bugs (header only):
  *   loaded flag never set true — onLoadData emits on every populateModels call
  */
 
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { fireEvent, render, screen } from "@testing-library/angular";
 import { of, throwError } from "rxjs";
 import { GeoProvider } from "../../../../common/data/geo-provider";
 import { TestUtils } from "../../../../common/test/test-utils";
@@ -193,5 +196,119 @@ describe("GeoOptionPane — loading error [Group 5, Risk 3]", () => {
       await Promise.resolve();
 
       expect(comp.loading).toBe(false);
+   });
+});
+
+describe("GeoOptionPane - City layer hint [Group 6, Risk 2]", () => {
+   function geoRef(name: string, layerValue: string): ChartGeoRef {
+      const ref = Object.assign(new ChartGeoRef(), TestUtils.createMockChartDimensionRef(name));
+      ref.fullName = name;
+      ref.columnValue = name;
+      ref.option = { layerValue, mapping: mockMapping() };
+      return ref;
+   }
+
+   async function renderPane(options: {
+      mapType?: string;
+      layer?: string;
+      geoFields?: ChartGeoRef[];
+      geoCols?: ChartGeoRef[];
+   } = {}) {
+      const mapType = options.mapType ?? "U.S.";
+      const layer = options.layer ?? "1001";
+      const bindingModel = TestUtils.createMockChartBindingModel();
+      bindingModel.mapType = mapType;
+      bindingModel.geoFields = options.geoFields ?? [];
+      bindingModel.geoCols = options.geoCols ?? [];
+      const city = geoRef("city", layer);
+      city.option.mapping.type = mapType;
+      const data = createGeoData({ type: mapType, layer, layers: { State: "2", City: "1001" } });
+      // the server echoes the requested layer
+      const changeMapType = vi.fn((_ref: string, _type: string, selected?: string) =>
+         of({ body: { ...data, layer: selected || city.option.layerValue } }));
+
+      return render(GeoOptionPane, {
+         componentInputs: {
+            provider: createProvider({
+               getBindingModel: () => bindingModel,
+               getChartGeoModel: () => city,
+               getGeoData: () => of({ body: data }),
+               changeMapType
+            }),
+            refName: "city",
+            layerVisible: true
+         }
+      });
+   }
+
+   const hint = () => screen.queryByRole("alert");
+
+   it("should show the hint when no other geo field is bound", async () => {
+      await renderPane({ geoFields: [geoRef("city", "2")] });
+
+      expect(hint()).toHaveTextContent("add a state field to the Geographic binding");
+   });
+
+   it("should name the parent area of the map type", async () => {
+      await renderPane({ mapType: "Canada" });
+      expect(hint()).toHaveTextContent("add a province field");
+   });
+
+   it("should suggest a country field on the world map", async () => {
+      await renderPane({ mapType: "World" });
+      expect(hint()).toHaveTextContent("add a country field");
+   });
+
+   it("should hide the hint when a parent geo field is bound", async () => {
+      await renderPane({ geoFields: [geoRef("state", "2")], geoCols: [geoRef("state", "2")] });
+
+      expect(hint()).toBeNull();
+   });
+
+   it("should show the hint when the parent is marked geographic but not bound", async () => {
+      await renderPane({ geoCols: [geoRef("state", "2")] });
+
+      expect(hint()).not.toBeNull();
+   });
+
+   it("should use the layer of the geo column over the one of the bound field", async () => {
+      await renderPane({ geoFields: [geoRef("zip", null)], geoCols: [geoRef("zip", "1002")] });
+
+      expect(hint()).not.toBeNull();
+   });
+
+   it("should treat the field as a parent if only the geo column has its layer", async () => {
+      await renderPane({ geoFields: [geoRef("state", "1001")], geoCols: [geoRef("state", "2")] });
+
+      expect(hint()).toBeNull();
+   });
+
+   it("should not treat a bound field without a layer as a parent", async () => {
+      await renderPane({ geoFields: [geoRef("zip", "")] });
+
+      expect(hint()).not.toBeNull();
+   });
+
+   it("should not show the hint for another layer and follow layer changes", async () => {
+      const { fixture } = await renderPane({ layer: "2" });
+      const pick = async (current: string, next: string) => {
+         // ngModel writes the selected value after a tick
+         await fixture.whenStable();
+         fixture.detectChanges();
+         const triggers = Array.from<HTMLElement>(
+            fixture.nativeElement.querySelectorAll(".custom-select-trigger"));
+         fireEvent.click(triggers.find(trigger => trigger.textContent.trim() === current));
+         fireEvent.mouseDown(await screen.findByRole("option", { name: next }));
+         // the list closes, and takes the next click a tick later
+         await new Promise(resolve => setTimeout(resolve));
+         fixture.detectChanges();
+      };
+      expect(hint()).toBeNull();
+
+      await pick("State", "City");
+      expect(hint()).not.toBeNull();
+
+      await pick("City", "State");
+      expect(hint()).toBeNull();
    });
 });

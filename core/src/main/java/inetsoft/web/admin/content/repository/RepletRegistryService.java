@@ -1229,8 +1229,9 @@ public class RepletRegistryService {
     * <p>
     * Resolving one entry lists its whole parent folder, so a caller that resolves N entries of
     * one folder pays N listings. Pass one map for a batch of lookups made for the same principal
-    * to list each distinct parent once. The permission (ADMIN), selector and org handling are
-    * those of the listing, so a null result means the same as for the other overloads.
+    * to list each distinct parent once (an empty listing is not kept). The permission
+    * (ADMIN), selector and org handling are those of the listing, so a null result means the same
+    * as for the other overloads.
     * <p>
     * A batch lookup lists the parent with <code>__oneoff__</code>, so the entries do not get the
     * alias/description/localStr display properties and no sheet is loaded for each child. Use it
@@ -1278,7 +1279,11 @@ public class RepletRegistryService {
             visible.putIfAbsent(e.toIdentifier(), e);
          }
 
-         listings.put(key, visible);
+         // a listing that failed is also empty (the engine logs and swallows the error), so
+         // an empty one is not kept for the rest of the batch
+         if(!visible.isEmpty()) {
+            listings.put(key, visible);
+         }
       }
 
       return visible.get(identifier);

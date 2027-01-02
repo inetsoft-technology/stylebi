@@ -287,17 +287,22 @@ public class SelectionTreeVSAScriptable extends SelectionVSAScriptable
       ViewsheetInfo vInfo = vs.getViewsheetInfo();
 
       CompositeSelectionValue cvalue = getInfo().getCompositeSelectionValue();
-      cvalue = (CompositeSelectionValue) cvalue.clone();
       SelectionTreeVSAssembly vsAssembly = (SelectionTreeVSAssembly) getVSAssembly();
 
       //fix bug #3983, if viewsheet uses metadata mode and the selection
       //list's data has not been populated yet. we do not set selected objects
       //here. Instead, we save the values into the assembly object and process
       //them later.
-      if(!box.isRuntime() && vInfo.isMetadata() && getInfo().isUsingMetaData()) {
+      //fix bug #85839, the tree's data is not built yet when onInit runs, so
+      //the values are also saved and applied once the tree is refreshed.
+      if(cvalue == null ||
+         !box.isRuntime() && vInfo.isMetadata() && getInfo().isUsingMetaData())
+      {
          vsAssembly.setScriptSelectedValues(values);
          return;
       }
+
+      cvalue = (CompositeSelectionValue) cvalue.clone();
 
       final DataRef[] refs = vsAssembly.getDataRefs();
       CompositeSelectionValue cselection = SelectionTreeVSAQuery.createNode(refs[0].getDataType());

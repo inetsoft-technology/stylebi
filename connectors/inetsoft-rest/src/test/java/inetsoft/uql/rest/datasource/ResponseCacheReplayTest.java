@@ -37,14 +37,18 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.util.UUID;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * The response cache of the REST connector, which is on only while "rest.cache.timeout.millis" is
- * set. It keeps the answer of a request under a key made of the URL, the parameters, the data
- * source's HTTP parameters and the body. The tests ask what the key leaves out: a request with other
- * credentials, or with another method, must not be served the answer to somebody else's request.
- * Every test uses its own URL, because the cache is shared by the whole JVM.
+ * set. It keeps the answer of a request under RestRequest.key(), which includes the URL, the
+ * parameters, the request method, the body and the credentials. The tests send real queries and guard
+ * that a request with another URL, other credentials or another method is not served the answer to
+ * somebody else's request.
+ * Every test uses its own URL, because the cache is shared by the whole JVM, and a new one in every
+ * run, because the files of the cache survive between runs.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(
@@ -74,8 +78,8 @@ class ResponseCacheReplayTest {
    void theSameRequestIsAnsweredFromTheCache() throws Exception {
       ScriptedHttpHandler http = new ScriptedHttpHandler().on("same.test", "[{\"id\":1}]");
 
-      XTableNode first = run(query("https://same.test", "/items"), http);
-      XTableNode second = run(query("https://same.test", "/items"), http);
+      XTableNode first = run(query(url("same.test"), "/items"), http);
+      XTableNode second = run(query(url("same.test"), "/items"), http);
 
       assertNotNull(first);
       assertNotNull(second);
@@ -87,9 +91,9 @@ class ResponseCacheReplayTest {
    void aDifferentUrlOrParameterIsNotAnsweredFromTheCache() throws Exception {
       ScriptedHttpHandler http = new ScriptedHttpHandler().on("other.test", "[{\"id\":1}]");
 
-      run(query("https://other.test", "/items?page=1"), http);
-      run(query("https://other.test", "/items?page=2"), http);
-      run(query("https://other.test", "/things?page=1"), http);
+      run(query(url("other.test"), "/items?page=1"), http);
+      run(query(url("other.test"), "/items?page=2"), http);
+      run(query(url("other.test"), "/things?page=1"), http);
 
       assertEquals(3, http.requests().size(), http.requests().toString());
    }
@@ -98,11 +102,12 @@ class ResponseCacheReplayTest {
    void aRequestWithOtherCredentialsIsNotAnsweredWithTheCachedResponseOfSomeoneElse()
       throws Exception
    {
-      // the Authorization header is added by the HttpHandler, after the key was made
+      // the Authorization header is not part of the request, so the key takes the credentials from
+      // the data source
       ScriptedHttpHandler http = new ScriptedHttpHandler().on("creds.test", "[{\"id\":1}]");
 
-      run(basicQuery("https://creds.test", "/items", "alice"), http);
-      run(basicQuery("https://creds.test", "/items", "bob"), http);
+      run(basicQuery(url("creds.test"), "/items", "alice"), http);
+      run(basicQuery(url("creds.test"), "/items", "bob"), http);
 
       assertEquals(2, http.requests().size(),
                    "bob was served the cached response that was made for alice: " +
@@ -112,15 +117,19 @@ class ResponseCacheReplayTest {
    @Test
    void aPostIsNotAnsweredWithTheCachedResponseOfAGet() throws Exception {
       ScriptedHttpHandler http = new ScriptedHttpHandler().on("method.test", "[{\"id\":1}]");
-      RestJsonQuery post = query("https://method.test", "/items");
+      RestJsonQuery post = query(url("method.test"), "/items");
       post.setRequestType("POST");
       post.setContentType("application/json");
 
-      run(query("https://method.test", "/items"), http);
+      run(query(url("method.test"), "/items"), http);
       run(post, http);
 
       assertEquals(2, http.requests().size(),
                    "the POST was served the cached response of the GET: " + http.requests());
+   }
+
+   private String url(String host) {
+      return "https://" + runId + "." + host;
    }
 
    private static RestJsonQuery basicQuery(String url, String suffix, String user) {
@@ -151,5 +160,6 @@ class ResponseCacheReplayTest {
 
    private static final String TIMEOUT = "rest.cache.timeout.millis";
 
+   private final String runId = UUID.randomUUID().toString();
    private String oldTimeout;
 }

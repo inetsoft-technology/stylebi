@@ -1672,9 +1672,9 @@ public class Hyperlink implements XMLSerializable, Serializable, Cloneable {
                writer.print(" Type=\"" + parameterType + "\"");
             }
 
-            writer.print(">");
+            writer.print(Tool.cdataDataAttr(str) + ">");
             writer.print("<![CDATA[");
-            writer.print(str);
+            writer.print(Tool.cdataData(str));
             writer.print("]]>");
 
             writer.println("</ParameterValue>");
@@ -1755,7 +1755,7 @@ public class Hyperlink implements XMLSerializable, Serializable, Cloneable {
             Element elem = (Element) list.item(i);
             String name = Tool.getAttribute(elem, "Name");
             String type = Tool.getAttribute(elem, "Type");
-            String value = Tool.getValue(elem);
+            String value = Tool.getCDATAData(elem);
 
             if(value != null && value.startsWith("\"") && value.endsWith("\""))
             {

@@ -74,7 +74,7 @@ public class PresenterController {
       BinaryTransfer imageData = presenterServiceProxy
          .getPresenterImage(runtimeId, assembly, row, column, width, height, scale, principal);
 
-      if(!binaryTransferService.isEmpty(imageData)) {
+      if(imageData != null && !binaryTransferService.isEmpty(imageData)) {
          response.setContentType("image/png");
          OutputStream out = response.getOutputStream();
          binaryTransferService.writeData(imageData, out);
@@ -108,7 +108,7 @@ public class PresenterController {
          .getPresenterImage(runtimeId, assembly, width, height, layout, layoutRegion, scale,
                             principal);
 
-      if(!binaryTransferService.isEmpty(imageData)) {
+      if(imageData != null && !binaryTransferService.isEmpty(imageData)) {
          response.setContentType("image/png");
          OutputStream out = response.getOutputStream();
          binaryTransferService.writeData(imageData, out);

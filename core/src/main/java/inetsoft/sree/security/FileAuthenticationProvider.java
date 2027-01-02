@@ -92,6 +92,20 @@ public class FileAuthenticationProvider extends AbstractEditableAuthenticationPr
       });
    }
 
+   @Override
+   public String getCredentialStamp(IdentityID userIdentity) {
+      User user = getUser(userIdentity);
+
+      // a storage whose initial load failed is empty rather than known to be empty
+      if(user == null && !userStorage.isLoaded()) {
+         throw new IllegalStateException(
+            "The user storage is not loaded, cannot look up user " + userIdentity.convertToKey());
+      }
+
+      return user == null ? null : digestCredential(
+         user.getPasswordAlgorithm(), user.getPasswordSalt(), user.getPassword());
+   }
+
    /**
     * {@inheritDoc}
     */

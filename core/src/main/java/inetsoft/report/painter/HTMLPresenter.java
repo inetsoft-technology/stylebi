@@ -20,6 +20,7 @@ package inetsoft.report.painter;
 import inetsoft.report.ReportElement;
 import inetsoft.report.internal.ExpandablePresenter;
 import inetsoft.report.internal.Graphics2DWrapper;
+import inetsoft.report.internal.j2d.GlyphFallback;
 import inetsoft.report.io.rtf.BasicHTML2;
 import inetsoft.sree.SreeEnv;
 import inetsoft.util.Catalog;
@@ -28,6 +29,7 @@ import org.slf4j.LoggerFactory;
 
 import javax.swing.*;
 import javax.swing.plaf.basic.BasicHTML;
+import javax.swing.text.Document;
 import javax.swing.text.Position;
 import javax.swing.text.View;
 import javax.swing.text.html.HTMLDocument;
@@ -235,6 +237,15 @@ public class HTMLPresenter implements ExpandablePresenter {
          // drawing so the output is nicer.
          Graphics2DWrapper wrapper = new Graphics2DWrapper((Graphics2D) g, true);
          view.paint(wrapper, new Rectangle(x, y, w, height));
+
+         // Swing draws this text itself, so report it from the document
+         if(GlyphFallback.isCollecting()) {
+            Document doc = view.getDocument();
+            // the document property Swing's paragraph views choose the text layout by
+            boolean complex = Boolean.TRUE.equals(doc.getProperty("i18n"));
+            GlyphFallback.reportSwingText(
+               doc.getText(0, doc.getLength()), comp.getFont(), complex);
+         }
       }
       catch(Exception ex) {
          LOG.warn("Failed to render HTML:" + html, ex);

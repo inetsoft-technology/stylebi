@@ -1,4 +1,9 @@
 pluginDirectory: "/var/lib/inetsoft/plugins"
+# The server and scheduler form a cluster, which requires TLS unless it is turned off on purpose.
+# Without TLS, nothing authenticates a node that joins the cluster, so do not expose the cluster
+# ports. For production, configure the cluster CA settings instead, see advanced-configuration.md.
+cluster:
+  tlsDisabled: true
 keyValue:
   type: "mapdb"
   mapdb:

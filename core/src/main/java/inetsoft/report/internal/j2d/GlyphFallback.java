@@ -29,6 +29,8 @@ import java.awt.font.TextLayout;
 import java.text.AttributedString;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.function.IntPredicate;
 
 /**
@@ -45,7 +47,9 @@ import java.util.function.IntPredicate;
  * give the layout code the same split, so the width it measures is the width that is drawn.</p>
  *
  * <p>At least one installed font must contain the glyphs for the platform's Dialog fallback to
- * find.</p>
+ * find. A character that neither font has comes out as the font's missing glyph, a box or in some
+ * fonts an empty gap; a caller rendering an image can learn which ones with
+ * {@link #collectMissing}.</p>
  */
 public final class GlyphFallback {
    private GlyphFallback() {
@@ -56,6 +60,95 @@ public final class GlyphFallback {
     * display, which is drawn in the fallback font.
     */
    public record Run(String text, Font font, boolean fallback) {
+   }
+
+   /**
+    * Runs {@code task} and adds to {@code codePoints} every code point drawn on this thread while
+    * it runs that neither the text's font nor the fallback font can display. Measuring text
+    * collects nothing.
+    */
+   public static <T> T collectMissing(Set<Integer> codePoints, Callable<T> task) throws Exception {
+      Set<Integer> outer = MISSING.get();
+      MISSING.set(codePoints);
+
+      try {
+         return task.call();
+      }
+      finally {
+         if(outer == null) {
+            MISSING.remove();
+         }
+         else {
+            MISSING.set(outer);
+         }
+      }
+   }
+
+   /** True if this thread is inside {@link #collectMissing}. */
+   public static boolean isCollecting() {
+      return MISSING.get() != null;
+   }
+
+   /**
+    * Tells the {@link #collectMissing} scope of this thread, if any, that {@code str} is being
+    * drawn in {@code font} as glyph vectors, which put a missing glyph (a box or an empty gap) in
+    * place of every character neither font has. Code that draws text without going through this
+    * class calls this.
+    */
+   public static void report(String str, Font font) {
+      report(str, font, cp -> false);
+   }
+
+   /**
+    * {@link #report} for text drawn by Swing's HTML views, which paint nothing for some invisible
+    * characters. {@code complex} is true if Swing lays the document out as complex text; it then
+    * draws through a text layout, which paints nothing for more of them.
+    */
+   public static void reportSwingText(String str, Font font, boolean complex) {
+      IntPredicate blank = GlyphFallback::isBlankInSwingText;
+      report(str, font, complex ? blank.or(GlyphFallback::isBlankInTextLayout) : blank);
+   }
+
+   private static void report(String str, Font font, IntPredicate blank) {
+      Set<Integer> codePoints = MISSING.get();
+
+      if(codePoints == null || str == null || font == null || font.canDisplayUpTo(str) == -1) {
+         return;
+      }
+
+      IntPredicate own = displays(font);
+      IntPredicate fallback = displays(fallbackFont(font));
+      str.codePoints()
+         // half of a split surrogate pair names no character
+         .filter(cp -> cp < Character.MIN_SURROGATE || cp > Character.MAX_SURROGATE)
+         .filter(cp -> !own.test(cp) && !fallback.test(cp) && !blank.test(cp))
+         .forEach(codePoints::add);
+   }
+
+   /**
+    * The default-ignorable code points a text layout paints nothing for when no font has them.
+    * The Hangul fillers and the other default-ignorable code points left out here get a missing
+    * glyph.
+    */
+   private static boolean isBlankInTextLayout(int cp) {
+      return cp == 0x00AD || cp == 0x034F || cp == 0x061C || cp >= 0x17B4 && cp <= 0x17B5 ||
+         cp >= 0x180B && cp <= 0x180E || cp >= 0x200B && cp <= 0x200F ||
+         cp >= 0x202A && cp <= 0x202E || cp >= 0x2060 && cp <= 0x206F ||
+         cp >= 0xFE00 && cp <= 0xFE0F || cp == 0xFEFF || cp >= 0xFFF0 && cp <= 0xFFF8 ||
+         cp >= 0x1D173 && cp <= 0x1D17A || cp >= 0xE0000 && cp <= 0xE0FFF;
+   }
+
+   /**
+    * The code points simple (not complex) Swing text paints nothing for whatever the font. It is
+    * not the text layout set: simple Swing text paints a missing glyph for the soft hyphen, the
+    * word joiner, the byte order mark and others with some fonts, and nothing for the Hangul
+    * choseong and jungseong fillers.
+    */
+   private static boolean isBlankInSwingText(int cp) {
+      return cp == 0x034F || cp == 0x061C || cp >= 0x115F && cp <= 0x1160 ||
+         cp >= 0x17B4 && cp <= 0x17B5 || cp >= 0x200B && cp <= 0x200F ||
+         cp >= 0x202A && cp <= 0x202E || cp >= 0xFE00 && cp <= 0xFE0F ||
+         cp >= 0x1D173 && cp <= 0x1D17A || cp >= 0xE0000 && cp <= 0xE0FFF;
    }
 
    /**
@@ -72,9 +165,13 @@ public final class GlyphFallback {
       }
 
       if(g instanceof PDFDevice) {
+         // the runs the font lacks are drawn as glyph vectors
+         report(str, font);
          drawString(g, str, x, y, displays(font));
          return;
       }
+
+      report(str, font, GlyphFallback::isBlankInTextLayout);
 
       try {
          g.drawString(attributed(str, font, font::canDisplay).getIterator(), x, y);
@@ -114,6 +211,7 @@ public final class GlyphFallback {
     * for anything else.
     */
    public static Shape outline(String str, Font font, FontRenderContext frc) {
+      report(str, font, GlyphFallback::isBlankInTextLayout);
       AttributedString text = attributed(str, font, font::canDisplay);
       return new TextLayout(text.getIterator(), frc).getOutline(null);
    }
@@ -242,6 +340,8 @@ public final class GlyphFallback {
 
       return runs;
    }
+
+   private static final ThreadLocal<Set<Integer>> MISSING = new ThreadLocal<>();
 
    /** The render context text is measured and laid out with: no transform, fractional metrics. */
    private static final FontRenderContext FRC = new FontRenderContext(null, false, true);
