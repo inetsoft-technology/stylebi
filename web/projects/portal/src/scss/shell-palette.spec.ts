@@ -1110,7 +1110,8 @@ describe("navbar ring: inset and tile-sized; the light shell's in the navbar tex
    }, 60000);
 
    it("covers every portal navbar link: each is the direct child of its tile", () => {
-      const html = read("app/portal/app.component.html");
+      // a comment between a tile and its link does not make the link any less its direct child
+      const html = read("app/portal/app.component.html").replace(/<!--[\s\S]*?-->/g, "");
       const links = html.match(/<a\b[^>]*class="nav-link\b/g) ?? [];
       const tileLinks = html.match(
          /<li\b[^>]*class="nav-item portal-nav-item\b[^"]*"[^>]*>\s*<a\b[^>]*class="nav-link\b/g) ?? [];
@@ -2330,14 +2331,17 @@ describe("canvas, backdrop and lines (Bug #84646)", () => {
       expect(valueOf(composer.body, "--inet-float-label-bg-color")).toBe("var(--inet-shell-surface-canvas)");
    }, 60000);
 
-   it("C9f/C8d: no rule pairs .data-pane with the canvas token, none names the Schedule task editor", () => {
+   it("C9f/C8d: only the Schedule list pairs .data-pane with the canvas token, none names the Schedule task editor", () => {
       const css = compiledGlobal();
+      // #10149: the right side of the Schedule list sits on the canvas, as the Repository tab's does
+      const scheduleListPane = `${GATE84646} .portal-schedule-task-list .portal-task-list-items .data-pane.data-pane`;
 
       for(const r of rulesOf(css)) {
          if(r.selectors.some(s => /body\.viz-shell/.test(s) && !s.includes(":has(> body.viz-shell)"))
             && (r.body.includes("var(--inet-shell-surface-canvas)") || r.body.includes("#F3F5F8")))
          {
-            expect(r.selectors.join(", "), r.selectors.join(", ")).not.toMatch(/data-pane/);
+            const others = r.selectors.filter(s => s !== scheduleListPane);
+            expect(others.join(", "), r.selectors.join(", ")).not.toMatch(/data-pane/);
             expect(r.selectors.join(", ")).not.toMatch(/schedule-task-editor|task-action|task-condition/);
          }
       }
