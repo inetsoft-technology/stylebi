@@ -110,7 +110,28 @@ class CellFormulaRenamerTest {
                       "sum(data['amount?odate.getFullYear() == 2020'])"),
          Arguments.of("region", "new region",
                       "sum(data['amount?region.toUpperCase() == \"E\"'])",
-                      "sum(data['amount?rowValue[\\\"new region\\\"].toUpperCase() == \"E\"'])"));
+                      "sum(data['amount?rowValue[\\\"new region\\\"].toUpperCase() == \"E\"'])"),
+         // a column renamed to size or length is still renamed where the key has a group,
+         // a summary or a condition
+         Arguments.of("amount", "size", "sum(data['amount@region:E'])",
+                      "sum(data['size@region:E'])"),
+         Arguments.of("amount", "size", "sum(data['{amount}'])", "sum(data['{size}'])"),
+         Arguments.of("amount", "length", "sum(data['amount?qty > 1'])",
+                      "sum(data['length?qty > 1'])"),
+         // Date is a column in a condition without new Date(, as TableRowScope reads it
+         Arguments.of("Date", "OrderDate", "sum(data['qty?Date.getFullYear() == 2020'])",
+                      "sum(data['qty?OrderDate.getFullYear() == 2020'])"),
+         Arguments.of("Date", "D", "sum(data['qty?Date.now() > 1'])",
+                      "sum(data['qty?D.now() > 1'])"),
+         // a block or a function body is not a destructuring pattern
+         Arguments.of("amount", "money", "if(x) { sum(data['amount']) }",
+                      "if(x) { sum(data['money']) }"),
+         Arguments.of("amount", "money", "if(data['amount'] > 1) { 1 }",
+                      "if(data['money'] > 1) { 1 }"),
+         Arguments.of("amount", "money", "Table1.map(function(r) { return data['amount']; })",
+                      "Table1.map(function(r) { return data['money']; })"),
+         Arguments.of("amount", "money", "f({a: data['amount']}, [data.amount])",
+                      "f({a: data['money']}, [data.money])"));
    }
 
    @ParameterizedTest
@@ -158,13 +179,39 @@ class CellFormulaRenamerTest {
          Arguments.of("amount", "money", "try { x } catch(data) { data.amount }"),
          // names that a row script reads as other objects than a column
          Arguments.of("Math", "M", "sum(data['qty?Math.abs(qty) > 1'])"),
-         Arguments.of("Date", "D", "sum(data['qty?Date.now() > 1'])"),
+         Arguments.of("Date", "D", "sum(data['qty?Date.now() > new Date(0)'])"),
+         Arguments.of("Date", "D", "sum(data['qty?Date > new Date(0)'])"),
+         Arguments.of("Math", "M", "sum(data['qty?Math > 1'])"),
          Arguments.of("parameter", "p", "sum(data['qty?parameter.x > 1'])"),
          Arguments.of("rowValue", "rv", "sum(data['qty?rowValue.x > 1'])"),
          Arguments.of("field", "f", "sum(data['qty?field.x > 1'])"),
          // a parameter in a condition is not a column
          Arguments.of("region", "area",
-                      "sum(data['qty?[1].some(function(region) { return region.x; })'])"));
+                      "sum(data['qty?[1].some(function(region) { return region.x; })'])"),
+         // a column renamed to size or length: data.size, data['size'] and data.length
+         // read the column and row count, so the reference is kept
+         Arguments.of("amount", "size", "sum(data['amount'])"),
+         Arguments.of("amount", "size", "sum(data.amount)"),
+         Arguments.of("amount", "length", "data.amount + data?.amount"),
+         Arguments.of("amount", "length", "data?.['amount']"),
+         // TableRow reads length as the column count, in a condition or =expression
+         Arguments.of("region", "length", "sum(data['amount?region == \"E\"'])"),
+         Arguments.of("region", "length", "sum(data['amount?rowValue[\"region\"] == \"E\"'])"),
+         Arguments.of("amount", "length", "sum(data['=amount * 2'])"),
+         Arguments.of("length", "len", "sum(data['amount?length > 5'])"),
+         Arguments.of("length", "len", "sum(data['amount?field[\"length\"] > 5'])"),
+         // the builtins that TableRowScope leaves to the global scope are never columns
+         Arguments.of("region", "Math", "sum(data['amount?region == \"E\"'])"),
+         Arguments.of("region", "Date", "sum(data['amount?region < new Date(0)'])"),
+         // more ways to declare a data of its own
+         Arguments.of("amount", "money", "function* g(data) { yield data['amount']; }"),
+         Arguments.of("amount", "money", "var g = function*(data) { yield data.amount; }"),
+         Arguments.of("amount", "money", "var o = { f(data) { return data['amount']; } }"),
+         Arguments.of("amount", "money",
+                      "Table1.map(function({data}) { return data['amount']; })"),
+         Arguments.of("amount", "money", "Table1.map(([a, data]) => data['amount'])"),
+         Arguments.of("amount", "money", "const {data} = x; data['amount']"),
+         Arguments.of("amount", "money", "let [a, {b: data}] = x; data.amount"));
    }
 
    // the key is a script literal parsed as a range, so a name is escaped for both

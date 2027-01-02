@@ -95,8 +95,12 @@ final class CellFormulaRenamer {
                Token key = tokens.get(next + 1);
                Decoded text = decodeScript(formula, key.start + 1, key.end - 1);
 
-               if(!TABLE_MEMBERS.contains(text.text)) {
-                  map(renameKey(text.text), text, Tool::escapeJavascript, edits);
+               List<Edit> keyEdits = TABLE_MEMBERS.contains(text.text) ?
+                  List.of() : renameKey(text.text);
+
+               // a key renamed to length or size would read the row or column count
+               if(!TABLE_MEMBERS.contains(apply(text.text, new ArrayList<>(keyEdits)))) {
+                  map(keyEdits, text, Tool::escapeJavascript, edits);
                }
             }
             else if(isPunctuation(tokens, i + 1, ".") || isPunctuation(tokens, i + 1, "?.")) {
@@ -121,7 +125,8 @@ final class CellFormulaRenamer {
    private void renameMember(Token dot, Token name, List<Edit> edits) {
       String nname = columns.apply(name.text);
 
-      if(!nname.equals(name.text)) {
+      // data.length and data.size are the row and column count, not a column
+      if(!nname.equals(name.text) && !TABLE_MEMBERS.contains(nname)) {
          // data?.name is written as data?.['name']
          String optional = "?.".equals(dot.text) ? "?." : "";
          edits.add(isIdentifier(nname) ? new Edit(name.start, name.end, nname) :
@@ -255,6 +260,8 @@ final class CellFormulaRenamer {
    private List<Edit> renameExpression(String script) {
       List<Token> tokens = tokenize(script);
       List<Edit> edits = new ArrayList<>();
+      // FormulaEvaluator leaves Date to the global scope only in a script that has new Date(
+      boolean builtinDate = script.contains("new Date(");
 
       for(int i = 0; i < tokens.size(); i++) {
          Token token = tokens.get(i);
@@ -270,7 +277,10 @@ final class CellFormulaRenamer {
             String name = decodeScript(script, literal.start + 1, literal.end - 1).text;
             String nname = columns.apply(name);
 
-            if(!nname.equals(name)) {
+            // TableRow reads length as the column count, never as a column
+            if(!nname.equals(name) && !ROW_MEMBERS.contains(name) &&
+               !ROW_MEMBERS.contains(nname))
+            {
                edits.add(new Edit(literal.start + 1, literal.end - 1,
                                   Tool.escapeJavascript(nname)));
             }
@@ -278,10 +288,11 @@ final class CellFormulaRenamer {
          else if(token.text.startsWith("$")) {
             renameCell(token, edits);
          }
-         else if(isColumnName(tokens, i) && !isDeclared(tokens, token.text)) {
+         else if(isColumnName(tokens, i, builtinDate) && !isDeclared(tokens, token.text)) {
             String nname = columns.apply(token.text);
 
-            if(!nname.equals(token.text)) {
+            // a new name that the row scope does not read as a column is not written
+            if(!nname.equals(token.text) && !isRowReserved(nname, builtinDate)) {
                edits.add(new Edit(token.start, token.end, isIdentifier(nname) ? nname :
                   ROW_VALUE + "[\"" + Tool.escapeJavascript(nname) + "\"]"));
             }
@@ -295,13 +306,15 @@ final class CellFormulaRenamer {
     * Check if a name in a script run on a row reads a column of the row: it is read as a value,
     * or its value is indexed or has a member read, and it is not called, declared or used as a
     * key. The row scope (TableRowScope) finds a column before a name of the outer scope, except
-    * for the builtins that it leaves to the global scope; field, rowValue and parameter are read
-    * as objects of their own.
+    * for the builtins that it leaves to the global scope and for length, the column count of the
+    * row (TableRow); field, rowValue and parameter are read as objects of their own.
+    *
+    * @param builtinDate <tt>true</tt> if the script has new Date(, so Date is the global.
     */
-   private static boolean isColumnName(List<Token> tokens, int index) {
+   private static boolean isColumnName(List<Token> tokens, int index, boolean builtinDate) {
       String name = tokens.get(index).text;
 
-      if(KEYWORDS.contains(name)) {
+      if(KEYWORDS.contains(name) || isRowReserved(name, builtinDate)) {
          return false;
       }
 
@@ -320,6 +333,16 @@ final class CellFormulaRenamer {
       // a key of an object literal
       return !(next != null && ":".equals(next.text) &&
          (isPunctuation(tokens, index - 1, "{") || isPunctuation(tokens, index - 1, ",")));
+   }
+
+   /**
+    * Check if a name in a script run on a row never reads a column: length (TableRow) and the
+    * builtins that TableRowScope leaves to the global scope, Array, Math and, in a script that
+    * has new Date(, Date.
+    */
+   private static boolean isRowReserved(String name, boolean builtinDate) {
+      return ROW_MEMBERS.contains(name) || "Array".equals(name) || "Math".equals(name) ||
+         builtinDate && "Date".equals(name);
    }
 
    /**
@@ -349,10 +372,41 @@ final class CellFormulaRenamer {
    }
 
    /**
-    * Check if a name is in a parameter list: function [name](...), catch(...) or (...) =>.
-    * A name in a default value counts too, which only keeps more of the formula unchanged.
+    * Check if a name is in a parameter list: function [*][name](...), catch(...), (...) => or a
+    * method name(...) {, or in a destructuring pattern ({...} or [...]) of a parameter list or
+    * of a var, let or const. A name in a default value counts too, which only keeps more of the
+    * formula unchanged.
     */
    private static boolean isParameter(List<Token> tokens, int index) {
+      for(int open = enclosing(tokens, index); open >= 0; open = enclosing(tokens, open)) {
+         if(isPunctuation(tokens, open, "(")) {
+            return isParameterList(tokens, open);
+         }
+
+         Token previous = open > 0 ? tokens.get(open - 1) : null;
+
+         if(previous != null && previous.type == Type.NAME &&
+            PATTERN_DECLARATIONS.contains(previous.text))
+         {
+            return true;
+         }
+
+         // only a pattern nested in a parameter list or in another pattern is looked through,
+         // not a block or a function body
+         if(previous == null || previous.type != Type.PUNCTUATION ||
+            !PATTERN_PREFIXES.contains(previous.text))
+         {
+            return false;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Get the bracket that encloses a token, or -1.
+    */
+   private static int enclosing(List<Token> tokens, int index) {
       int open = index - 1;
 
       for(int depth = 0; open >= 0; open--) {
@@ -370,12 +424,19 @@ final class CellFormulaRenamer {
          }
       }
 
-      if(!isPunctuation(tokens, open, "(")) {
-         return false;
-      }
+      return open;
+   }
 
+   /**
+    * Check if a ( opens a parameter list.
+    */
+   private static boolean isParameterList(List<Token> tokens, int open) {
       if(isName(tokens, open - 1, "function") || isName(tokens, open - 1, "catch") ||
-         isType(tokens, open - 1, Type.NAME) && isName(tokens, open - 2, "function"))
+         isType(tokens, open - 1, Type.NAME) && isName(tokens, open - 2, "function") ||
+         // a generator: function*(...), function* name(...)
+         isPunctuation(tokens, open - 1, "*") && isName(tokens, open - 2, "function") ||
+         isType(tokens, open - 1, Type.NAME) && isPunctuation(tokens, open - 2, "*") &&
+         isName(tokens, open - 3, "function"))
       {
          return true;
       }
@@ -397,7 +458,14 @@ final class CellFormulaRenamer {
          }
       }
 
-      return isPunctuation(tokens, close, ")") && isPunctuation(tokens, close + 1, "=>");
+      if(!isPunctuation(tokens, close, ")")) {
+         return false;
+      }
+
+      // (...) =>, or a method name(...) { that is not if(...) {, while(...) { and so on
+      return isPunctuation(tokens, close + 1, "=>") ||
+         isPunctuation(tokens, close + 1, "{") && isType(tokens, open - 1, Type.NAME) &&
+         !KEYWORDS.contains(tokens.get(open - 1).text);
    }
 
    private static boolean isName(List<Token> tokens, int index, String text) {
@@ -720,12 +788,18 @@ final class CellFormulaRenamer {
    // a name before one of these has its value indexed or a member of it read
    private static final Set<String> MEMBER_ACCESS = Set.of("[", ".", "?.");
    // names that a script run on a row reads as something other than a column when it reads
-   // a member of them (see isColumnName)
+   // a member of them (see isColumnName); Date is one only with new Date( (isRowReserved)
    private static final Set<String> ROW_OBJECTS =
-      Set.of(FIELD, ROW_VALUE, "parameter", "Array", "Math", "Date");
+      Set.of(FIELD, ROW_VALUE, "parameter", "Array", "Math");
    // the members of the data of a table that are not columns (TableArray): the row count and
    // the column count
    private static final Set<String> TABLE_MEMBERS = Set.of("length", "size");
+   // the member of a row that is not a column (TableRow): the column count
+   private static final Set<String> ROW_MEMBERS = Set.of("length");
+   // the declarations that may have a destructuring pattern
+   private static final Set<String> PATTERN_DECLARATIONS = Set.of("var", "let", "const");
+   // the tokens before a destructuring pattern in a parameter list or in another pattern
+   private static final Set<String> PATTERN_PREFIXES = Set.of("(", ",", "{", "[", ":", "...");
    private static final Set<String> OPEN = Set.of("(", "[", "{");
    private static final Set<String> CLOSE = Set.of(")", "]", "}");
    private static final Set<String> DECLARATIONS = Set.of("var", "let", "const", "function");
