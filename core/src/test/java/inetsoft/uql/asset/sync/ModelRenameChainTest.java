@@ -17,10 +17,15 @@
  */
 package inetsoft.uql.asset.sync;
 
+import inetsoft.report.CellBinding;
+import inetsoft.report.GroupableCellBinding;
+import inetsoft.report.TableCellBinding;
+import inetsoft.report.TableLayout;
 import inetsoft.test.*;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.*;
+import inetsoft.uql.viewsheet.CalcTableVSAssembly;
 import inetsoft.uql.viewsheet.CrosstabVSAssembly;
 import inetsoft.uql.viewsheet.VSDimensionRef;
 import inetsoft.uql.viewsheet.Viewsheet;
@@ -178,7 +183,10 @@ class ModelRenameChainTest extends RenameTestSupport {
       "c4 chain Cust listed first,           Cust>Client:amount>amt;Client>Client_old,  Sum(Cust:amount),   Client:amt,   Sum(Client:amt)",
       "unwrapped sort by value,              Cust>Cust2:amount>qty/qty>qty_old,         Cust:amount,        Cust2:qty,    Cust2:qty",
       "entity only,                          Cust>Cust2,                                Sum(Cust:amount),   Cust2:amount, Sum(Cust2:amount)",
-      "entity whose name ends with the old,  Cust>Cust2,                                Sum(MyCust:amount), Cust2:amount, Sum(MyCust:amount)"
+      "entity whose name ends with the old,  Cust>Cust2,                                Sum(MyCust:amount), Cust2:amount, Sum(MyCust:amount)",
+      "entity whose name ends after a space, Details>Info,                              Sum(Order Details:amount), Cust:amount, Sum(Order Details:amount)",
+      "two columns of a spaced entity,       Cust>Client,                               'Correlation(Sales Cust:amount, Sales Cust:qty)', Client:amount, 'Correlation(Sales Cust:amount, Sales Cust:qty)'",
+      "two columns of the renamed entity,    Cust>Client,                               'Correlation(Cust:amount, Cust:qty)', Client:amount, 'Correlation(Client:amount, Client:qty)'"
    })
    void sortByValue(String label, String specs, String sortBy, String aggregate,
                     String expected) throws Exception
@@ -206,6 +214,70 @@ class ModelRenameChainTest extends RenameTestSupport {
       assertStates(Map.of("Crosstab1", "Model Max(" + aggregate + ")"), vsModel, ALICE);
       assertEquals(expected, sortBy(load(vsModel)), "dashboard");
       assertEquals(expected, sortBy(restore(vsModel, ALICE)), "bookmark");
+   }
+
+   /**
+    * A freehand table on the model whose summary cell is grouped by the default name of the
+    * group cell (Cust_region). A split save renames the entity first, so the entity rename must
+    * move the group references to the new cell name as well.
+    */
+   @ParameterizedTest(name = "{0}")
+   @CsvSource({
+      "entity and chain amount listed first, Cust>Cust2:amount>region/region>state, Cust2:state,  Cust2:region, Cust2_state",
+      "entity and chain region listed first, Cust>Cust2:region>state/amount>region, Cust2:state,  Cust2:region, Cust2_state",
+      "entity and attribute swap,            Cust>Cust2:amount>region/region>amount, Cust2:amount, Cust2:region, Cust2_amount",
+      "c4 chain Client listed first,         Client>Client_old;Cust>Client:region>state, Client:state, Client:amount, Client_state",
+      "c4 chain Cust listed first,           Cust>Client:region>state;Client>Client_old, Client:state, Client:amount, Client_state",
+      "entity only,                          Cust>Cust2,                             Cust2:region, Cust2:amount, Cust2_region",
+      "other entity,                         Other>Other2,                           Cust:region,  Cust:amount,  Cust_region"
+   })
+   void freehandGroups(String label, String specs, String group, String summary,
+                       String groupName) throws Exception
+   {
+      Viewsheet vs = new Viewsheet(model(PREFIX, MODEL));
+      CalcTableVSAssembly calc = new CalcTableVSAssembly(vs, "Calc1");
+      calc.setSourceInfo(new SourceInfo(SourceInfo.MODEL, PREFIX, MODEL));
+      TableCellBinding groupCell = TableCellBinding.getGroupBinding("Cust:region");
+      groupCell.setExpansion(GroupableCellBinding.EXPAND_V);
+      calc.getTableLayout().setCellBinding(1, 0, groupCell);
+      // a named cell is referenced by its name, which no rename changes
+      TableCellBinding named = TableCellBinding.getGroupBinding("Cust:region");
+      named.setCellName("grp");
+      calc.getTableLayout().setCellBinding(0, 0, named);
+      TableCellBinding cell = new TableCellBinding(CellBinding.BIND_COLUMN, "Cust:amount");
+      cell.setBType(CellBinding.SUMMARY);
+      cell.setFormula("Sum");
+      cell.setRowGroup("Cust_region");
+      cell.setMergeRowGroup("Cust_region");
+      cell.setColGroup("grp");
+      calc.getTableLayout().setCellBinding(1, 1, cell);
+      vs.addAssembly(calc);
+      AssetEntry vsModel = viewsheet("vsf", vs);
+      List<String[]> entities = new ArrayList<>();
+
+      for(String spec : specs.split(";")) {
+         String[] parts = spec.split(":");
+         String[] names = parts[0].split(">");
+         entities.add(entity(parts.length > 1 ? parts[1].replace('/', ';') : "",
+                             names[0], names[1]));
+      }
+
+      RenameDependencyInfo dinfo = modelSave(List.of(vsModel), entities.toArray(String[][]::new));
+
+      assertTrue(DependencyTransformer.renameDep(dinfo, false));
+
+      TableLayout layout = ((CalcTableVSAssembly) load(vsModel).getAssembly("Calc1"))
+         .getTableLayout();
+      TableCellBinding ngroup = (TableCellBinding) layout.getCellBinding(1, 0);
+      TableCellBinding nnamed = (TableCellBinding) layout.getCellBinding(0, 0);
+      TableCellBinding ncell = (TableCellBinding) layout.getCellBinding(1, 1);
+      assertEquals(group, ngroup.getValue(), "group cell");
+      assertEquals(groupName, ngroup.getRuntimeCellName(), "group cell name");
+      assertEquals(summary, ncell.getValue(), "summary cell");
+      assertEquals(groupName, ncell.getRowGroup(), "rowGroup");
+      assertEquals(groupName, ncell.getMergeRowGroup(), "mergeRowGrp");
+      assertEquals(group, nnamed.getValue(), "named cell");
+      assertEquals("grp", ncell.getColGroup(), "colGroup of the named cell");
    }
 
    private static String sortBy(Viewsheet vs) {
