@@ -67,23 +67,40 @@
      }
    </div>
 }
-<div class="ws-insert-search">
+<div class="ws-insert-search" [class.ws-insert-search--filled]="search">
   <i class="search-icon" aria-hidden="true"></i>
   <input type="text" class="form-control" autocomplete="off" [value]="search" [placeholder]="searchLabel"
-    [attr.aria-label]="searchLabel" (input)="onSearch($any($event.target).value)">
+    [attr.aria-label]="searchLabel" (input)="onSearch($any($event.target).value)"
+    (keydown.escape)="escape($event)">
+  @if (search) {
+     <button type="button" class="ws-insert-clear" aria-label="_#(Clear search)" (click)="clearSearch()">
+       <i class="close-icon" aria-hidden="true"></i>
+     </button>
+  }
 </div>
+<div class="visually-hidden ws-insert-announcer" role="status" #announcer></div>
 <div class="ws-insert-list">
-  @for (item of visibleItems; track item.node.data.identifier) {
-     <div class="ws-insert-item">
+  @for (item of rows; track item.key; let i = $index) {
+     <div class="ws-insert-item" [class.ws-insert-item--hit]="item.location">
        @if (item.draggable) {
           <div class="ws-insert-row ws-insert-draggable" role="button" tabindex="0" [attr.data-entry]="item.node.data.identifier"
+            [attr.data-key]="item.key" [class.ws-insert-row--hit]="item.location"
+            [attr.aria-labelledby]="item.location ? 'ws-insert-name-' + i : null"
+            [attr.aria-describedby]="item.location ? 'ws-insert-desc-' + i : null"
             [attr.draggable]="!disabled" [attr.aria-disabled]="disabled ? true : null"
-            [ngbTooltip]="item.label" #tip="ngbTooltip" triggers="manual" container="body" tooltipClass="ws-insert-tip"
-            (mouseenter)="showName(tip, name)" (focus)="focusName(tip, name)" (mouseleave)="tip.close()"
+            [ngbTooltip]="item.location ? hitTip : item.label" #tip="ngbTooltip" triggers="manual" container="body"
+            [positionTarget]="item.location ? label : undefined" tooltipClass="ws-insert-tip" (mouseenter)="showHit(tip, item, name, $any($event.target))"
+            (focus)="focusHit(tip, item, name, $any($event.target))" (mouseleave)="tip.close()"
             (blur)="tip.close()" (dragstart)="tip.close(); dragStart($event, item)" (click)="click($event, item)"
             (keydown.enter)="add($event, item)" (keydown.space)="add($event, item)">
             <i class="{{item.icon}} icon-size-medium" aria-hidden="true"></i>
-            <span class="ws-insert-name" #name>{{item.label}}</span>
+            <span class="ws-insert-row__label" #label>
+              <span class="ws-insert-name" [id]="'ws-insert-name-' + i" #name>{{item.label}}</span>
+              @if (item.location) {
+                 <span class="ws-insert-location" aria-hidden="true" [wsInsertLocation]="item.location"></span>
+                 <span [id]="'ws-insert-desc-' + i" hidden>{{description(item)}}</span>
+              }
+            </span>
             <svg class="ws-insert-handle" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true">
               <circle cx="2" cy="2" r="1.4"/><circle cx="6" cy="2" r="1.4"/>
               <circle cx="2" cy="7" r="1.4"/><circle cx="6" cy="7" r="1.4"/>
@@ -93,12 +110,22 @@
        }
        @else {
           <button type="button" class="ws-insert-row ws-insert-step" [attr.data-entry]="item.node.data.identifier"
+            [attr.data-key]="item.key" [class.ws-insert-row--hit]="item.location"
             [class.ws-insert-step--query]="queryDataSource(item.node.data)"
-            [ngbTooltip]="item.label" #tip="ngbTooltip" triggers="manual" container="body" tooltipClass="ws-insert-tip"
-            (mouseenter)="showName(tip, name)" (focus)="focusName(tip, name)" (mouseleave)="tip.close()"
+            [attr.aria-labelledby]="item.location ? 'ws-insert-name-' + i : null"
+            [attr.aria-describedby]="item.location ? 'ws-insert-desc-' + i : null"
+            [ngbTooltip]="item.location ? hitTip : item.label" #tip="ngbTooltip" triggers="manual" container="body"
+            [positionTarget]="item.location ? label : undefined" tooltipClass="ws-insert-tip" (mouseenter)="showHit(tip, item, name, $any($event.target))"
+            (focus)="focusHit(tip, item, name, $any($event.target))" (mouseleave)="tip.close()"
             (blur)="tip.close()" (click)="tip.close(); open($event, item)">
             <i class="{{item.icon}} icon-size-medium" aria-hidden="true"></i>
-            <span class="ws-insert-name" #name>{{item.label}}</span>
+            <span class="ws-insert-row__label" #label>
+              <span class="ws-insert-name" [id]="'ws-insert-name-' + i" #name>{{item.label}}</span>
+              @if (item.location) {
+                 <span class="ws-insert-location" aria-hidden="true" [wsInsertLocation]="item.location"></span>
+                 <span [id]="'ws-insert-desc-' + i" hidden>{{description(item)}}</span>
+              }
+            </span>
             <i class="chevron-right-icon ws-insert-chevron" aria-hidden="true"></i>
           </button>
           @if (queryDataSource(item.node.data); as dataSource) {
@@ -112,16 +139,25 @@
      </div>
   }
   @if (loading) {
-     <div class="ws-insert-status ws-insert-status--loading" role="status">_#(Loading)...</div>
+     <div class="ws-insert-status ws-insert-status--loading">_#(Loading)...</div>
   }
   @else if (failed) {
-     <div class="ws-insert-status ws-insert-status--failed" role="alert">_#(composer.ws.insert.failed)</div>
+     <div class="ws-insert-status ws-insert-status--failed">_#(composer.ws.insert.failed)</div>
      <button type="button" class="btn btn-default btn-sm ws-insert-retry" (click)="retry($event)">_#(Retry)</button>
   }
-  @else if (!visibleItems.length && !tabularTypes.length) {
-     <div class="ws-insert-status ws-insert-status--empty" role="status">
-       {{search ? '_#(js:composer.ws.insert.noMatch)' : '_#(js:composer.ws.insert.empty)'}}
+  @else if (searchingBelow) {
+     <div class="ws-insert-status ws-insert-status--searching">_#(composer.ws.insert.searchingFolders)</div>
+  }
+  @else if (noMatchText) {
+     <div class="ws-insert-status ws-insert-status--empty">
+       {{noMatchText}}
+       @if (level) {
+          <button type="button" class="ws-insert-link ws-insert-search-all" (click)="searchAll($event)">_#(composer.ws.insert.searchAll)</button>
+       }
      </div>
+  }
+  @else if (!trimmed && !items.length && !tabularTypes.length) {
+     <div class="ws-insert-status ws-insert-status--empty">{{'_#(js:composer.ws.insert.empty)'}}</div>
   }
   @for (type of tabularTypes; track type.dataSource ?? type.name) {
      <button type="button" class="ws-insert-row ws-insert-tabular-query" [disabled]="disabled"
@@ -132,7 +168,46 @@
        <span class="ws-insert-name" #name>{{toolbar.getTabularLabel(type)}} _#(Query)</span>
      </button>
   }
+  @if (hasNotes) {
+     <div class="ws-insert-notes">
+       @if (deep === "failed" || retrying) {
+          @if (!retrying) {
+             <div class="ws-insert-note ws-insert-note--failed" tabindex="-1">_#(composer.ws.insert.searchFailed)</div>
+          }
+          <button type="button" class="ws-insert-link ws-insert-search-retry"
+            [attr.aria-disabled]="retrying ? true : null"
+            (click)="retrySearch()">{{retrying ? '_#(js:composer.ws.insert.searchingFolders)' : '_#(js:Retry)'}}</button>
+       }
+       @if (signInNote) {
+          <div class="ws-insert-note ws-insert-note--sign-in" tabindex="-1">{{signInNote}}</div>
+       }
+       @if (connectNote) {
+          <div class="ws-insert-note ws-insert-note--connect" tabindex="-1">{{connectNote}}</div>
+       }
+       @if (timedOut) {
+          <div class="ws-insert-note ws-insert-note--time" tabindex="-1">_#(composer.ws.insert.timedOut)</div>
+       }
+       @if (capNote) {
+          <div class="ws-insert-note ws-insert-note--cap" tabindex="-1">{{capNote}}</div>
+       }
+       @if (tablesOffered) {
+          <div class="ws-insert-note ws-insert-note--not-included" tabindex="-1">_#(composer.ws.insert.tablesNotIncluded)</div>
+       }
+       @if (tablesOffered || tables === "searching") {
+          <button type="button" class="ws-insert-link ws-insert-search-tables"
+            [attr.aria-disabled]="tables === 'searching' ? true : null"
+            (click)="searchTables($event)">{{tables === 'searching' ? '_#(js:composer.ws.insert.searchingTables)' : '_#(js:composer.ws.insert.searchTables)'}}</button>
+       }
+       @if (noTablesText) {
+          <div class="ws-insert-note ws-insert-note--no-tables" tabindex="-1">{{noTablesText}}</div>
+       }
+     </div>
+  }
 </div>
+<ng-template #hitTip let-item="item">
+  <div>{{item.label}}</div>
+  <div>{{fullPath(item)}}</div>
+</ng-template>
 <ng-template #variableInputDialog let-close="close" let-dismiss="dismiss">
   <variable-input-dialog [model]="dialogData"
     (onCommit)="close($event)" (onCancel)="dismiss($event)"></variable-input-dialog>

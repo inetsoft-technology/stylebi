@@ -1823,100 +1823,14 @@ public class XEngine implements XRepository, XQueryRepository {
    public XNode getMetaData(Object session, XDataSource dx, XNode mtype,
                             boolean clone) throws Exception {
       XDataSource odx = dx;
-      Principal user = ThreadContext.getContextPrincipal();
+      MetaDataKey metaKey = createMetaDataKey(dx, mtype);
+      dx = metaKey.dx();
+      String key = metaKey.key();
+      boolean cache = metaKey.cache();
 
-      // for physical view edit in portal.
-      String additional = null;
-
-      if(mtype != null) {
-         additional = (String) mtype.getAttribute("additional");
-      }
-
-      boolean portal_data = mtype != null && "true".equals(mtype.getAttribute(XUtil.PORTAL_DATA));
-
-      // find right additional datasource for portal data model.
-      if(portal_data && !StringUtils.isEmpty(additional) &&
-         !XUtil.OUTER_MOSE_LAYER_DATABASE.equals(additional) &&
-         dx instanceof AdditionalConnectionDataSource && !Tool.equals(additional, dx.getName()))
-      {
-         dx = ((AdditionalConnectionDataSource<?>) dx).getDataSource(additional);
-      }
-      // shouldn't load data by user for portal data model.
-      else if(!portal_data && dx != null && !dx.isFromPortal()) {
-         dx = ConnectionProcessor.getInstance().getDatasource(user, dx, additional);
-      }
-
-      if(dx == null) {
-         dx = odx;
-      }
-
-      String key = dx.getFullName();
-      boolean mysql = false;
-
-      if(dx instanceof AdditionalConnectionDataSource &&
-         ((AdditionalConnectionDataSource<?>) dx).getBaseDatasource() != null)
-      {
-         key = ((AdditionalConnectionDataSource<?>) dx).getBaseDatasource().getFullName() +
-            "^_^" + key;
-         mysql = (dx instanceof JDBCDataSource) &&
-            ((JDBCDataSource) dx).getDatabaseType() == JDBCDataSource.JDBC_MYSQL;
-      }
-
-      key = OrganizationManager.getInstance().getCurrentOrgID() + "__" + key;
-
-      boolean cache = true;
       boolean refresh = mtype != null &&
          "true".equals(mtype.getAttribute(XUtil.REFRESH_META_DATA));
       XNode node;
-
-      // @by Charvi
-      // If the schema name and package name exists for a
-      // stored procedure, then prepend it to the procedure's name.
-      if(mtype != null) {
-         Object catalog = mtype.getAttribute("catalog");
-         Object schema = mtype.getAttribute("schema");
-         Object pkg = mtype.getAttribute("package");
-         Object cstr = mtype.getAttribute("cache");
-
-         // cache may be turned off for SQL meta data
-         if(cstr != null && cstr.equals("false")) {
-            cache = false;
-         }
-
-         key = key.concat("__");
-
-         // @by jasons, prepend the catalog for MySQL 5 schema support
-         // @by billh, fix customer bug bug1297460887597. For most dbs,
-         // we should append catalog to key regardless of schema
-         if(catalog != null && (!mysql || schema == null) &&
-            !mtype.getName().contains(catalog + "."))
-         {
-            key = key.concat(catalog + ".");
-         }
-
-         // @by charvi
-         // Prepend the schema name to the procedure name only
-         // if it hasn't been done already.
-         if(schema != null && !mtype.getName().contains(schema + ".")) {
-            key = key.concat(schema + ".");
-         }
-
-         // @by charvi
-         // Prepend the package name to the procedure name only
-         // if it hasn't been done already.
-         if(pkg != null && !mtype.getName().contains(pkg + ".")) {
-            key = key.concat(pkg + ".");
-         }
-
-         String mdType = (String) mtype.getAttribute("type");
-
-         if(mdType == null && (dx instanceof JDBCDataSource)) {
-            // use default query type to prevent cache misses
-            mdType = "TABLE";
-         }
-
-         key = key.concat(mtype.getName() + mdType);
-      }
 
       if(cache) {
          key = getKey(key);
@@ -2054,6 +1968,122 @@ public class XEngine implements XRepository, XQueryRepository {
                                          MetaDataListener listener)
    {
       return Tool.makeAsync(() -> getMetaData(session, dx, mtype, clone, listener));
+   }
+
+   /**
+    * The connection and the cache key of a meta data request, as {@link #getMetaData} uses them.
+    */
+   private MetaDataKey createMetaDataKey(XDataSource dx, XNode mtype) {
+      XDataSource odx = dx;
+      Principal user = ThreadContext.getContextPrincipal();
+
+      // for physical view edit in portal.
+      String additional = null;
+
+      if(mtype != null) {
+         additional = (String) mtype.getAttribute("additional");
+      }
+
+      boolean portal_data = mtype != null && "true".equals(mtype.getAttribute(XUtil.PORTAL_DATA));
+
+      // find right additional datasource for portal data model.
+      if(portal_data && !StringUtils.isEmpty(additional) &&
+         !XUtil.OUTER_MOSE_LAYER_DATABASE.equals(additional) &&
+         dx instanceof AdditionalConnectionDataSource && !Tool.equals(additional, dx.getName()))
+      {
+         dx = ((AdditionalConnectionDataSource<?>) dx).getDataSource(additional);
+      }
+      // shouldn't load data by user for portal data model.
+      else if(!portal_data && dx != null && !dx.isFromPortal()) {
+         dx = ConnectionProcessor.getInstance().getDatasource(user, dx, additional);
+      }
+
+      if(dx == null) {
+         dx = odx;
+      }
+
+      String key = dx.getFullName();
+      boolean mysql = false;
+
+      if(dx instanceof AdditionalConnectionDataSource &&
+         ((AdditionalConnectionDataSource<?>) dx).getBaseDatasource() != null)
+      {
+         key = ((AdditionalConnectionDataSource<?>) dx).getBaseDatasource().getFullName() +
+            "^_^" + key;
+         mysql = (dx instanceof JDBCDataSource) &&
+            ((JDBCDataSource) dx).getDatabaseType() == JDBCDataSource.JDBC_MYSQL;
+      }
+
+      key = OrganizationManager.getInstance().getCurrentOrgID() + "__" + key;
+
+      boolean cache = true;
+
+      // @by Charvi
+      // If the schema name and package name exists for a
+      // stored procedure, then prepend it to the procedure's name.
+      if(mtype != null) {
+         Object catalog = mtype.getAttribute("catalog");
+         Object schema = mtype.getAttribute("schema");
+         Object pkg = mtype.getAttribute("package");
+         Object cstr = mtype.getAttribute("cache");
+
+         // cache may be turned off for SQL meta data
+         if(cstr != null && cstr.equals("false")) {
+            cache = false;
+         }
+
+         key = key.concat("__");
+
+         // @by jasons, prepend the catalog for MySQL 5 schema support
+         // @by billh, fix customer bug bug1297460887597. For most dbs,
+         // we should append catalog to key regardless of schema
+         if(catalog != null && (!mysql || schema == null) &&
+            !mtype.getName().contains(catalog + "."))
+         {
+            key = key.concat(catalog + ".");
+         }
+
+         // @by charvi
+         // Prepend the schema name to the procedure name only
+         // if it hasn't been done already.
+         if(schema != null && !mtype.getName().contains(schema + ".")) {
+            key = key.concat(schema + ".");
+         }
+
+         // @by charvi
+         // Prepend the package name to the procedure name only
+         // if it hasn't been done already.
+         if(pkg != null && !mtype.getName().contains(pkg + ".")) {
+            key = key.concat(pkg + ".");
+         }
+
+         String mdType = (String) mtype.getAttribute("type");
+
+         if(mdType == null && (dx instanceof JDBCDataSource)) {
+            // use default query type to prevent cache misses
+            mdType = "TABLE";
+         }
+
+         key = key.concat(mtype.getName() + mdType);
+      }
+
+      return new MetaDataKey(dx, key, cache);
+   }
+
+   private record MetaDataKey(XDataSource dx, String key, boolean cache) {
+   }
+
+   // Bug #86431, reads only what is already held, it never connects
+   @Override
+   public XNode getHeldMetaData(XDataSource dx, XNode mtype) {
+      String key = createMetaDataKey(dx, mtype).key();
+      XNode node = getCachedMetaData(Tool.normalizeFileName(getKey(key)));
+
+      if(node == null || node == pendingFlag || isMetaDataFailure(node)) {
+         return null;
+      }
+
+      return (XNode) node.clone();
    }
 
    /**

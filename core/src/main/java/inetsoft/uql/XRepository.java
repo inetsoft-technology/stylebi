@@ -358,6 +358,18 @@ public interface XRepository extends XDataService, XQueryRepository {
                                   MetaDataListener listener);
 
    /**
+    * Gets the meta data tree of a data source that is already held in memory or on disk. It never
+    * connects to the data source.
+    *
+    * @param dx    data source.
+    * @param mtype meta data type, as for {@link #getMetaData}.
+    *
+    * @return a copy of the root node, or <tt>null</tt> if it is not held, is still being loaded or
+    *         is a cached failure.
+    */
+   XNode getHeldMetaData(XDataSource dx, XNode mtype);
+
+   /**
     * Clear cached data.
     */
    void clearCache();

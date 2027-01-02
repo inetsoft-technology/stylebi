@@ -31,6 +31,20 @@ export interface WSInsertItem {
    icon: string;
    draggable: boolean;
    database: boolean;
+   /** Identifier plus data source: a data model folder's identifier names no source. */
+   key: string;
+   /** Bug #86431: of a search hit, the levels between the open level and the item. */
+   ancestors?: WSInsertLevel[];
+   /** Of a search hit, the names of those levels. */
+   location?: string[];
+   /** Of a search hit, the product's name of what it is. */
+   kind?: string;
+}
+
+/** Bug #86431: a hit of the search endpoint. */
+export interface WSInsertSearchHit {
+   node: TreeNodeModel;
+   ancestors: WSInsertLevel[];
 }
 
 const LEVEL_TYPES: string[] = [
@@ -48,23 +62,8 @@ export function isDatabase(entry: any): boolean {
 export function toInsertItems(children: TreeNodeModel[], parent: WSInsertLevel,
                               worksheetId: string): WSInsertItem[]
 {
-   const items = (children || []).filter(node => {
-      const entry = node.data;
-
-      // a tabular source cannot be dropped and has nothing under it, cubes are not offered
-      if(entry?.type === AssetType.DATA_SOURCE && !isDatabase(entry) ||
-         entry?.properties?.["entryName"] === "cubeRoot")
-      {
-         return false;
-      }
-
-      // the server refuses a worksheet dropped on itself
-      if(entry?.type === AssetType.WORKSHEET && entry.identifier === worksheetId) {
-         return false;
-      }
-
-      return LEVEL_TYPES.includes(entry?.type) || DRAG_TYPES.includes(entry?.type);
-   }).map(node => toInsertItem(node));
+   const items = (children || []).filter(node => isListed(node, worksheetId))
+      .map(node => toInsertItem(node));
 
    // inside a database: its data models first, then Tables, Views and Synonyms
    if(parent?.entry.type === AssetType.DATA_SOURCE) {
@@ -76,6 +75,57 @@ export function toInsertItems(children: TreeNodeModel[], parent: WSInsertLevel,
    return items;
 }
 
+/** The rows of the search hits, filtered as a level's rows are. */
+export function toInsertHits(hits: WSInsertSearchHit[], worksheetId: string): WSInsertItem[] {
+   return (hits || []).filter(hit => isListed(hit.node, worksheetId)).map(hit => ({
+      ...toInsertItem(hit.node),
+      ancestors: hit.ancestors,
+      location: hit.ancestors.map(ancestor => ancestor.label),
+      kind: kindName(hit.node.data)
+   }));
+}
+
+function isListed(node: TreeNodeModel, worksheetId: string): boolean {
+   const entry = node.data;
+
+   // a tabular source cannot be dropped and has nothing under it, cubes are not offered
+   if(entry?.type === AssetType.DATA_SOURCE && !isDatabase(entry) ||
+      entry?.properties?.["entryName"] === "cubeRoot")
+   {
+      return false;
+   }
+
+   // the server refuses a worksheet dropped on itself
+   if(entry?.type === AssetType.WORKSHEET && entry.identifier === worksheetId) {
+      return false;
+   }
+
+   return LEVEL_TYPES.includes(entry?.type) || DRAG_TYPES.includes(entry?.type);
+}
+
+function kindName(entry: any): string {
+   switch(entry.type) {
+   case AssetType.WORKSHEET:
+      return "_#(js:composer.ws.insert.kind.worksheet)";
+   case AssetType.TABLE:
+      return "_#(js:Entity)";
+   case AssetType.PHYSICAL_TABLE:
+      return entry.properties?.["__table_type__"] === "VIEW" ? "_#(js:View)" : "_#(js:Table)";
+   case AssetType.DATA_SOURCE:
+      return "_#(js:Data Source)";
+   case AssetType.DATA_SOURCE_FOLDER:
+      return "_#(js:Data Source Folder)";
+   case AssetType.DATA_MODEL_FOLDER:
+      return "_#(js:composer.ws.insert.kind.dataModelFolder)";
+   case AssetType.LOGIC_MODEL:
+      return "_#(js:Logical Model)";
+   case AssetType.PHYSICAL_FOLDER:
+      return "_#(js:Schema)";
+   default:
+      return "_#(js:Folder)";
+   }
+}
+
 function toInsertItem(node: TreeNodeModel): WSInsertItem {
    const type = node.data.type;
 
@@ -85,6 +135,7 @@ function toInsertItem(node: TreeNodeModel): WSInsertItem {
       icon: type === AssetType.DATA_MODEL_FOLDER ? "folder-icon"
          : GuiTool.getTreeNodeIconClass(node, "").trim(),
       draggable: DRAG_TYPES.includes(type),
-      database: isDatabase(node.data)
+      database: isDatabase(node.data),
+      key: node.data.identifier + "\n" + (node.data.properties?.["prefix"] || "")
    };
 }
