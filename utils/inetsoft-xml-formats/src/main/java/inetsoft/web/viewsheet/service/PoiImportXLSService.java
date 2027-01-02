@@ -483,6 +483,10 @@ public class PoiImportXLSService implements ImportXLSService {
 
       boolean noHeader = tableHeaderName == null;
       int rowIdx = noHeader ? 0 : 1;
+      // an older export put the row names one grid row apart, so below a row taller than a grid
+      // row the name on a row is another row's, its state is as many grid rows higher as blank
+      // rows were skipped (Bug #86471)
+      boolean rowNamesOnRows = sheetNames.containsKey(PoiExcelVSUtil.ROW_NAMES_ON_ROWS);
       int rowRefOffset = 0;
 
       List<FormTableRow> tableData = new ArrayList<>();
@@ -512,7 +516,7 @@ public class PoiImportXLSService implements ImportXLSService {
 
          if(isBlank(firstRow, firstCol, rowIdx, colCount, sheet)) {
             rowIdx++;
-            rowRefOffset ++;
+            rowRefOffset++;
             continue;
          }
 
@@ -589,9 +593,9 @@ public class PoiImportXLSService implements ImportXLSService {
          }
 
          int state = -1;
-         Cell stateCell = getCell(firstColCell.getRowIndex() - rowRefOffset,
-                                  firstCol, sheet);
-         Name stateName = PoiExcelVSUtil.getCellName(stateCell, sheet);
+         // the state is in the name of the row, which is on the row's first grid row
+         Name stateName = rowNamesOnRows ? name : PoiExcelVSUtil.getCellName(
+            getCell(firstColCell.getRowIndex() - rowRefOffset, firstCol, sheet), sheet);
 
          if(stateName != null) {
             String sname = stateName.getNameName();

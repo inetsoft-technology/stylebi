@@ -22,6 +22,7 @@ import inetsoft.report.composition.*;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.io.viewsheet.excel.ExcelExporter;
 import inetsoft.report.io.viewsheet.excel.OfflineExcelVSExporter;
+import inetsoft.report.io.viewsheet.excel.PoiExcelVSUtil;
 import inetsoft.sree.security.Organization;
 import inetsoft.test.*;
 import inetsoft.uql.ColumnSelection;
@@ -273,8 +274,9 @@ class OfflineExcelImportTest {
          assertEquals(letters, CellReference.convertNumToColString(title.getCol()));
          assertEquals(letters, CellReference.convertNumToColString(header.getCol()));
          assertEquals("Name", text(sheet, header, 0));
-         assertEquals("Apple1", text(sheet, header, 1));
-         assertEquals("Cola1", text(sheet, header, 3));
+         // a row can take more than one grid row, the name of a row is on it
+         assertEquals("Apple1", cellText(sheet, reference(book, "Right_1_TR")));
+         assertEquals("Cola1", cellText(sheet, reference(book, "Right_3_TR")));
          assertNotNull(book.getSheet(CURRENT_VIEW + ".Left"), "the data tab of the left table");
          assertNotNull(book.getSheet(CURRENT_VIEW + ".Right"), "the data tab of the right table");
       }
@@ -503,9 +505,11 @@ class OfflineExcelImportTest {
       assertEdited(importFile(file, box), box, table);
    }
 
-   @Test
-   void aDeletedRowIsStillFound() throws Exception {
-      ViewsheetSandbox box = open(viewsheet(form("My Table")));
+   // a row taller than a grid row of the sheet is merged over several grid rows (header, row)
+   @ParameterizedTest
+   @CsvSource({ "20, 20", "20, 40", "40, 20", "40, 40", "30, 25" })
+   void aDeletedRowIsStillFound(int headerHeight, int rowHeight) throws Exception {
+      ViewsheetSandbox box = open(viewsheet(form("My Table").withRowHeights(headerHeight, rowHeight)));
       Path file = change(export(box), book -> {
          Sheet sheet = book.getSheet(CURRENT_VIEW);
          Name name = book.getAllNames().stream()
@@ -517,6 +521,131 @@ class OfflineExcelImportTest {
 
       assertEquals(new TableResult("My Table", Outcome.IMPORTED, 0, 0, 2, 1, 2),
                    table(importFile(file, box), "My Table"));
+      assertEquals(List.of("Apple0", "Bread0"), rows(box, "My Table"));
+   }
+
+   // the import reads each row at the name of the row, so the name must be on the row's first grid row
+   @ParameterizedTest
+   @CsvSource({ "20, 20", "20, 40", "40, 20", "40, 40", "30, 25", "45, 61" })
+   void theNameOfEachRowIsOnTheRow(int headerHeight, int rowHeight) throws Exception {
+      Path file = export(open(viewsheet(form("My Table").withRowHeights(headerHeight, rowHeight))));
+
+      try(XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(file))) {
+         XSSFSheet sheet = book.getSheet(CURRENT_VIEW);
+         assertEquals("Name", cellText(sheet, reference(book, "My____Table_Header")));
+         List<String> rows = List.of("Apple0", "Bread0", "Cola0");
+
+         for(int r = 1; r <= rows.size(); r++) {
+            assertEquals(rows.get(r - 1),
+                         cellText(sheet, reference(book, "My____Table_" + r + "_1_TR")), "row " + r);
+         }
+      }
+   }
+
+   // the state of a row is in its name, a row below a taller one must not take the state of another row
+   @ParameterizedTest
+   @CsvSource({ "20, 20", "20, 40", "40, 40", "30, 25" })
+   void onlyTheRowChangedBeforeTheExportIsChanged(int headerHeight, int rowHeight) throws Exception {
+      ViewsheetSandbox box = open(viewsheet(form("My Table").withRowHeights(headerHeight, rowHeight)));
+      box.getFormTableLens("My Table").setObject(2, 0, "Bread0-EDIT");
+      Path file = export(box);
+      assertTrue(names(file).contains("My____Table_2_2_TR"), "premise: " + names(file));
+
+      assertEquals(new TableResult("My Table", Outcome.IMPORTED, 0, 1, 2, 0, 3),
+                   table(importFile(file, box), "My Table"));
+      assertEquals(List.of("Apple0", "Bread0-EDIT", "Cola0"), rows(box, "My Table"));
+   }
+
+   // a row whose values are cleared keeps its name, and the row below must not take its state
+   @Test
+   void theRowBelowAClearedRowKeepsItsOwnState() throws Exception {
+      ViewsheetSandbox box = open(viewsheet(form("My Table")));
+      box.getFormTableLens("My Table").setObject(2, 0, "Bread0-EDIT");
+      Path file = change(export(box), book -> {
+         Sheet sheet = book.getSheet(CURRENT_VIEW);
+         CellReference bread = reference(book, "My____Table_2_2_TR");
+         sheet.getRow(bread.getRow()).forEach(cell -> cell.setCellValue(""));
+      });
+
+      assertEquals(new TableResult("My Table", Outcome.IMPORTED, 0, 0, 2, 1, 2),
+                   table(importFile(file, box), "My Table"));
+      assertEquals(List.of("Apple0", "Cola0"), rows(box, "My Table"));
+   }
+
+   // the list starts on the first row below the header, and the names of the empty rows below the
+   // three rows stay in the table (the heights leave room for one empty row)
+   @ParameterizedTest
+   @CsvSource({ "20, 20", "40, 20", "40, 40" })
+   void theListAndTheEmptyRowsStayInTheTable(int headerHeight, int rowHeight) throws Exception {
+      FormTable spec = form("My Table").withList(1).withRowHeights(headerHeight, rowHeight);
+      Path file = export(open(viewsheet(spec)));
+
+      try(XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(file))) {
+         XSSFSheet sheet = book.getSheet(CURRENT_VIEW);
+         int firstRow = -1;
+
+         for(Row row : sheet) {
+            Cell cell = row.getCell(0);
+
+            if(cell != null && cell.getCellType() == CellType.STRING &&
+               "Apple0".equals(cell.getStringCellValue()))
+            {
+               firstRow = row.getRowNum();
+            }
+         }
+
+         List<XSSFDataValidation> lists = sheet.getDataValidations();
+         assertEquals(1, lists.size(), "premise");
+         assertEquals(firstRow, lists.get(0).getRegions().getCellRangeAddress(0).getFirstRow());
+
+         // the table is at y 40, a grid row is 20 px
+         int end = (40 + 40 + headerHeight + 3 * rowHeight) / 20;
+         Set<String> rows = new TreeSet<>();
+         Pattern emptyRow = Pattern.compile("My____Table_([4-9]|\\d\\d+)_\\d_TR");
+
+         for(Name name : book.getAllNames()) {
+            if(emptyRow.matcher(name.getNameName()).matches() &&
+               name.getRefersToFormula().startsWith("'" + CURRENT_VIEW + "'!"))
+            {
+               rows.add(name.getNameName());
+               assertTrue(new CellReference(name.getRefersToFormula()).getRow() < end,
+                          name.getNameName() + " -> " + name.getRefersToFormula());
+            }
+         }
+
+         assertTrue(rows.contains("My____Table_4_3_TR"), "premise, an empty row is named: " + rows);
+      }
+   }
+
+   // the tables are 200 px apart, and the import stops at the first empty row, so they must not touch
+   @ParameterizedTest
+   @CsvSource({ "20, 40", "40, 20", "30, 40", "30, 25" })
+   void anEditIsImportedToATableWithTallRows(int headerHeight, int rowHeight) throws Exception {
+      assertRoundTrip(form("My Table").withRowHeights(headerHeight, rowHeight),
+                      form("Table1").withList(1).withRowHeights(headerHeight, rowHeight));
+   }
+
+   // an older export put the row names one grid row apart and has no marker, the import reads the
+   // states of such a file as it did before (a file with rows of 20 px is the same in both)
+   @ParameterizedTest
+   @CsvSource({ "20, 40, false", "20, 40, true", "40, 20, false", "40, 20, true" })
+   void anOlderFileWithTallRowsIsStillImported(int headerHeight, int rowHeight, boolean edited)
+      throws Exception
+   {
+      ViewsheetSandbox box = open(viewsheet(form("My Table").withRowHeights(headerHeight, rowHeight)));
+
+      if(edited) {
+         box.getFormTableLens("My Table").setObject(2, 0, "Bread0-EDIT");
+      }
+
+      Path file = change(export(box), OfflineExcelImportTest::toOlderLayout);
+      assertFalse(names(file).contains(PoiExcelVSUtil.ROW_NAMES_ON_ROWS), "premise");
+
+      assertEquals(new TableResult("My Table", Outcome.IMPORTED, 0, edited ? 1 : 0, edited ? 2 : 3,
+                                   0, 3),
+                   table(importFile(file, box), "My Table"));
+      assertEquals(List.of("Apple0", edited ? "Bread0-EDIT" : "Bread0", "Cola0"),
+                   rows(box, "My Table"));
    }
 
    // --- checks -----------------------------------------------------------------------------
@@ -603,6 +732,47 @@ class OfflineExcelImportTest {
       }
    }
 
+   /**
+    * Move the row names of My Table to where an export before Bug #86471 put them: one grid row
+    * apart from the header, with the names of empty rows down to the last grid row of the table,
+    * and no marker.
+    */
+   private static void toOlderLayout(Workbook book) {
+      book.getAllNames().stream()
+         .filter(name -> name.getNameName().equals(PoiExcelVSUtil.ROW_NAMES_ON_ROWS)).toList()
+         .forEach(book::removeName);
+      Pattern rowName = Pattern.compile("My____Table_(\\d+)_\\d_TR(_1)?");
+
+      for(String suffix : List.of("", "_1")) {
+         String sheetName = suffix.isEmpty() ? CURRENT_VIEW : CURRENT_VIEW + "_Backup";
+         CellReference header = reference(book, "My____Table_Header" + suffix);
+         int lastRow = header.getRow();
+         int lastIrow = 0;
+
+         for(Name name : book.getAllNames()) {
+            Matcher matcher = rowName.matcher(name.getNameName());
+
+            if(matcher.matches() && suffix.equals(Objects.toString(matcher.group(2), ""))) {
+               int irow = Integer.parseInt(matcher.group(1));
+               lastRow = Math.max(lastRow, new CellReference(name.getRefersToFormula()).getRow());
+               lastIrow = Math.max(lastIrow, irow);
+               name.setRefersToFormula(new CellReference(sheetName, header.getRow() + irow,
+                                                         header.getCol(), true, true)
+                                          .formatAsString());
+            }
+         }
+
+         for(int irow = lastIrow + 1; header.getRow() + irow <= lastRow; irow++) {
+            Name name = book.createName();
+            name.setSheetIndex(book.getSheetIndex(sheetName));
+            name.setNameName("My____Table_" + irow + "_3_TR" + suffix);
+            name.setRefersToFormula(new CellReference(sheetName, header.getRow() + irow,
+                                                      header.getCol(), true, true)
+                                       .formatAsString());
+         }
+      }
+   }
+
    private static CellReference reference(Workbook book, String name) {
       return book.getAllNames().stream().filter(n -> n.getNameName().equals(name)).findFirst()
          .map(n -> new CellReference(n.getRefersToFormula()))
@@ -613,8 +783,15 @@ class OfflineExcelImportTest {
       return sheet.getRow(start.getRow() + row).getCell(start.getCol()).getStringCellValue();
    }
 
+   private static String cellText(Sheet sheet, CellReference ref) {
+      Row row = sheet.getRow(ref.getRow());
+      Cell cell = row == null ? null : row.getCell(ref.getCol());
+      return cell == null ? "" : cell.getStringCellValue();
+   }
+
    private static boolean isValidName(String name) {
-      if(!name.matches("[\\p{L}_][\\p{L}\\p{N}_]*") ||
+      // Excel also accepts a period after the first character
+      if(!name.matches("[\\p{L}_][\\p{L}\\p{N}_.]*") ||
          name.matches("(?i)R|C|RC|TRUE|FALSE|R\\d+C\\d+") ||
          CellReference.classifyCellReference(name, SpreadsheetVersion.EXCEL2007) ==
             CellReference.NameType.CELL)
@@ -757,27 +934,34 @@ class OfflineExcelImportTest {
 
    // --- the dashboard ----------------------------------------------------------------------
 
-   private record FormTable(String name, boolean form, boolean title, int columns, int list) {
+   /** The heights are in pixels: 20 is one grid row of the export, and the default. */
+   private record FormTable(String name, boolean form, boolean title, int columns, int list,
+                            int headerHeight, int rowHeight)
+   {
       FormTable withoutTitle() {
-         return new FormTable(name, form, false, columns, list);
+         return new FormTable(name, form, false, columns, list, headerHeight, rowHeight);
       }
 
       FormTable withColumns(int columns) {
-         return new FormTable(name, form, title, columns, list);
+         return new FormTable(name, form, title, columns, list, headerHeight, rowHeight);
       }
 
       /** Give a column a drop-down list. */
       FormTable withList(int column) {
-         return new FormTable(name, form, title, columns, column);
+         return new FormTable(name, form, title, columns, column, headerHeight, rowHeight);
+      }
+
+      FormTable withRowHeights(int headerHeight, int rowHeight) {
+         return new FormTable(name, form, title, columns, list, headerHeight, rowHeight);
       }
    }
 
    private static FormTable form(String name) {
-      return new FormTable(name, true, true, 2, -1);
+      return new FormTable(name, true, true, 2, -1, 20, 20);
    }
 
    private static FormTable notForm(String name) {
-      return new FormTable(name, false, true, 2, -1);
+      return new FormTable(name, false, true, 2, -1, 20, 20);
    }
 
    private ViewsheetSandbox open(Viewsheet vs) throws Exception {
@@ -862,8 +1046,20 @@ class OfflineExcelImportTest {
       }
 
       info.setColumnSelection(selection);
+      if(spec.headerHeight() != 20) {
+         info.setHeaderRowHeights(new int[] { spec.headerHeight() });
+         info.setUserHeaderRowHeight(true);
+      }
+
+      if(spec.rowHeight() != 20) {
+         info.setDataRowHeight(spec.rowHeight());
+         info.setUserDataRowHeight(true);
+      }
+
       table.setPixelOffset(new Point(0, 40 + index * 200));
-      table.setPixelSize(new Dimension(columns * 100, 120));
+      // the title, the header, the three rows and one row more: 120 for the default heights
+      table.setPixelSize(new Dimension(columns * 100,
+                                       40 + spec.headerHeight() + 3 * spec.rowHeight()));
       vs.addAssembly(table);
    }
 }

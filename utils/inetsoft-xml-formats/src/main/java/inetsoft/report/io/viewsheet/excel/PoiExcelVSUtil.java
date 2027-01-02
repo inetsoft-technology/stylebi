@@ -494,6 +494,11 @@ public class PoiExcelVSUtil {
     * The maximum number of characters Excel allows in a cell.
     */
    public static final int MAX_CELL_LENGTH = SpreadsheetVersion.EXCEL2007.getMaxTextLength();
+   /**
+    * The name of setRowNamesOnRows(). It has a period, which toCellName() never gives, so it is
+    * never the name of an assembly or a table cell.
+    */
+   public static final String ROW_NAMES_ON_ROWS = "StyleBI.RowNamesOnRows";
 
    /**
     * Create client anchor.
@@ -1763,6 +1768,28 @@ public class PoiExcelVSUtil {
       else {
          name.setRefersToFormula("'" + sheetName + "'" + cellRef);
       }
+   }
+
+   /**
+    * Mark a sheet as one where the name of each table row is on the row's first grid row. An
+    * older export put the row names one grid row apart, also where a row takes several grid rows,
+    * and the import has to read the row states of such a file the old way (Bug #86471).
+    */
+   public static void setRowNamesOnRows(Sheet sheet) {
+      Workbook wb = sheet.getWorkbook();
+      int index = wb.getSheetIndex(sheet);
+
+      for(Name name : wb.getAllNames()) {
+         if(name.getSheetIndex() == index && ROW_NAMES_ON_ROWS.equals(name.getNameName())) {
+            return;
+         }
+      }
+
+      Name name = wb.createName();
+      name.setSheetIndex(index);
+      name.setNameName(ROW_NAMES_ON_ROWS);
+      // an area, so it is never the name of a cell (getCellName)
+      name.setRefersToFormula("'" + sheet.getSheetName().replace("'", "''") + "'!$A$1:$A$2");
    }
 
    /**

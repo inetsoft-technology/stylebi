@@ -146,6 +146,12 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
       colCount = Math.max(colCount, 1);
       String baseName = exporter.getTableBaseName(info.getAbsoluteName());
       SparseMatrix isWritten = new SparseMatrix();
+
+      if(!sheet.getSheetName().endsWith("_Backup")) {
+         // the row names below are on the rows, an import of an older file reads them differently
+         PoiExcelVSUtil.setRowNamesOnRows(sheet);
+      }
+
       VSCompositeFormat parentformat = info.getFormat();
       Rectangle rec = new Rectangle(0, 0, tableRange.width, tableRange.height);
       int lastColStarts =
@@ -153,7 +159,8 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
 
       for(int irow = 0; irow < tableRange.height; irow++) {
          for(int icol = 0; icol < tableRange.width; icol++) {
-            if(icol == 0) {
+            // the rows below the data only have names, keep them in the table's grid rows
+            if(icol == 0 && (irow < rowCount || getRowGridOffset(irow) < tableRange.height)) {
                int spanWidth = columnWidths[icol];
                int spanHeight = 1;
                int spanCount = 1;
@@ -237,9 +244,9 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
    {
       final Point cellBottomRightPx =
          new Point(startXPx + getPixelOffsetRightColumn(icol),
-                   startYPx + ((irow + span.height) * AssetUtil.defh));
+                   startYPx + getRowGridOffset(irow + span.height) * AssetUtil.defh);
       final Point cellTopLeftPx = new Point(startXPx + getPixelOffsetLeftColumn(icol),
-                                            startYPx + (irow * AssetUtil.defh));
+                                            startYPx + getRowGridOffset(irow) * AssetUtil.defh);
 
       final Point cellBottomRightGrid = exporter.getRowCol(cellBottomRightPx);
       final Point cellTopLeftGrid = exporter.getRowCol(cellTopLeftPx);
@@ -253,6 +260,31 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
 
       final String nextName = exporter.getNextCellName(name);
       PoiExcelVSUtil.setCellName(cellTopLeftGrid.y, cellTopLeftGrid.x, nextName, sheet);
+   }
+
+   /**
+    * The number of grid rows above a table row, counted from the header row. A row taller than a
+    * grid row is merged over several grid rows (excelRows), as PoiExcelVSUtil.writeTableCell writes
+    * it; a row without a height (below the data) takes one grid row.
+    */
+   private int getRowGridOffset(int irow) {
+      if(excelRows == null) {
+         return irow;
+      }
+
+      // sum the grid rows once per excelRows, a table can have many rows
+      if(rowGridOffsets == null || rowGridOffsetsOf != excelRows) {
+         rowGridOffsets = new int[excelRows.length + 1];
+
+         for(int r = 0; r < excelRows.length; r++) {
+            rowGridOffsets[r + 1] = rowGridOffsets[r] + excelRows[r];
+         }
+
+         rowGridOffsetsOf = excelRows;
+      }
+
+      int n = excelRows.length;
+      return irow <= n ? rowGridOffsets[irow] : rowGridOffsets[n] + irow - n;
    }
 
    /**
@@ -438,7 +470,8 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
       int startY = startRowIdx;
       int startX = startColIdx;
       Point p1 = exporter.getRowCol(new Point(startColIdx, startRowIdx));
-      startRowIdx = p1.y + 1;
+      // the lists start below the header, which can take more than one grid row
+      startRowIdx = p1.y + getRowGridOffset(1);
       startColIdx = p1.x;
 
       for(int i = 0; i < colCount; i++) {
@@ -465,4 +498,7 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
 
    private final OfflineExcelVSExporter exporter;
    private int titleExcelRowCount = -1;
+   // the grid rows above each row (getRowGridOffset), and the excelRows they were summed from
+   private int[] rowGridOffsets;
+   private int[] rowGridOffsetsOf;
 }
