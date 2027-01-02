@@ -138,6 +138,8 @@ public class WorksheetSearchService {
       final CountDownLatch done = new CountDownLatch(1);
       volatile boolean failed;
       volatile boolean incomplete;
+      volatile boolean busy;
+      volatile long started;
       Database database;
    }
 
@@ -299,7 +301,8 @@ public class WorksheetSearchService {
                   visit(child, path);
                }
             }
-            else if(entry.isDataSourceFolder() || entry.isFolder() ||
+            // by exact type: isFolder() is also true of an entity, which has only columns
+            else if(entry.isDataSourceFolder() || entry.getType() == AssetEntry.Type.FOLDER ||
                entry.isLogicModel() && !request.tables())
             {
                children(entry, path);
@@ -452,18 +455,17 @@ public class WorksheetSearchService {
             Task task = new Task();
             task.database = database;
 
-            if(running.putIfAbsent(key, task) != null) {
-               timedOut = true;
-               continue;
-            }
-
             tasks.add(task);
-            start(key, task);
+            start(key, task, deadline);
          }
 
          for(Task task : tasks) {
             // not interrupted if late: the failure would be cached for the source
             if(!task.done.await(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
+               timedOut = true;
+            }
+
+            if(task.busy) {
                timedOut = true;
             }
 
@@ -475,12 +477,18 @@ public class WorksheetSearchService {
          }
       }
 
-      private void start(String key, Task task) {
+      private void start(String key, Task task, long deadline) {
          GroupedThread thread = new GroupedThread(principal) {
             @Override
             protected void doRun() {
                try {
                   ThreadContext.setContextPrincipal(principal);
+
+                  if(!claim(key, task, deadline)) {
+                     task.busy = true;
+                     return;
+                  }
+
                   boolean complete = walk(
                      task.database, false, task.found, (session, xds, mtype) -> {
                         XNode node = xRepository.getMetaData(session, xds, mtype, true, null);
@@ -548,6 +556,30 @@ public class WorksheetSearchService {
       private String physicalLevel;
       private boolean tablesMissing;
       private boolean timedOut;
+   }
+
+   /**
+    * Makes a task the only one loading its database. Another search's task is waited for, and its
+    * names are then read by this one; what it found was filtered for its own user and query.
+    *
+    * @return false if the other task did not end in time.
+    */
+   private boolean claim(String key, Task task, long deadline) throws InterruptedException {
+      while(true) {
+         task.started = System.nanoTime();
+         Task other = running.putIfAbsent(key, task);
+
+         if(other == null) {
+            return true;
+         }
+
+         // one that has already outlasted a whole request is not waited for
+         if(System.nanoTime() - other.started > TimeUnit.MILLISECONDS.toNanos(timeLimit) ||
+            !other.done.await(deadline - System.nanoTime(), TimeUnit.NANOSECONDS))
+         {
+            return false;
+         }
+      }
    }
 
    // package private for the tests

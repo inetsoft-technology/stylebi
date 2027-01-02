@@ -33,8 +33,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.text.Collator;
 import java.util.*;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.stream.IntStream;
@@ -61,7 +60,7 @@ class WorksheetSearchServiceTest {
    private final Set<String> held = new HashSet<>();
    private final Set<String> broken = new HashSet<>();
    private final Map<String, CountDownLatch> slow = new HashMap<>();
-   private final Map<String, AtomicInteger> loads = new HashMap<>();
+   private final Map<String, AtomicInteger> loads = new ConcurrentHashMap<>();
    // the entries the service listed, and the data sources the user may not read
    private final List<AssetEntry> listed = new ArrayList<>();
    private final Set<String> denied = new HashSet<>();
@@ -333,6 +332,66 @@ class WorksheetSearchServiceTest {
       }
       finally {
          slow.get("Slow").countDown();
+      }
+   }
+
+   // an entity is a row; its columns are never listed, and the table request skips models
+   @Test
+   void entitiesAreNeverListedAndModelsNotByTheTableRequest() throws Exception {
+      AssetEntry folder = entry(AssetEntry.Type.DATA_SOURCE_FOLDER, "Data");
+      TreeNodeModel source = database("Orders");
+      AssetEntry model = entry(AssetEntry.Type.LOGIC_MODEL, "Orders/Model");
+      AssetEntry entity = entry(AssetEntry.Type.TABLE, "Orders/Model/Customer");
+      top(List.of(node("Data", folder)));
+      listings.put(key(folder), List.of(source));
+      listings.put(key((AssetEntry) source.data()), List.of(node("Model", model)));
+      listings.put(key(model), List.of(node("Customer", entity)));
+
+      assertEquals(List.of("Customer"), labels(search("cust", false)));
+      assertTrue(listed.contains(model));
+      assertFalse(listed.contains(entity));
+
+      listed.clear();
+      search("cust", true);
+      assertFalse(listed.contains(model));
+      assertFalse(listed.contains(entity));
+   }
+
+   @Test
+   void aSearchWaitsForAnotherLoadingTheSameDatabase() throws Exception {
+      AssetEntry folder = entry(AssetEntry.Type.DATA_SOURCE_FOLDER, "Data");
+      top(List.of(node("Data", folder)));
+      listings.put(key(folder), List.of(database("Slow")));
+      tables.put("Slow", List.of("ITEMS"));
+      CountDownLatch release = new CountDownLatch(1);
+      slow.put("Slow", release);
+      ExecutorService pool = Executors.newFixedThreadPool(2);
+
+      try {
+         Future<WorksheetSearchResult> first = pool.submit(() -> search("items", true));
+
+         for(int i = 0; i < 200 && !loads.containsKey("Slow"); i++) {
+            Thread.sleep(10);
+         }
+
+         Future<WorksheetSearchResult> second = pool.submit(() -> search("items", true));
+         Thread.sleep(300);
+
+         // not asked a second time while the first load runs
+         assertEquals(1, loads.get("Slow").get());
+         assertFalse(second.isDone());
+         release.countDown();
+
+         for(Future<WorksheetSearchResult> future : List.of(first, second)) {
+            WorksheetSearchResult result = future.get(10, TimeUnit.SECONDS);
+            assertEquals(List.of("ITEMS"), labels(result));
+            assertFalse(result.timedOut());
+         }
+      }
+      finally {
+         release.countDown();
+         pool.shutdown();
+         assertTrue(pool.awaitTermination(15, TimeUnit.SECONDS));
       }
    }
 
