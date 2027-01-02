@@ -190,9 +190,17 @@ public class RepositoryObjectService {
       }
 
       nodes = list.toArray(new TreeNodeInfo[0]);
+      // Bug #85781, listing a folder permission-checks every entry in it, so the folders of the
+      // selected sheets are listed once per request instead of once per sheet
+      Map<String, Map<String, AssetEntry>> listings = new HashMap<>();
 
       for(TreeNodeInfo node : nodes) {
          String nodePath = node.path();
+
+         // deleting anything but a sheet may remove sheets along with it
+         if(node.type() != RepositoryEntry.VIEWSHEET && node.type() != RepositoryEntry.WORKSHEET) {
+            listings.clear();
+         }
 
          if(nodePath.indexOf(IdentityID.KEY_DELIMITER) > 0) {
             String[] parts = Tool.split(nodePath, '^');
@@ -224,7 +232,7 @@ public class RepositoryObjectService {
                AssetEntry asset = new AssetEntry(scope, type, path, node.owner());
 
                // make sure it's a viewsheet or snapshot
-               if(registryManager.getAssetEntry(asset.toIdentifier(), principal, false) == null) {
+               if(registryManager.getAssetEntry(asset.toIdentifier(), principal, listings) == null) {
                   asset = new AssetEntry(scope, AssetEntry.Type.VIEWSHEET_SNAPSHOT, path, node.owner());
                }
 
@@ -250,6 +258,9 @@ public class RepositoryObjectService {
                   }
                }
 
+               // the sheet is gone, a repeated row of it must not find it in the listing
+               String removed = asset.toIdentifier();
+               listings.values().forEach(listing -> listing.remove(removed));
                break;
             case RepositoryEntry.DATA_SOURCE:
             case RepositoryEntry.DATA_SOURCE | RepositoryEntry.FOLDER:
@@ -1400,7 +1411,10 @@ public class RepositoryObjectService {
 
             // Bug #77704, the dependencies are renamed once the data source is moved
             try {
-               xRepository.updateDataSource(ds, pathFrom, false);
+               // a move onto its own path saves nothing
+               if(!newPath.equals(pathFrom)) {
+                  xRepository.updateDataSource(ds, pathFrom, false);
+               }
             }
             catch(Exception ex) {
                if(ex instanceof DataSourceRenameException renameException &&

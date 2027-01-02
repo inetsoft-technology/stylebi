@@ -221,6 +221,50 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
    }
 
    /**
+    * Reload the base worksheet after its stored definition was rewritten without being saved by a
+    * user, e.g. by a data source rename. If the stored worksheet has not been saved since it was
+    * loaded, the embedded data changed in this viewsheet and not yet saved is kept.
+    */
+   public synchronized void reloadBaseWorksheetKeepingData(AssetRepository rep) throws Exception {
+      if(wentry == null || !wentry.isWorksheet()) {
+         return;
+      }
+
+      Worksheet latest = (Worksheet) rep.getSheet(wentry, null, false, AssetContent.ALL);
+
+      if(latest == null) {
+         LOG.debug("Base worksheet not reloaded, it was not found: {}", wentry);
+         return;
+      }
+
+      latest.getWorksheetInfo().setDesignMaxRows(vinfo.getDesignMaxRows());
+      Worksheet oldBase = ws;
+      Worksheet oldOriginal = originalWs;
+      setBaseWorksheet(latest);
+
+      if(oldOriginal != null && originalWs.getLastModified() == oldOriginal.getLastModified()) {
+         copyEmbeddedData(oldBase, ws);
+         copyEmbeddedData(oldOriginal, originalWs);
+      }
+   }
+
+   private static void copyEmbeddedData(Worksheet from, Worksheet to) {
+      for(Assembly assembly : from.getAssemblies()) {
+         // a snapshot table's data is never changed by a viewsheet
+         if(assembly instanceof EmbeddedTableAssembly table &&
+            !(assembly instanceof SnapshotEmbeddedTableAssembly))
+         {
+            Assembly target = to.getAssembly(assembly.getName());
+
+            if(target != null && target.getClass() == assembly.getClass()) {
+               ((EmbeddedTableAssembly) target).setCurrentEmbeddedData(
+                  table.getEmbeddedData().clone());
+            }
+         }
+      }
+   }
+
+   /**
     * Set the base worksheet to this viewsheet.
     * @param ws the specified base worksheet.
     */
@@ -764,6 +808,8 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
                      InputStream in = new ByteArrayInputStream(out.toByteArray());
                      Document doc = Tool.parseXML(in);
                      Element element = doc.getDocumentElement();
+                     // the calc fields of the old copy may be stale, e.g. after a rename
+                     removeCalcState(element);
                      tvs.parseState(element);
                      copyMaxModeState(otvs, tvs);
                      updateVSAssembly((VSAssembly) assemblies.get(i), tvs);
@@ -796,6 +842,25 @@ public class Viewsheet extends AbstractSheet implements VSAssembly, VariableProv
       }
 
       return true;
+   }
+
+   /**
+    * Remove the calculated fields from the state of an embedded viewsheet and of the viewsheets
+    * embedded in it, so that the ones read from the embedded assets are kept.
+    */
+   private static void removeCalcState(Element elem) {
+      Element calcNode = Tool.getChildNodeByTagName(elem, "state_viewsheet_calc");
+
+      // remove the element, parseState clears the calc fields if it is present but empty
+      if(calcNode != null) {
+         elem.removeChild(calcNode);
+      }
+
+      NodeList nodes = Tool.getChildNodesByTagName(elem, "assembly");
+
+      for(int i = 0; i < nodes.getLength(); i++) {
+         removeCalcState((Element) nodes.item(i));
+      }
    }
 
    public void repopulateWorksheet(AssetRepository rep, Principal user) {

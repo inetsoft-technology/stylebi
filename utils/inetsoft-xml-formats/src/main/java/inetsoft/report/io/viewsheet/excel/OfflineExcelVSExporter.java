@@ -74,6 +74,7 @@ public class OfflineExcelVSExporter extends PoiExcelVSExporter {
          return;
       }
 
+      tableBaseNames = PoiExcelVSUtil.getTableBaseNames(vsheet);
       Assembly[] objs = viewsheet.getAssemblies();
       boolean hasMoveCheckBox = false;
       boolean rePreparedSheet = false;
@@ -235,7 +236,7 @@ public class OfflineExcelVSExporter extends PoiExcelVSExporter {
             // write clone sheet
          }
 
-         if(cloneSheet != null && lens.getFormTableLens() != null) {
+         if(isCurrentView() && lens.getFormTableLens() != null) {
             OfflineExcelTableHelper helper0 = new OfflineExcelTableHelper(
                book, cloneSheet, this, assembly);
             helper0.setExporter(this);
@@ -255,8 +256,15 @@ public class OfflineExcelVSExporter extends PoiExcelVSExporter {
     * @return
     */
    private boolean shouldCreateBackup() {
-      return StringUtils.equals(Catalog.getCatalog().getString("Current View"), sheetName) &&
+      return isCurrentView() &&
          (cloneSheet == null || !StringUtils.equals(getBackupName(), cloneSheet.getSheetName()));
+   }
+
+   /**
+    * Check if the sheet is Current View, a bookmark has no backup.
+    */
+   private boolean isCurrentView() {
+      return StringUtils.equals(Catalog.getCatalog().getString("Current View"), sheetName);
    }
 
    /**
@@ -324,6 +332,14 @@ public class OfflineExcelVSExporter extends PoiExcelVSExporter {
                                    ExcelVSUtil.CELL_CONTENT, cellFormat, stylecache);
    }
 
+   /**
+    * Get the text that the cell names of a table are built from.
+    */
+   String getTableBaseName(String tableName) {
+      return tableBaseNames.getOrDefault(tableName, tableName);
+   }
+
+   // compares the text before toCellName(), getTableBaseNames() keeps the converted names apart
    public String getNextCellName(String name) {
       String oname = name;
 
@@ -339,6 +355,7 @@ public class OfflineExcelVSExporter extends PoiExcelVSExporter {
    private Sheet dataSheet = null;
    private Map<XSSFFormatRecord, XSSFCellStyle> stylecache = new HashMap<>();
    private Set<String> cellNames = new HashSet<>();
+   private Map<String, String> tableBaseNames = Map.of();
    private static final Logger LOG =
       LoggerFactory.getLogger(PoiExcelVSExporter.class);
 }

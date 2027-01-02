@@ -642,6 +642,10 @@ public abstract class OutputVSAssemblyInfo extends VSAssemblyInfo
                info.annotations = Tool.deepCloneCollection(annotations);
             }
 
+            if(preconds != null) {
+               info.preconds = preconds.clone();
+            }
+
             info.shadow = (DynamicValue) shadow.clone();
          }
 

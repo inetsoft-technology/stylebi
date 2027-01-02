@@ -44,6 +44,7 @@ package inetsoft.web.admin.server;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.internal.cluster.Cluster;
+import inetsoft.sree.internal.cluster.ClusterTlsStatus;
 import inetsoft.sree.portal.CustomThemesManager;
 import inetsoft.sree.schedule.ScheduleClient;
 import inetsoft.sree.security.*;
@@ -59,12 +60,15 @@ import inetsoft.web.admin.query.QueryService;
 import inetsoft.web.admin.schedule.SchedulerMonitoringService;
 import inetsoft.web.admin.viewsheet.ViewsheetService;
 import inetsoft.web.cluster.ServerClusterClient;
+import inetsoft.web.cluster.ServerClusterStatus;
 import inetsoft.web.security.DeniedMultiTenancyOrgUser;
 import inetsoft.web.security.RequiredPermission;
 import inetsoft.web.security.Secured;
 import inetsoft.web.security.auth.MissingResourceException;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.annotation.AnnotatedElementUtils;
@@ -122,6 +126,29 @@ class ServerMonitoringControllerTest {
    @AfterEach
    void tearDown() {
       sreeEnvStatic.close();
+   }
+
+   // Bug #85244: the summary shows the TLS status of the selected server, or of this server
+   @Test
+   void clusterTlsStatus_isTheOneOfTheShownServer() {
+      ServerClusterStatus remote = new ServerClusterStatus();
+      remote.setTlsStatus(ClusterTlsStatus.DISABLED);
+      when(cluster.getTlsStatus()).thenReturn(ClusterTlsStatus.NOT_APPLICABLE);
+      when(serverClusterClient.getStatus("node2")).thenReturn(remote);
+
+      assertEquals(ClusterTlsStatus.NOT_APPLICABLE, controller.getClusterTlsStatus(null));
+      assertEquals(ClusterTlsStatus.NOT_APPLICABLE, controller.getClusterTlsStatus(""));
+      assertEquals(ClusterTlsStatus.DISABLED, controller.getClusterTlsStatus("node2"));
+   }
+
+   // Bug #85244: a scheduler can be selected too, but only servers report a TLS status
+   @ParameterizedTest
+   @EnumSource(value = ClusterTlsStatus.class, names = { "ENABLED", "DISABLED" })
+   void clusterTlsStatus_isTheOneOfThisServerForANodeThatReportsNone(ClusterTlsStatus tls) {
+      when(cluster.getTlsStatus()).thenReturn(tls);
+      when(serverClusterClient.getStatus("scheduler")).thenReturn(new ServerClusterStatus());
+
+      assertEquals(tls, controller.getClusterTlsStatus("scheduler"));
    }
 
    // [G1] STOMP permission denied → SecurityException; addSubscriber never called

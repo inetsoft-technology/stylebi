@@ -186,6 +186,139 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
       return column;
    }
 
+   /**
+    * Get the case insensitive set (the MV fold rule, <code>Tool.compare(a, b, false, false)</code>)
+    * of the selected strings that no item of a data column spells exactly. An MV folds the case
+    * variants of a string into one item, so such a saved selection can only be matched by an
+    * item that differs from it in case. Empty when strings compare case sensitively. When the
+    * data has two items that differ only in case and a saved selection spells neither, both
+    * items match it.
+    */
+   protected static Set<String> getFoldedSelections(XTable data, int col,
+                                                    Collection<?> selections)
+   {
+      Set<String> orphans = newFoldedSet();
+
+      if(Tool.isCaseSensitive() || selections == null || selections.isEmpty()) {
+         return orphans;
+      }
+
+      Set<String> exact = new HashSet<>();
+
+      for(Object val : selections) {
+         if(val instanceof String) {
+            exact.add((String) val);
+         }
+      }
+
+      for(int r = 1; !exact.isEmpty() && data.moreRows(r); r++) {
+         Object obj = data.getObject(r, col);
+
+         if(obj instanceof String) {
+            exact.remove(obj);
+         }
+      }
+
+      orphans.addAll(exact);
+      return orphans;
+   }
+
+   /**
+    * Get the script (or saved range) strings that no item spells exactly, so they can only be
+    * matched by an item that differs from them in case (see {@link #getFoldedSelections}). The
+    * decision is per string, not per array. Empty when strings compare case sensitively.
+    */
+   public static Set<String> getFoldedScriptValues(Collection<?> scriptValues,
+                                                   Collection<?> itemValues)
+   {
+      Set<String> orphans = new HashSet<>();
+
+      if(Tool.isCaseSensitive() || scriptValues == null) {
+         return orphans;
+      }
+
+      for(Object val : scriptValues) {
+         if(val instanceof String) {
+            orphans.add((String) val);
+         }
+      }
+
+      if(itemValues != null) {
+         for(Object item : itemValues) {
+            if(orphans.isEmpty()) {
+               break;
+            }
+
+            if(item instanceof String) {
+               orphans.remove(item);
+            }
+         }
+      }
+
+      return orphans;
+   }
+
+   /**
+    * Check if an item matches a script string by the case insensitive fallback, i.e. the script
+    * string is in the set from {@link #getFoldedScriptValues} and both are strings that are equal
+    * by <code>Tool.compare(a, b, false, false)</code>.
+    */
+   public static boolean matchesFolded(Set<String> folded, Object scriptValue, Object item) {
+      return folded != null && !folded.isEmpty() && scriptValue instanceof String &&
+         item instanceof String && folded.contains(scriptValue) &&
+         Tool.compare((String) scriptValue, (String) item, false, false) == 0;
+   }
+
+   /**
+    * Collect the values of all the nodes of a selection tree.
+    */
+   public static Set<Object> getSelectionValues(CompositeSelectionValue cvalue) {
+      Set<Object> values = new HashSet<>();
+
+      try {
+         new SelectionValueIterator(cvalue) {
+            @Override
+            protected void visit(SelectionValue val, List<SelectionValue> parents) {
+               values.add(val.getValue());
+            }
+         }.iterate();
+      }
+      catch(Exception ex) {
+         LOG.error("Failed to collect the selection values", ex);
+      }
+
+      return values;
+   }
+
+   /**
+    * Get the case insensitive set of all the strings of the selections (such as the selected
+    * paths of a tree), or an empty set when strings compare case sensitively.
+    */
+   protected static Set<String> getFoldedStrings(Collection<?> selections) {
+      Set<String> result = newFoldedSet();
+
+      if(!Tool.isCaseSensitive() && selections != null) {
+         for(Object val : selections) {
+            if(val instanceof String) {
+               result.add((String) val);
+            }
+         }
+      }
+
+      return result;
+   }
+
+   /**
+    * Check if the folded selections contain a value that is a string.
+    */
+   protected static boolean containsFolded(Set<String> folded, Object obj) {
+      return !folded.isEmpty() && obj instanceof String && folded.contains(obj);
+   }
+
+   private static Set<String> newFoldedSet() {
+      return new TreeSet<>((a, b) -> Tool.compare(a, b, false, false));
+   }
+
    // check if dynamic (var) condition on table or sub tables
    protected static boolean isDynamicFilter(TableAssembly table, VariableTable vars) {
       TransformationDescriptor desc = new TransformationDescriptor();

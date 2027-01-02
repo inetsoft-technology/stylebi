@@ -128,8 +128,8 @@ public class CellRef implements AssetObject {
     */
    @Override
    public void writeXML(PrintWriter writer) {
-      writer.print("<cellRef row=\"" + row + "\">");
-      writer.print("<![CDATA[" + col + "]]>");
+      writer.print("<cellRef row=\"" + row + "\"" + Tool.cdataDataAttr(col) + ">");
+      writer.print("<![CDATA[" + Tool.cdataData(col) + "]]>");
       writer.println("</cellRef>");
    }
 
@@ -140,7 +140,7 @@ public class CellRef implements AssetObject {
    @Override
    public void parseXML(Element elem) throws Exception {
       this.row = Integer.parseInt(Tool.getAttribute(elem, "row"));
-      this.col = Tool.getValue(elem);
+      this.col = Tool.getCDATAData(elem);
    }
 
    /**

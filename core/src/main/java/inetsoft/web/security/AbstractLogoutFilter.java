@@ -72,7 +72,7 @@ public abstract class AbstractLogoutFilter extends AbstractSecurityFilter {
             redirectUri = requestedRedirectUri;
          }
          else {
-            redirectUri = request.getContextPath() + "/em";
+            redirectUri = LinkUriArgumentResolver.getPublicContextPath(request) + "/em";
          }
       }
 

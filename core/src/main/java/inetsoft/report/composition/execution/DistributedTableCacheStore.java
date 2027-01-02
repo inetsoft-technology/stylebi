@@ -188,12 +188,14 @@ public class DistributedTableCacheStore implements MessageListener, SmartLifecyc
       return storage.exists(getKey(dataKey));
    }
 
-   public TableLens get(DataKey dataKey, long touchTime) throws Exception {
+   public AssetDataCache.CachedTable get(DataKey dataKey, long touchTime) throws Exception {
       String key = getKey(dataKey);
       BlobStorage<Metadata> storage = getStorage();
 
+      long lastModified = storage.getLastModified(key).toEpochMilli();
+
       // don't return stale data from the store
-      if(touchTime > 0 && storage.getLastModified(key).toEpochMilli() < touchTime) {
+      if(touchTime > 0 && lastModified < touchTime) {
          return null;
       }
 
@@ -202,8 +204,22 @@ public class DistributedTableCacheStore implements MessageListener, SmartLifecyc
           ObjectInputStream ois = new ObjectInputStream(gzipIn))
       {
          TableLens lens = (TableLens) ois.readObject();
+         long created = lastModified;
+
+         try {
+            created = ois.readLong();
+         }
+         catch(EOFException ignore) {
+            // written without the creation time
+         }
+
+         // the data may be older than the blob, which is written long after it was cached
+         if(touchTime > 0 && created < touchTime) {
+            return null;
+         }
+
          LOG.debug("Loaded lens {} from distributed table cache store", key);
-         return lens;
+         return new AssetDataCache.CachedTable(lens, created);
       }
       catch(ZipException ex) {
          // Uncompressed entry written before this change; delete it so subsequent
@@ -226,14 +242,19 @@ public class DistributedTableCacheStore implements MessageListener, SmartLifecyc
     * Writes the given lens to the distributed store. Called during flush (node shutdown or
     * replication request); not called during normal query execution.
     */
-   private void put(String key, BlobStorage<Metadata> storage, TableLens lens) throws IOException {
+   private void put(String key, BlobStorage<Metadata> storage, AssetDataCache.CachedTable table)
+      throws IOException
+   {
       try(BlobTransaction<Metadata> tx = storage.beginTransaction()) {
          try(OutputStream out = tx.newStream(key, null);
              GZIPOutputStream gzipOut = new GZIPOutputStream(out);
              ObjectOutputStream oos = new ObjectOutputStream(gzipOut))
          {
-            lens.moreRows(XTable.EOT);
-            oos.writeObject(lens);
+            table.lens().moreRows(XTable.EOT);
+            oos.writeObject(table.lens());
+            // read by get(), older versions ignore it. It must stay after the table for them, so
+            // get() has to read the whole table before it can reject it
+            oos.writeLong(table.created());
          }
 
          tx.commit();
@@ -284,7 +305,7 @@ public class DistributedTableCacheStore implements MessageListener, SmartLifecyc
       }
 
       AssetDataCache cache = assetDataCacheProvider.getObject();
-      Map<DataKey, TableLens> entries = cache.getLocalEntries();
+      Map<DataKey, AssetDataCache.CachedTable> entries = cache.getLocalEntries();
 
       if(entries.isEmpty()) {
          return;
@@ -302,7 +323,7 @@ public class DistributedTableCacheStore implements MessageListener, SmartLifecyc
       int skippedExists = 0;
       int failed = 0;
 
-      for(Map.Entry<DataKey, TableLens> entry : entries.entrySet()) {
+      for(Map.Entry<DataKey, AssetDataCache.CachedTable> entry : entries.entrySet()) {
          if(Instant.now().isAfter(deadline)) {
             int remaining = entries.size() - written - skippedLocal - skippedExists - failed;
             LOG.warn("DistributedTableCacheStore.flushLocalCache: timeout reached — wrote {}, {} not flushed",
@@ -325,12 +346,18 @@ public class DistributedTableCacheStore implements MessageListener, SmartLifecyc
                ThreadContext.setContextPrincipal(principal);
             }
 
-            if(exists(dataKey)) {
+            String key = getKey(dataKey);
+            BlobStorage<Metadata> storage = getStorage();
+
+            // a blob written before the local data was created holds older data, replace it
+            if(storage.exists(key) &&
+               storage.getLastModified(key).toEpochMilli() >= entry.getValue().created())
+            {
                skippedExists++;
                continue;
             }
 
-            put(getKey(dataKey), getStorage(), entry.getValue());
+            put(key, storage, entry.getValue());
             written++;
          }
          catch(Exception ex) {

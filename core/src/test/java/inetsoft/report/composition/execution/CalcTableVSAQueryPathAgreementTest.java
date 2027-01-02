@@ -1418,20 +1418,11 @@ class CalcTableVSAQueryPathAgreementTest {
          List.of(row(null, null), row("East", 60.0), row("North", 1.0), row("West", 20.0));
       assertBothPaths(vsSourceScenario("crosstab", "Sum_Total_", "Sum", 2), expected);
 
-      // the name shown by the crosstab does not find the column: a calc table reads data[...]
-      // strictly (#78685, #79226), so the cell shows an error, not a blank
-      for(boolean script : new boolean[] { false, true }) {
-         String path = script ? "script path" : "crosstab path (falls back)";
-         List<List<Object>> rows = run(vsSourceScenario("crosstab", "Sum(Total)", "Sum", 2), script);
-         assertEquals(Arrays.asList(null, "East", "North", "West"),
-                      rows.stream().map(r -> r.get(0)).toList(), path);
-
-         for(List<Object> r : rows.subList(1, rows.size())) {
-            assertTrue(r.get(1) instanceof String s && s.startsWith(
-                          "ERROR: JavaScript error: Column \"Sum(Total)\" not found in the data table"),
-                       path + ": " + r);
-         }
-      }
+      // the name shown by the crosstab does not find the column, which reads as blank
+      // (bug #85714)
+      assertBothPaths(vsSourceScenario("crosstab", "Sum(Total)", "Sum", 2),
+                      List.of(row(null, null), row("East", null), row("North", null),
+                              row("West", null)));
    }
 
    /** The rows of the source are all data of the Freehand, the Grand Total row of a crosstab too. */
@@ -6471,12 +6462,11 @@ class CalcTableVSAQueryPathAgreementTest {
             all.setRowGroup(null);
             l.setCellBinding(1, 2, all);
          }).knownDifference("Bug #82480 follow-up, a separate defect: for a cell outside any group the " +
-                            "crosstab gives the grand total share 1.0 for option 1 (it was null before the " +
-                            "calc table read data[...] strictly, #9730), the script path gives the " +
+                            "crosstab gives null for the grand total share of option 1, the script path gives the " +
                             "raw sum for option 1 and 1.0 for the others",
-                            "[1,2] quick=1.0:Double script=80.0:Double",
-                            "[2,2] quick=1.0:Double script=80.0:Double",
-                            "[3,2] quick=1.0:Double script=80.0:Double"),
+                            "[1,2] quick=null script=80.0:Double",
+                            "[2,2] quick=null script=80.0:Double",
+                            "[3,2] quick=null script=80.0:Double"),
          new Scenario("L6 legacy percent, groups in rows and columns (script path)",
                       nestedTypes(),
                       nested(nrow("East", "x", 1, 10.0), nrow("East", "y", 1, 20.0),

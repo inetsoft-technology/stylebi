@@ -41,6 +41,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.quality.Strictness;
@@ -99,5 +102,56 @@ public class LinkUriArgumentResolverTest {
       String linkUri = LinkUriArgumentResolver.getLinkUri(request);
 
       assertEquals("https://app.internal/", linkUri);
+   }
+
+   // Bug #86117, the public context path is the gateway's path followed by the servlet context path
+
+   @ParameterizedTest
+   @CsvSource(nullValues = "none", value = {
+      // no header: always the servlet context path
+      "none, '', ''",
+      "none, /sree, /sree",
+      // aligned: the gateway adds nothing
+      "https://host, /sree, /sree",
+      "https://host/, /sree, /sree",
+      // strip: the gateway removes its path
+      "https://host/sree, '', /sree",
+      "https://host/sree/, '', /sree",
+      "https://host/test, '', /test",
+      "https://host/a/b, '', /a/b",
+      "https://host/test, /sree, /test/sree",
+      // java.net.URI has no host for a name with an underscore
+      "https://my_host:8000/sree, '', /sree",
+      "https://host/a%20b, '', /a%20b",
+      "//host/sree, '', /sree",
+      "/sree, '', /sree"
+   })
+   void getPublicContextPath_prefixesRemotePath(String header, String contextPath, String expected) {
+      assertEquals(expected, getPublicContextPath(header, contextPath));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = {
+      "https://h//evil.example", "https://h//evil.example/", "https://h//", "https://h/a//b",
+      "https:////evil.example", "https://h/..//evil.example", "https://h/a/../b", "https://h/..",
+      "https://h/.", "https://h/%2e%2E/b", "https://h/.%2e", "https://h/\\evil.example",
+      "https://h/a\\b", "https://h/a\tb", "https://h/a\r\nX-Injected: 1", "https://h/a b",
+      "https://h/a\u0000", "https://h/a\u00e9", "https://h/{x}", "https://h/%zz", "sree",
+      "mailto:a@evil.example", "https://", "://", ""
+   })
+   void getPublicContextPath_hostileOrInvalidHeader_isContextPath(String header) {
+      assertEquals("", getPublicContextPath(header, ""));
+      assertEquals("/sree", getPublicContextPath(header, "/sree"));
+   }
+
+   private static String getPublicContextPath(String header, String contextPath) {
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.setContextPath(contextPath);
+
+      if(header != null) {
+         request.addHeader("X-Inetsoft-Remote-Uri", header);
+      }
+
+      return LinkUriArgumentResolver.getPublicContextPath(request);
    }
 }

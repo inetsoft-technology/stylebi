@@ -140,6 +140,9 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
       int[] refCols = Arrays.stream(refs)
                             .mapToInt(ref -> Util.findColumn(columnIndexMap, ref))
                             .toArray();
+      // saved strings that differ only in case from the items (an MV folds the case variants)
+      final Set<String> foldedRoot = getFoldedSelections(data, refCols[0], sset);
+      final List<Set<String>> foldedPaths = getFoldedPaths(data, refCols, allSelPathsList);
       boolean findSelectedRoot = false;
       boolean rootSingle = sinfo.isSingleSelectionLevel(0);
       boolean emptySelection = true;
@@ -276,10 +279,13 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
             lpath[lpath.length - 1] = legacyValue;
             final String legacySelpath = Tool.arrayToString(lpath, "/", true);
             final boolean legacyDiffers = !Tool.equals(legacySelpath, selpath);
-            final boolean nodeSelected = refIdx == 0 && sset.contains(obj) ||
+            final boolean nodeSelected =
+               refIdx == 0 && (sset.contains(obj) || containsFolded(foldedRoot, obj)) ||
                refIdx > 0 && (allSelPathsList.stream()
                   .anyMatch((selPaths) -> selPaths.contains(selpath) || selPaths.contains(nodes0) ||
-                            legacyDiffers && selPaths.contains(legacySelpath)));
+                            legacyDiffers && selPaths.contains(legacySelpath)) ||
+                  foldedPaths.stream().anyMatch((folded) -> containsFolded(folded, selpath) ||
+                     legacyDiffers && containsFolded(folded, legacySelpath)));
 
             if(nodeSelected && (refIdx == 0 && (!rootSingle || !findSelectedRoot) ||
                refIdx != 0 && ancestorsSingleLevelSelected(sinfo, refIdx, pstates)))
@@ -312,7 +318,9 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
                Tool.arrayToString(lppaths, "/", true) + "/CHILD_SELECTION_EXISTS";
             final boolean siblingSelected = allSelPathsList.stream()
                .anyMatch((selPaths) -> selPaths.contains(ppath) ||
-                         !ppath.equals(legacyPpath) && selPaths.contains(legacyPpath));
+                         !ppath.equals(legacyPpath) && selPaths.contains(legacyPpath)) ||
+               foldedPaths.stream().anyMatch((folded) -> containsFolded(folded, ppath) ||
+                  !ppath.equals(legacyPpath) && containsFolded(folded, legacyPpath));
 
             // if parent is included and this item is not included, this
             // item should be shown as included (feature1301061387546)
@@ -434,6 +442,58 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
       if(newSingleSelection) {
          syncSelections(assembly, allSelections, false);
       }
+   }
+
+   /**
+    * Get, for each set of saved paths, the case insensitive set of the saved strings (node paths
+    * and <code>.../CHILD_SELECTION_EXISTS</code> keys) that no node of the data spells exactly.
+    * As for the list and the tree root, a saved path that a node spells is matched by that node
+    * only, so the case variant of the node is not selected too. The sets are empty when strings
+    * compare case sensitively or when there are no saved paths.
+    */
+   private static List<Set<String>> getFoldedPaths(XTable data, int[] refCols,
+                                                   List<Set<Object>> allSelPathsList)
+   {
+      List<Set<String>> result = new ArrayList<>();
+      Set<String> exact = new HashSet<>();
+
+      if(!Tool.isCaseSensitive()) {
+         for(Set<Object> selPaths : allSelPathsList) {
+            for(Object val : selPaths) {
+               if(val instanceof String) {
+                  exact.add((String) val);
+               }
+            }
+         }
+      }
+
+      // the paths the data spells, as the main loop builds them (item text and legacy text)
+      final int levels = refCols.length;
+
+      for(int r = 1; !exact.isEmpty() && data.moreRows(r); r++) {
+         String[] nodes = new String[levels];
+         String[] lnodes = new String[levels];
+
+         for(int i = 0; i < levels; i++) {
+            Object raw = data.getObject(r, refCols[i]);
+            nodes[i] = SelectionSet.getItemValue(raw);
+            lnodes[i] = SelectionSet.getItemValue(SelectionSet.normalize(raw));
+            String path = Tool.arrayToString(Arrays.copyOf(nodes, i + 1), "/", true);
+            String lpath = Tool.arrayToString(Arrays.copyOf(lnodes, i + 1), "/", true);
+            exact.remove(path);
+            exact.remove(lpath);
+            exact.remove(path + "/CHILD_SELECTION_EXISTS");
+            exact.remove(lpath + "/CHILD_SELECTION_EXISTS");
+         }
+      }
+
+      for(Set<Object> selPaths : allSelPathsList) {
+         result.add(getFoldedStrings(selPaths.stream()
+            .filter(val -> val instanceof String && exact.contains(val))
+            .collect(Collectors.toList())));
+      }
+
+      return result;
    }
 
    private boolean ancestorsSingleLevelSelected(SelectionTreeVSAssemblyInfo sinfo, int refIdx, Vector<Integer> pstates)

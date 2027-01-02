@@ -96,6 +96,19 @@ class FieldReferenceMatcherTest {
          FieldReferenceMatcher.rename("field.Amount * 2", Map.of("Amount", "Net Amount")));
    }
 
+   // Bug #86280: the output must stay valid JS when the new name contains the author's quote
+   @Test
+   void renameSwitchesToTheOtherQuoteWhenTheNewNameContainsTheAuthorsQuote() {
+      assertEquals("field[\"Customer's Total\"] * 2",
+         FieldReferenceMatcher.rename("field['Amount'] * 2", Map.of("Amount", "Customer's Total")));
+      assertEquals("field['Say \"Hi\"'] * 2",
+         FieldReferenceMatcher.rename("field[\"Amount\"] * 2", Map.of("Amount", "Say \"Hi\"")));
+      assertEquals("field[\"Customer's Total\"] * 2",
+         FieldReferenceMatcher.rename("field[\"Amount\"] * 2", Map.of("Amount", "Customer's Total")));
+      assertEquals("field['Say \"Hi\"'] * 2",
+         FieldReferenceMatcher.rename("field.Amount * 2", Map.of("Amount", "Say \"Hi\"")));
+   }
+
    @Test
    void renameReturnsTheSameInstanceWhenNothingMatches() {
       String expr = "field [ 'Other' ] * 2";

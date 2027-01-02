@@ -31,6 +31,7 @@ import inetsoft.report.io.viewsheet.VSExporter;
 import inetsoft.report.io.viewsheet.excel.CSVUtil;
 import inetsoft.report.io.viewsheet.excel.CSVVSExporter;
 import inetsoft.report.io.viewsheet.snapshot.SnapshotVSExporter;
+import inetsoft.report.io.viewsheet.svg.PNGVSExporter;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.portal.PortalThemesManager;
@@ -53,6 +54,7 @@ import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.stereotype.Component;
 
+import java.awt.Point;
 import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -60,6 +62,7 @@ import java.security.Principal;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 @Component
@@ -457,7 +460,7 @@ public class VSExportService {
                expandSelections, current, bookmarks, onlyDataComponents, csvConfig, null,
                response.getTableObserver(),
                excelToCSV, exportAllTabbedCrosstab, response.isAuditExport(),
-               response.isFitCharts());
+               response.isFitCharts(), response::setImageOrigin);
          }
       }
       finally {
@@ -816,6 +819,22 @@ public class VSExportService {
                                      boolean fitCharts)
       throws Exception
    {
+      writeViewsheetExport(rvs, out, principal, format, previewPrintLayout, print, match,
+         expandSelections, current, bookmarks, onlyDataComponents, csvConfig, excelFile,
+         tableObserver, excelToCSV, exportAllTabbedTables, audit, fitCharts, null);
+   }
+
+   private void writeViewsheetExport(RuntimeViewsheet rvs, OutputStream out, Principal principal,
+                                     int format, boolean previewPrintLayout, boolean print,
+                                     boolean match, boolean expandSelections, boolean current,
+                                     String[] bookmarks, boolean onlyDataComponents,
+                                     CSVConfig csvConfig, File excelFile,
+                                     BiConsumer<String, TableLens> tableObserver,
+                                     boolean excelToCSV,
+                                     boolean exportAllTabbedTables, boolean audit,
+                                     boolean fitCharts, Consumer<Point> imageOriginConsumer)
+      throws Exception
+   {
       if(format == FileFormatInfo.EXPORT_TYPE_SNAPSHOT) {
          writeSnapshotExport(rvs, out);
       }
@@ -850,6 +869,13 @@ public class VSExportService {
 
          writeViewsheetExport(rvs, exporter, principal, match, expandSelections, current, bookmarks,
             onlyDataComponents, previewPrintLayout, audit);
+
+         // the images of several states are stacked, so no single origin applies to them
+         if(imageOriginConsumer != null && exporter instanceof PNGVSExporter &&
+            (current ? 1 : 0) + bookmarks.length == 1)
+         {
+            imageOriginConsumer.accept(((PNGVSExporter) exporter).getImageOrigin());
+         }
       }
    }
 
@@ -910,6 +936,8 @@ public class VSExportService {
       // formats keep creating each bookmark's sandbox after the previous state is exported.
       boolean prepareStates = exporter.isPrepareStatesRequired();
       List<ViewsheetSandbox> bookmarkBoxes = new ArrayList<>();
+      // Bug #85228: a refresh with a bookmark open replaces the viewsheet exported here
+      rvs.lockExportGate();
 
       try {
          if(prepareStates) {
@@ -1041,6 +1069,8 @@ public class VSExportService {
          exporter.write();
       }
       finally {
+         rvs.unlockExportGate();
+
          for(ViewsheetSandbox box : createdBoxes) {
             box.dispose();
          }

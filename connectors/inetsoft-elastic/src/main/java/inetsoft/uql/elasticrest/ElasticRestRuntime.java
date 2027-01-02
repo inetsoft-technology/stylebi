@@ -74,8 +74,9 @@ public class ElasticRestRuntime extends TabularRuntime implements TabularCatalog
                            .build())
             .parse(input);
          Object rc = response.read(jsonpath);
-         String cappedWarning = getCappedSearchWarning(
-            jsonpath, readOrNull(response, "$.hits.total"), readOrNull(response, "$.hits.hits"));
+         Object hits = readOrNull(response, "$.hits.hits");
+         String cappedWarning =
+            getCappedSearchWarning(jsonpath, readOrNull(response, "$.hits.total"), hits);
          final BaseJsonTable table;
 
          if(expanded) {
@@ -96,6 +97,8 @@ public class ElasticRestRuntime extends TabularRuntime implements TabularCatalog
                    JsonFormatter.prettyPrint(rc.toString()));
 
          if(cappedWarning != null) {
+            // the warning reaches only this execution, the mark stays with the (cached) data
+            table.setAppliedMaxRows(((List<?>) hits).size());
             Tool.addUserWarning(cappedWarning);
          }
 

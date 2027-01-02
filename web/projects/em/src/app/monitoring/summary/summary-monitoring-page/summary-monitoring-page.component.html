@@ -45,6 +45,18 @@
             <tr>
               <th>_#(Server Time):</th><td>{{serverTime}}</td>
             </tr>
+            @if (!!clusterTls) {
+              <tr>
+                <th>_#(Cluster TLS):</th><td colspan="3">
+                  <div class="cluster-tls">
+                    {{clusterTlsLabel}}
+                    @if (clusterTls === "disabled") {
+                      <span class="cluster-tls-note">(_#(em.cluster.tls.disabledNote))</span>
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
           </table>
         </div>
       </section>

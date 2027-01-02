@@ -442,6 +442,10 @@ public final class ScriptHostAccess {
                   .deny(inetsoft.report.composition.execution.AssetDataCache.class)
                   .deny(inetsoft.report.composition.execution
                            .DistributedTableCacheStore.class)
+                  // Bug #85613: record() makes every session of any viewsheet, in any
+                  // org, reject its cached results
+                  .deny(inetsoft.report.composition.execution
+                           .ViewsheetRefreshTimes.class)
                   // - the dependency and rename machinery
                   .deny(inetsoft.uql.asset.sync.RenameTransformHandler.class)
                   // Bug #77852: the rest of the rename pipeline. DependencyTransformer

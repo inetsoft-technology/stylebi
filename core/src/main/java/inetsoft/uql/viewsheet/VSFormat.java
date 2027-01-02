@@ -1430,7 +1430,7 @@ public class VSFormat implements XVSFormat, FullHashObject {
    protected void writeContents(PrintWriter writer) {
       if(bgval != null && bgval.getDValue() != null) {
          writer.print("<background>");
-         writer.print("<![CDATA[" + bgval.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(bgval.getDValue()) + "]]>");
          writer.println("</background>");
       }
 
@@ -1454,7 +1454,7 @@ public class VSFormat implements XVSFormat, FullHashObject {
 
       if(fgval != null && fgval.getDValue() != null) {
          writer.print("<foreground>");
-         writer.print("<![CDATA[" + fgval.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(fgval.getDValue()) + "]]>");
          writer.println("</foreground>");
       }
 

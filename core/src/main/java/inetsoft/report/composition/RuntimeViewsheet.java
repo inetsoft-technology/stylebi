@@ -61,6 +61,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Predicate;
 
 /**
  * RuntimeViewsheet represents a runtime viewsheet, contains the viewsheet and
@@ -320,6 +321,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
       decodePointDeltas(state.getPointDeltas(), vsXmlForDeltas, xml -> loadXml(new Viewsheet(), xml));
 
       boolean isUpdate = state.isUpdate();
+      // setEntry() and resetRuntime() below replace it with what is stored now
+      VSBookmarkInfo savedBookmark = openedBookmark;
 
       setEntry(entry, isUpdate);
 
@@ -333,12 +336,31 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
       // load base worksheet and create asset query sandbox
       resetRuntime(true);
+      keepHomeBaseline(savedBookmark);
 
       // Re-apply scale if it was previously applied before the state was saved.
       // The scaledPosition/scaledSize on assemblies are not persisted to XML,
       // so we need to re-apply them from the saved scale properties.
       // This is done after resetRuntime to ensure any resets are done first.
       reapplyScaleFromState();
+   }
+
+   /**
+    * The (Home) state of a restored runtime is still the one the session had before, so keep the
+    * time it had too. Otherwise a save of (Home) by another session is not detected (#85814).
+    *
+    * @param saved the opened bookmark of the saved runtime state.
+    */
+   private void keepHomeBaseline(VSBookmarkInfo saved) {
+      VSBookmarkInfo current = getOpenedBookmark();
+
+      if(saved != null && current != null && saved.getLastModified() > 0 &&
+         VSBookmark.HOME_BOOKMARK.equals(saved.getName()) &&
+         saved.getName().equals(current.getName()) &&
+         Objects.equals(saved.getOwner(), current.getOwner()))
+      {
+         setOpenedBookmark(saved);
+      }
    }
 
    /**
@@ -671,6 +693,28 @@ public class RuntimeViewsheet extends RuntimeSheet {
             box.unlockWrite();
          }
       }
+   }
+
+   /**
+    * Reload the base worksheets that were rewritten in storage, see
+    * {@link ViewsheetSandbox#reloadBaseWorksheets}.
+    *
+    * @param affected tests whether a viewsheet's base worksheet was rewritten.
+    */
+   public void reloadBaseWorksheets(Predicate<Viewsheet> affected) throws Exception {
+      ViewsheetSandbox box = this.box;
+      Viewsheet vs = this.vs;
+      Viewsheet originalVs = this.originalVs;
+
+      // don't wait for the lock of a viewsheet that doesn't use a rewritten worksheet
+      if(box != null && (anySheet(vs, affected) || anySheet(originalVs, affected))) {
+         box.reloadBaseWorksheets(getAssetRepository(), affected, originalVs);
+      }
+   }
+
+   private static boolean anySheet(Viewsheet sheet, Predicate<Viewsheet> test) {
+      return sheet != null && (test.test(sheet) || Arrays.stream(sheet.getAssemblies())
+         .anyMatch(a -> a instanceof Viewsheet child && anySheet(child, test)));
    }
 
    /**
@@ -1056,10 +1100,16 @@ public class RuntimeViewsheet extends RuntimeSheet {
             processedViewsheet.clearLayoutState();
          }
 
-         setOpenedBookmark(bookmark == null ? null : bookmark.getBookmarkInfo(name));
+         VSBookmarkInfo opened = bookmark == null ? null : bookmark.getBookmarkInfo(name);
 
-         point = -1;
-         points = new XSwappableSheetList(this.contextPrincipal);
+         // a (Home) that was never saved still needs a time, so that a later save by another
+         // session is detected (#85814)
+         if(opened == null && isHome) {
+            opened = new VSBookmarkInfo(name, VSBookmarkInfo.ALLSHARE, user, false,
+                                        System.currentTimeMillis());
+         }
+
+         setOpenedBookmark(opened);
 
          getEntry().setProperty("bookmarkName", name);
          getEntry().setProperty("bookmarkUser", user.convertToKey());
@@ -1089,7 +1139,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
          }
 
          setViewsheet(processedViewsheet);
-         addCheckpoint(processedViewsheet.prepareCheckpoint());
+         // the caller may hold the sandbox lock, so don't wait for the monitor (Bug #85228)
+         restartCheckpoints(processedViewsheet.prepareCheckpoint());
 
          return true;
       }
@@ -1617,6 +1668,16 @@ public class RuntimeViewsheet extends RuntimeSheet {
             return;
          }
 
+         VSBookmarkInfo openedBookmark = getOpenedBookmark();
+         VSBookmarkInfo stored = bookmark.getBookmarkInfo(oname);
+         // whether another session saved the opened bookmark since this one loaded it. The time
+         // is read before the edit, which changes it
+         boolean unseen = openedBookmark != null && stored != null &&
+            oname.equals(openedBookmark.getName()) &&
+            Objects.equals(openedBookmark.getOwner(), stored.getOwner()) &&
+            !stored.isModifyTimeUnknown() &&
+            stored.getLastModified() > openedBookmark.getLastModified();
+
          bookmark.editBookmark(nname, oname, type, readOnly);
 
          if(bookmark.getDefaultBookmark() != null) {
@@ -1628,10 +1689,18 @@ public class RuntimeViewsheet extends RuntimeSheet {
          }
 
          // reset opened bookmark
-         VSBookmarkInfo openedBookmark = getOpenedBookmark();
-
          if(openedBookmark != null && oname.equals(openedBookmark.getName())) {
-            setOpenedBookmark(bookmark.getBookmarkInfo(nname));
+            VSBookmarkInfo renamed = bookmark.getBookmarkInfo(nname);
+
+            // editing the properties doesn't load the other session's state, so keep the old
+            // time and let the next save warn about it (#85814)
+            if(unseen) {
+               renamed = new VSBookmarkInfo(nname, renamed.getType(), renamed.getOwner(),
+                  renamed.isReadOnly(), openedBookmark.getLastModified(),
+                  renamed.getLastAccessed(), renamed.getCreateTime());
+            }
+
+            setOpenedBookmark(renamed);
          }
 
          AssetEntry entry = AssetEntry.createAssetEntry(bookmark.getIdentifier());
@@ -1671,9 +1740,16 @@ public class RuntimeViewsheet extends RuntimeSheet {
     * return <tt>true</tt> bookmark changed, <tt>false</tt> otherwise.
     */
    public boolean bookmarkUpdated(String name, IdentityID user) throws Exception{
-      // temp by charles, look for another way to flag change
-      VSBookmark obookmark = getUserBookmark(user);
-      VSBookmarkInfo oinfo = obookmark.getBookmarkInfo(name);
+      // compare with what this session loaded or saved. bookmarksMap is reloaded whenever
+      // another session saves a bookmark, so it is only used for a bookmark that isn't open
+      // (#85814)
+      VSBookmarkInfo oinfo = openedBookmark;
+
+      if(oinfo == null || oinfo.getLastModified() <= 0 || !name.equals(oinfo.getName()) ||
+         !user.equals(oinfo.getOwner()))
+      {
+         oinfo = getUserBookmark(user).getBookmarkInfo(name);
+      }
 
       // The Home bookmark may not exist, consider it never modified.
       if(oinfo == null) {
@@ -1682,11 +1758,13 @@ public class RuntimeViewsheet extends RuntimeSheet {
 
       long oldModifyTime = oinfo.getLastModified();
 
+      // read the storage, the cached copy may hold another session's unsaved (Home)
       VSBookmark nbookmark =
-         rep.getVSBookmark(entry, new XPrincipal(user));
+         rep.getVSBookmark(entry, new XPrincipal(user), true);
       VSBookmarkInfo ninfo = nbookmark.getBookmarkInfo(name);
 
-      if(ninfo == null) {
+      // without a stored time it was parsed as now, but nobody has saved it
+      if(ninfo == null || ninfo.isModifyTimeUnknown()) {
          return false;
       }
 
@@ -2240,13 +2318,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
     */
    @Override
    public synchronized boolean undo(ChangedAssemblyList clist) {
-      if(point - 1 >= 0 && point < size()) {
-         restoreCheckpoint(point - 1);
-         point--;
-         return true;
-      }
-
-      return false;
+      return moveToCheckpoint(-1);
    }
 
    /**
@@ -2254,21 +2326,52 @@ public class RuntimeViewsheet extends RuntimeSheet {
     */
    @Override
    public synchronized boolean redo(ChangedAssemblyList clist) {
-      if(point + 1 >= 0 && point + 1 < size()) {
-         restoreCheckpoint(point + 1);
-         point += 1;
-         return true;
+      return moveToCheckpoint(1);
+   }
+
+   /**
+    * Restore the previous (-1) or next (1) checkpoint and make it the current one.
+    */
+   private boolean moveToCheckpoint(int offset) {
+      if(!hasCheckpoint(getCheckpointState(), offset)) {
+         return false;
       }
 
-      return false;
+      final ViewsheetSandbox box = this.box;
+
+      // a refresh can restart the history under this lock, so choose the checkpoint inside it
+      if(box != null) {
+         box.lockWrite();
+      }
+
+      try {
+         final CheckpointState state = getCheckpointState();
+
+         if(!hasCheckpoint(state, offset)) {
+            return false;
+         }
+
+         final int target = state.point() + offset;
+         restoreCheckpoint0((Viewsheet) state.points().get(target), false);
+         // restoring can go to the open bookmark, which restarts the history; the current point
+         // is then already right
+         setCurrent(state.points(), target);
+         return true;
+      }
+      finally {
+         if(box != null) {
+            box.unlockWrite();
+         }
+      }
    }
 
-   private void restoreCheckpoint(int point) {
-      restoreCheckpoint0(point, false);
+   private static boolean hasCheckpoint(CheckpointState state, int offset) {
+      final int target = state.point() + offset;
+      return state.points() != null && target >= 0 &&
+         Math.max(state.point(), target) < state.points().size();
    }
 
-   private void restoreCheckpoint0(int point, boolean requiresReset) {
-      Viewsheet vs = (Viewsheet) points.get(point);
+   private void restoreCheckpoint0(Viewsheet vs, boolean requiresReset) {
       boolean reloadWS = vs.getBaseWorksheet() == null;
 
       if(reloadWS) {
@@ -2299,8 +2402,10 @@ public class RuntimeViewsheet extends RuntimeSheet {
     */
    @Override
    public void rollback() {
+      final XSwappableSheetList points = this.points;
+
       if(points.size() > 0) {
-         restoreCheckpoint0(points.size() - 1, false);
+         restoreCheckpoint0((Viewsheet) points.get(points.size() - 1), false);
 
          // unlike undo/redo, nothing refreshes the sheet after a rollback, and the checkpoint
          // has no runtime item list of list inputs (Bug #82546)
@@ -2316,11 +2421,12 @@ public class RuntimeViewsheet extends RuntimeSheet {
     * @return true if a checkpoint was restored.
     */
    public boolean restoreCurrentCheckpoint() {
-      int current = getCurrent();
+      final CheckpointState state = getCheckpointState();
+      final int current = state.point();
 
-      if(current >= 0 && current < points.size()) {
+      if(current >= 0 && current < state.points().size()) {
          Map<String, AssemblyInfo> loaded = loadedSelectionInfos();
-         restoreCheckpoint0(current, false);
+         restoreCheckpoint0((Viewsheet) state.points().get(current), false);
          reattachSelectionData(loaded);
 
          // like rollback(), nothing refreshes the sheet afterwards, and the checkpoint has no
@@ -3096,6 +3202,35 @@ public class RuntimeViewsheet extends RuntimeSheet {
    }
 
    /**
+    * Take the export gate, waiting for the export or refresh that holds it. The gate keeps a
+    * refresh, which goes to the open bookmark and so replaces the viewsheet, out of an export,
+    * which works on a clone in this runtime (Bug #85228). Take it before the monitor of this
+    * sheet and before the sandbox lock, never while holding one of them. The caller must call
+    * {@link #unlockExportGate()} when done, on the same thread.
+    *
+    * <p>{@link #beginExport()} is separate: it refuses a second export instead of waiting.
+    */
+   public void lockExportGate() {
+      exportGate.lock();
+   }
+
+   /**
+    * Take the export gate only if it is free, see {@link #lockExportGate()}.
+    *
+    * @return <tt>true</tt> if the caller now holds the gate.
+    */
+   public boolean tryLockExportGate() {
+      return exportGate.tryLock();
+   }
+
+   /**
+    * Release the export gate, see {@link #lockExportGate()}.
+    */
+   public void unlockExportGate() {
+      exportGate.unlock();
+   }
+
+   /**
     * Whether an export of this runtime viewsheet is in progress. While it is, the runtime's
     * viewsheet is the export's working clone and an edit made to it is discarded when the
     * export restores the original.
@@ -3598,6 +3733,7 @@ public class RuntimeViewsheet extends RuntimeSheet {
    // node-local, not part of the saved state: an export only runs on the node that owns
    // the runtime viewsheet, so a restored copy starts with no export in progress
    private final transient AtomicBoolean exporting = new AtomicBoolean();
+   private final transient ReentrantLock exportGate = new ReentrantLock();
    private final transient java.util.concurrent.atomic.AtomicInteger activeWrites =
       new java.util.concurrent.atomic.AtomicInteger();
    private int layoutPoint = -1;

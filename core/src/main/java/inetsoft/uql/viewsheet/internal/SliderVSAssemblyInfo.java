@@ -377,10 +377,10 @@ public class SliderVSAssemblyInfo extends NumericRangeVSAssemblyInfo {
          for(double tick = min; tick < max; tick += inc) {
             String str =
                formatLabel(Double.valueOf(Math.round(tick * power) / power));
-            writer.print("<label><![CDATA[" + str + "]]></label>");
+            writer.print("<label><![CDATA[" + Tool.cdataText(str) + "]]></label>");
          }
 
-         writer.print("<label><![CDATA[" + maxstr + "]]></label>");
+         writer.print("<label><![CDATA[" + Tool.cdataText(maxstr) + "]]></label>");
          writer.println("</labels>");
       }
    }

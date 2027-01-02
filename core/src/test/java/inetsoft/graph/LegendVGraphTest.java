@@ -27,6 +27,7 @@ import inetsoft.graph.element.PointElement;
 import inetsoft.graph.guide.legend.Legend;
 import inetsoft.graph.guide.legend.LegendGroup;
 import inetsoft.graph.guide.legend.LegendItem;
+import inetsoft.graph.internal.DimensionD;
 import inetsoft.graph.scale.CategoricalScale;
 import inetsoft.graph.visual.GraphVO;
 import inetsoft.test.BaseTestConfiguration;
@@ -36,10 +37,13 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.geom.Dimension2D;
+import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.List;
@@ -163,6 +167,38 @@ class LegendVGraphTest {
       Rectangle2D overlap = legends.createIntersection(content);
       boolean overlaps = overlap.getWidth() > 1 && overlap.getHeight() > 1;
       assertFalse(overlaps, "legends " + legends + " content " + content);
+   }
+
+   // Bug #85803, a plot legend saved with a negative size was drawn as an empty box
+   @ParameterizedTest
+   @CsvSource({
+      "-38, 60, false", "60, -38, false", "-38, -38, false", "0, 0, false",
+      "-38, 60, true", "60, -38, true", "-38, -38, true"
+   })
+   void plotLegendIgnoresASavedNonPositiveSize(double width, double height, boolean positioned) {
+      DataSet data = data();
+      CategoricalColorFrame color = stateColors(data);
+      color.getLegendSpec().setPreferredSize(new DimensionD(width, height));
+
+      if(positioned) {
+         color.getLegendSpec().setPlotPosition(new Point2D.Double(0.5, 0.5));
+      }
+
+      EGraph graph = graph(data, color);
+      graph.setLegendLayout(GraphConstants.IN_PLACE);
+      Legend legend = Plotter.getPlotter(graph).plotAndLayout(data, 0, 0, 600, 400)
+         .getLegendGroup().getLegend(0);
+      Dimension2D size = legend.getSize();
+
+      assertTrue(size.getWidth() > 0 && size.getHeight() > 0, "legend size " + size);
+
+      if(width > 0) {
+         assertEquals(width, size.getWidth(), 1);
+      }
+
+      if(height > 0) {
+         assertEquals(height, size.getHeight(), 1);
+      }
    }
 
    @Test

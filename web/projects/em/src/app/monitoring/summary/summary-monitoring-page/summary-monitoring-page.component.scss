@@ -58,6 +58,7 @@
 
     th {
       text-align: left;
+      vertical-align: top;
       padding-left: 15px;
 
       &:first-of-type {
@@ -65,6 +66,12 @@
       }
     }
   }
+}
+
+// the note wraps in the width that the other rows need, instead of making the table wider
+.cluster-tls {
+  width: 0;
+  min-width: 100%;
 }
 
 .jvm-stats-table {

@@ -120,7 +120,7 @@ public class TaskAssetDependencyTransformer extends DependencyTransformer {
          return;
       }
 
-      for(RenameInfo info : infos) {
+      for(RenameInfo info : AssetDependencyTransformer.orderTaskRenames(infos)) {
          if(info.isViewsheet()) {
             renameViewsheetAction(doc, info);
          }
@@ -135,7 +135,7 @@ public class TaskAssetDependencyTransformer extends DependencyTransformer {
          renameBatchUpQueryParameters(doc, info);
       }
       else if(info.isWorksheet()) {
-         if(!info.isColumn()) {
+         if(!info.isColumn() && !info.isCausedByEntity()) {
             renameBatchUpQuery(doc, info);
          }
 

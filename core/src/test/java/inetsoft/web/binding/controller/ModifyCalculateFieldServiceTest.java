@@ -181,6 +181,69 @@ class ModifyCalculateFieldServiceTest {
       verify(vs).addCalcField(eq("Orders"), eq(cref));
    }
 
+   /**
+    * Bug #85772: field[''] is legal syntax, so it must be reported by name when the calc field
+    * is saved.
+    */
+   @Test
+   void emptyFieldReferenceSendsAnErrorOnSave() throws Exception {
+      String id = "rt-calcfield-empty";
+      Principal principal = mock(Principal.class);
+      CommandDispatcher dispatcher = mock(CommandDispatcher.class);
+      CalculateRef cref = calc("Empty", "field['']", true);
+
+      CalculateRefModel calcModel = mock(CalculateRefModel.class);
+      when(calcModel.createDataRef()).thenReturn(cref);
+
+      ModifyCalculateFieldEvent event = mock(ModifyCalculateFieldEvent.class);
+      when(event.calculateRef()).thenReturn(calcModel);
+      when(event.tableName()).thenReturn("Orders");
+      when(event.refName()).thenReturn("Empty");
+      when(event.create()).thenReturn(true);
+
+      Viewsheet vs = mock(Viewsheet.class);
+      when(vs.getAssemblies()).thenReturn(new Assembly[0]);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(mock(ViewsheetSandbox.class)));
+      ViewsheetService viewsheetService = mock(ViewsheetService.class);
+      when(viewsheetService.getViewsheet(eq(id), eq(principal))).thenReturn(rvs);
+
+      ModifyCalculateFieldService service = new ModifyCalculateFieldService(
+         mock(VSBindingService.class), mock(VSBindingTreeControllerServiceProxy.class),
+         mock(VSChartHandler.class), mock(XRepository.class),
+         mock(VSWizardBindingHandler.class), mock(VSRefreshController.class), viewsheetService,
+         mock(VSAssemblyInfoHandler.class), mock(DataSourceRegistry.class),
+         mock(QueryManagerService.class));
+
+      service.modifyCalculateField(id, event, principal, dispatcher, "");
+
+      ArgumentCaptor<MessageCommand> command = ArgumentCaptor.forClass(MessageCommand.class);
+      verify(dispatcher).sendCommand(command.capture());
+      assertEquals("Script error: field[''] does not name a column.",
+                   command.getValue().getMessage());
+      assertEquals(MessageCommand.Type.ERROR, command.getValue().getType());
+   }
+
+   @Test
+   void emptyFieldReferenceIsDetected() {
+      for(String script : new String[] {
+         "field['']", "field[\"\"]", "field[``]", "field [ '' ] + 1", "field['a'] + field['']",
+         "// note\nfield['']", "/* a */ field['']", "'http://x' + field['']",
+         "'it\\'s' + field['']" })
+      {
+         assertTrue(ModifyCalculateFieldService.hasEmptyFieldReference(script), script);
+      }
+
+      for(String script : new String[] {
+         null, "", "field['a']", "field['  ']", "// field['']\n1", "1 /* field[''] */",
+         "\"field['']\"", "'field[\"\"]'", "`field['']`", "myfield['']", "o.field['']",
+         "'" + "a".repeat(100000) + "'" })
+      {
+         assertFalse(ModifyCalculateFieldService.hasEmptyFieldReference(script), script);
+      }
+   }
+
    private static CalculateRef calc(String name, String expression, boolean baseOnDetail) {
       ExpressionRef exprRef = new ExpressionRef();
       exprRef.setName(name);

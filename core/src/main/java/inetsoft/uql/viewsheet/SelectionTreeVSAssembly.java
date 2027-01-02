@@ -22,6 +22,8 @@ import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.report.composition.execution.SelectionTreeStateProcessor;
+import inetsoft.report.composition.execution.SelectionTreeVSAQuery;
 import inetsoft.util.CoreTool;
 import inetsoft.util.Tool;
 import org.slf4j.Logger;
@@ -316,6 +318,8 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
     */
    @Override
    public boolean getSelection(Map<String, Map<String, Collection<Object>>> map, boolean applied) {
+      checkScriptSelectedValues();
+
       if(isIDMode()) {
          return getIDModeSelection(map, applied);
       }
@@ -566,6 +570,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
     * @return the condition list.
     */
    private ConditionList getColumnModeConditionList(DataRef[] refs) {
+      checkScriptSelectedValues();
       CompositeSelectionValue cval = getStateCompositeSelectionValue();
 
       if(cval == null) {
@@ -808,14 +813,13 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
          return list;
       }
 
+      //fix bug #3983
+      checkScriptSelectedValues();
       CompositeSelectionValue cval = getStateCompositeSelectionValue();
 
       if(cval == null) {
          return list;
       }
-
-      //fix bug #3983
-      checkScriptSelectedValues();
 
       String dtype = ref.getDataType();
       int excluded = applied ? SelectionValue.STATE_EXCLUDED : 0;
@@ -875,40 +879,24 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
     */
    private void checkScriptSelectedValues() {
       SelectionTreeVSAssemblyInfo sinfo = (SelectionTreeVSAssemblyInfo) getInfo();
+      CompositeSelectionValue cvalue = sinfo.getCompositeSelectionValue();
+      Viewsheet vs = getViewsheet();
+      // the tree still shows the metadata placeholder values (bug #3983)
+      boolean metadata = sinfo.isUsingMetaData() && vs != null &&
+         vs.getViewsheetInfo().isMetadata();
 
-      if(scriptSelectedValues != null && !sinfo.isUsingMetaData()) {
-         CompositeSelectionValue cvalue = sinfo.getCompositeSelectionValue();
-         cvalue = (CompositeSelectionValue) cvalue.clone();
-
-         SelectionValueIterator iter = new SelectionValueIterator(cvalue) {
-            @Override
-            protected void visit(SelectionValue val,
-                                 List<SelectionValue> parents) throws Exception
-            {
-               int state = val.getState();
-               val.setState(state - state & SelectionValue.STATE_SELECTED);
-
-               for(int j = 0; j < scriptSelectedValues.length; j++) {
-                  String value0 =
-                     (String) Tool.getData(String.class, scriptSelectedValues[j]);
-
-                  if(value0.equals(val.getValue())) {
-                     val.setState(state | SelectionValue.STATE_SELECTED);
-                  }
-               }
-            }
-         };
-
-         try {
-            iter.iterate();
-         }
-         catch(Exception ex) {
-            LOG.error("Failed to set the selected objects: " +
-                  Arrays.toString(scriptSelectedValues), ex);
-         }
-
-         setStateCompositeSelectionValue(cvalue);
+      // apply only once the tree's data is built (bug #85839), the same way
+      // as setting the values on the built tree
+      if(scriptSelectedValues != null && cvalue != null && !metadata) {
+         Object[] values = scriptSelectedValues;
          setScriptSelectedValues(null);
+         cvalue = (CompositeSelectionValue) cvalue.clone();
+         CompositeSelectionValue cselection =
+            SelectionTreeVSAQuery.createNode(getDataRefs()[0].getDataType());
+         SelectionTreeStateProcessor processor = new SelectionTreeStateProcessor(this);
+         processor.refreshSingleSelectionState0(cvalue, cselection, values);
+         setCompositeSelectionValue(cvalue);
+         setStateCompositeSelectionValue(cselection);
       }
    }
 

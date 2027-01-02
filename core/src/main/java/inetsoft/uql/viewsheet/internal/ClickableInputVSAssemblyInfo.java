@@ -18,6 +18,7 @@
 package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.uql.viewsheet.VSAssembly;
+import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.util.Tool;
 import org.w3c.dom.Element;
 
@@ -49,6 +50,17 @@ public abstract class ClickableInputVSAssemblyInfo extends InputVSAssemblyInfo {
       if(onClick != null) {
          writer.print("<onClick><![CDATA[" + Tool.cdataText(onClick) + "]]></onClick>");
       }
+   }
+
+   /**
+    * Rename the references in the onClick script when an assembly is renamed.
+    * @param oname the specified old name.
+    * @param nname the specified new name.
+    */
+   @Override
+   public void renameDepended(String oname, String nname, Viewsheet vs) {
+      super.renameDepended(oname, nname, vs);
+      onClick = ComponentScriptRenamer.rename(oname, nname, onClick, vs);
    }
 
    /**

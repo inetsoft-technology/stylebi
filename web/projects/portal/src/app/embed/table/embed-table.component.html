@@ -36,14 +36,14 @@
             (contextmenu)="onOpenContextMenu($event)">
     </vs-table>
   }
-  @if (showError) {
+  @if (showError || wrongAssemblyType) {
     <div class="error-table txt-danger">
       <span class="error-label">
         _#(Failed to generate table)
       </span>
     </div>
   }
-  @if (!showError && timeoutError) {
+  @if (!showError && !wrongAssemblyType && timeoutError) {
     <div class="error-table txt-danger">
       <span class="error-label">
         _#(vs.viewsheet.table.timeout)

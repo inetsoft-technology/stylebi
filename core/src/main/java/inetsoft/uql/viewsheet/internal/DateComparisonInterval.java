@@ -260,11 +260,14 @@ public class DateComparisonInterval implements Cloneable, XMLSerializable, Seria
 
    @Override
    public void writeXML(PrintWriter writer) {
-      writer.println("<level><![CDATA[" + level.getDValue() + "]]></level>");
-      writer.println("<granularity><![CDATA[" + granularity.getDValue() + "]]></granularity>");
-      writer.println("<contextLevel><![CDATA[" + contextLevel.getDValue() + "]]></contextLevel>");
+      writer.println("<level><![CDATA[" + Tool.cdataText(level.getDValue()) + "]]></level>");
+      writer.println("<granularity><![CDATA[" +
+         Tool.cdataText(granularity.getDValue()) + "]]></granularity>");
+      writer.println("<contextLevel><![CDATA[" +
+         Tool.cdataText(contextLevel.getDValue()) + "]]></contextLevel>");
       writer.println("<endDayAsToDate>" + endDayAsToDate + "</endDayAsToDate>");
-      writer.println("<intervalEndDate><![CDATA[" + intervalEndDate.getDValue() + "]]></intervalEndDate>");
+      writer.println("<intervalEndDate><![CDATA[" +
+         Tool.cdataText(intervalEndDate.getDValue()) + "]]></intervalEndDate>");
       writer.println("<inclusive>" + inclusive + "</inclusive>");
    }
 

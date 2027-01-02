@@ -138,7 +138,8 @@ public class UserTreeService {
       if(isMultiTenant) {
          userChildren = userChildren.stream()
             .filter(node -> {
-               User u = provider.getUser(node.identityID());
+               User u = AuthenticationChain.lookupListedUser(
+                  provider, node.identityID(), () -> provider.getUser(node.identityID()));
                return u != null && u.getOrganizationID().equals(curOrgID);
             })
             .collect(Collectors.toList());
@@ -160,8 +161,9 @@ public class UserTreeService {
 
    private List<SecurityTreeNode> getFilteredUsers(IdentityID[] users, Principal principal) {
       return Arrays.stream(users)
-         .filter(r -> getSecurityProvider().checkPermission(
-            principal, ResourceType.SECURITY_USER, r.convertToKey(), ResourceAction.ADMIN))
+         .filter(r -> Boolean.TRUE.equals(AuthenticationChain.lookupListedUser(
+            getSecurityProvider(), r, () -> getSecurityProvider().checkPermission(
+               principal, ResourceType.SECURITY_USER, r.convertToKey(), ResourceAction.ADMIN))))
          .sorted()
          .map(this::createSecurityTreeNode)
          .collect(Collectors.toList());
@@ -1667,6 +1669,40 @@ public class UserTreeService {
          .build();
    }
 
+   /**
+    * Creates the node of a user in an organization, or <tt>null</tt> if the user doesn't exist
+    * or the principal may not see it.
+    */
+   private SecurityTreeNode createOrgUserNode(AuthenticationProvider provider, IdentityID userName,
+                                              String currOrgName, Principal principal)
+   {
+      User user = provider.getUser(userName);
+
+      if(user == null) {
+         return null;
+      }
+
+      if(!OrganizationManager.getInstance().isSiteAdmin(principal)) {
+         IdentityID userID = user.getIdentityID();
+
+         if(OrganizationManager.getInstance().isSiteAdmin(provider, userID) ||
+            !getSecurityProvider().checkPermission(principal, ResourceType.SECURITY_USER,
+                                                   userID.convertToKey(), ResourceAction.ADMIN))
+         {
+            return null;
+         }
+      }
+
+      return SecurityTreeNode.builder()
+         .children(Collections.emptyList())
+         .label(user.getName())
+         .organization(currOrgName)
+         .identityID(user.getIdentityID())
+         .type(user.getType())
+         .root(false)
+         .build();
+   }
+
    public SecurityTreeNode createOrgSecurityTreeNode(IdentityID orgID, String currOrgName,
                                                       AuthenticationProvider provider,
                                                       Principal principal, boolean topOnly,
@@ -1717,32 +1753,14 @@ public class UserTreeService {
       IdentityID[] groups = Arrays.stream(provider.getGroups()).filter(id -> orgID.equals(id.orgID)).sorted().toArray(IdentityID[]::new);
       IdentityID[] roles = Arrays.stream(provider.getRoles()).filter(id -> id.orgID == null || orgID.equals(id.orgID)).sorted().toArray(IdentityID[]::new);
 
-      for(int i=0; i < users.length; i++) {
-         User user = provider.getUser(users[i]);
+      for(IdentityID userName : users) {
+         SecurityTreeNode node = AuthenticationChain.lookupListedUser(
+            provider, userName,
+            () -> createOrgUserNode(provider, userName, currOrgName, principal));
 
-         if(user == null) {
-            continue;
+         if(node != null) {
+            orgUsersList.add(node);
          }
-
-         if(!OrganizationManager.getInstance().isSiteAdmin(principal)) {
-            IdentityID userID = user.getIdentityID();
-            if(OrganizationManager.getInstance().isSiteAdmin(provider, userID) ||
-               !getSecurityProvider().checkPermission(principal, ResourceType.SECURITY_USER,
-               user.getIdentityID().convertToKey(), ResourceAction.ADMIN))
-            {
-               continue;
-            }
-         }
-
-         SecurityTreeNode node = SecurityTreeNode.builder()
-            .children(Collections.emptyList())
-            .label(user.getName())
-            .organization(currOrgName)
-            .identityID(user.getIdentityID())
-            .type(user.getType())
-            .root(false)
-            .build();
-         orgUsersList.add(node);
       }
 
       Set<IdentityID> childGroups = Arrays.stream(groups)

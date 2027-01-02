@@ -498,15 +498,16 @@ public class Util implements inetsoft.report.StyleConstants {
          return getAppliedMaxRows(base);
       }
       else if(table instanceof BinaryTableFilter) {
-         XTable lbase = ((BinaryTableFilter) table).getLeftTable();
-         int lmax = getAppliedMaxRows(lbase);
+         // a set operation has more members than its left and right tables
+         for(XTable base : ((BinaryTableFilter) table).getTables()) {
+            int max = getAppliedMaxRows(base);
 
-         if(lmax > 0) {
-            return lmax;
+            if(max > 0) {
+               return max;
+            }
          }
 
-         XTable rbase = ((BinaryTableFilter) table).getRightTable();
-         return getAppliedMaxRows(rbase);
+         return 0;
       }
       else if(table instanceof RowLimitableTable) {
          return ((RowLimitableTable) table).getAppliedMaxRows();
@@ -601,15 +602,14 @@ public class Util implements inetsoft.report.StyleConstants {
          return isTimeoutTable(base);
       }
       else if(table instanceof BinaryTableFilter) {
-         XTable lbase = ((BinaryTableFilter) table).getLeftTable();
-         boolean lmax = isTimeoutTable(lbase);
-
-         if(lmax) {
-            return lmax;
+         // a set operation has more members than its left and right tables
+         for(XTable base : ((BinaryTableFilter) table).getTables()) {
+            if(isTimeoutTable(base)) {
+               return true;
+            }
          }
 
-         XTable rbase = ((BinaryTableFilter) table).getRightTable();
-         return isTimeoutTable(rbase);
+         return false;
       }
 
       return false;
@@ -741,9 +741,10 @@ public class Util implements inetsoft.report.StyleConstants {
          }
       }
       else if(lens instanceof BinaryTableFilter) {
-         BinaryTableFilter blens = (BinaryTableFilter) lens;
-         listNestedTable(blens.getLeftTable(), cls, arr);
-         listNestedTable(blens.getRightTable(), cls, arr);
+         // a set operation has more members than its left and right tables
+         for(XTable table : ((BinaryTableFilter) lens).getTables()) {
+            listNestedTable(table, cls, arr);
+         }
       }
       else if(lens instanceof TableFilter) {
          listNestedTable(((TableFilter) lens).getTable(), cls, arr);
@@ -3210,11 +3211,36 @@ public class Util implements inetsoft.report.StyleConstants {
                                                 final String nname, String script,
                                                 Function<String, Boolean> acceptFunc)
    {
+      return renameScriptRefDepended(oname, nname, script, acceptFunc, false);
+   }
+
+   /**
+    * Rename the depended in a script.
+    *
+    * @param oname      the specified old assembly name.
+    * @param nname      the specified new assembly name.
+    * @param script     the specified script.
+    * @param acceptFunc decides from the text before a reference whether to rename it.
+    * @param sql        true if the script is a SQL-mode expression. Its references keep their
+    *                   original quote, because the SQL push-down only reads {@code field['...']}.
+    *                   A script gets the quote that keeps it valid JavaScript (Bug #86280).
+    *
+    * @return the renamed script.
+    */
+   public static String renameScriptRefDepended(final String oname,
+                                                final String nname, String script,
+                                                Function<String, Boolean> acceptFunc,
+                                                boolean sql)
+   {
       if(script == null || script.length() == 0) {
          return script;
       }
 
       final StringBuilder sb = new StringBuilder();
+      // a name with a quote can't be put in a member read inside a string literal without
+      // escaping it for the literal too, so such a literal keeps the old name (Bug #86280)
+      final boolean quotedName =
+         nname != null && (nname.indexOf('\'') >= 0 || nname.indexOf('"') >= 0);
 
       ScriptIterator.ScriptListener listener = (ScriptIterator.Token token,
                                                 ScriptIterator.Token pref,
@@ -3223,10 +3249,10 @@ public class Util implements inetsoft.report.StyleConstants {
          if(token.isRef() && token.val.equals(oname) && (cref == null || !"[".equals(cref.val)) &&
             (acceptFunc == null || acceptFunc.apply(sb.toString())))
          {
-            sb.append(new ScriptIterator.Token(token.type, nname, token.length));
+            ScriptRefQuoting.appendRenamedRef(sb, token, pref, nname, sql);
          }
          else if(token.type == ScriptIterator.Token.TEXT && token.val.contains("['" + oname + "']")
-            && (acceptFunc == null || acceptFunc.apply(sb.toString())))
+            && (sql || !quotedName) && (acceptFunc == null || acceptFunc.apply(sb.toString())))
          {
             // Rewrite only the member read ['old'], never the bare name: the literal can be a
             // lookup key such as "CATEGORY_NAME? CATEGORY_ID==field['CATEGORY_ID']" whose left

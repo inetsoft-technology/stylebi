@@ -45,6 +45,7 @@ export class StompClient {
    private heartbeat: EventEmitter<any> = new EventEmitter<any>();
    private emClient: boolean = false;
    private redirecting = false;
+   private sessionEnded = false;
    private heartbeatSubscription?: Subscription;
    private heartbeatSource$?: Observable<void>;
 
@@ -97,7 +98,7 @@ export class StompClient {
             // this could be called after the connect callback has been received if the
             // connection was unexpectedly closed from the server side
             else if(this.connected) {
-               this.reconnect();
+               this.reconnect(false);
             }
          });
    }
@@ -159,6 +160,16 @@ export class StompClient {
       // timeout.
       const onclose = this.client.ws.onclose;
       this.client.ws.onclose = (event) => {
+         // queue sends from the moment the socket is lost, the next connect attempt may be
+         // several seconds away and a closed socket drops whatever it is given
+         this.clientSubject.next(null);
+
+         // the server ended the session on purpose, the handling of these codes below decides
+         // where the page goes and checkSessionLost() must not reload over it
+         if(event?.code >= 4001 && event?.code <= 4004) {
+            this.sessionEnded = true;
+         }
+
          if(!this.customElement) {
             if(event?.code === 4001) {
                // logged out by a different window
@@ -184,6 +195,37 @@ export class StompClient {
       };
    }
 
+   /**
+    * Checks, after a failed reconnect attempt, if the HTTP session is gone (e.g. the server was
+    * restarted). The websocket requests never create a new one, so an idle page has to be
+    * reloaded to get it. SockJS hides the HTTP status, so ask for it separately. Only a 401
+    * counts, anything else (no network, server still starting) keeps retrying.
+    */
+   private checkSessionLost(): void {
+      if(!this.canReloadForLostSession()) {
+         return;
+      }
+
+      const request = new XMLHttpRequest();
+      request.open("GET", this.resolveURL(this.endpoint) + "/info");
+      request.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+      request.onload = () => {
+         // a reconnect may have succeeded while this request was pending
+         // or the user may have started to log out
+         if(request.status === 401 && this.reconnectCnt > 0 && this.canReloadForLostSession()) {
+            this.reloadForGuestSession();
+         }
+      };
+      request.send();
+   }
+
+   private canReloadForLostSession(): boolean {
+      // never reload the page that hosts an embedded web component, or over a logout or session
+      // expired navigation
+      return !this.customElement && !window.inetsoftConnected && this.referenceCount > 0 &&
+         !this.sessionEnded && !this.logoutService.leaving;
+   }
+
    private reloadForGuestSession(): void {
       // reload at most once per page load, and not again if the previous page load was itself
       // a recent guest reload, to prevent a reload loop. Otherwise fall back to reconnecting.
@@ -196,19 +238,30 @@ export class StompClient {
 
       try {
          last = Number(window.sessionStorage?.getItem(GUEST_RELOAD_KEY)) || 0;
-         window.sessionStorage?.setItem(GUEST_RELOAD_KEY, `${now}`);
       }
       catch(e) {
          // ignore, storage may not be available
       }
 
       if(now - last > GUEST_RELOAD_INTERVAL) {
+         // only record actual reloads, or repeated calls would keep the interval from elapsing
+         try {
+            window.sessionStorage?.setItem(GUEST_RELOAD_KEY, `${now}`);
+         }
+         catch(e) {
+            // ignore
+         }
+
          guestReloading = true;
          window.location.reload();
       }
    }
 
-   private reconnect(): void {
+   /**
+    * @param delayed false for the attempt made as soon as the connection is lost. A 401 at that
+    *                moment may only mean that the session is being replaced.
+    */
+   private reconnect(delayed: boolean): void {
       this.reconnectCnt++;
       this.clientSubject.next(null);
       this.client = this.createStompClient();
@@ -222,6 +275,10 @@ export class StompClient {
          (error: any) => {
             if(this.reconnectCnt > 0) {
                this.onReconnectError(error);
+
+               if(delayed) {
+                  this.checkSessionLost();
+               }
             }
 
             if(this.reconnectCnt > 30) {
@@ -238,7 +295,7 @@ export class StompClient {
                this.clientSubject.complete();
             }
             else {
-               setTimeout(() => this.reconnect(), 10000);
+               setTimeout(() => this.reconnect(true), 10000);
             }
          });
    }

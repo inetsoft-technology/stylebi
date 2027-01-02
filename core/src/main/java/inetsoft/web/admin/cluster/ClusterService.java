@@ -84,6 +84,7 @@ public class ClusterService extends MonitorLevelService implements StatusUpdater
          nodes.add(ReportClusterNodeModel.builder()
                       .server(node)
                       .status(displayStatus)
+                      .tls(isRunning ? status.getTlsStatus() : null)
                       .build()
          );
       }

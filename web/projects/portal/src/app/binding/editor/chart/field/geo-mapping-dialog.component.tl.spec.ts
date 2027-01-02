@@ -27,6 +27,7 @@
  *   Group 5 [Risk 2] — ok()/cancel(): onCommit/onCancel emitters
  *   Group 6 [Risk 2] — changeAlgorithm/unmatchedListChange: algorithm switch refreshes cities
  *   Group 7 [Risk 3] — Cancel leaves the field's mappings untouched; OK saves them (Bug #78707)
+ *   Group 8 [Risk 2] — the mapping table keeps its body height when the data arrives late (Bug #86446)
  *
  * Old spec ported (Risk 2):
  *   Bug #19048: changeAlgorithm() must call unmatchedListChange
@@ -42,7 +43,7 @@ import { HttpResponse } from "@angular/common/http";
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { fireEvent, render } from "@testing-library/angular";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
-import { of } from "rxjs";
+import { of, Subject } from "rxjs";
 import { UIContextService } from "../../../../common/services/ui-context.service";
 import { TestUtils } from "../../../../common/test/test-utils";
 import { ModelService } from "../../../../widget/services/model.service";
@@ -445,5 +446,42 @@ describe("GeoMappingDialog — keyboard selection", () => {
       await space("tbody tr", 0);
       expect(comp.model.selectedIndex).toBe(0);
       expect(all("tbody tr")[0].getAttribute("aria-selected")).toBe("true");
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 8: mapping table body height (Bug #86446) [Risk 2]
+// ---------------------------------------------------------------------------
+
+describe("GeoMappingDialog — mapping table body height (Bug #86446)", () => {
+   // wScrollableTable measures the table while the data is still loading, and keeps
+   // whatever height it sets then. jsdom has no layout, so give the empty table the
+   // header-only height that a browser reports.
+   it("should keep a usable body height when the rows arrive after the first render", async () => {
+      const computedStyle = window.getComputedStyle.bind(window);
+      vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element, pseudo?: string) =>
+         el.tagName === "TABLE"
+            ? { height: "36px", maxHeight: "none" } as CSSStyleDeclaration
+            : computedStyle(el, pseudo));
+      const mappingData = new Subject<any>();
+      const provider = createGeoProvider(createGeoModel());
+      provider.getMappingData = vi.fn().mockReturnValue(mappingData);
+      const { fixture } = await render(GeoMappingDialog, {
+         schemas: [NO_ERRORS_SCHEMA],
+         providers: [
+            { provide: ModelService, useValue: modelServiceMock },
+            { provide: UIContextService, useValue: uiContextMock },
+            { provide: NgbModal, useValue: modalMock },
+         ],
+         componentProperties: { provider },
+      });
+      const body: HTMLElement = fixture.nativeElement.querySelector("tbody");
+      expect(body.querySelectorAll("tr")).toHaveLength(0);
+
+      mappingData.next(new HttpResponse({ body: structuredClone(dataMapping) }));
+      fixture.detectChanges();
+
+      expect(body.querySelectorAll("tr").length).toBeGreaterThan(0);
+      expect(body.style.height).toBe("12rem");
    });
 });

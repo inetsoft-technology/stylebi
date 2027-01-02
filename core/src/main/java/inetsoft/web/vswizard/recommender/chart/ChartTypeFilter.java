@@ -214,7 +214,7 @@ public class ChartTypeFilter {
       this.pinnedSlots = pinnedSlots == null ? Collections.emptyMap() : pinnedSlots;
    }
 
-   private boolean isPinnedTo(String slot, DataRef ref) {
+   protected boolean isPinnedTo(String slot, DataRef ref) {
       Set<String> fields = pinnedSlots.get(slot);
       return fields != null && ref != null && fields.contains(getRefFieldName(ref));
    }

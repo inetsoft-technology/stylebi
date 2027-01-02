@@ -19,6 +19,7 @@ package inetsoft.web.composer.vs.objects.controller;
 
 import inetsoft.web.binding.event.VSDndEvent;
 import inetsoft.web.composer.vs.objects.event.*;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.Undoable;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -122,6 +123,7 @@ public class ComposerVSSelectionListController {
     *
     * @throws Exception if unable to retrieve/edit object.
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping(value="/vsselection/dnd/removeColumns")
@@ -141,6 +143,7 @@ public class ComposerVSSelectionListController {
     *
     * @throws Exception if unable to retrieve/edit object.
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("/composer/viewsheet/selectionList/convertToRangeSlider")

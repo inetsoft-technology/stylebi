@@ -165,12 +165,19 @@ public abstract class MigrateDocumentTask implements MigrateTask {
          return;
       }
 
-      processAssemblies(document.getDocumentElement());
+      // Bug #85509, only a document that refers to the renamed identity may be saved, so compare
+      // it with a copy taken before it is processed
+      Element root = document.getDocumentElement();
+      Node original = root.cloneNode(true);
+      processAssemblies(root);
+      boolean contentChanged = !original.isEqualNode(root);
 
       if(identityType == Identity.GROUP) {
          // a group owns no asset, so the entry keeps its key and owner, only the references to
          // the group in the document are changed
-         getIndexStorage().putDocument(key, document, getAssetClassName(entry), entry.getOrgID());
+         if(contentChanged) {
+            getIndexStorage().putDocument(key, document, getAssetClassName(entry), entry.getOrgID());
+         }
 
          if(entry.isScheduleTask()) {
             updateScheduleServerTask(entry.getName(), entry.getOrgID());
@@ -186,6 +193,12 @@ public abstract class MigrateDocumentTask implements MigrateTask {
          Tool.equals(ouser.getOrgID(), getOldOrganization().getOrganizationID())
          ? nname : ouserName;
       AssetEntry newEntry = entry.cloneAssetEntry(entry.getOrgID(), nuser);
+
+      if(entry.getType() == AssetEntry.Type.VIEWSHEET_BOOKMARK) {
+         // Bug #85509, the clone puts the bookmark's owner into the viewsheet owner segment of
+         // the path, which only changes if the viewsheet's owner is renamed
+         newEntry.setPath(renameBookmarkSheetOwner(entry.getPath()));
+      }
 
       if(Tool.equals(oname, newEntry.getCreatedUsername())) {
          newEntry.setCreatedUsername(nname);
@@ -206,9 +219,13 @@ public abstract class MigrateDocumentTask implements MigrateTask {
          }
       }
 
-      getIndexStorage().putDocument(newKey, document, getAssetClassName(entry), entry.getOrgID());
+      boolean keyChanged = !Tool.equals(key, newKey);
 
-      if(!Tool.equals(key, newKey)) {
+      if(keyChanged || contentChanged) {
+         getIndexStorage().putDocument(newKey, document, getAssetClassName(entry), entry.getOrgID());
+      }
+
+      if(keyChanged) {
          getIndexStorage().remove(key);
       }
 
@@ -219,7 +236,45 @@ public abstract class MigrateDocumentTask implements MigrateTask {
       }
 
       //any private assets user created must be updated, and all dependent assets as well
-      DependencyHandler.getInstance().renameDependencies(entry, newEntry);
+      if(keyChanged) {
+         DependencyHandler.getInstance().renameDependencies(entry, newEntry);
+      }
+   }
+
+   /**
+    * Renames the viewsheet owner in the path of a bookmark, if it is the renamed user.
+    */
+   private String renameBookmarkSheetOwner(String path) {
+      // a global viewsheet has no owner, keep its placeholder from being split
+      String[] arr = path.replace("__NULL__", "^^NULL^^").split("__");
+
+      if(arr.length <= 2 || "^^NULL^^".equals(arr[2])) {
+         return path;
+      }
+
+      IdentityID owner = IdentityID.getIdentityIDFromKey(arr[2]);
+
+      if(!Tool.equals(owner.getName(), oname)) {
+         return path;
+      }
+
+      owner.setName(nname);
+      arr[2] = owner.convertToKey();
+      return String.join("__", arr).replace("^^NULL^^", "__NULL__");
+   }
+
+   /**
+    * Checks if a reference must be left as it is. A user or group rename keeps the organization,
+    * so a reference that doesn't name the renamed identity is not rewritten, not even its
+    * organization.
+    *
+    * @param name the identity named by the reference, or {@code null} if it names none.
+    */
+   protected boolean isUnrelatedReference(String name) {
+      return oname != null && !Tool.equals(name, oname) &&
+         oldOrganization instanceof Organization oorg &&
+         newOrganization instanceof Organization norg &&
+         Tool.equals(oorg.getId(), norg.getId());
    }
 
    abstract void processAssemblies(Element elem);
@@ -402,20 +457,26 @@ public abstract class MigrateDocumentTask implements MigrateTask {
       String entryType = Tool.getAttribute(entry, "type");
       boolean forVS = Tool.equals(AssetEntry.Type.VIEWSHEET.id() + "", entryType);
       Element user = Tool.getChildNodeByTagName(entry, "user");
+      String userName = null;
 
       if(user != null) {
          String key = Tool.getValue(user);
 
          if(key != null) {
-            key = updateIdentity(key);
-            replaceElementCDATANode(user, key);
+            userName = IdentityID.getIdentityIDFromKey(key).getName();
+            String newKey = updateIdentity(key);
+
+            if(!newKey.equals(key)) {
+               replaceElementCDATANode(user, newKey);
+            }
          }
 
       }
 
+      boolean unrelated = isUnrelatedReference(userName);
       Element organizationID = Tool.getChildNodeByTagName(entry, "organizationID");
 
-      if(organizationID != null && getNewOrganization() instanceof Organization) {
+      if(!unrelated && organizationID != null && getNewOrganization() instanceof Organization) {
          String orgID = Tool.getValue(organizationID);
 
          if(orgID != null) {
@@ -442,6 +503,11 @@ public abstract class MigrateDocumentTask implements MigrateTask {
             favoritesUsers = String.join("^_^", users);
             replaceElementCDATANode(favoritesUsersNode, favoritesUsers);
          }
+      }
+
+      if(unrelated) {
+         // the bookmark paths below only carry the owner and organization of this entry
+         return;
       }
 
       String type = entry.getAttribute("type");
@@ -477,6 +543,10 @@ public abstract class MigrateDocumentTask implements MigrateTask {
    protected String updateIdentity(String identityKey) {
       IdentityID identityID = IdentityID.getIdentityIDFromKey(identityKey);
 
+      if(isUnrelatedReference(identityID.getName())) {
+         return identityKey;
+      }
+
       if(getNewOrganization() != null) {
          identityID.setOrgID(((Organization)getNewOrganization()).getId());
       }
@@ -501,7 +571,9 @@ public abstract class MigrateDocumentTask implements MigrateTask {
 
       if(arr.length > 2) {
          String userKey = arr[2];
-         IdentityID id = IdentityID.getIdentityIDFromKey(userKey);
+         // a global viewsheet has no owner
+         IdentityID id = "^^NULL^^".equals(userKey) ? null :
+            IdentityID.getIdentityIDFromKey(userKey);
 
          if(id != null && org != null) {
             id.setOrgID(org.getOrganizationID());

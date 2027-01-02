@@ -19,9 +19,11 @@ package inetsoft.web.admin.cluster;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import inetsoft.sree.internal.cluster.ClusterTlsStatus;
 import org.immutables.serial.Serial;
 import org.immutables.value.Value;
 
+import javax.annotation.Nullable;
 import java.io.Serializable;
 
 @Value.Immutable
@@ -31,6 +33,11 @@ import java.io.Serializable;
 public interface ReportClusterNodeModel extends Serializable {
    String server();
    String status();
+
+   /**
+    * Whether the running server uses TLS, or {@code null} if it is not known.
+    */
+   @Nullable ClusterTlsStatus tls();
 
    static Builder builder() {
       return new Builder();

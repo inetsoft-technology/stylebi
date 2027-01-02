@@ -136,6 +136,8 @@ public class SelectionTreeVSAQuery2 extends SelectionTreeVSAQuery {
       SelectionTreeInfo2 info = SelectionTreeInfo2.build(
          data, ref, mvalues, new double[] {mmin, mmax}, sinfo, vset, sset,
          selection2, idIndex, pidIndex, labelIndex, associationDefined);
+      // saved ids that differ only in case from the items (an MV folds the case variants)
+      info.folded = getFoldedSelections(data, idIndex, sset);
 
       // 1. parent --> row indexs
       Map<String, List<Integer>> p2r = new HashMap<>();
@@ -222,6 +224,12 @@ public class SelectionTreeVSAQuery2 extends SelectionTreeVSAQuery {
 
       selection.sort(getSortType(
          (SelectionBaseVSAssemblyInfo) assembly.getInfo()));
+
+      // the tree holds real data now, so script selected values can be applied
+      // (same as SelectionTreeVSAQuery, bug #85839)
+      if(box.isRuntime()) {
+         sinfo.setUsingMetaData(false);
+      }
 
       if(!keepState) {
          assembly.setStateCompositeSelectionValue(cselection2);
@@ -358,7 +366,7 @@ public class SelectionTreeVSAQuery2 extends SelectionTreeVSAQuery {
          svalue.setDefaultFormat(fmt);
          setMeasureInfo(svalue, info, mvalue);
 
-         if(info.sset.contains(obj) &&
+         if((info.sset.contains(obj) || containsFolded(info.folded, obj)) &&
             // single selection, only allow one item selected
             (!info.single || info.selection2.getSelectionValueCount() == 0))
          {
@@ -581,6 +589,7 @@ public class SelectionTreeVSAQuery2 extends SelectionTreeVSAQuery {
       private DataRef ref;
       private Map mvalues;
       private Set vset, sset;
+      private Set<String> folded;
       private SelectionList selection2;
       private int idIndex, pidIndex, labelIndex;
       private double[] range;

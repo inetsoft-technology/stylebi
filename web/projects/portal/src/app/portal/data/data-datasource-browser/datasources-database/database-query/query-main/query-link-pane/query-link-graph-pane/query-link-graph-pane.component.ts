@@ -15,10 +15,12 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { HttpClient, HttpParams } from "@angular/common/http";
+import { HttpClient, HttpErrorResponse, HttpParams } from "@angular/common/http";
 import { Component, EventEmitter, Input, OnDestroy, OnInit, Output, ViewChild } from "@angular/core";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { Subscription } from "rxjs";
 import { Point } from "../../../../../../../../common/data/point";
+import { ComponentTool } from "../../../../../../../../common/util/component-tool";
 import {
    GetGraphModelEvent
 } from "../../../../../../model/datasources/database/events/get-graph-model-event";
@@ -70,7 +72,8 @@ export class QueryLinkGraphPaneComponent implements OnInit, OnDestroy {
    private movedNodes = new Map<string, {move: GraphNodeMove, sentAt: number}>();
 
    constructor(private httpClient: HttpClient,
-               private queryModelService: DataQueryModelService)
+               private queryModelService: DataQueryModelService,
+               private modalService: NgbModal)
    {
       this.subscriptions.add(this.queryModelService.graphViewChange.subscribe(() => {
          if(!!this.runtimeId) {
@@ -115,7 +118,23 @@ export class QueryLinkGraphPaneComponent implements OnInit, OnDestroy {
             this.restoreGraphViewModel(pgm, this.graphPaneModel);
             this.graphPaneModel = pgm;
             this.editingJoinChanged.emit(this.graphPaneModel.joinEdit);
-         }, () => this.clearLoading(requestSeq));
+         }, (error: HttpErrorResponse) => {
+            this.clearLoading(requestSeq);
+
+            // the failure of an older request is moot, a newer one reports its own result
+            if(requestSeq === this.graphRequestSeq) {
+               this.showGraphError(error);
+            }
+         });
+   }
+
+   private showGraphError(error: HttpErrorResponse): void {
+      if(error.error?.message) {
+         ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)", error.error.message);
+      }
+      else {
+         ComponentTool.showHttpError("_#(js:Error)", error, this.modalService);
+      }
    }
 
    /**

@@ -160,6 +160,18 @@
             <input matInput placeholder="_#(Email Attribute)" formControlName="mailAttr">
           </mat-form-field>
         </div>
+        <div class="flex-row" [class.form-hidden]="isAD">
+          <mat-form-field appearance="outline" color="accent">
+            <mat-label>_#(Disabled User Attribute)</mat-label>
+            <input matInput placeholder="_#(Disabled User Attribute)" formControlName="disabledAttr">
+            <mat-hint>_#(em.security.ldap.disabledAttrDesc)</mat-hint>
+          </mat-form-field>
+          <mat-form-field appearance="outline" color="accent">
+            <mat-label>_#(Disabled User Value)</mat-label>
+            <input matInput placeholder="_#(Disabled User Value)" formControlName="disabledValue">
+            <mat-hint>_#(em.security.ldap.disabledValueDesc)</mat-hint>
+          </mat-form-field>
+        </div>
       </div>
       <!--<mat-list>-->
       <!--<mat-list-item *ngFor="let user of userList">-->

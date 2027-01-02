@@ -19,6 +19,7 @@ package inetsoft.web.composer.vs.dialog;
 
 import inetsoft.web.composer.model.vs.*;
 import inetsoft.web.factory.RemainingPath;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.Undoable;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.*;
 import java.security.Principal;
 
 @Controller
+@RequiresComposerAccess
 public class TabPropertyDialogController {
    /**
     * Creates a new instance of <tt>TabPropertyDialogController</tt>.

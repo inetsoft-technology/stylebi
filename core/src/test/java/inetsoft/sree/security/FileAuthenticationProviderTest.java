@@ -78,6 +78,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.storage.KeyValueStorage;
 import inetsoft.test.*;
 import inetsoft.util.PasswordEncryption;
@@ -983,6 +984,50 @@ public class FileAuthenticationProviderTest {
                  "Removing an organization must not log errors: " + appender.list);
       assertNull(provider.getOrganization(orgId));
       assertNull(provider.getUser(new IdentityID("u1", orgId)));
+   }
+
+   @Test
+   void credentialStampChangesOnlyWithThePassword() {
+      IdentityID id = new IdentityID("stamp_user", "host-org");
+      FSUser user = new FSUser(id);
+      SUtil.setPassword(user, "Password1!");
+      provider.addUser(user);
+      String stamp = provider.getCredentialStamp(id);
+
+      assertNotNull(stamp);
+      assertFalse(stamp.contains(user.getPassword()));
+
+      FSUser edited = (FSUser) provider.getUser(id).clone();
+      edited.setAlias("renamed");
+      provider.setUser(id, edited);
+      assertEquals(stamp, provider.getCredentialStamp(id));
+
+      FSUser changed = (FSUser) provider.getUser(id).clone();
+      SUtil.setPassword(changed, "Password2!");
+      provider.setUser(id, changed);
+      assertNotEquals(stamp, provider.getCredentialStamp(id));
+
+      assertNull(provider.getCredentialStamp(new IdentityID("nobody", "host-org")));
+   }
+   @Test
+   void credentialStampOfAnUnloadedStorageThrows() throws Exception {
+      IdentityID id = new IdentityID("stamp_user", "host-org");
+      Field field = FileAuthenticationProvider.class.getDeclaredField("userStorage");
+      field.setAccessible(true);
+      provider.getUsers(); // opens the storages
+      Object real = field.get(provider);
+      KeyValueStorage<?> unloaded = Mockito.mock(KeyValueStorage.class);
+      field.set(provider, unloaded);
+
+      try {
+         assertThrows(IllegalStateException.class, () -> provider.getCredentialStamp(id));
+
+         Mockito.when(unloaded.isLoaded()).thenReturn(true);
+         assertNull(provider.getCredentialStamp(id));
+      }
+      finally {
+         field.set(provider, real);
+      }
    }
 
    private FileAuthenticationProvider provider;

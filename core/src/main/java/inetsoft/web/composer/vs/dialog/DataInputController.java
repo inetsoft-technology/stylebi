@@ -20,6 +20,7 @@ package inetsoft.web.composer.vs.dialog;
 import inetsoft.uql.util.XEmbeddedTable;
 import inetsoft.util.Tool;
 import inetsoft.web.factory.RemainingPath;
+import inetsoft.web.security.RequiresComposerAccess;
 import org.springframework.beans.factory.annotation.Autowired;
 import inetsoft.web.viewsheet.service.VSInputServiceProxy;
 import org.springframework.stereotype.Controller;
@@ -30,6 +31,7 @@ import java.security.Principal;
 import java.util.*;
 
 @Controller
+@RequiresComposerAccess
 public class DataInputController {
 
    @Autowired

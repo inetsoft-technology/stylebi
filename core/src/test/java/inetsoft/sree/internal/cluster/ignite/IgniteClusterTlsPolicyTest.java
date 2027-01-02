@@ -21,9 +21,12 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import inetsoft.sree.internal.cluster.TestCertificateAuthority;
 import inetsoft.util.config.ClusterConfig;
 import org.junit.jupiter.api.*;
 import org.slf4j.LoggerFactory;
+
+import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -73,7 +76,56 @@ class IgniteClusterTlsPolicyTest {
 
       IllegalStateException ex = assertThrows(
          IllegalStateException.class, () -> IgniteCluster.checkTlsPolicy(config));
-      assertTrue(ex.getMessage().contains("missing: cluster.caKeyPassword."), ex.getMessage());
+      assertTrue(ex.getMessage().contains(
+         "missing: cluster.caKeyPassword or cluster.caKeyPasswordFile."), ex.getMessage());
+   }
+
+   @Test
+   void refusalTellsHowToCreateACertificateAuthority() {
+      IllegalStateException ex = assertThrows(
+         IllegalStateException.class, () -> IgniteCluster.checkTlsPolicy(new ClusterConfig()));
+      assertTrue(ex.getMessage().contains("/usr/local/inetsoft/bin/create-cluster-ca.sh"));
+      assertTrue(ex.getMessage().contains("\"Cluster TLS\" in advanced-configuration.md"));
+   }
+
+   @Test
+   void eachMissingSettingIsNamedAlone() {
+      ClusterConfig config = new ClusterConfig();
+      config.setCaKey("key");
+      config.setCaKeyPasswordFile("ca.password");
+      assertMissing(config, "cluster.caCertificate or cluster.caCertificateFile");
+
+      config.setCaCertificateFile("ca.crt");
+      config.setCaKey(null);
+      assertMissing(config, "cluster.caKey or cluster.caKeyFile");
+   }
+
+   private static void assertMissing(ClusterConfig config, String setting) {
+      IllegalStateException ex = assertThrows(
+         IllegalStateException.class, () -> IgniteCluster.checkTlsPolicy(config));
+      assertTrue(ex.getMessage().contains("missing: " + setting + "."), ex.getMessage());
+   }
+
+   @Test
+   void passwordFileCompletesTheSettings() {
+      ClusterConfig config = new ClusterConfig();
+      config.setCaCertificateFile("ca.crt");
+      config.setCaKeyFile("ca.key");
+      config.setCaKeyPasswordFile("ca.password");
+      assertDoesNotThrow(() -> IgniteCluster.checkTlsPolicy(config));
+   }
+
+   @Test
+   void runnerCredentialReplacesTheSettings() throws Exception {
+      TestCertificateAuthority ca = TestCertificateAuthority.create();
+      ClusterConfig config = new ClusterConfig();
+      config.useRunnerCredential(ca.issue("runner", Duration.ofHours(1)));
+      assertDoesNotThrow(() -> IgniteCluster.checkTlsPolicy(config));
+
+      config.useRunnerCredential(ca.issue("runner", Duration.ofMinutes(-1)));
+      IllegalStateException ex = assertThrows(
+         IllegalStateException.class, () -> IgniteCluster.checkTlsPolicy(config));
+      assertTrue(ex.getMessage().contains("expired at"), ex.getMessage());
    }
 
    @Test
@@ -100,6 +152,7 @@ class IgniteClusterTlsPolicyTest {
       assertTrue(event.getFormattedMessage().contains("cluster.tlsDisabled"));
       assertTrue(event.getFormattedMessage().contains("any node that can reach"));
       assertTrue(event.getFormattedMessage().contains("thin-client port"));
+      assertTrue(event.getFormattedMessage().contains("even if the CA settings are complete"));
    }
 
    @Test

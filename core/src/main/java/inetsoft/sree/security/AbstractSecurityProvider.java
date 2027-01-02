@@ -86,6 +86,16 @@ public abstract class AbstractSecurityProvider implements SecurityProvider {
       return authentication.getUser(userIdentity);
    }
 
+   @Override
+   public boolean isDirectoryDisabled(IdentityID userIdentity) {
+      return authentication.isDirectoryDisabled(userIdentity);
+   }
+
+   @Override
+   public String getCredentialStamp(IdentityID userIdentity) {
+      return authentication.getCredentialStamp(userIdentity);
+   }
+
    /**
     * Gets a list of all Organization ids in the system.
     *

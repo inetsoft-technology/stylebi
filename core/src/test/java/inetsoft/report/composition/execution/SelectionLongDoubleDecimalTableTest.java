@@ -66,8 +66,11 @@ import static org.mockito.Mockito.when;
  * Bug #85425: a column of a SQL query worksheet table that is a high-scale decimal on the database
  * (DECIMAL(12,4) / 3 is DECIMAL(31,23)) and is typed double never equalled the Double of a chart
  * point of 16 digits (0.3333333333333333), so brushing it or showing its details selected no row.
- * A selection list item goes through the same ConditionListHandler path. A value of 15 digits or
- * fewer keeps the plain comparison and stays apart from its neighbours.
+ * A selection list item goes through the same ConditionListHandler path.
+ *
+ * <p>A short value fails the same way: cast(pid as decimal(12,4)) / 6 * 3 holds
+ * 0.49999999999999999999998 where the cell shows 0.5. Every value of such a column is compared
+ * in double space, and the neighbours 2.4999, 2.5 and 2.5001 stay apart.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
@@ -203,12 +206,88 @@ class SelectionLongDoubleDecimalTableTest {
                    selectIn("s1", "0.3333333333333333", "0.6666666666666666", "1.0"));
    }
 
-   /** a value of fewer than 16 digits keeps the plain comparison and its neighbours apart */
+   /** s6 = cast(pid as decimal(12,4)) / 6 * 3 is just below pid / 2, the cell shows pid / 2 */
+   @Test
+   void shortValueOfAComputedDecimalSelectsItsRow() throws Exception {
+      assertEquals(List.of(1), selectIn("s6", "0.5"));
+      assertEquals(List.of(2), selectIn("s6", "1.0"));
+      assertEquals(List.of(1, 5), selectIn("s6", "0.5", "2.5"));
+   }
+
+   /** the conditions of a chart point (BETWEEN d AND d), a worksheet "=" and "<>" */
+   @Test
+   void conditionsOnAShortValueOfAComputedDecimal() throws Exception {
+      assertEquals(List.of(1), filter("s6", XCondition.BETWEEN, false, 0.5, 0.5));
+      assertEquals(List.of(2), filter("s6", XCondition.BETWEEN, false, 1.0, 1.0));
+      assertEquals(List.of(1), filter("s6", XCondition.EQUAL_TO, false, 0.5));
+      assertEquals(List.of(2), filter("s6", XCondition.EQUAL_TO, false, 1.0));
+      assertEquals(List.of(2, 3, 4, 5, 6), filter("s6", XCondition.EQUAL_TO, true, 0.5));
+      assertEquals(List.of(1, 2), filter("s6", XCondition.ONE_OF, false, 0.5, 1.0));
+   }
+
+   @Test
+   void conditionsKeepTheNeighboursOfADecimalColumnApart() throws Exception {
+      String[] values = { "2.4999", "2.5", "2.5001" };
+
+      for(int i = 0; i < values.length; i++) {
+         double value = Double.parseDouble(values[i]);
+         List<Integer> others = new ArrayList<>(List.of(4, 5, 6));
+         others.remove(Integer.valueOf(4 + i));
+         assertEquals(List.of(4 + i), filter("d", XCondition.EQUAL_TO, false, value));
+         assertEquals(List.of(4 + i), filter("d", XCondition.BETWEEN, false, value, value));
+         // pids 1 to 3 have no d, and NULL is not selected by a negated condition
+         assertEquals(others, filter("d", XCondition.EQUAL_TO, true, value));
+      }
+   }
+
+   /** a condition saved as double on a column that is now text is not cast to double */
+   @Test
+   void staleDoubleConditionOnATextColumnIsNotCast() throws Exception {
+      assertEquals(List.of(), filter("txt", XCondition.EQUAL_TO, false, 0.5));
+   }
+
+   /** a value of fewer than 16 digits keeps its neighbours apart */
    @Test
    void shortValuesStayApart() throws Exception {
       assertEquals(List.of(4), selectIn("d", "2.4999"));
       assertEquals(List.of(5), selectIn("d", "2.5"));
       assertEquals(List.of(6), selectIn("d", "2.5001"));
+   }
+
+   private List<Integer> filter(String column, int op, boolean negated, Object... values)
+      throws Exception
+   {
+      Worksheet ws = new Worksheet();
+      SQLBoundTableAssembly table = sqlTable(ws);
+      table.setSQLMergeable(true);
+      Condition cond = new Condition(XSchema.DOUBLE);
+      cond.setOperation(op);
+      cond.setNegated(negated);
+
+      for(Object value : values) {
+         cond.addValue(value);
+      }
+
+      ColumnRef ref = new ColumnRef(new AttributeRef(null, column));
+      ref.setDataType(XSchema.DOUBLE);
+      ConditionList conditions = new ConditionList();
+      conditions.append(new ConditionItem(ref, cond, 0));
+      table.setPreRuntimeConditionList(conditions);
+
+      AssetQuerySandbox box = new AssetQuerySandbox(ws);
+      return pids(box.getTableLens("T1", AssetQuerySandbox.RUNTIME_MODE));
+   }
+
+   private static List<Integer> pids(TableLens lens) {
+      List<Integer> pids = new ArrayList<>();
+      lens.moreRows(Integer.MAX_VALUE);
+
+      for(int r = lens.getHeaderRowCount(); r < lens.getRowCount(); r++) {
+         pids.add(((Number) lens.getObject(r, 0)).intValue());
+      }
+
+      Collections.sort(pids);
+      return pids;
    }
 
    private List<Integer> selectIn(String column, String... values) throws Exception {
@@ -224,7 +303,7 @@ class SelectionLongDoubleDecimalTableTest {
       tv.setSourceInfo(new SourceInfo(XSourceInfo.ASSET, null, "T1"));
       ColumnSelection cols = new ColumnSelection();
 
-      for(String name : new String[] { "pid", "s1", "d" }) {
+      for(String name : new String[] { "pid", "s1", "s6", "d" }) {
          cols.addAttribute(new ColumnRef(new AttributeRef(null, name)));
       }
 
@@ -263,22 +342,13 @@ class SelectionLongDoubleDecimalTableTest {
       vbox.reset(null, vs.getAssemblies(), new inetsoft.report.composition.ChangedAssemblyList(),
                  true, false, null);
       vbox.refreshRuntimeConditionList("T1", false, new HashSet<>());
-      TableLens lens = (TableLens) vbox.getData("TableV");
-      List<Integer> pids = new ArrayList<>();
-      lens.moreRows(Integer.MAX_VALUE);
-
-      for(int r = lens.getHeaderRowCount(); r < lens.getRowCount(); r++) {
-         Object v = lens.getObject(r, 0);
-         pids.add(((Number) v).intValue());
-      }
-
-      Collections.sort(pids);
-      return pids;
+      return pids((TableLens) vbox.getData("TableV"));
    }
 
    private static SQLBoundTableAssembly sqlTable(Worksheet ws) throws Exception {
       String text = "select t85425.pid, cast(t85425.pid as decimal(12,4)) / 3 as s1, " +
-         "t85425.d from t85425";
+         "cast(t85425.pid as decimal(12,4)) / 6 * 3 as s6, t85425.d, " +
+         "cast('abc' as varchar(3)) as txt from t85425";
       UniformSQL usql = new UniformSQL();
       Method parse = UniformSQL.class.getDeclaredMethod("parse", String.class, int.class,
                                                         long.class);
@@ -303,9 +373,10 @@ class SelectionLongDoubleDecimalTableTest {
       table.setSQLEdited(false);
       ColumnSelection columns = new ColumnSelection();
 
-      for(String column : new String[] { "pid", "s1", "d" }) {
+      for(String column : new String[] { "pid", "s1", "s6", "d", "txt" }) {
          ColumnRef ref = new ColumnRef(new AttributeRef(column));
-         ref.setDataType("pid".equals(column) ? XSchema.INTEGER : XSchema.DOUBLE);
+         ref.setDataType("pid".equals(column) ? XSchema.INTEGER :
+                         "txt".equals(column) ? XSchema.STRING : XSchema.DOUBLE);
          columns.addAttribute(ref);
       }
 

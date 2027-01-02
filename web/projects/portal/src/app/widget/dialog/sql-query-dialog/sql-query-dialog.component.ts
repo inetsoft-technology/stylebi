@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { HttpClient, HttpHeaders, HttpParams } from "@angular/common/http";
+import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from "@angular/common/http";
 import {
   Component,
   ElementRef,
@@ -413,14 +413,14 @@ export class SQLQueryDialog implements OnInit {
       if(event.target.checked) {
          this.model.name = !!this.initTableName ? this.initTableName : (<any> this.controller).tableName;
          this.helpLinkKey = "AdvancedQuery";
-         this.refreshModelOnModeChange(true);
+         this.refreshModelOnModeChange(true, event.target);
       }
       else {
          ComponentTool.showConfirmDialog(this.modal, "_#(js:Warning)",
             "_#(js:data.query.changeQueryModeConfirm)", {"yes": "_#(js:Yes)", "no": "_#(js:No)"})
             .then((buttonClicked) => {
                if(buttonClicked === "yes") {
-                  this.refreshModelOnModeChange(false);
+                  this.refreshModelOnModeChange(false, event.target);
                }
                else {
                   this.model.advancedEdit = true;
@@ -430,7 +430,7 @@ export class SQLQueryDialog implements OnInit {
       }
    }
 
-   refreshModelOnModeChange(advancedEdit: boolean): void {
+   refreshModelOnModeChange(advancedEdit: boolean, modeSwitch?: HTMLInputElement): void {
       let runtimeId = this.controller instanceof WsSqlQueryController ? this.controller.runtimeId : null;
       let params = new HttpParams()
          .set("runtimeWsId", runtimeId)
@@ -450,6 +450,23 @@ export class SQLQueryDialog implements OnInit {
             }
 
             this.loadDataSourceTree(true);
+         }, (error: HttpErrorResponse) => {
+            // the mode was not changed. model.advancedEdit keeps its value, so ngModel does
+            // not write the switch again and it must be put back here
+            if(modeSwitch) {
+               modeSwitch.checked = this.model.advancedEdit;
+            }
+
+            if(advancedEdit) {
+               this.helpLinkKey = "DatabaseQuery";
+            }
+
+            if(error.error?.message) {
+               ComponentTool.showMessageDialog(this.modal, "_#(js:Error)", error.error.message);
+            }
+            else {
+               ComponentTool.showHttpError("_#(js:Error)", error, this.modal);
+            }
          });
    }
 

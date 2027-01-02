@@ -106,8 +106,13 @@ public class GZIPFilter implements Filter {
     */
    private boolean isCompressibleEndpoint(HttpServletRequest request) {
       String path = request.getServletPath();
+      // the SockJS transports that write after the filter chain has returned (async) cannot be
+      // wrapped: the wrapper is closed on return, so a small frame such as the STOMP CONNECTED
+      // frame would stay in the gzip buffer and never reach the client
       return (!path.contains("/api/public") && !path.endsWith("/xhr_send") &&
-         !path.endsWith("/xhr_streaming") &&
+         !path.endsWith("/xhr_streaming") && !path.endsWith("/xhr") &&
+         !path.endsWith("/eventsource") && !path.endsWith("/htmlfile") &&
+         !path.endsWith("/jsonp") &&
          !path.startsWith("/api/assistant/proxy")) || whiteList.contains(path);
    }
 

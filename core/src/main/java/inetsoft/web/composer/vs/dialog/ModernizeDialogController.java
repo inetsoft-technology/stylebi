@@ -20,6 +20,7 @@ package inetsoft.web.composer.vs.dialog;
 import inetsoft.util.Tool;
 import inetsoft.web.composer.model.vs.*;
 import inetsoft.web.factory.RemainingPath;
+import inetsoft.web.security.RequiresComposerAccess;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
@@ -33,6 +34,7 @@ public class ModernizeDialogController {
       this.modernizeDialogServiceProxy = modernizeDialogServiceProxy;
    }
 
+   @RequiresComposerAccess
    @RequestMapping(
       value = "/api/composer/vs/modernize-dialog-model/**",
       method = RequestMethod.GET
@@ -45,6 +47,7 @@ public class ModernizeDialogController {
       return modernizeDialogServiceProxy.getModel(runtimeId, principal);
    }
 
+   @RequiresComposerAccess
    @RequestMapping(
       value = "/api/composer/vs/modernize-dialog-model/check-name/{runtimeId}",
       method = RequestMethod.POST

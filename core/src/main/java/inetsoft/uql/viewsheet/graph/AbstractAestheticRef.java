@@ -401,7 +401,7 @@ public abstract class AbstractAestheticRef extends AbstractDataRef implements Ae
 
       if(fullName != null && fullName.length() > 0) {
          writer.print("<fullName>");
-         writer.print("<![CDATA[" + fullName + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(fullName) + "]]>");
          writer.println("</fullName>");
       }
    }

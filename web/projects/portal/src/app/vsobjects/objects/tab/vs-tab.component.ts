@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
+   AfterViewChecked,
    AfterViewInit,
    OnDestroy,
    ChangeDetectorRef,
@@ -61,13 +62,18 @@ interface MaxBorderWidths {
     styleUrls: ["vs-tab.component.scss"],
     imports: [TooltipIfDirective, NgStyle]
 })
-export class VSTab extends NavigationComponent<VSTabModel> implements OnChanges, AfterViewInit, OnDestroy {
+export class VSTab extends NavigationComponent<VSTabModel>
+   implements OnChanges, AfterViewInit, AfterViewChecked, OnDestroy
+{
    @Input() changeEnabled = true;
    @Input() selected: boolean;
    @ViewChild("tabContainer") hostElement: ElementRef;
    private scrolling: any;
    leftScroll: boolean = false;
    rightScroll: boolean = false;
+   // the scroll arrows are still to be measured, either because the view has not rendered
+   // the latest inputs yet or because the tab is hidden
+   private scrollsPending = false;
    private focusIndex: number = -1;
    maxBorderWidths: MaxBorderWidths;
    tabHovered = new Set<number>();
@@ -93,9 +99,8 @@ export class VSTab extends NavigationComponent<VSTabModel> implements OnChanges,
    }
 
    ngOnChanges(changes: SimpleChanges) {
-      if(this.updateScrolls()) {
-         this.changeDetectionRef.detectChanges();
-      }
+      // the DOM still shows the old labels here, so measure in ngAfterViewChecked (Bug #85768)
+      this.scrollsPending = true;
 
       if(!changes || changes["model"]) {
          const left = Math.max(1, Tool.getMarginSize(this.model.objectFormat.border.left),
@@ -117,6 +122,12 @@ export class VSTab extends NavigationComponent<VSTabModel> implements OnChanges,
 
    ngAfterViewInit() {
       this.ngOnChanges(null);
+   }
+
+   ngAfterViewChecked() {
+      if(this.scrollsPending && this.updateScrolls()) {
+         this.changeDetectionRef.detectChanges();
+      }
    }
 
    // do bfs on the children to list all the objects being set to active/inactive
@@ -147,6 +158,13 @@ export class VSTab extends NavigationComponent<VSTabModel> implements OnChanges,
       const oright = this.rightScroll;
 
       if(this.hostElement) {
+         // nothing can be measured in a display:none pane (Bug #85522)
+         this.scrollsPending = this.offsetWidth == 0 && this.scrollWidth == 0;
+
+         if(this.scrollsPending) {
+            return false;
+         }
+
          this.leftScroll = this.scrollLeft > 0;
          this.rightScroll = this.scrollWidth - this.offsetWidth - this.scrollLeft > 1;
       }

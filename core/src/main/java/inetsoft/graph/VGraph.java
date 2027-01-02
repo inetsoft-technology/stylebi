@@ -946,8 +946,11 @@ public class VGraph extends BoundedContainer {
                                         h * size.getHeight());
                }
 
-               double lw = Math.min(size.getWidth(), w);
-               double lh = Math.min(size.getHeight(), h);
+               // a saved non-positive size is ignored, the legend keeps the size it already has
+               double lw = size.getWidth() > 0 ?
+                  Math.min(size.getWidth(), w) : legend.getSize().getWidth();
+               double lh = size.getHeight() > 0 ?
+                  Math.min(size.getHeight(), h) : legend.getSize().getHeight();
                legend.setSize(size = new DimensionD(lw, lh));
             }
 

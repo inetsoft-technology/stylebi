@@ -21,6 +21,7 @@ import inetsoft.util.*;
 import inetsoft.web.AutoSaveUtils;
 import inetsoft.web.composer.model.vs.*;
 import inetsoft.web.factory.RemainingPath;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.command.CloseSheetCommand;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -43,6 +44,7 @@ public class SaveViewsheetDialogController {
       this.saveViewsheetDialogServiceProxy = saveViewsheetDialogServiceProxy;
    }
 
+   @RequiresComposerAccess
    @RequestMapping(
       value = "/api/composer/vs/save-viewsheet-dialog-model/**",
       method = RequestMethod.GET
@@ -55,6 +57,7 @@ public class SaveViewsheetDialogController {
       return saveViewsheetDialogServiceProxy.getSaveViewsheetInfo(runtimeId, principal);
    }
 
+   @RequiresComposerAccess
    @RequestMapping(
       value = "/api/composer/vs/save-viewsheet-dialog-model/{runtimeId}",
       method = RequestMethod.POST)
@@ -67,6 +70,7 @@ public class SaveViewsheetDialogController {
       return saveViewsheetDialogServiceProxy.validateSaveViewSheet(runtimeId, model, principal);
    }
 
+   @RequiresComposerAccess
    @MessageMapping("/composer/vs/save-viewsheet-dialog-model")
    public void saveViewsheet(
       @Payload SaveViewsheetDialogModel model, @LinkUri String linkUri,
@@ -77,6 +81,7 @@ public class SaveViewsheetDialogController {
                                                linkUri, principal, commandDispatcher);
    }
 
+   @RequiresComposerAccess
    @LoadingMask
    @MessageMapping("/composer/vs/save-viewsheet-dialog-model/save-and-close")
    public void saveAndClose(

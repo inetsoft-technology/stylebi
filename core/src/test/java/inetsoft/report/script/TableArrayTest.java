@@ -19,6 +19,7 @@ package inetsoft.report.script;
 
 import inetsoft.report.filter.CalcFilter;
 import inetsoft.report.lens.DefaultTableLens;
+import inetsoft.report.script.formula.NamedCellRange;
 import inetsoft.test.*;
 import inetsoft.uql.XTable;
 import inetsoft.util.script.FormulaContext;
@@ -376,6 +377,41 @@ class TableArrayTest {
       assertEquals(3, arr.getMember("size"));
       assertFalse(arr.hasMember("toString"));
       assertFalse(arr.hasMember("0"));
+   }
+
+   /**
+    * Bug #84841: in a by-name reference a '?' may come from a data value concatenated into it,
+    * as in Query1['Name@Question:' + field['Control Name']]. It must not make a missing value
+    * or group column an error.
+    */
+   @Test
+   void byNameQuestionMarkDoesNotRequireColumnsToExist() {
+      TableArray arr = byNameArray();
+
+      for(String id : new String[] { "Name@col1:Why? When?", "Name@col1:Is it ok? (Y/N)",
+                                     "col3@NOPE:a?col2 > 0", "NOPE?col2 > 0" })
+      {
+         assertNull(arr.getMember(id), id);
+      }
+   }
+
+   /**
+    * #79226 scope guard: a by-name condition that fails to evaluate still throws.
+    */
+   @Test
+   void byNameFailingConditionStillThrows() {
+      TableArray arr = byNameArray();
+      assertThrows(NamedCellRange.ConditionEvaluationException.class,
+                   () -> arr.getMember("col1?col2.foo.bar > 1"));
+   }
+
+   private static TableArray byNameArray() {
+      return new TableArray(table()) {
+         @Override
+         protected boolean isBaseTableReference() {
+            return true;
+         }
+      };
    }
 
    /**

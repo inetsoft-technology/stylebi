@@ -49,6 +49,7 @@ import inetsoft.report.lens.FailedQueryInspector;
 import inetsoft.report.lens.MaxRowsTableLens;
 import inetsoft.mv.MVManager;
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.SRPrincipal;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.*;
@@ -57,7 +58,9 @@ import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.*;
+import inetsoft.util.audit.Audit;
 import inetsoft.util.audit.ExecutionBreakDownRecord;
+import inetsoft.util.audit.ExportRecord;
 import inetsoft.util.cachefs.BinaryTransfer;
 import inetsoft.util.graphics.SVGSupport;
 import inetsoft.util.log.LogContext;
@@ -79,6 +82,7 @@ import java.awt.geom.Dimension2D;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.security.Principal;
+import java.sql.Timestamp;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
 import java.util.*;
@@ -114,6 +118,62 @@ public class AssemblyImageService {
    {
       return processGetAssemblyImage(vid, aid, width, height, maxWidth, maxHeight, null,
                               0, 0, 0, principal, svg, true, false);
+   }
+
+   /**
+    * {@link #downloadAssemblyImage} for a file the user downloads, which is recorded in the export
+    * history. Internal renders (thumbnails, script images) must call the unaudited method.
+    */
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public ImageRenderResult downloadAssemblyImageForUser(@ClusterProxyKey String vid, String aid,
+                                                         double width, double height,
+                                                         double maxWidth, double maxHeight,
+                                                         boolean svg, Principal principal)
+      throws Exception
+   {
+      ImageRenderResult result = downloadAssemblyImage(vid, aid, width, height, maxWidth,
+                                                       maxHeight, svg, principal);
+
+      // a result that asks for a retry carries no image
+      if(result != null && result.getRetryAfter() == 0 && result.getImageData() != null) {
+         auditDownload(vid, Tool.byteDecode(aid), result.isPng() ? "png" : "svg", principal);
+      }
+
+      return result;
+   }
+
+   /**
+    * Record the export of a Show Details or Show Data dialog, whose data is read from a preview
+    * worksheet, in the export history of the dashboard component it belongs to.
+    */
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public Void auditWorksheetExport(@ClusterProxyKey String wsId, String vsId, String assemblyName,
+                                    String exportType, Principal principal)
+   {
+      auditDownload(vsId, assemblyName, exportType, principal);
+      return null;
+   }
+
+   private void auditDownload(String runtimeId, String assemblyName, String exportType,
+                              Principal principal)
+   {
+      if(principal == null) {
+         return;
+      }
+
+      try {
+         RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
+         String objectName = rvs.getEntry().getDescription() + " (" + assemblyName + ")";
+         String userName = IdentityID.getIdentityIDFromKey(principal.getName()).getName();
+         ExportRecord record = new ExportRecord(
+            userName, objectName, ExportRecord.OBJECT_TYPE_VIEWSHEET, exportType,
+            new Timestamp(System.currentTimeMillis()), Tool.getHost());
+         Audit.getInstance().auditExport(record, principal);
+      }
+      catch(Exception e) {
+         // the download has already been produced, so it is not failed for the audit record
+         LOG.warn("Failed to record the download of {}", assemblyName, e);
+      }
    }
 
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
@@ -284,6 +344,24 @@ public class AssemblyImageService {
       }
 
       return exportToMemory(fileName, VSUtil.getVSAssemblyBinding(assemblyName),lens, columns, worksheet);
+   }
+
+   /**
+    * {@link #exportViewsheetTable} for a file the user downloads, which is recorded in the export
+    * history.
+    */
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   public SheetExportResult exportViewsheetTableForUser(@ClusterProxyKey String runtimeId,
+                                                        String assemblyName, String agent,
+                                                        Principal principal) throws Exception
+   {
+      SheetExportResult result = exportViewsheetTable(runtimeId, assemblyName, agent, principal);
+
+      if(result != null) {
+         auditDownload(runtimeId, assemblyName, result.getSuffix(), principal);
+      }
+
+      return result;
    }
 
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)

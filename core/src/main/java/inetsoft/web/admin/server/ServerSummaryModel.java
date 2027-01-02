@@ -19,6 +19,7 @@ package inetsoft.web.admin.server;
 
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import inetsoft.sree.internal.cluster.ClusterTlsStatus;
 import org.immutables.value.Value;
 
 import javax.annotation.Nullable;
@@ -34,6 +35,11 @@ public interface ServerSummaryModel {
    JvmModel jvmModel();
 
    @Nullable ReverseProxyModel reverseProxyModel();
+
+   /**
+    * Whether the shown server uses TLS for cluster traffic, or {@code null} if it is not known.
+    */
+   @Nullable ClusterTlsStatus clusterTls();
 
    static Builder builder() {
       return new Builder();

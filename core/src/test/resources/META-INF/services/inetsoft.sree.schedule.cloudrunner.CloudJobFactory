@@ -1,2 +1,3 @@
 inetsoft.sree.schedule.cloudrunner.ScheduleTaskCloudJobAttributionTest$AttributionJobFactory
 inetsoft.sree.schedule.jobstore.ClusterJobStoreTaskTimeoutTest$TimeoutJobFactory
+inetsoft.sree.schedule.cloudrunner.ScheduleTaskCloudJobCredentialTest$CredentialJobFactory

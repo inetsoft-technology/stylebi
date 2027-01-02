@@ -21,6 +21,7 @@ import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.web.composer.vs.objects.event.*;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.LoadingMask;
 import inetsoft.web.viewsheet.Undoable;
 import inetsoft.web.viewsheet.event.table.ChangeVSTableCellsTextEvent;
@@ -105,6 +106,7 @@ public class ComposerVSTableController {
     *
     * @throws Exception if unable to retrieve/edit object.
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("/composer/viewsheet/table/deleteColumns")
@@ -281,6 +283,7 @@ public class ComposerVSTableController {
     *
     * @throws Exception if unable to retrieve/edit object.
     */
+   @RequiresComposerAccess
    @Undoable
    @LoadingMask
    @MessageMapping("/composer/viewsheet/table/convertToFreehand")

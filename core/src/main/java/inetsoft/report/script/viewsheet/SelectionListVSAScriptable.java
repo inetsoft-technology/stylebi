@@ -17,6 +17,7 @@
  */
 package inetsoft.report.script.viewsheet;
 
+import inetsoft.report.composition.execution.AbstractSelectionVSAQuery;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.asset.internal.AssetUtil;
@@ -32,6 +33,7 @@ import org.slf4j.LoggerFactory;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The selection list viewsheet assembly scriptable in viewsheet scope.
@@ -199,6 +201,9 @@ public class SelectionListVSAScriptable extends SelectionVSAScriptable
       list = (SelectionList) list.clone();
       SelectionValue[] vals = list.getSelectionValues();
       boolean hasSelected = false;
+      // script values no item spells exactly, matched case insensitively (e.g. an MV list
+      // that folds the case variants into one item)
+      Set<String> folded = getFoldedValues(values, vals);
 
       for(int i = 0; i < vals.length; i++) {
          int state = vals[i].getState();
@@ -216,7 +221,9 @@ public class SelectionListVSAScriptable extends SelectionVSAScriptable
                break;
             }
 
-            if(value0.equals(vals[i].getValue())) {
+            if(value0.equals(vals[i].getValue()) ||
+               AbstractSelectionVSAQuery.matchesFolded(folded, value0, vals[i].getValue()))
+            {
                vals[i].setState(state | SelectionValue.STATE_SELECTED);
 
                if(isSingleSelection()) {
@@ -228,6 +235,21 @@ public class SelectionListVSAScriptable extends SelectionVSAScriptable
 
       vsAssembly.setStateSelectionList(list);
       vsAssembly.setSelectionList((SelectionList) list.clone());
+   }
+
+   private static Set<String> getFoldedValues(Object[] values, SelectionValue[] vals) {
+      List<String> scriptValues = new ArrayList<>();
+      List<Object> items = new ArrayList<>();
+
+      for(Object value : values) {
+         scriptValues.add((String) Tool.getData(String.class, value));
+      }
+
+      for(SelectionValue val : vals) {
+         items.add(val.getValue());
+      }
+
+      return AbstractSelectionVSAQuery.getFoldedScriptValues(scriptValues, items);
    }
 
    /**

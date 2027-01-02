@@ -18,6 +18,7 @@
 package inetsoft.report.composition.execution;
 
 import inetsoft.report.TableLens;
+import inetsoft.report.internal.Util;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.LibManagerTestConfiguration;
@@ -142,6 +143,27 @@ class UnpivotQueryTest {
          List.of("East", 1, "Q2", 2), List.of("East", 1, "Q3", 3),
          List.of("West", 4, "Q2", 5), List.of("West", 4, "Q3", 6)),
                    read(lens));
+   }
+
+   // the un-pivoted rows are a copy, which must still say that the source held only part of its rows
+   @Test
+   void rowLimitOfTheSourceTableIsKept() throws Exception {
+      Worksheet ws = worksheet(1);
+      ((EmbeddedTableAssembly) ws.getAssembly("S")).setMaxRows(1);
+      AssetQuerySandbox box = unpivoted(ws);
+      TableLens lens = box.getTableLens("U", AssetQuerySandbox.RUNTIME_MODE, new VariableTable());
+
+      assertEquals(4, read(lens).size());
+      assertEquals(1, Util.getAppliedMaxRows(lens));
+   }
+
+   @Test
+   void unlimitedSourceTableHasNoRowLimit() throws Exception {
+      AssetQuerySandbox box = unpivoted(worksheet(1));
+      TableLens lens = box.getTableLens("U", AssetQuerySandbox.RUNTIME_MODE, new VariableTable());
+
+      read(lens);
+      assertEquals(0, Util.getAppliedMaxRows(lens));
    }
 
    // the user changed the type of the Measure column to text: its cells are text

@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { ClusterTlsStatus } from "../../cluster/cluster-monitoring-model/cluster-tls-status";
 import { ReverseProxyModel } from "../summary-monitoring-view/reverse-proxy-model";
 import { SummaryChartLegends } from "../summary-monitoring-view/summary-monitoring-chart-view/summary-chart-legend";
 import { JvmModel } from "../summary-monitoring-view/jvm-model";
@@ -26,4 +27,5 @@ export interface ServerSummaryModel {
    jvmModel?: JvmModel;
    reverseProxyModel?: ReverseProxyModel;
    legends: SummaryChartLegends;
+   clusterTls?: ClusterTlsStatus;
 }

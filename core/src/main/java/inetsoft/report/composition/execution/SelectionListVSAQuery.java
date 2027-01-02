@@ -172,6 +172,9 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
             .collect(Collectors.toList());
 
       boolean findSelected = false;
+      // a saved selection whose spelling differs only in case from the list item (an MV folds the
+      // case variants into one item) selects that item when strings compare case insensitively
+      Set<String> foldedSelections = getFoldedSelections(data, 0, sset);
       Set<String> timeValues = new HashSet<>();
       // the value types (number, date, boolean, other) found in the column
       int valueTypes = 0;
@@ -233,7 +236,8 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
                mvalue, assembly.getFormatInfo(), 0, locale));
          }
 
-         if((!findSelected || !single) && sset.contains(obj)) {
+         if((!findSelected || !single) && (sset.contains(obj) || containsFolded(foldedSelections, obj)))
+         {
             state = state | SelectionValue.STATE_SELECTED;
             findSelected = true;
          }
@@ -252,7 +256,15 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
             state = state | SelectionValue.STATE_EXCLUDED;
 
             if((state & SelectionValue.STATE_SELECTED) == SelectionValue.STATE_SELECTED) {
-               appliedSelectionValuesList.forEach((v) -> v.remove(obj));
+               appliedSelectionValuesList.forEach((v) -> {
+                  v.remove(obj);
+
+                  // also the saved spellings of a folded match
+                  if(containsFolded(foldedSelections, obj)) {
+                     v.removeIf((o) -> o instanceof String &&
+                        Tool.compare(o, obj, false, false) == 0);
+                  }
+               });
             }
          }
 

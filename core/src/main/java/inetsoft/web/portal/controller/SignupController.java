@@ -27,6 +27,7 @@ import inetsoft.util.Tool;
 import inetsoft.web.portal.model.SignupResponseModel;
 import inetsoft.web.portal.service.UserSignupService;
 import inetsoft.web.viewsheet.service.LinkUri;
+import inetsoft.web.viewsheet.service.LinkUriArgumentResolver;
 import jakarta.servlet.http.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -62,6 +63,11 @@ public class SignupController {
       return securityEngine.isSelfSignupEnabled();
    }
 
+   private static ModelAndView redirectToLogin(HttpServletRequest request) {
+      return new ModelAndView(
+         new RedirectView(LinkUriArgumentResolver.getPublicContextPath(request) + "/login.html"));
+   }
+
    /**
     * Shows the login page.
     *
@@ -72,7 +78,7 @@ public class SignupController {
                                       @LinkUri String linkUri)
    {
       if(!isSelfSignupEnabled()) {
-         return new ModelAndView(new RedirectView("login.html"));
+         return redirectToLogin(request);
       }
 
       ModelAndView model = new ModelAndView("signup");
@@ -111,7 +117,7 @@ public class SignupController {
       HttpServletRequest request, HttpServletResponse response, @LinkUri String linkUri)
    {
       if(!isSelfSignupEnabled()) {
-         return new ModelAndView(new RedirectView("login.html"));
+         return redirectToLogin(request);
       }
 
       HttpSession session = request.getSession(false);

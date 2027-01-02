@@ -19,11 +19,19 @@ package inetsoft.report.painter;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.invocation.Invocation;
 
 import java.awt.*;
+import java.awt.font.GlyphVector;
 import java.awt.image.BufferedImage;
+import java.text.BreakIterator;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 
 @Tag("core")
 class MarkdownPresenterTest {
@@ -175,6 +183,153 @@ class MarkdownPresenterTest {
       for(float bufh = first; bufh <= first + 6; bufh++) {
          assertEquals(0, adjustment(prose, 0, bufh), "bufh=" + bufh);
       }
+   }
+
+   /** Bug #85679: Han text has no spaces, so it has to wrap between its characters. */
+   @Test
+   void hanTextWrapsInsideTheWidth() {
+      String text = "华东地区销售额同比增长12.5%，达到$2,345.67万元（占比38%），高于《年度计划》的预期。" +
+         "“重点”品类：Q3家具下降-5.2%！建议关注库存、价格；复核2024-01的数据？";
+      int lineHeight = presenter.getPreferredSize("x", 500).height;
+
+      for(int width = 100; width <= 500; width += 7) {
+         List<String> lines = paintedLines(text, width);
+         String message = "width=" + width + " " + lines;
+         assertEquals(text, String.join("", lines), message);
+         assertInsideWidth(text, width);
+         assertEquals(lines.size() * lineHeight, presenter.getPreferredSize(text, width).height,
+                      message);
+
+         for(String line : lines) {
+            assertFalse("，。、）》”！？：；%".contains(line.substring(0, 1)), message);
+            assertFalse("（《“$-".contains(line.substring(line.length() - 1)), message);
+         }
+
+         for(String token : new String[] { "12.5%", "$2,345.67", "38%", "Q3", "-5.2%", "2024-01" }) {
+            assertTrue(lines.stream().anyMatch(line -> line.contains(token)), token + " " + message);
+         }
+      }
+   }
+
+   @Test
+   void anIconSharesItsLineWithTheHanTextAfterIt() {
+      String text = "华东地区销售额同比增长高于预期".repeat(4);
+      List<String> lines = paintedLines("- \uD83D\uDCC8 " + text, 200);
+      assertEquals("•", lines.get(0));
+      assertTrue(lines.get(1).startsWith("\uD83D\uDCC8 华东"), lines.toString());
+      assertEquals("\uD83D\uDCC8 " + text, String.join("", lines.subList(1, lines.size())));
+   }
+
+   @Test
+   void punctuationAfterABoldLeadDoesNotStartALine() {
+      String md = "**华东地区销售额同比增长**，高于**年度计划**：表现良好";
+
+      for(int width = 60; width <= 300; width++) {
+         for(String line : paintedLines(md, width)) {
+            assertFalse("，：".contains(line.strip().substring(0, 1)), "width=" + width + " " + line);
+         }
+      }
+   }
+
+   @Test
+   void wordsThatFitOnALineBreakOnlyAtSpaces() {
+      String text = "Year-over-year growth (2024-01/2024-12) was 12.5% for price_band/category, e.g. café-bar";
+      List<String> words = List.of(text.split(" "));
+
+      for(int width = 160; width <= 500; width += 5) {
+         for(String line : paintedLines(text, width)) {
+            assertTrue(words.containsAll(List.of(line.split(" "))), "width=" + width + " " + line);
+         }
+      }
+   }
+
+   @Test
+   void aWordWiderThanTheLineIsSplitBetweenWholeCharacters() {
+      String url = "https://example.com/reports/2024/quarterly-sales-by-region?category=all";
+      String thai = "ภาษาไทยไม่มีช่องว่างระหว่างคำ";
+      // a family joined by ZWJ, a thumb with a skin tone, and e with a combining accent
+      String clusters = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\uD83D\uDC4D\uD83C\uDFFDe\u0301"
+         .repeat(30);
+      // some emoji fonts measure emoji as zero width, so they never need a split; these clusters
+      // (a ZWJ sequence with a skin tone, and a surrogate pair with an accent) keep a width
+      String marked = "\u00A9\uD83C\uDFFD\u200D\u00A9\uD835\uDC00\u0301".repeat(30);
+
+      for(String text : new String[] { url, thai, clusters, marked }) {
+         assertInsideWidth(text, 100);
+         assertInsideWidth("- " + text, 100);
+
+         BreakIterator characters = BreakIterator.getCharacterInstance(Locale.ROOT);
+         characters.setText(text);
+
+         // narrower than one character, or than the bullet indent
+         for(int width : new int[] { 1, 10, 100 }) {
+            List<String> lines = paintedLines(text, width);
+            assertEquals(text, String.join("", lines), "width=" + width);
+            assertTrue(lines.size() > 1, "width=" + width);
+            int end = 0;
+
+            for(String line : lines) {
+               end += line.length();
+               assertTrue(characters.isBoundary(end), "width=" + width + " splits after " + line);
+            }
+
+            assertEquals("•" + text, String.join("", paintedLines("- " + text, width)));
+         }
+      }
+
+      // the parts between the URL's own break positions fit, so no part is cut
+      for(int width = 200; width <= 300; width += 5) {
+         List<String> lines = paintedLines(url, width);
+
+         for(String line : lines.subList(0, lines.size() - 1)) {
+            assertTrue(line.matches(".*[-/.:?]"), "width=" + width + " cut inside a part: " + line);
+         }
+      }
+   }
+
+   /** The text painted at each y, top to bottom; a device without Graphics2D is given the strings. */
+   private List<String> paintedLines(String md, int width) {
+      Graphics g = mock(Graphics.class);
+      presenter.paint(g, md, 0, 0, width, presenter.getPreferredSize(md, width).height);
+      List<String> lines = new ArrayList<>();
+      int y = -1;
+
+      for(Invocation call : calls(g, "drawString")) {
+         String text = call.getArgument(0);
+         int baseline = call.getArgument(2);
+
+         if(baseline == y && !lines.get(lines.size() - 1).equals("•")) {
+            lines.set(lines.size() - 1, lines.get(lines.size() - 1) + text);
+         }
+         else {
+            lines.add(text);
+         }
+
+         y = baseline;
+      }
+
+      return lines;
+   }
+
+   private void assertInsideWidth(String md, int width) {
+      Graphics2D g = mock(Graphics2D.class);
+      int x = 20;
+      presenter.paint(g, md, x, 0, width, presenter.getPreferredSize(md, width).height);
+      List<Invocation> calls = calls(g, "drawGlyphVector");
+      assertFalse(calls.isEmpty());
+
+      for(Invocation call : calls) {
+         GlyphVector gv = call.getArgument(0);
+         float right = (float) call.getArgument(1) +
+            (float) gv.getGlyphPosition(gv.getNumGlyphs()).getX();
+         assertTrue(right <= x + width + 0.1, "width=" + width + " right edge at " + (right - x));
+      }
+   }
+
+   private static List<Invocation> calls(Graphics g, String method) {
+      return mockingDetails(g).getInvocations().stream()
+         .filter(c -> c.getMethod().getName().equals(method))
+         .toList();
    }
 
    /** Sweeps every page break: no page piece may end between a heading and its first line. */

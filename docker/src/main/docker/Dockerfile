@@ -21,7 +21,8 @@
 # arm64. Installing the JDK here, instead of using the eclipse-temurin image, lets the image pick
 # up a JDK release as soon as Adoptium publishes its binaries, and keeps the OS independent of the
 # JDK vendor. Its entrypoint script (USE_SYSTEM_CA_CERTS) is left out because Jib sets the
-# StyleBI image's entrypoint.
+# StyleBI image's entrypoint. It must be a JDK, not a JRE, because
+# create-cluster-ca.sh starts a Java source file.
 FROM ubuntu:noble-20261120.1
 
 ENV JAVA_HOME=/opt/java/openjdk

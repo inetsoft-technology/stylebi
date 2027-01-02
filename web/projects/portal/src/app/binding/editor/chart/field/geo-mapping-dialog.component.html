@@ -89,7 +89,8 @@
                   <th>_#(Code)</th>
                 </tr>
               </thead>
-              <tbody>
+              <!-- the rows load late: without a height here wScrollableTable sizes the body to the empty table -->
+              <tbody style="height: 12rem">
                 @for (_val of model.list; track $index; let _i = $index) {
                   <tr
                     (click)="model.selectedIndex = _i"

@@ -26,9 +26,11 @@ import inetsoft.util.ResourceCache;
 import inetsoft.util.Tool;
 import org.apache.commons.lang3.ArrayUtils;
 import org.bson.Document;
+import org.bson.types.Decimal128;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -203,7 +205,7 @@ public class MongoRuntime extends TabularRuntime implements TabularCatalogProvid
          final JsonTable table = new JsonTable();
          table.setMaxRows(maxRows);
          table.applyQueryColumnTypes(query);
-         table.load(getQueryResults(queryDoc, db, maxRows));
+         table.load(toJavaValues(getQueryResults(queryDoc, db, maxRows)));
          return table;
       }
       catch(Exception ex) {
@@ -214,6 +216,43 @@ public class MongoRuntime extends TabularRuntime implements TabularCatalogProvid
       }
 
       return null;
+   }
+
+   /**
+    * Bug #85661: replace the driver's Decimal128, which is a Number and so would be kept in the
+    * table, where the core can't read it back from a swap file. Arrays in a document are shown as
+    * text, so they are left alone.
+    */
+   @SuppressWarnings("unchecked")
+   private static Object toJavaValues(Object results) {
+      if(results instanceof List) {
+         ((List<Object>) results).replaceAll(MongoRuntime::toJavaValue);
+         return results;
+      }
+
+      return toJavaValue(results);
+   }
+
+   @SuppressWarnings("unchecked")
+   private static Object toJavaValue(Object value) {
+      if(value instanceof Decimal128) {
+         Decimal128 decimal = (Decimal128) value;
+
+         if(decimal.isNaN() || decimal.isInfinite()) {
+            return decimal.doubleValue();
+         }
+
+         // not bigDecimalValue(), which throws on negative zero. Parsing the text keeps its
+         // scale, so one -0.00 doesn't turn the whole column into double
+         return new BigDecimal(decimal.toString());
+      }
+
+      if(value instanceof Map) {
+         ((Map<String, Object>) value).entrySet()
+            .forEach(entry -> entry.setValue(toJavaValue(entry.getValue())));
+      }
+
+      return value;
    }
 
    public void testDataSource(TabularDataSource<?> ds0, VariableTable params) throws Exception {

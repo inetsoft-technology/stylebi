@@ -26,6 +26,8 @@ import inetsoft.uql.tabular.ColumnDefinition;
 import inetsoft.uql.tabular.DataType;
 import inetsoft.uql.text.TextOutput;
 import inetsoft.uql.util.filereader.*;
+import inetsoft.uql.asset.ConfirmException;
+import inetsoft.util.Tool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,13 +37,16 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
+import java.text.MessageFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.ResourceBundle;
 
 /**
  * Util support methods for ServerFiles
@@ -208,6 +213,13 @@ public class OneDriveFileUtil {
 
             if(sheet == null) {
                sheet = oneDriveQuery.getExcelSheetNames()[0];
+            }
+
+            String error = getSheetError(file, filePath, sheet);
+
+            if(error != null) {
+               Tool.addUserMessage(error, ConfirmException.ERROR);
+               return null;
             }
 
             node = getExcelHeader(file, oneDriveQuery.getPath(), encoding, sheet,
@@ -415,6 +427,54 @@ public class OneDriveFileUtil {
       }
 
       return header;
+   }
+
+   /**
+    * Reads the names of the sheets of a downloaded workbook.
+    */
+   static String[] readSheetNames(File file, String path) throws Exception {
+      ExcelFileReader reader = isXlsx(path) ?
+         ExcelFileSupport.getInstance().createXLSXReader() :
+         ExcelFileSupport.getInstance().createXLSReader();
+
+      try(InputStream input = new FileInputStream(file)) {
+         return reader.getSheetNames(input);
+      }
+   }
+
+   /**
+    * Gets the message that says why a sheet of a downloaded workbook can't be read.
+    *
+    * @return the message, or <tt>null</tt> if the sheet can be read.
+    */
+   static String getSheetError(File file, String path, String sheet) {
+      String[] sheets;
+
+      try {
+         sheets = readSheetNames(file, path);
+      }
+      catch(Exception ex) {
+         LOG.warn("Failed to read the sheet names of {}", path, ex);
+         return getUnreadableError(path);
+      }
+
+      // the .xlsx reader takes a blank name as the first sheet
+      if(isXlsx(path) && (sheet == null || sheet.isBlank()) ||
+         Arrays.asList(sheets).contains(sheet))
+      {
+         return null;
+      }
+
+      return getMessage("error.sheet.notFound", sheet, path);
+   }
+
+   static String getUnreadableError(String path) {
+      return getMessage("error.file.unreadable", path);
+   }
+
+   private static String getMessage(String key, Object... args) {
+      ResourceBundle bundle = ResourceBundle.getBundle("inetsoft.uql.onedrive.Bundle");
+      return MessageFormat.format(bundle.getString(key), args);
    }
 
    /**

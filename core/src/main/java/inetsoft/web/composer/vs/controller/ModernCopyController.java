@@ -18,6 +18,7 @@
 package inetsoft.web.composer.vs.controller;
 
 import inetsoft.web.composer.model.vs.ModernCopyRequest;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.*;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
@@ -44,6 +45,7 @@ public class ModernCopyController {
 
    @LoadingMask
    @HandleAssetExceptions
+   @RequiresComposerAccess
    @MessageMapping("composer/viewsheet/modernize-copy")
    public void createModernCopy(@Payload ModernCopyRequest request, Principal principal,
                                 CommandDispatcher commandDispatcher, @LinkUri String linkUri)

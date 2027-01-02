@@ -71,7 +71,8 @@ class ViewsheetSandboxExportViewFieldsTest {
    private static final List<String> COPIED = List.of(
       "binding", "cancelTs", "dKeyMap", "dmap", "execTS", "exportSkippedScript", "fgens", "fmap",
       "ifiltering", "initScope", "isSafariOniOS", "lastOnInit", "limitInfos", "limitMessages", "mvDisabled",
-      "nolimit", "normalColumns", "oid", "onLoadExeced", "openedBookmark", "parametersApplied",
+      "nolimit", "normalColumns", "oid", "onLoadExeced", "openedBookmark", "outputMaxRows",
+      "parametersApplied",
       "parametersAppliedAssemblies", "readTimes", "rid", "scheduleInfo", "scope",
       "scriptChangedFormSet", "selectionTS", "tmap", "touchTS", "vset");
 

@@ -152,6 +152,9 @@ export class VSText extends AbstractVSObject<VSTextModel>
    private _clientHeight: number = 0;
    private messageListener: (event: any) => void;
    private dataChanged: boolean = false;
+   // the auto size height is still to be measured because the object was hidden
+   private heightPending = false;
+   private heightTimer: ReturnType<typeof setTimeout>;
 
    @Input()
    set actions(actions: TextActions) {
@@ -536,6 +539,12 @@ export class VSText extends AbstractVSObject<VSTextModel>
 
       if(this._clientText != key && this.objectContentTd) {
          const element = this.objectContentTd.nativeElement;
+
+         // don't cache the zero size of an element in a hidden pane (Bug #85522)
+         if(element.clientWidth == 0 && element.clientHeight == 0) {
+            return;
+         }
+
          this._clientText = key;
          this._clientWidth = isNoWrap ? this.getNoWrapMaxWidth() : element.clientWidth;
          this._clientHeight = element.clientHeight;
@@ -561,8 +570,11 @@ export class VSText extends AbstractVSObject<VSTextModel>
    ngAfterViewChecked() {
       this.modelChanged();
 
+      if(this.heightPending) {
+         this.measurePendingHeight();
+      }
       // check height on visibility change since height is returned as 0 when div is not visible
-      if(this.dataChanged || this.textHeight == 0 || this.model.containerType == "VSTab") {
+      else if(this.dataChanged || this.textHeight == 0 || this.model.containerType == "VSTab") {
          if(this.changeHeightOfTextarea()) {
             this.dataChanged = false;
             this.changeDetectionRef.detectChanges();
@@ -572,6 +584,7 @@ export class VSText extends AbstractVSObject<VSTextModel>
 
    ngOnDestroy(): void {
       super.ngOnDestroy();
+      clearTimeout(this.heightTimer);
 
       if(this.pendingChange) {
          this.sendChangeEvent();
@@ -726,19 +739,49 @@ export class VSText extends AbstractVSObject<VSTextModel>
                parseInt(assemblyStyle.borderTopWidth, 10);
          }
 
-         if(!!this.objectContentTextarea) {
-            this.textHeight = this.objectContentTextarea.nativeElement.scrollHeight + borderHeight;
-            this.textHeightChanged.emit(this.textHeight);
-         }
-         else if(!!this.objectContentTd) {
-            this.textHeight = this.objectContentTd.nativeElement.scrollHeight + borderHeight;
+         const content = this.autoSizeContent;
+
+         // in a hidden pane the height can't be measured, and emitting it would
+         // overwrite the object height (Bug #85522)
+         this.heightPending = !!content && this.isHidden(content);
+
+         if(!!content && !this.heightPending) {
+            this.textHeight = content.scrollHeight + borderHeight;
             this.textHeightChanged.emit(this.textHeight);
          }
 
          return oheight != this.textHeight;
       }
 
+      // nothing left to measure if auto size was turned off while hidden
+      this.heightPending = false;
       return false;
+   }
+
+   private get autoSizeContent(): HTMLElement {
+      return (this.objectContentTextarea ?? this.objectContentTd)?.nativeElement;
+   }
+
+   private isHidden(element: HTMLElement): boolean {
+      return element.scrollHeight == 0 && element.offsetWidth == 0;
+   }
+
+   // the pane has just been shown and is being checked, so measure after the check, or the
+   // new height changes bindings of the parent which are already checked
+   private measurePendingHeight(): void {
+      const content = this.autoSizeContent;
+
+      // still pending until measured, this may be checked again before that
+      if(!this.heightTimer && !!content && !this.isHidden(content)) {
+         this.heightTimer = setTimeout(() => {
+            this.heightTimer = null;
+
+            if(this.changeHeightOfTextarea()) {
+               this.dataChanged = false;
+               this.changeDetectionRef.detectChanges();
+            }
+         });
+      }
    }
 
    changeCursor(): void {

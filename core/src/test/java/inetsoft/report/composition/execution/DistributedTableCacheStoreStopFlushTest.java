@@ -67,7 +67,9 @@ class DistributedTableCacheStoreStopFlushTest {
       entries.put(key("stopped"), stopped);
       entries.put(key("good"), good);
       AssetDataCache cache = mock(AssetDataCache.class);
-      when(cache.getLocalEntries()).thenReturn(entries);
+      Map<DataKey, AssetDataCache.CachedTable> cached = new LinkedHashMap<>();
+      entries.forEach((k, v) -> cached.put(k, new AssetDataCache.CachedTable(v, 1)));
+      when(cache.getLocalEntries()).thenReturn(cached);
       ObjectProvider<AssetDataCache> provider = mock(ObjectProvider.class);
       when(provider.getObject()).thenReturn(cache);
 

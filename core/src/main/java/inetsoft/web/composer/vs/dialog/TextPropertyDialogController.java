@@ -19,6 +19,7 @@ package inetsoft.web.composer.vs.dialog;
 
 import inetsoft.web.composer.model.vs.*;
 import inetsoft.web.factory.RemainingPath;
+import inetsoft.web.security.RequiresComposerAccess;
 import inetsoft.web.viewsheet.*;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
 import inetsoft.web.viewsheet.service.*;
@@ -34,6 +35,7 @@ import java.security.Principal;
  * @since 12.3
  */
 @Controller
+@RequiresComposerAccess
 public class TextPropertyDialogController {
    /**
     * Creates a new instance of <tt>TextPropertyDialogController</tt>.

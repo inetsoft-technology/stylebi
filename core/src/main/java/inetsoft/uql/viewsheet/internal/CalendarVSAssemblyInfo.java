@@ -1233,14 +1233,14 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
 
       if(userDefinedMin.getDValue() != null) {
          writer.print("<min>");
-         writer.print("<![CDATA[" + userDefinedMin.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(userDefinedMin.getDValue()) + "]]>");
          writer.print("</min>");
       }
 
 
       if(userDefinedMax.getDValue() != null) {
          writer.print("<max>");
-         writer.print("<![CDATA[" + userDefinedMax.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(userDefinedMax.getDValue()) + "]]>");
          writer.print("</max>");
       }
 

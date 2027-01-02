@@ -20,6 +20,7 @@ package inetsoft.sree.security.ldap;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import inetsoft.sree.security.SRSecurityException;
 import inetsoft.uql.util.Identity;
 import inetsoft.util.Tool;
 import org.slf4j.Logger;
@@ -32,6 +33,7 @@ import javax.net.ssl.SSLSession;
 import java.io.IOException;
 import java.lang.reflect.*;
 import java.util.Hashtable;
+import java.util.regex.Pattern;
 
 /**
  * Authentication module that obtains information from a directory server.
@@ -259,6 +261,53 @@ public class GenericLdapAuthenticationProvider extends LdapAuthenticationProvide
       this.startTls = startTls;
    }
 
+   /**
+    * Gets the name of the attribute that marks a disabled user, empty if the disabled state is not
+    * read.
+    */
+   public String getDisabledAttribute() {
+      return disabledAttribute;
+   }
+
+   public void setDisabledAttribute(String disabledAttribute) {
+      this.disabledAttribute = disabledAttribute == null ? "" : disabledAttribute.trim();
+   }
+
+   /**
+    * Gets the value of the disabled attribute that marks a disabled user.
+    */
+   public String getDisabledValue() {
+      return disabledValue;
+   }
+
+   public void setDisabledValue(String disabledValue) {
+      this.disabledValue = disabledValue == null ? "" : disabledValue.trim();
+   }
+
+   @Override
+   protected String getDisabledFilter() {
+      if(disabledValue.isEmpty() || !ATTRIBUTE_NAME.matcher(disabledAttribute).matches()) {
+         return null;
+      }
+
+      return disabledAttribute + '=' + Tool.encodeForLDAP(disabledValue);
+   }
+
+   @Override
+   public void checkParameters() throws SRSecurityException {
+      if(disabledAttribute.isEmpty() != disabledValue.isEmpty()) {
+         throw new SRSecurityException(
+            "Set both the disabled user attribute and its value, or neither of them");
+      }
+
+      if(!disabledAttribute.isEmpty() && !ATTRIBUTE_NAME.matcher(disabledAttribute).matches()) {
+         throw new SRSecurityException(
+            "Invalid disabled user attribute name: " + disabledAttribute);
+      }
+
+      super.checkParameters();
+   }
+
    @Override
    public void readConfiguration(JsonNode configuration) {
       super.readConfiguration(configuration);
@@ -278,6 +327,9 @@ public class GenericLdapAuthenticationProvider extends LdapAuthenticationProvide
       groupRolesSearch = config.get("groupRolesSearch").asText();
       startTls = config.hasNonNull("startTls") &&
          config.get("startTls").asBoolean(false);
+      // absent in configurations written by an older version
+      setDisabledAttribute(config.path("disabledAttr").asText(""));
+      setDisabledValue(config.path("disabledValue").asText(""));
    }
 
    @Override
@@ -292,6 +344,8 @@ public class GenericLdapAuthenticationProvider extends LdapAuthenticationProvide
       config.put("roleRolesSearch", roleRolesSearch);
       config.put("groupRolesSearch", groupRolesSearch);
       config.put("startTls", startTls);
+      config.put("disabledAttr", disabledAttribute);
+      config.put("disabledValue", disabledValue);
       return config;
    }
 
@@ -379,7 +433,11 @@ public class GenericLdapAuthenticationProvider extends LdapAuthenticationProvide
    private String roleRolesSearch = null;
    private String groupRolesSearch = null;
    private boolean startTls = false;
+   private String disabledAttribute = "";
+   private String disabledValue = "";
 
+   private static final Pattern ATTRIBUTE_NAME =
+      Pattern.compile("[A-Za-z][A-Za-z0-9-]*|[0-9]+(\\.[0-9]+)+");
    private static final Logger LOG =
       LoggerFactory.getLogger(GenericLdapAuthenticationProvider.class);
 

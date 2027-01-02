@@ -107,6 +107,15 @@ public class SaveWorksheetService extends WorksheetControllerService {
                                                        SaveSheetEvent event, Principal principal) throws Exception
    {
       RuntimeWorksheet rws = getWorksheetEngine().getWorksheet(runtimeId, principal);
+      // first, because process() already writes the worksheet
+      String warning = getMissingDataSourceWarning(rws, Catalog.getCatalog(principal));
+
+      if(warning != null) {
+         return SaveWSConfirmationModel.builder()
+            .required(true)
+            .confirmationMsg(warning)
+            .build();
+      }
 
       try {
          if(!process(rws, event, false, principal, null)) {
@@ -318,12 +327,19 @@ public class SaveWorksheetService extends WorksheetControllerService {
          entry.setAlias(alias);
          ws.setLastModified(System.currentTimeMillis());
 
+         // updateDepend means "apply the pending rename", which records the dependencies itself.
+         // Otherwise record them here, also for the pre-save check: it writes first, so the save
+         // no longer sees what was removed. Not while a rename is pending, the old names would
+         // replace the records under the new ones.
+         boolean updateDependency = !event.isUpdateDepend() &&
+            (isSave || !getWorksheetEngine().needRenameDep(rws.getID()));
+
          // do not overwrite a version that was saved after this tab opened the sheet
          SheetBaseline.expect(rws, event.isOverwrite());
 
          try {
             getWorksheetEngine().setWorksheet(ws, entry, user, event.isForceSave(),
-                                              event.isUpdateDepend() && isSave);
+                                              updateDependency);
          }
          catch(SheetModifiedException ex) {
             // let the user choose between Save As and overwrite, nothing was saved

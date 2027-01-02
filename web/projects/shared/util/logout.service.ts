@@ -29,12 +29,20 @@ export class LogoutService {
    private expiredUrl = "../sessionexpired";
    private loggingOut = false;
    private fromEm = false;
+   private leavingPage = false;
    private inGracePeriod$ = new BehaviorSubject(false);
 
    constructor(@Inject(DOCUMENT) private document: HTMLDocument) {}
 
    get inGracePeriod(): Observable<boolean> {
       return this.inGracePeriod$.asObservable();
+   }
+
+   /**
+    * Whether this page has started to navigate to the logout or session expired page.
+    */
+   get leaving(): boolean {
+      return this.leavingPage;
    }
 
    setInGracePeriod(value: boolean): void {
@@ -54,6 +62,7 @@ export class LogoutService {
 
       if(indirect) {
          if(!this.loggingOut) {
+            this.leavingPage = true;
             document.location.replace(this.expiredUrl + (!!em ? "?fromEm=true" : ""));
          }
 
@@ -63,6 +72,7 @@ export class LogoutService {
          // if explicitly logging out, a session timeout will be triggered immediately.
          // needs to ignore the next session expiration.
          this.loggingOut = true;
+         this.leavingPage = true;
          document.location.replace(this.logoutUrl);
       }
    }
@@ -88,6 +98,7 @@ export class LogoutService {
       }
 
       this.setSessionExpired(true);
+      this.leavingPage = true;
       document.location.replace(this.expiredUrl + "?fromEm=" + this.fromEm);
    }
 

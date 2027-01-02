@@ -448,6 +448,8 @@ public abstract class RuntimeSheet {
          return -1;
       }
 
+      final XSwappableSheetList points = this.points;
+
       if(points.size() == 0) {
          return addCheckpoint(sheet);
       }
@@ -466,12 +468,14 @@ public abstract class RuntimeSheet {
     * @return current point.
     */
    public synchronized int resetCheckpoints(AbstractSheet sheet) {
+      final XSwappableSheetList points = this.points;
+
       if(disposed || points == null) {
          return -1;
       }
 
       points.clear();
-      point = -1;
+      setCurrent(points, -1);
       int current = addCheckpoint(sheet);
       savePoint = current;
       return current;
@@ -483,6 +487,10 @@ public abstract class RuntimeSheet {
     * @return current point.
     */
    public synchronized int addCheckpoint(AbstractSheet sheet) {
+      final CheckpointState state = getCheckpointState();
+      final XSwappableSheetList points = state.points();
+      final int point = state.point();
+
       for(int i = points.size() - 1; point >= 0 && i > point; i--) {
          points.remove(i);
 
@@ -499,9 +507,54 @@ public abstract class RuntimeSheet {
 
       sheet.reset();
       points.add(sheet);
-      point = points.size() - 1;
+      setCurrent(points, points.size() - 1);
 
-      return point;
+      return getCurrent();
+   }
+
+   /**
+    * Drop the whole undo/redo history and restart it from {@code sheet}, without the monitor of
+    * this sheet: the caller may hold the sandbox lock, and an export or undo holds the monitor
+    * while it waits for that lock (Bug #85228). The new list is complete before it is published.
+    * The save point is not changed.
+    * @param sheet the specified sheet.
+    */
+   void restartCheckpoints(AbstractSheet sheet) {
+      final XSwappableSheetList list = new XSwappableSheetList(contextPrincipal);
+      sheet.reset();
+      list.add(sheet);
+
+      synchronized(CHECKPOINT_LOCK) {
+         if(!disposed) {
+            points = list;
+            point = 0;
+            return;
+         }
+      }
+
+      list.dispose();
+   }
+
+   /**
+    * Get the checkpoint list together with its current point. Only the thread that holds the
+    * monitor changes a published list, but {@link #restartCheckpoints} may replace it at any
+    * time, so read both once, and store the new point with {@link #setCurrent}.
+    */
+   CheckpointState getCheckpointState() {
+      synchronized(CHECKPOINT_LOCK) {
+         return new CheckpointState(points, point);
+      }
+   }
+
+   /**
+    * Set the current point, unless the history was restarted since {@code list} was read.
+    */
+   void setCurrent(XSwappableSheetList list, int point) {
+      synchronized(CHECKPOINT_LOCK) {
+         if(points == list) {
+            this.point = point;
+         }
+      }
    }
 
    /**
@@ -509,6 +562,7 @@ public abstract class RuntimeSheet {
     * @return the point count.
     */
    public int size() {
+      final XSwappableSheetList points = this.points;
       return points == null ? 0 : points.size();
    }
 
@@ -540,12 +594,17 @@ public abstract class RuntimeSheet {
     * Dispose the runtime sheet.
     */
    public synchronized void dispose() {
-      if(points != null) {
-         points.dispose();
-         points = null;
+      final XSwappableSheetList points;
+
+      synchronized(CHECKPOINT_LOCK) {
+         points = this.points;
+         this.points = null;
+         disposed = true;
       }
 
-      disposed = true;
+      if(points != null) {
+         points.dispose();
+      }
    }
 
    /**
@@ -661,6 +720,8 @@ public abstract class RuntimeSheet {
    abstract RuntimeSheetState saveState(ObjectMapper mapper);
 
    synchronized void saveState(RuntimeSheetState state, ObjectMapper mapper) {
+      final CheckpointState checkpoints = getCheckpointState();
+      final XSwappableSheetList points = checkpoints.points();
       state.setEntry(saveXml(entry));
       if(user instanceof XPrincipal xuser) {
          state.setUser(saveXml(xuser));
@@ -684,7 +745,7 @@ public abstract class RuntimeSheet {
          state.setPoints(values);
       }
 
-      state.setPoint(point);
+      state.setPoint(checkpoints.point());
       state.setMax(max);
       state.setSavePoint(savePoint);
       state.setEid(eid);
@@ -953,6 +1014,12 @@ public abstract class RuntimeSheet {
       VCDiffDecoder decoder = VCDiffDecoderBuilder.builder().buildSimple();
       decoder.decode(source, delta, targetOut);
       return targetOut.toByteArray();
+   }
+
+   /**
+    * A checkpoint list and the current point in it.
+    */
+   record CheckpointState(XSwappableSheetList points, int point) {
    }
 
    static final class XSwappableSheetList {
@@ -1398,8 +1465,8 @@ public abstract class RuntimeSheet {
    protected Principal user;        // user who opened it
    protected XPrincipal contextPrincipal;
    protected boolean editable;      // editable flag
-   protected XSwappableSheetList points; // total points
-   protected int point;             // current point
+   protected volatile XSwappableSheetList points; // total points
+   protected volatile int point;    // current point
    protected int max;               // max undoes
    protected int savePoint;         // save point
    private String eid;              // container runtime sheet id
@@ -1414,6 +1481,10 @@ public abstract class RuntimeSheet {
    // export/check), without the sheet monitor (77227)
    private Map<String, Object> prop = new ConcurrentHashMap<>();
    private String previousURL;
+
+   // Guards the pair of points and point of all sheets. It is only held to read or assign those
+   // fields, never while taking another lock.
+   private static final Object CHECKPOINT_LOCK = new Object();
 
    // the viewsheet.heartbeat.timeout value most recently complained about, per organization,
    // since the property itself is organization-scoped; see warnHeartbeatTimeout

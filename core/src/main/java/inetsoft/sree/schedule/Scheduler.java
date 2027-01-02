@@ -27,6 +27,7 @@ import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.sree.internal.cluster.MessageEvent;
 import inetsoft.sree.internal.cluster.MessageListener;
 import inetsoft.sree.schedule.cloudrunner.ScheduleTaskCloudJob;
+import inetsoft.sree.schedule.jobstore.CloudRunRecovery;
 import inetsoft.sree.schedule.jobstore.ClusterJobStore;
 import inetsoft.sree.schedule.jobstore.RunningJob;
 import inetsoft.sree.schedule.quartz.*;
@@ -186,6 +187,12 @@ public class Scheduler {
       if(healthCheckExecutor != null) {
          healthCheckExecutor.shutdown();
          healthCheckExecutor = null;
+      }
+
+      // Bug #85842, before the Quartz scheduler shuts down, which completing a run needs
+      if(cloudRunRecovery != null) {
+         cloudRunRecovery.close();
+         cloudRunRecovery = null;
       }
 
       if(scheduler != null) {
@@ -721,6 +728,12 @@ public class Scheduler {
          // runner scheduler runs in the server process, so it is not a standalone scheduler)
          cancelListener = new CancelTaskListener();
          cluster.addMessageListener(cancelListener);
+
+         // Bug #85842, complete the cloud runs whose launching node left the cluster
+         if(InetsoftConfig.getInstance().getCloudRunner() != null) {
+            cloudRunRecovery = new CloudRunRecovery(scheduler, jobStore);
+            cloudRunRecovery.start();
+         }
 
          // Only add listeners if running as standalone scheduler.
          // Otherwise, we get duplicate messages
@@ -1273,6 +1286,7 @@ public class Scheduler {
    private boolean first = true;
    private List<MessageListener> listeners;
    private MessageListener cancelListener;
+   private CloudRunRecovery cloudRunRecovery;
 
    private static final long CANCEL_TIMEOUT_SECONDS = 5;
    private static Scheduler INSTANCE;

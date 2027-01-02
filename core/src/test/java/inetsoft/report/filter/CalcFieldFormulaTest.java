@@ -1256,4 +1256,29 @@ public class CalcFieldFormulaTest {
       addRows(formula, new Object[] { 1, 2, 3 });
       assertEquals(1 + 20 + 300 + 1 + 3, asDouble(formula.getResult()), 1e-10);
    }
+
+   // Bug #85838: a column name character that is not legal in a script identifier must not reach
+   // the runtime script
+   @ParameterizedTest
+   @ValueSource(strings = {
+      "field['Sum(Rate%)']", "field['Sum([Rate%])']", "field['Sum([a\"b])']",
+      "field['Sum([a\\b])']", "field['Sum([金额（元）])']", "field['Sum([金额　元])']",
+      "field['Sum([a\u2E2Fb])']"
+   })
+   void nameWithNonIdentifierCharacter(String name) {
+      CalcFieldFormula formula = calc(name + " * 2", new String[] { name }, new SumFormula());
+      addRows(formula, new Object[] { 3 }, new Object[] { 4 });
+      assertEquals(14.0, asDouble(formula.getResult()), 1e-10);
+   }
+
+   @Test
+   @DisplayName("Bug #85838: names that clash once '%' is mapped keep their own values")
+   void nameCollision_percentAndSpace() {
+      String percent = "field['Sum([a%b])']";
+      String spaced = "field['Sum([a b])']";
+      CalcFieldFormula formula = calc(percent + " - " + spaced, new String[] { percent, spaced },
+                                      new SumFormula(), new SumFormula());
+      addRows(formula, new Object[] { 5, 2 });
+      assertEquals(3.0, asDouble(formula.getResult()), 1e-10);
+   }
 }

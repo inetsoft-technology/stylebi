@@ -35,7 +35,8 @@
  *   Group 13  checkIfNotSaved — stops escape when sqlEdited and not advanced
  */
 
-import { of, Subject } from "rxjs";
+import { HttpErrorResponse } from "@angular/common/http";
+import { of, Subject, throwError } from "rxjs";
 import {
    makeComponent,
    makeController,
@@ -490,5 +491,63 @@ describe("Group 13 — checkIfNotSaved: calls cancel on ESC when sqlEdited", () 
       comp.checkIfNotSaved(event);
 
       expect(cancelSpy).not.toHaveBeenCalled();
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 14 — a failed mode change (Bug #85673)
+// ---------------------------------------------------------------------------
+
+describe("Group 14 — refreshModelOnModeChange: a failure resets the switch and shows the error", () => {
+   afterEach(() => {
+      vi.restoreAllMocks();
+   });
+
+   function failingHttp(error: any) {
+      const http = makeHttp();
+      http.post.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500, error })));
+      return http;
+   }
+
+   it("should uncheck the switch and show the server message when switching to advanced fails", () => {
+      const msgSpy = vi.spyOn(ComponentTool, "showMessageDialog")
+         .mockReturnValue(Promise.resolve("ok"));
+      const http = failingHttp({ error: "messageException", message: "bad table" });
+      const { comp, modal } = makeComponent({ http });
+      const modeSwitch = { checked: true } as HTMLInputElement;
+
+      comp.onSwitchChange({ target: modeSwitch });
+
+      expect(modeSwitch.checked).toBe(false);
+      expect(comp.model.advancedEdit).toBe(false);
+      expect(comp.helpLinkKey).toBe("DatabaseQuery");
+      expect(msgSpy).toHaveBeenCalledWith(modal, "_#(js:Error)", "bad table");
+   });
+
+   it("should check the switch again when switching to simple fails", async () => {
+      const msgSpy = vi.spyOn(ComponentTool, "showMessageDialog")
+         .mockReturnValue(Promise.resolve("ok"));
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockReturnValue(Promise.resolve("yes"));
+      const http = failingHttp({ error: "messageException", message: "bad table" });
+      const model = makeModel({ advancedEdit: true, advancedModel: {} as any });
+      const { comp } = makeComponent({ model, http });
+      const modeSwitch = { checked: false } as HTMLInputElement;
+
+      comp.onSwitchChange({ target: modeSwitch });
+      await Promise.resolve();
+
+      expect(modeSwitch.checked).toBe(true);
+      expect(comp.model.advancedEdit).toBe(true);
+      expect(msgSpy).toHaveBeenCalled();
+   });
+
+   it("should show an HTTP error when the response has no message", () => {
+      const httpSpy = vi.spyOn(ComponentTool, "showHttpError").mockImplementation(() => {});
+      const http = failingHttp({ status: 500, error: "Internal Server Error" });
+      const { comp } = makeComponent({ http });
+
+      comp.refreshModelOnModeChange(true);
+
+      expect(httpSpy).toHaveBeenCalled();
    });
 });

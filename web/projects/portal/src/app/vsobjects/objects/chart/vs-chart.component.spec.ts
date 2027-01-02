@@ -569,6 +569,72 @@ describe("VSChart Tests", () => {
       });
    });
 
+   // Bug #85522: the max mode size is measured from the container, which is empty while the
+   // composer pane holding the chart is hidden.
+   it("should wait for a hidden container to be shown before loading a max mode chart", () => {
+      const fixture = TestBed.createComponent(VSChart);
+      const chart: any = fixture.componentInstance;
+      const sendEvent = TestBed.inject(ViewsheetClientService).sendEvent as any;
+      const container = document.createElement("div");
+      const rects = vi.fn(() => [] as any);
+      container.getClientRects = rects;
+      document.body.appendChild(container);
+      const maxSize = vi.spyOn(GuiTool, "getChartMaxModeSize")
+         .mockReturnValue(new Dimension(800, 600));
+
+      try {
+         // only the request is under test, not the chart area it would render
+         chart.detectChanges = vi.fn();
+         chart.container = container;
+         const model = TestUtils.createMockVSChartModel("Chart1");
+         model.maxMode = true;
+         chart.model = model;
+         chart.ngAfterViewChecked();
+
+         expect(sendEvent).not.toHaveBeenCalled();
+
+         rects.mockReturnValue([{}]);
+         chart.ngAfterViewChecked();
+         chart.ngAfterViewChecked();
+
+         expect(sendEvent).toHaveBeenCalledTimes(1);
+      }
+      finally {
+         maxSize.mockRestore();
+         document.body.removeChild(container);
+      }
+   });
+
+   it("should open max mode only once a hidden container is shown", () => {
+      const fixture = TestBed.createComponent(VSChart);
+      const chart: any = fixture.componentInstance;
+      const container = document.createElement("div");
+      const rects = vi.fn(() => [] as any);
+      container.getClientRects = rects;
+      document.body.appendChild(container);
+
+      try {
+         chart.openMaxMode = vi.fn();
+         chart.container = container;
+         const model = TestUtils.createMockVSChartModel("Chart1");
+         model.maxMode = true;
+         chart._model = model;
+         chart.ngOnInit();
+         chart.ngAfterViewChecked();
+
+         expect(chart.openMaxMode).not.toHaveBeenCalled();
+
+         rects.mockReturnValue([{}]);
+         chart.ngAfterViewChecked();
+         chart.ngAfterViewChecked();
+
+         expect(chart.openMaxMode).toHaveBeenCalledTimes(1);
+      }
+      finally {
+         document.body.removeChild(container);
+      }
+   });
+
    // Bug #76631: the annotation overlay positions/hides chart data annotations using
    // model.annotationScrollLeft/Top, which are only ever written by onScroll() and must
    // survive the model setter replacing the whole model object on every server refresh.

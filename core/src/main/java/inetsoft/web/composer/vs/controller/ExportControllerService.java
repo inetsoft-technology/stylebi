@@ -282,6 +282,8 @@ public class ExportControllerService {
       // formats keep creating each bookmark's sandbox after the previous state is exported.
       boolean prepareStates = exporter.isPrepareStatesRequired();
       List<ViewsheetSandbox> bookmarkBoxes = new ArrayList<>();
+      // Bug #85228: a refresh with a bookmark open replaces the viewsheet exported here
+      rvs.lockExportGate();
 
       try {
          if(prepareStates) {
@@ -401,6 +403,8 @@ public class ExportControllerService {
          exporter.write();
       }
       finally {
+         rvs.unlockExportGate();
+
          for(ViewsheetSandbox box : createdBoxes) {
             box.dispose();
          }

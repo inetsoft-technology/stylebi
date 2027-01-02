@@ -25,11 +25,10 @@ import inetsoft.report.TableLens;
 import inetsoft.report.composition.WorksheetService;
 import inetsoft.report.composition.graph.VSDataSet;
 import inetsoft.report.filter.BinaryTableFilter;
-import inetsoft.report.internal.Util;
-import inetsoft.report.internal.XNodeMetaTable;
 import inetsoft.report.internal.table.CancellableTableLens;
 import inetsoft.report.lens.CalcTableLens;
 import inetsoft.report.lens.DistinctTableLens;
+import inetsoft.report.lens.FailedQueryInspector;
 import inetsoft.report.lens.FormulaTableLens;
 import inetsoft.report.lens.JoinTableLens;
 import inetsoft.report.lens.SelfJoinTableLens;
@@ -138,7 +137,7 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
       // a table whose formula a script timeout stopped fails the reads of that cell: computed
       // again, not handed to another reader (bug #77949)
       if(filter != null && (filter.isChanged() || isCancelled(filter) || isStopped(filter) ||
-         isFailedQueryDefaultMetaTable(filter)))
+         isFailedQueryResult(filter)))
       {
          filter = null;
       }
@@ -146,17 +145,9 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
       return filter == null ? null : filter.clone();
    }
 
-   private static boolean isFailedQueryDefaultMetaTable(XTable lens) {
-      List<XTable> metaTables = new ArrayList<>();
-      Util.listNestedTable(lens, XNodeMetaTable.class, metaTables);
-
-      for(XTable table : metaTables) {
-         if(table instanceof XNodeMetaTable metaTable && metaTable.isFailedQueryDefault()) {
-            return true;
-         }
-      }
-
-      return false;
+   // the design table substituted for a failed query, or a copy of its rows that carries the mark
+   private static boolean isFailedQueryResult(XTable lens) {
+      return FailedQueryInspector.findFailedQueryCause(lens) != null;
    }
 
    // Check if table or sub-table cancelled
@@ -637,18 +628,26 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
     * store on node shutdown or in response to a {@link TableCacheReplicationRequest} from a new
     * node. Cancelled, changed, or already-evicted entries are excluded.
     */
-   public Map<DataKey, TableLens> getLocalEntries() {
-      Map<DataKey, TableLens> result = new LinkedHashMap<>();
+   public Map<DataKey, CachedTable> getLocalEntries() {
+      Map<DataKey, CachedTable> result = new LinkedHashMap<>();
 
       for(DataKey key : keySet()) {
+         // read before the data, so a concurrent put cannot make the data look newer than it is
+         long created = getCreationTime(key);
          TableLens data = getCachedData(key, -1);
 
          if(data != null) {
-            result.put(key, data);
+            result.put(key, new CachedTable(data, created));
          }
       }
 
       return result;
+   }
+
+   /**
+    * A table lens and the time its data was cached.
+    */
+   public record CachedTable(TableLens lens, long created) {
    }
 
    /**
@@ -722,10 +721,11 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
 
             if(store.exists(key)) {
                try {
-                  data = store.get(key, touchTime);
+                  CachedTable stored = store.get(key, touchTime);
+                  data = stored == null ? null : stored.lens();
 
                   if(data != null) {
-                     put(key, data);
+                     put(key, data, -1L, stored.created());
 
                      // the caller gets a copy, as from the cache (bug #78200)
                      if(data instanceof TableFilter2) {
@@ -1583,9 +1583,10 @@ public class AssetDataCache extends DataCache<DataKey, TableLens> {
    }
 
    @Override
-   public synchronized CacheEntry<DataKey, TableLens> put(DataKey key, TableLens data, long timeout)
+   protected synchronized CacheEntry<DataKey, TableLens> put(DataKey key, TableLens data,
+                                                             long timeout, long created)
    {
-      CacheEntry<DataKey, TableLens> entry = super.put(key, data, timeout);
+      CacheEntry<DataKey, TableLens> entry = super.put(key, data, timeout, created);
       lockEntries.get().monitor(entry);
       recordPrincipal(key);
       return entry;

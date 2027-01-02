@@ -20,10 +20,9 @@ package inetsoft.uql.asset.sync;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.internal.Util;
 import inetsoft.sree.security.IdentityID;
-import inetsoft.uql.asset.AssetEntry;
-import inetsoft.uql.asset.AssetRepository;
-import inetsoft.uql.asset.internal.FunctionIterator;
-import inetsoft.uql.asset.internal.ScriptIterator;
+import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.util.XNamedGroupInfo;
 import inetsoft.uql.viewsheet.internal.DateComparisonExpressions;
 import inetsoft.uql.viewsheet.internal.kpicard.*;
@@ -32,10 +31,14 @@ import inetsoft.uql.viewsheet.internal.richtitle.SeriesKey;
 import inetsoft.uql.viewsheet.internal.richtitle.TitleFooter;
 import inetsoft.util.Tool;
 import inetsoft.util.XMLTool;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.w3c.dom.*;
 
-import java.util.Arrays;
+import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
 
 /**
  * AssetWSDependencyTransformer is a class to rename dependenies for ws/vs binding worksheet
@@ -138,7 +141,6 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
       renameSourceInfos(doc, info);
       renameSelectionTables(doc, info);
       renameVSBindingInfos(doc, info);
-      renameVSAndAssemblyScript(doc, info);
       renameVSCalcTableCellAssetNamedGroup(doc, info);
 
       if(info.isTable() || info.isColumn()) {
@@ -178,7 +180,7 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
          }
 
          String script = formula ? text.substring(1) : text;
-         String nscript = renameRunQueryFunctionScript(renameCardScript(script, info, own), info);
+         String nscript = renameCardScript(script, info, own);
 
          if(nscript != null && !nscript.equals(script)) {
             replaceCDATANode(node, formula ? "=" + nscript : nscript);
@@ -224,9 +226,9 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
             String nscript = DateComparisonExpressions.keepCalls(
                script, text0 -> Util.renameScriptRefDepended(
                   info.getOldName(), info.getNewName(), text0));
-            nscript = renameRunQueryFunctionScript(nscript == null ? script : nscript, info);
+            nscript = nscript == null ? script : nscript;
 
-            if(series && nscript != null) {
+            if(series) {
                nscript = DateComparisonExpressions.renameColumn(
                   nscript, name, info.getOldName(), info.getNewName());
             }
@@ -254,7 +256,8 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
       }
    }
 
-   private void renameVSCalcTableCellAssetNamedGroup(Element doc, RenameInfo info) {
+   @Override
+   protected void renameVSCalcTableCellAssetNamedGroup(Element doc, RenameInfo info) {
       if(!isSameWSSource(doc, info)) {
          return;
       }
@@ -302,7 +305,6 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
                                   boolean isBookMark)
    {
       super.renameVSColumns(assembly, info, isAllAggs, isBookMark);
-      renameVSAndAssemblyScript(assembly, info);
 
       if(info.isTable() || info.isColumn()) {
          // a freehand table is read from the info in its state
@@ -368,6 +370,47 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
             replaceChildValue(mirror, "assetDependency", oname, nname, false);
          }
       }
+   }
+
+   @Override
+   protected boolean isSourceColumn(RenameInfo info, String name) {
+      List<RenameInfo> columns = renames.stream()
+         .filter(rename -> rename.isColumn() &&
+            Tool.equals(rename.getSource(), info.getSource()) &&
+            Tool.equals(rename.getTable(), info.getTable()))
+         .toList();
+
+      // the stored worksheet has the new names already
+      if(columns.stream().anyMatch(rename -> name.equals(rename.getOldName()))) {
+         return true;
+      }
+
+      if(columns.stream().anyMatch(rename -> name.equals(rename.getNewName()))) {
+         return false;
+      }
+
+      return tableColumns.computeIfAbsent(Arrays.asList(info.getSource(), info.getTable()),
+                                          key -> getTableColumns(info))
+         .getAttribute(name) != null;
+   }
+
+   private static ColumnSelection getTableColumns(RenameInfo info) {
+      try {
+         AssetEntry entry = AssetEntry.createAssetEntry(info.getSource());
+
+         if(entry != null && info.getTable() != null &&
+            AssetUtil.getAssetRepository(false).getSheet(
+               entry, null, false, AssetContent.ALL) instanceof Worksheet ws &&
+            ws.getAssembly(info.getTable()) instanceof TableAssembly table)
+         {
+            return table.getColumnSelection(true);
+         }
+      }
+      catch(Exception e) {
+         LOG.debug("Failed to read the columns of {} in {}", info.getTable(), info.getSource(), e);
+      }
+
+      return new ColumnSelection();
    }
 
    @Override
@@ -470,34 +513,154 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
       return autoDrillChanged;
    }
 
-   private void renameVSAndAssemblyScript(Element doc, RenameInfo info) {
-      NodeList list = getChildNodes(doc,
-         "//assemblies/oneAssembly/assembly/assemblyInfo/script");
-      renameScript(list, info);
-      list = getChildNodes(doc,
-         "//viewsheetInfo/viewsheetInfo/initScript");
-      renameScript(list, info);
-   }
+   /**
+    * The owner of a script decides how it is renamed, so that all copies of it stay the same. The
+    * script of a freehand table and of a selection in a container is stored twice, and onLoad was
+    * never renamed. Only the certain references in them are changed.
+    */
+   @Override
+   protected void renameScripts(Element doc, RenameInfo info, boolean renamed) {
+      NodeList inits = getChildNodes(doc, INIT_SCRIPT);
+      NodeList loads = getChildNodes(doc, LOAD_SCRIPT);
+      NodeList scripts = getChildNodes(doc, ASSEMBLY_SCRIPTS);
+      NodeList states = getChildNodes(doc, STATE_SCRIPTS);
 
-   private void renameScript(NodeList scriptList, RenameInfo info) {
-      for(int i = 0; i < scriptList.getLength(); i++) {
-         Element scriptEle = (Element) scriptList.item(i);
+      if(scriptNames == null) {
+         scriptNames = getScriptNames(doc);
+      }
 
-         if(info.isTable() || info.isColumn()) {
-            if(scriptEle != null) {
-               String nscript = isCardScript(scriptEle) ?
-                  renameCardScript(Tool.getValue(scriptEle), info, isCardColumn(scriptEle, info)) :
-                  Util.renameScriptRefDepended(info.getOldName(),
-                   info.getNewName(), Tool.getValue(scriptEle));
+      Set<String> contained = getValues(doc, CONTAINED_NAMES);
+      // the result of a query may be read in another script than it is assigned in
+      boolean query = Stream.of(inits, loads, scripts, states).anyMatch(this::containsQuery);
+      // the loose rename may hit a column of the base with the same name, so a dashboard that
+      // reads the worksheet only in other scripts than onInit and onLoad gets the strict one
+      boolean loose = query && (readsWorksheet(inits, info) || readsWorksheet(loads, info));
 
-               if(nscript != null) {
-                  replaceCDATANode(scriptEle, nscript);
-               }
+      for(int i = 0; i < inits.getLength(); i++) {
+         renameScript((Element) inits.item(i), info, renamed, loose);
+      }
 
-               replaceCDATANode(scriptEle, renameRunQueryFunctionScript(Tool.getValue(scriptEle), info));
-            }
+      for(int i = 0; i < loads.getLength(); i++) {
+         renameStateScript((Element) loads.item(i), info, renamed, scriptNames);
+      }
+
+      for(int i = 0; i < states.getLength(); i++) {
+         renameStateScript((Element) states.item(i), info, renamed, scriptNames);
+      }
+
+      for(int i = 0; i < scripts.getLength(); i++) {
+         Element script = (Element) scripts.item(i);
+         Element assemblyInfo = (Element) script.getParentNode();
+         Element assembly = (Element) assemblyInfo.getParentNode();
+
+         if("CalcTableVSAssembly".equals(DependencyTool.getVSAssemblyType(assembly)) ||
+            contained.contains(Tool.getChildValueByTagName(assemblyInfo, "name")))
+         {
+            renameStateScript(script, info, renamed, scriptNames);
+         }
+         else {
+            renameScript(script, info, renamed, loose);
          }
       }
+   }
+
+   @Override
+   protected void renameOtherScripts(Element doc, RenameInfo info) {
+      if(!info.isTable() || info.isAssetNamedGroup()) {
+         return;
+      }
+
+      for(ViewsheetScripts.Script script : ViewsheetScripts.getScripts(doc)) {
+         if(script.isComponentScript()) {
+            continue;
+         }
+
+         String text = script.getText();
+         // only runQuery, a bare name in an expression or a cell may be something else
+         String ntext = ScriptTableRenamer.renameTable(
+            text, getTable(info, info.getOldName(), false, Set.of()), info.getNewName());
+
+         if(!ntext.equals(text)) {
+            script.setText(ntext);
+         }
+      }
+   }
+
+   private static boolean readsWorksheet(NodeList scripts, RenameInfo info) {
+      AssetEntry worksheet = info.isColumn() ?
+         AssetEntry.createAssetEntry(info.getSource()) : null;
+
+      for(int i = 0; worksheet != null && i < scripts.getLength(); i++) {
+         String script = Tool.getValue(scripts.item(i));
+
+         if(script != null && ScriptTableRenamer.getLiterals(script).stream()
+            .map(literal -> ViewsheetScripts.getWorksheet(literal, worksheet.getOrgID()))
+            .anyMatch(entry -> entry != null && isSameEntry(entry, worksheet)))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private boolean containsQuery(NodeList scripts) {
+      for(int i = 0; i < scripts.getLength(); i++) {
+         String script = Tool.getValue(scripts.item(i));
+
+         if(script != null && script.contains("runQuery")) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Rename in a script that is stored once.
+    */
+   private void renameScript(Element elem, RenameInfo info, boolean renamed, boolean loose) {
+      String script = Tool.getValue(elem);
+      String nscript = script;
+
+      if(renamed || info.isColumn() && loose) {
+         // a card's script reads its own fields, and card and field keep their names
+         nscript = isCardScript(elem) ?
+            renameCardScript(script, info, isCardColumn(elem, info)) :
+            Util.renameScriptRefDepended(info.getOldName(), info.getNewName(), script);
+      }
+      else if(info.isColumn()) {
+         nscript = ScriptTableRenamer.renameColumn(
+            script, getTable(info, info.getTable(), false, Set.of()), info.getOldName(),
+            info.getNewName());
+      }
+
+      if(info.isTable()) {
+         nscript = ScriptTableRenamer.renameTable(
+            nscript, getTable(info, info.getOldName(), false, Set.of()), info.getNewName());
+      }
+
+      replaceScript(elem, script, nscript);
+   }
+
+   @Override
+   protected void renameStateScript(Element elem, RenameInfo info, boolean renamed,
+                                    Set<String> names)
+   {
+      // a script can't refer to a named group
+      if(info.isAssetNamedGroup()) {
+         return;
+      }
+
+      String script = Tool.getValue(elem);
+      String nscript = info.isTable() ?
+         ScriptTableRenamer.renameTable(
+            script, getTable(info, info.getOldName(), renamed, names), info.getNewName()) :
+         ScriptTableRenamer.renameColumn(
+            script, getTable(info, info.getTable(), renamed, names), info.getOldName(),
+            info.getNewName());
+
+      replaceScript(elem, script, nscript);
    }
 
    private boolean isCardScript(Element script) {
@@ -509,50 +672,91 @@ public class AssetWSDependencyTransformer extends AssetHyperlinkDependencyTransf
          (Element) script.getParentNode().getParentNode(), info, false);
    }
 
-   private String renameRunQueryFunctionScript(String script, RenameInfo info) {
-      if(script == null) {
-         return null;
+   private void replaceScript(Element elem, String script, String nscript) {
+      if(nscript != null && !nscript.equals(script)) {
+         replaceCDATANode(elem, nscript);
       }
-
-      final StringBuilder oldParas = new StringBuilder();
-      final StringBuilder newParas = new StringBuilder();
-
-      ScriptIterator.ScriptListener listener = (ScriptIterator.Token token, ScriptIterator.Token pref,
-                                                ScriptIterator.Token cref) ->
-      {
-         if(!Tool.isEmptyString(oldParas.toString()) && !Tool.isEmptyString(newParas.toString())) {
-            return;
-         }
-
-         if(pref != null && pref.isRunQuery() && token != null) {
-            try {
-               AssetEntry entry = AssetEntry.createAssetEntry(token.val);
-
-               if(entry.isWorksheet() && Tool.equals(entry.toIdentifier(), info.getSource()) &&
-                  Tool.equals(info.getOldName(), entry.getProperty("table.name")))
-               {
-                  oldParas.append(token.val);
-                  entry.setProperty("table.name", info.getNewName());
-                  newParas.append(entry.getScriptRunQueryidentifier());
-
-               }
-            }
-            catch(Exception ignore) {
-            }
-         }
-      };
-
-      FunctionIterator iterator = new FunctionIterator(script);
-      iterator.addScriptListener(listener);
-      iterator.iterate();
-
-      if(!Tool.isEmptyString(newParas.toString()) && !Tool.isEmptyString(oldParas.toString())) {
-         return script.replace(oldParas, newParas);
-      }
-
-      return script;
    }
 
+   private static ScriptTableRenamer.Table getTable(RenameInfo info, String name, boolean base,
+                                                    Set<String> names)
+   {
+      return new ScriptTableRenamer.Table(name, base, names, query -> getQueryTable(query, info));
+   }
+
+   /**
+    * Get the table that the argument of a runQuery call names in the worksheet of a rename.
+    */
+   private static String getQueryTable(String query, RenameInfo info) {
+      try {
+         AssetEntry entry = AssetEntry.createAssetEntry(query);
+         AssetEntry worksheet = AssetEntry.createAssetEntry(info.getSource());
+         return entry != null && worksheet != null && entry.isWorksheet() &&
+            isSameEntry(entry, worksheet) ? entry.getProperty("table.name") : null;
+      }
+      catch(Exception ignore) {
+         // not a worksheet
+         return null;
+      }
+   }
+
+   /**
+    * Get the names that the scripts of a viewsheet use for something else than a worksheet table:
+    * its assemblies, and what the scripts assign.
+    */
+   @Override
+   protected Set<String> getScriptNames(Element sheet) {
+      Set<String> names = getValues(sheet, ASSEMBLY_NAMES);
+
+      for(String script : getValues(sheet, SCRIPTS)) {
+         names.addAll(ScriptTableRenamer.getAssignedNames(script));
+      }
+
+      return names;
+   }
+
+   @Override
+   protected Set<String> getScriptNames() {
+      return scriptNames;
+   }
+
+   private static Set<String> getValues(Element elem, String path) {
+      Set<String> values = new HashSet<>();
+      NodeList list = getChildNodes(elem, path);
+
+      for(int i = 0; i < list.getLength(); i++) {
+         String value = Tool.getValue(list.item(i));
+
+         if(value != null) {
+            values.add(value);
+         }
+      }
+
+      return values;
+   }
+
+   // read before the first rename, which may change a name in onInit
+   private Set<String> scriptNames;
+
+   private static final String INIT_SCRIPT = "./viewsheetInfo/viewsheetInfo/initScript";
+   private static final String LOAD_SCRIPT = "./viewsheetInfo/viewsheetInfo/loadScript";
+   private static final String ASSEMBLY_SCRIPTS =
+      "./assemblies/oneAssembly/assembly/assemblyInfo/script";
+   private static final String SCRIPTS =
+      INIT_SCRIPT + " | " + LOAD_SCRIPT + " | " + ASSEMBLY_SCRIPTS;
+   private static final String STATE_SCRIPTS =
+      "./assemblies/oneAssembly/assembly/state_calctable/assemblyInfo/script | " +
+      "./assemblies/oneAssembly/assembly/oneAssembly/assembly/assemblyInfo/script";
+   private static final String CONTAINED_NAMES =
+      "./assemblies/oneAssembly/assembly/oneAssembly/assembly/assemblyInfo/name";
+   // the info of an embedded viewsheet is wrapped once more
+   private static final String ASSEMBLY_NAMES = CONTAINED_NAMES + " | " +
+      "./assemblies/oneAssembly/assembly/assemblyInfo/name | " +
+      "./assemblies/oneAssembly/assembly/assemblyInfo/assemblyInfo/name";
+
+   // the columns of the renamed tables, by worksheet and table
+   private final Map<List<String>, ColumnSelection> tableColumns = new HashMap<>();
+   private static final Logger LOG = LoggerFactory.getLogger(AssetWSDependencyTransformer.class);
    private static final String[] RICH_TITLE_SCRIPTS = {
       "./cell/*/value", "./cell/*/driver", "./cell/*/leadingDriver", "./cell/*/tooltip",
       "./cell/*/target", "./altText" };

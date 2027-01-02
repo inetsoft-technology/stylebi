@@ -689,40 +689,40 @@ public class VSCrosstabInfo implements AssetObject, DateComparisonBinding {
 
       if(colTotalVisibleValue.getDValue() != null) {
          writer.print("<colTotalVisibleValue>");
-         writer.print("<![CDATA[" + colTotalVisibleValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(colTotalVisibleValue.getDValue()) + "]]>");
          writer.println("</colTotalVisibleValue>");
       }
 
       if(colTotalVisibleValue.getRuntimeValue(true) != null) {
          writer.print("<colTotalVisibleRValue>");
-         writer.print("<![CDATA[" + colTotalVisibleValue.getRuntimeValue(true) +
-                      "]]>");
+         writer.print("<![CDATA[" +
+                      Tool.cdataText("" + colTotalVisibleValue.getRuntimeValue(true)) + "]]>");
          writer.println("</colTotalVisibleRValue>");
       }
 
       if(rowTotalVisibleValue.getDValue() != null) {
          writer.print("<rowTotalVisibleValue>");
-         writer.print("<![CDATA[" + rowTotalVisibleValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(rowTotalVisibleValue.getDValue()) + "]]>");
          writer.println("</rowTotalVisibleValue>");
       }
 
       if(rowTotalVisibleValue.getRuntimeValue(true) != null) {
          writer.print("<rowTotalVisibleRValue>");
-         writer.print("<![CDATA[" + rowTotalVisibleValue.getRuntimeValue(true) +
-                      "]]>");
+         writer.print("<![CDATA[" +
+                      Tool.cdataText("" + rowTotalVisibleValue.getRuntimeValue(true)) + "]]>");
          writer.println("</rowTotalVisibleRValue>");
       }
 
       if(percentageByValue.getDValue() != null) {
          writer.print("<percentageByValue>");
-         writer.print("<![CDATA[" + percentageByValue.getDValue() + "]]>");
+         writer.print("<![CDATA[" + Tool.cdataText(percentageByValue.getDValue()) + "]]>");
          writer.println("</percentageByValue>");
       }
 
       if(percentageByValue.getRuntimeValue(true) != null) {
          writer.print("<percentageByRValue>");
-         writer.print("<![CDATA[" + percentageByValue.getRuntimeValue(true) +
-                      "]]>");
+         writer.print("<![CDATA[" +
+                      Tool.cdataText("" + percentageByValue.getRuntimeValue(true)) + "]]>");
          writer.println("</percentageByRValue>");
       }
 

@@ -45,6 +45,26 @@ public interface AuthenticationProvider extends JsonConfigurableProvider, Cachab
    User getUser(IdentityID userIdentity);
 
    /**
+    * Gets an opaque digest that changes when the user's stored password changes, so that a
+    * sign-in that outlives a request can tell that the password it was made with is gone.
+    * <p>
+    * An authentication chain asks its providers in order until it finds the one that owns the
+    * user, and does not skip a provider that throws. While an earlier provider is failing, the
+    * lookup therefore also fails for the users of the later ones.
+    *
+    * @param userIdentity the unique identifier of the user.
+    *
+    * @return the digest, or {@code null} if this provider cannot tell, does not have the user,
+    *         or has no password stored for the user.
+    *
+    * @throws RuntimeException if the provider can tell but the lookup failed. A provider that
+    *         cannot read its users must throw instead of answering that it does not have the user.
+    */
+   default String getCredentialStamp(IdentityID userIdentity) {
+      return null;
+   }
+
+   /**
     * Get a list of all users in the system.
     *
     * @return list of users.
@@ -377,7 +397,8 @@ public interface AuthenticationProvider extends JsonConfigurableProvider, Cachab
 
       Arrays.stream(getUsers())
          .filter(id -> id.orgID.equals(organization))
-         .map(name -> getUser(name))
+         .map(name -> AuthenticationChain.lookupListedUser(this, name, () -> getUser(name)))
+         .filter(Objects::nonNull)
          .forEach(user -> {
             for(String groupName : user.getGroups()) {
                groupMemberMap.compute(groupName, (key, list) -> {
@@ -474,6 +495,18 @@ public interface AuthenticationProvider extends JsonConfigurableProvider, Cachab
    default void checkParameters() throws SRSecurityException {
    }
 
+   /**
+    * Determines if the directory that owns a user reports the account as disabled. This is not
+    * the same as {@code !User.isActive()}: a user deactivated in the application is not reported.
+    *
+    * @param userIdentity the identity of the user.
+    *
+    * @return {@code true} if the owning directory reports the account as disabled.
+    */
+   default boolean isDirectoryDisabled(IdentityID userIdentity) {
+      return false;
+   }
+
    default boolean isSystemAdministratorRole(IdentityID roleIdentity) {
       return "Administrator".equals(roleIdentity.name);
    }
@@ -488,11 +521,14 @@ public interface AuthenticationProvider extends JsonConfigurableProvider, Cachab
     * @return {@code true} if there is a user named "anonymous"; {@code false} otherwise.
     */
    default boolean containsAnonymousUser(String orgId) {
+      // only the anonymous user is looked up, other accounts can't affect the answer
       return Arrays.stream(getUsers())
          .filter(id -> Tool.equals(id.getOrgID(), orgId))
-         .filter(user -> getUser(user).isActive())
-         .map(id -> id.name)
-         .anyMatch(i -> i.equals(ClientInfo.ANONYMOUS));
+         .filter(id -> ClientInfo.ANONYMOUS.equals(id.name))
+         .anyMatch(id -> {
+            User user = AuthenticationChain.lookupListedUser(this, id, () -> getUser(id));
+            return user != null && user.isActive();
+         });
    }
 
    /**

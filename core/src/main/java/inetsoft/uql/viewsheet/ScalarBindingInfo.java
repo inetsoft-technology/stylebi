@@ -413,6 +413,12 @@ public class ScalarBindingInfo extends BindingInfo {
             info.column = (DataRef) column.clone();
          }
 
+         // renaming a component changes these in place
+         info.columnValue = columnValue.clone();
+         info.column2Value = column2Value.clone();
+         info.nValue = nValue.clone();
+         info.aggregateValue = aggregateValue.clone();
+
          return info;
       }
       catch(Exception ex) {

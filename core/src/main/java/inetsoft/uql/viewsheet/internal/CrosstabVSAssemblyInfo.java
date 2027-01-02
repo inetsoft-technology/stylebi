@@ -208,7 +208,8 @@ public class CrosstabVSAssemblyInfo extends CrossBaseVSAssemblyInfo
       if(hiddenColumns != null) {
          writer.println("<hiddenColumns>");
          VersionControlComparators.sortStringSets(hiddenColumns)
-            .forEach(col -> writer.println("<hiddenColumn><![CDATA[" + col + "]]></hiddenColumn>"));
+            .forEach(col -> writer.println("<hiddenColumn" + Tool.cdataDataAttr(col) +
+               "><![CDATA[" + Tool.cdataData(col) + "]]></hiddenColumn>"));
          writer.println("</hiddenColumns>");
       }
    }
@@ -288,7 +289,7 @@ public class CrosstabVSAssemblyInfo extends CrossBaseVSAssemblyInfo
          hiddenColumns.clear();
 
          for(int i = 0; i < cols.getLength(); i++) {
-            hiddenColumns.add(Tool.getValue(cols.item(i)));
+            hiddenColumns.add(Tool.getCDATAData(cols.item(i)));
          }
       }
    }

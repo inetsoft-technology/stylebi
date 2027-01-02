@@ -164,19 +164,29 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
 
       // Bug #79854, the incremental update stores its read start in the MV file
       long previous = mv.getLastUpdateTime();
+      // createMV marks the def unsuccessful before the build, remember it for a cancel
+      boolean wasSuccess = mv.isSuccess();
+      boolean built = false;
+      boolean cancelled = false;
+      cancelRequested = false;
 
       try {
          createMV(principal, mv);
+         built = true;
          postCreate(mv, previous);
       }
       catch(CancelledException ex) {
          // cancelled, ignore error
+         cancelled = true;
+         mv.setSuccess(wasSuccess);
       }
       catch(Exception ex) {
          reason = ex;
+         cancelled = failed(mv, ex, built, wasSuccess);
       }
       catch(Throwable ex) {
          reason = new RuntimeException(ex);
+         cancelled = failed(mv, ex, built, wasSuccess);
       }
       finally {
          statusMap.remove(mv.getName());
@@ -186,7 +196,7 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
          String info;
          String mvname = mv.getName();
 
-         if(reason == null && mv.isSuccess()) {
+         if(reason == null && !cancelled && mv.isSuccess()) {
             info = "create " + mvname + " successfully.\n";
          }
          else if(reason == null) {
@@ -231,8 +241,7 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
 
       // nothing was built, keep the last update time of the data and don't replace other MVs
       if(!mv.isSuccess()) {
-         mgr.add(mv);
-         sendChangeMessage(mv.handleUpdatingOrgID());
+         saveUnsuccessful(mgr, mv);
          return;
       }
 
@@ -241,6 +250,84 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
 
       sendChangeMessage(mv.handleUpdatingOrgID());
       SharedMVUtil.shareCreatedMV(mv);
+   }
+
+   /**
+    * Persist an MV that has no usable new data, without touching its last update time, and tell
+    * the other nodes.
+    */
+   private void saveUnsuccessful(MVManager mgr, MVDef mv) {
+      mgr.add(mv);
+      sendChangeMessage(mv.handleUpdatingOrgID());
+   }
+
+   /**
+    * Handle an exception of run(). A build that threw is persisted as failed. Otherwise only this
+    * node's cached def reads failed (createMV marks it before the build) while the stored def,
+    * which the other nodes and a restart read, keeps serving the old data as successful. A cancel
+    * is not a failure and restores the flag. An exception of postCreate is not a failed build,
+    * the new MV was built and saved.
+    *
+    * @return true if the exception is a cancel.
+    */
+   private boolean failed(MVDef mv, Throwable ex, boolean built, boolean wasSuccess) {
+      if(isCancel(ex)) {
+         mv.setSuccess(wasSuccess);
+         return true;
+      }
+
+      if(!built) {
+         persistFailed(mv);
+      }
+
+      return false;
+   }
+
+   /**
+    * Check if the exception is the result of a cancel. The type is not enough: a separate
+    * scheduler reports a cancel as a plain exception, so cancel() is remembered too. An
+    * incremental update that is cancelled leaves the data possibly not in sync, which stays a
+    * failure.
+    */
+   private boolean isCancel(Throwable ex) {
+      boolean cancel = cancelRequested;
+
+      for(Throwable t = ex; t != null; t = t.getCause() == t ? null : t.getCause()) {
+         // the message of LocalMVIncremental, in the cause or in the message of a wrapper
+         if(t.getMessage() != null && t.getMessage().contains("MV incremental cancelled")) {
+            return false;
+         }
+
+         cancel = cancel || t instanceof CancelledException ||
+            t instanceof CancellationException || t instanceof InterruptedException;
+      }
+
+      return cancel;
+   }
+
+   /**
+    * Persist the stored def of an MV whose build failed as unsuccessful. Never throws, the
+    * exception of the build is the one to report.
+    */
+   private void persistFailed(MVDef mv) {
+      try {
+         mv.setSuccess(false);
+         MVManager mgr = MVManager.getManager();
+         // the action may hold a stale copy, change what is stored
+         MVDef existingMv = mgr.get(mv.getName());
+
+         if(existingMv == null) {
+            // mv deleted while generating, don't bring it back
+            LOG.debug("MV {} deleted", mv.getName());
+            return;
+         }
+
+         existingMv.setSuccess(false);
+         saveUnsuccessful(mgr, existingMv);
+      }
+      catch(Throwable ex) {
+         LOG.error("Failed to save the failed state of MV: {}", mv.getName(), ex);
+      }
    }
 
    private void sendChangeMessage(String orgID) {
@@ -455,6 +542,7 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
 
    @Override
    public void cancel() {
+      cancelRequested = true;
       Future<String> future = mvFuture;
 
       if(future != null) {
@@ -591,6 +679,8 @@ public class MVAction implements AssetSupport, Cloneable, XMLSerializable, Cance
    private volatile boolean reloadMv = false;
    private String email;
    private volatile Future<String> mvFuture;
+   // set by cancel(), the exception of a cancelled build is not always a cancel exception
+   private volatile boolean cancelRequested = false;
    private static final Map<String, MVCreator> runningCreators = new ConcurrentHashMap<>();
    private static final Logger LOG = LoggerFactory.getLogger(MVAction.class);
 }

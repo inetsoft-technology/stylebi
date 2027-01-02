@@ -619,20 +619,27 @@ public class BlobIndexedStorage extends AbstractIndexedStorage {
                continue;
             }
 
+            boolean favoritesChanged = false;
+
             if(entry.isFolder() && data instanceof AssetFolder folder) {
                for(AssetEntry folderEntry : folder.getEntries()) {
-                  for(String favoriteUser : folderEntry.getFavoritesUsers()) {
+                  // a copy, the favorite users are changed while iterating
+                  for(String favoriteUser : new ArrayList<>(folderEntry.getFavoritesUsers())) {
                      if(favoriteUser.startsWith(oname + IdentityID.KEY_DELIMITER)) {
                         String newFavoriteUser = favoriteUser.replace(oname + IdentityID.KEY_DELIMITER,
                                                                       nname + IdentityID.KEY_DELIMITER);
                         folderEntry.deleteFavoritesUser(favoriteUser);
                         folderEntry.addFavoritesUser(newFavoriteUser);
+                        favoritesChanged = true;
                      }
                   }
                }
             }
 
-            putXMLSerializable(entry.toIdentifier(), data);
+            // Bug #85509, don't save a folder in which the renamed user has no favorite
+            if(favoritesChanged) {
+               putXMLSerializable(entry.toIdentifier(), data);
+            }
          }
       }
 
@@ -766,6 +773,13 @@ public class BlobIndexedStorage extends AbstractIndexedStorage {
          }
          else if(norg instanceof Organization) {
             XMLSerializable data = getXMLSerializable(key, null, oId);
+
+            // Bug #85358, the index can list a key whose content is gone (a node that was killed),
+            // nothing to copy. Writing the null fails the whole copy, on every attempt
+            if(data == null) {
+               LOG.warn("Skip migrating the missing storage data of {}", key);
+               continue;
+            }
 
             if(entry.isFolder() && data instanceof AssetFolder) {
                List<AssetEntry> newEntries = new ArrayList<>();

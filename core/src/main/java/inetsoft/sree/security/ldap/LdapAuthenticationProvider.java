@@ -426,14 +426,17 @@ public abstract class LdapAuthenticationProvider
       }
 
       try {
+         boolean authenticated;
          LdapContext context = borrowContext();
 
          try {
-            return authenticate(userid, passwd, (LdapContext) context.lookup(""));
+            authenticated = authenticate(userid, passwd, (LdapContext) context.lookup(""));
          }
          finally {
             returnContext(context);
          }
+
+         return authenticated && !isDisabledAtSignIn(userid.name);
       }
       catch(CommunicationException ce) {
          LOG.error(
@@ -447,6 +450,67 @@ public abstract class LdapAuthenticationProvider
       }
 
       return false;
+   }
+
+   /**
+    * Reads the disabled state of a user that has just given a correct password, so that it takes
+    * effect before the next load of the directory. A directory may accept the password of a
+    * disabled account, and a re-enabled user must not stay disabled until the next load.
+    */
+   private boolean isDisabledAtSignIn(String name) {
+      String filter = getDisabledFilter();
+
+      if(filter == null) {
+         return false;
+      }
+
+      String lowerCaseName = name.toLowerCase();
+      boolean disabled;
+
+      try {
+         disabled = client.isDisabledUser(name, filter);
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to read the disabled state of user {}", name, e);
+         return getCache().isDisabled(lowerCaseName);
+      }
+
+      getCache().setDisabled(lowerCaseName, disabled);
+      return disabled;
+   }
+
+   /**
+    * Gets the search condition that matches the users that the directory reports as disabled.
+    *
+    * @return the condition, or {@code null} if the disabled state is not read.
+    */
+   protected String getDisabledFilter() {
+      return null;
+   }
+
+   /**
+    * Gets the search condition that matches the users whose disabled state can't be read.
+    *
+    * @return the condition, or {@code null} if this can't be detected.
+    */
+   protected String getDisabledUnreadableFilter() {
+      return null;
+   }
+
+   /**
+    * Determines if a user matches the disabled condition, searching the directory directly
+    * without using or updating the cache.
+    */
+   public boolean isDisabledInSource(String name) {
+      String filter = getDisabledFilter();
+      return filter != null && client.isDisabledUser(name, filter);
+   }
+
+   @Override
+   public final boolean isDirectoryDisabled(IdentityID userIdentity) {
+      return getDisabledFilter() != null && userIdentity != null &&
+         getCache().isDisabled(userIdentity.name.toLowerCase()) &&
+         getUser(userIdentity) != null;
    }
 
    /**

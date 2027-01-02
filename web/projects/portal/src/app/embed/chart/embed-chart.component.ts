@@ -94,6 +94,8 @@ const CLOSE_VIEWSHEET_SOCKET_URI: string = "/events/composer/viewsheet/close";
 const TOUCH_ASSET_URI: string = "/events/composer/touch-asset";
 const COLLECT_PARAMS_URI: string = "/events/vs/collectParameters";
 declare const window: any;
+// The model types <vs-chart> can draw. It throws while rendering any other.
+const DRAWABLE_MODEL_TYPES: ReadonlySet<string> = new Set(["VSChart"]);
 
 @Component({
     imports: [DownloadTargetComponent, ResizedDirective, VSChart, MiniToolbar, InteractContainerDirective],
@@ -208,6 +210,8 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
    connected: boolean;
    errorTimeout: any;
    showError: boolean;
+   /** The named assembly is of a kind this element cannot draw. */
+   wrongAssemblyType: boolean;
    timeoutError: boolean;
    @ViewChild("viewerRoot") viewerRoot: ElementRef;
 
@@ -463,6 +467,10 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
          return;
       }
 
+      if(this.rejectModel(command.model)) {
+         return;
+      }
+
       if(this.vsObject) {
          this.vsObject = <VSChartModel>VSUtil.replaceObject(Tool.clone(this.vsObject), command.model);
       }
@@ -488,9 +496,31 @@ export class EmbedChartComponent extends CommandProcessor implements OnInit, OnD
       this.cdRef.detectChanges();
    }
 
+   /**
+    * The server sends the named assembly's own model whatever this element is. One that cannot
+    * be drawn is not kept, so no mini toolbar is offered and the wizMaximized setter does not
+    * throw into the embedding page, and the error display is shown instead.
+    */
+   private rejectModel(model: VSObjectModel): boolean {
+      this.wrongAssemblyType = !DRAWABLE_MODEL_TYPES.has(model.objectType);
+
+      if(this.wrongAssemblyType) {
+         this.vsObject = null;
+         this.vsObjectActions = null;
+         console.error(`Cannot show a ${model.objectType} assembly in a chart element: ${this.assemblyName}`);
+         this.cdRef.detectChanges();
+      }
+
+      return this.wrongAssemblyType;
+   }
+
    // noinspection JSUnusedGlobalSymbols
    processRefreshVSObjectCommand(command: RefreshVSObjectCommand): void {
       if(this.assemblyName != command.info.absoluteName) {
+         return;
+      }
+
+      if(this.rejectModel(command.info)) {
          return;
       }
 

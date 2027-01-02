@@ -17,6 +17,8 @@
  */
 package inetsoft.util.health;
 
+import inetsoft.sree.internal.cluster.ClusterTlsStatus;
+
 import java.io.Serial;
 import java.io.Serializable;
 
@@ -29,6 +31,23 @@ public final class HealthStatus implements Serializable {
                        SecurityProviderStatus securityProviderStatus,
                        FileSystemStatus fileSystemStatus)
    {
+      this(cacheSwapStatus, deadlockStatus, outOfMemoryStatus, reportFailureStatus,
+           schedulerStatus, securityProviderStatus, fileSystemStatus, null);
+   }
+
+   /**
+    * @param clusterTlsStatus the TLS status of the node, or {@code null} if it is not known. It
+    *                         is information only and never makes this status DOWN.
+    */
+   public HealthStatus(CacheSwapStatus cacheSwapStatus,
+                       DeadlockStatus deadlockStatus,
+                       OutOfMemoryStatus outOfMemoryStatus,
+                       ReportFailureStatus reportFailureStatus,
+                       SchedulerStatus schedulerStatus,
+                       SecurityProviderStatus securityProviderStatus,
+                       FileSystemStatus fileSystemStatus,
+                       ClusterTlsStatus clusterTlsStatus)
+   {
       this.cacheSwapStatus = cacheSwapStatus;
       this.deadlockStatus = deadlockStatus;
       this.outOfMemoryStatus = outOfMemoryStatus;
@@ -36,6 +55,7 @@ public final class HealthStatus implements Serializable {
       this.schedulerStatus = schedulerStatus;
       this.securityProviderStatus = securityProviderStatus;
       this.fileSystemStatus = fileSystemStatus;
+      this.clusterTlsStatus = clusterTlsStatus;
    }
 
    public boolean isDown() {
@@ -90,6 +110,15 @@ public final class HealthStatus implements Serializable {
       return fileSystemStatus;
    }
 
+   /**
+    * Gets whether the node really runs with TLS. Information only, see {@link #isDown()}.
+    *
+    * @return the TLS status, or {@code null} if it is not known.
+    */
+   public ClusterTlsStatus getClusterTlsStatus() {
+      return clusterTlsStatus;
+   }
+
    @Override
    public String toString() {
       return "HealthStatus{" +
@@ -100,6 +129,7 @@ public final class HealthStatus implements Serializable {
          ", schedulerStatus=" + schedulerStatus +
          ", securityProviderStatus=" + securityProviderStatus +
          ", fileSystemStatus=" + fileSystemStatus +
+         ", clusterTlsStatus=" + clusterTlsStatus +
          '}';
    }
 
@@ -110,6 +140,7 @@ public final class HealthStatus implements Serializable {
    private final SchedulerStatus schedulerStatus;
    private final SecurityProviderStatus securityProviderStatus;
    private final FileSystemStatus fileSystemStatus;
+   private final ClusterTlsStatus clusterTlsStatus;
    @Serial
    private static final long serialVersionUID = 1L;
 }
