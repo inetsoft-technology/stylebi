@@ -26,6 +26,7 @@ import inetsoft.report.internal.XNodeMetaTable;
 import inetsoft.uql.XTable;
 import inetsoft.uql.jdbc.QueryTimeLimitException;
 
+import java.net.UnknownHostException;
 import java.util.*;
 import java.util.function.IntSupplier;
 
@@ -142,8 +143,27 @@ public final class FailedQueryInspector {
          root = t;
       }
 
+      return causeMessage(root);
+   }
+
+   /**
+    * The cause text for the root cause of a failed query. An {@code UnknownHostException} often
+    * carries only the bare host name (negative lookup cache, sockets, JDBC drivers), so the kind
+    * of failure is stated in front of it.
+    *
+    * @param root the root cause, may be {@code null}.
+    *
+    * @return the cause, or {@code null} if there is none to report.
+    */
+   public static String causeMessage(Throwable root) {
       String msg = root == null ? null : root.getMessage();
-      return msg == null || msg.isBlank() ? null : msg.trim();
+      msg = msg == null || msg.isBlank() ? null : msg.trim();
+
+      if(root instanceof UnknownHostException) {
+         return msg == null ? "Unknown host" : "Unknown host: " + msg;
+      }
+
+      return msg;
    }
 
    /**

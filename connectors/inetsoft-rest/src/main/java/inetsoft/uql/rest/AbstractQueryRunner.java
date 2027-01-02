@@ -20,6 +20,7 @@ package inetsoft.uql.rest;
 import com.fasterxml.jackson.core.JsonParseException;
 import com.jayway.jsonpath.InvalidJsonException;
 import com.jayway.jsonpath.InvalidPathException;
+import inetsoft.report.lens.FailedQueryInspector;
 import inetsoft.uql.rest.json.EndpointJsonQuery;
 import inetsoft.uql.rest.pagination.PaginationParameter;
 import inetsoft.uql.util.BaseJsonTable;
@@ -32,7 +33,8 @@ import org.slf4j.LoggerFactory;
 
 import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
-import java.util.ResourceBundle;
+import java.net.UnknownHostException;
+import java.util.*;
 
 /**
  * A class which holds common methods for classes which implement QueryRunner.
@@ -42,6 +44,19 @@ import java.util.ResourceBundle;
 public abstract class AbstractQueryRunner<T extends AbstractRestQuery> implements QueryRunner {
    protected AbstractQueryRunner(T query) {
       this.query = query;
+   }
+
+   // the runtime rethrows this text without a cause, so an unknown host has to be named here
+   private static String errorText(Exception ex) {
+      Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+      Throwable root = ex;
+
+      while(root.getCause() != null && seen.add(root)) {
+         root = root.getCause();
+      }
+
+      return root instanceof UnknownHostException ?
+         FailedQueryInspector.causeMessage(root) : ex.getMessage();
    }
 
    /**
@@ -165,7 +180,7 @@ public abstract class AbstractQueryRunner<T extends AbstractRestQuery> implement
                                  .getString("inetsoft.uql.rest.json.parseException"));
       }
       else {
-         CoreTool.addUserMessage("Error executing Rest query: " + ex.getMessage());
+         CoreTool.addUserMessage("Error executing Rest query: " + errorText(ex));
       }
 
       boolean warn = ex instanceof InvalidPathException && !LOG.isDebugEnabled();

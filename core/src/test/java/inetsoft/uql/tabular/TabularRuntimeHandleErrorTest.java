@@ -31,6 +31,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.net.UnknownHostException;
 import java.util.concurrent.CancellationException;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -103,6 +104,16 @@ class TabularRuntimeHandleErrorTest {
          () -> runtime.handleError(null, wrapped, () -> null));
       assertEquals("Query failed: socket closed", ex.getMessage());
       assertNull(ex.getCause());
+   }
+
+   // Bug #86230
+   @Test
+   void noFlagNullSupplierNamesAnUnknownHost() {
+      Exception wrapped = new RuntimeException("wrapper", new UnknownHostException("db-host"));
+
+      RuntimeException ex = assertThrows(RuntimeException.class,
+         () -> runtime.handleError(null, wrapped, () -> null));
+      assertEquals("Query failed: Unknown host: db-host", ex.getMessage());
    }
 
    @Test
