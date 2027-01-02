@@ -137,11 +137,14 @@ describe("AnalyzeMVDialog - modern look (#84403)", () => {
          expect(q(".mv-empty")).toBeNull();
       });
 
-      it("[20d] Classic Escape in the body does nothing and the initial focus is not Analyze", async () => {
+      it("[20d] Classic leaves Escape in the body to the modal and the initial focus is not Analyze", async () => {
          await open(false);
+         const reachedModal = vi.fn();
+         host.addEventListener("keydown", reachedModal);
          const event = escape(q("th input[type=checkbox]"));
+         expect(reachedModal).toHaveBeenCalledTimes(1);
+         expect(event.defaultPrevented).toBe(false);
          expect(cancelled).not.toHaveBeenCalled();
-         expect(event.defaultPrevented).toBe(true);
          expect(document.activeElement).not.toBe(qa(".modal-footer button")[0]);
       });
 

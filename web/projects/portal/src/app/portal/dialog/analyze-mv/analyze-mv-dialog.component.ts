@@ -124,9 +124,10 @@ export class AnalyzeMVDialog implements OnInit, AfterViewInit, OnDestroy {
    }
 
    ngAfterViewInit() {
-      // Capture phase on the document, for the life of the dialog: the enter-submit directive of the
-      // body swallows Escape, the modal would dismiss on an Escape from the footer, and a disabled
-      // Analyze button leaves the focus on the page body, so the dialog decides itself (modern look).
+      // Capture phase on the document, for the life of the dialog: the modal would dismiss on any Escape
+      // (the body's enter-submit directive lets it bubble), even while Delete or Create runs or a list is
+      // open, and a disabled Analyze button leaves the focus on the page body, so the dialog decides
+      // itself (modern look). Classic leaves Escape to the modal, which closes the dialog.
       document.addEventListener("keydown", this.escapeListener, true);
 
       if(this.vizShell) {
