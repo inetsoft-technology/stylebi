@@ -44,6 +44,14 @@ public abstract class ScheduleTaskStatusModel {
    public abstract String nextRunStatus();
 
    /**
+    * Whether a run of the task is in progress.
+    */
+   @Value.Default
+   public boolean running() {
+      return false;
+   }
+
+   /**
     * The date and time at which the last run started.
     */
    public abstract long lastRunStart();
@@ -87,6 +95,7 @@ public abstract class ScheduleTaskStatusModel {
       public ScheduleTaskStatusModel.Builder from(TaskActivity activity) {
          if(activity != null) {
             lastRunStatus(activity.getLastRunStatus());
+            running(activity.isRunning());
             nextRunStatus(activity.getNextRunStatus());
             lastRunStart(activity.getLastRunStart());
             lastRunEnd(activity.getLastRunEnd());

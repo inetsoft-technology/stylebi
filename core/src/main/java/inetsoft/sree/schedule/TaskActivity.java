@@ -65,6 +65,14 @@ public class TaskActivity implements Serializable {
    }
 
    /**
+    * Determines if a run of the task is in progress. Unlike the last run status, which is
+    * translated text, this can be tested by a client in any language.
+    */
+   public boolean isRunning() {
+      return running;
+   }
+
+   /**
     * Get the last execution starting time.
     */
    public long getLastRunStart() {
@@ -147,6 +155,13 @@ public class TaskActivity implements Serializable {
    }
 
    /**
+    * Sets whether a run of the task is in progress.
+    */
+   public void setRunning(boolean running) {
+      this.running = running;
+   }
+
+   /**
     * Set the last execution start time.
     */
    public void setLastRunStart(long start) {
@@ -205,6 +220,7 @@ public class TaskActivity implements Serializable {
          "name='" + name + '\'' +
          ", lastRunStatus='" + lastRunStatus + '\'' +
          ", nextRunStatus='" + nextRunStatus + '\'' +
+         ", running=" + running +
          ", lastRunStart=" + lastRunStart +
          ", lastRunEnd=" + lastRunEnd +
          ", nextRunStart=" + nextRunStart +
@@ -215,6 +231,7 @@ public class TaskActivity implements Serializable {
 
    private String name = null;
    private String lastRunStatus = null;
+   private boolean running;
    private String nextRunStatus = null;
    private long lastRunStart;
    private long lastRunEnd;

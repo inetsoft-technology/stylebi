@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { EventEmitter } from "@angular/core";
-import { Subscription } from "rxjs";
+import { Observable, Subscription } from "rxjs";
 import { SsoHeartbeatService } from "../sso/sso-heartbeat.service";
 import { StompClientChannel } from "./stomp-client-channel";
 import { StompMessage } from "./stomp-message";
@@ -35,6 +35,10 @@ export class StompClientConnection {
 
    get onHeartbeat(): EventEmitter<any> {
       return this.heartbeat;
+   }
+
+   get onReconnected(): Observable<void> {
+      return this.client.reconnected;
    }
 
    get transport(): string {

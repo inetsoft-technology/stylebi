@@ -415,6 +415,7 @@ public class Scheduler {
                              JobExecutionContext context, Catalog catalog)
    {
       activity.setLastRunStatus(catalog.getString("Running"));
+      activity.setRunning(true);
       activity.setLastRunEnd(0L);
       activity.setMessage("Execution Started");
 
@@ -546,6 +547,7 @@ public class Scheduler {
             }
             else {
                activity.setLastRunStatus(catalog.getString("Running"));
+               activity.setRunning(true);
                activity.setMessage("Execution Started");
                activity.setLastRunStart(status.getStartTime());
                activity.setLastRunEnd(0L);
