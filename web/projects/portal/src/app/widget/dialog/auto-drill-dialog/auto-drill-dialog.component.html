@@ -22,7 +22,8 @@
 <div class="modal-body" blockMouse>
   <fieldset>
     <div class="drill-table-content">
-      <table class="table table-hover table-sm auto-drill-table table-selected-cue">
+      <table class="table table-hover table-sm auto-drill-table table-selected-cue"
+        role="grid" aria-label="_#(Auto Drill)" selectableRows>
         <thead class="drill-header">
           <tr>
             @for (header of drillHeader; track header; let i = $index) {
@@ -41,6 +42,7 @@
         <tbody class="tbody-content table-bordered">
           @for (drill of drillBody; track $index) {
             <tr [class.selected]="isSelected(drill)"
+              [attr.aria-selected]="isSelected(drill)"
               (click)="selectRow(drill)">
               @for (_row of drill; track _row) {
                 <td [class.td-content]="!_row">{{_row}}</td>

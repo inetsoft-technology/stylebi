@@ -17,7 +17,8 @@
 -->
 <w-large-form-field>
   <div class="table-container" largeFieldElement>
-    <table class="table table-sm table-hover table-selected-cue">
+    <table class="table table-sm table-hover table-selected-cue"
+      role="grid" aria-label="_#(Variables)" selectableRows>
       <thead>
         <tr>
           <th class="variable-list-table-header">_#(Label)</th>
@@ -27,7 +28,8 @@
       <tbody>
         @for (_tuple of variableList; track $index; let i = $index) {
           <tr (click)="selectedIndex = i"
-            [class.selected]="i === selectedIndex">
+            [class.selected]="i === selectedIndex"
+            [attr.aria-selected]="i === selectedIndex">
             <td>
               <input type="text" class="form-control" [(ngModel)]="_tuple.label"
                 (ngModelChange)="onValueChange()" [attr.data-test]="'l' + i">

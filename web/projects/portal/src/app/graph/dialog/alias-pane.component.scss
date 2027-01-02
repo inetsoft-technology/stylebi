@@ -19,6 +19,8 @@
   height: 60vh;
   overflow-y: auto;
   overflow-x: hidden;
+  // a row focused from the keyboard scrolls clear of the sticky header (#86447)
+  scroll-padding-top: 2.5rem;
   border: 1px solid var(--inet-table-border-color);
 
   .table {
@@ -29,6 +31,8 @@
     thead {
       position: sticky;
       top: 0;
+      // over a keyboard-focused row, which is raised to z-index 1 (#86447)
+      z-index: 2;
       background-color: var(--inet-table-heading-bg-color, var(--inet-dialog-bg-color, inherit));
     }
 

@@ -98,12 +98,13 @@ export interface PropertyInfo {
    propertyName: string;
    propertyValue: string;
 }
+import { SelectableRowsDirective } from "../../../../widget/selectable-rows/selectable-rows.directive";
 
 @Component({
     selector: "datasources-database",
     templateUrl: "datasources-database.component.html",
     styleUrls: ["datasources-database.component.scss"],
-    imports: [NgClass, FormsModule, NgbTypeahead, ScrollableFlexTableDirective, DataNotificationsComponent, KeyValuePipe, CustomSelectComponent, NumberStepperComponent]
+    imports: [SelectableRowsDirective, NgClass, FormsModule, NgbTypeahead, ScrollableFlexTableDirective, DataNotificationsComponent, KeyValuePipe, CustomSelectComponent, NumberStepperComponent]
 })
 export class DatasourcesDatabaseComponent extends DataSourceSettingsPage implements OnInit, AfterViewInit {
    @Input() uploadEnabled = false;

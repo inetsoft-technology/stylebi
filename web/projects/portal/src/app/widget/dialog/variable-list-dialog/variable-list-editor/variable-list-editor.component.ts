@@ -28,12 +28,13 @@ export interface VariableListTuple {
    value: string;
    valid: boolean;
 }
+import { SelectableRowsDirective } from "../../../selectable-rows/selectable-rows.directive";
 
 @Component({
     selector: "variable-list-editor",
     templateUrl: "variable-list-editor.component.html",
     styleUrls: ["variable-list-editor.component.scss"],
-    imports: [LargeFormFieldComponent, FormsModule]
+    imports: [SelectableRowsDirective, LargeFormFieldComponent, FormsModule]
 })
 export class VariableListEditor implements OnInit {
    @Input() variableList: VariableListTuple[];

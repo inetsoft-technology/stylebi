@@ -21,12 +21,13 @@ import { FormsModule } from "@angular/forms";
 
 import { ScrollableTableDirective } from "../../../widget/scrollable-table/scrollable-table.directive";
 import { LargeFormFieldComponent } from "../../../widget/large-form-field/large-form-field.component";
+import { SelectableRowsDirective } from "../../../widget/selectable-rows/selectable-rows.directive";
 
 @Component({
     selector: "tab-list-pane",
     templateUrl: "tab-list-pane.component.html",
     styleUrls: ["tab-list-pane.component.scss"],
-    imports: [LargeFormFieldComponent, ScrollableTableDirective, FormsModule]
+    imports: [SelectableRowsDirective, LargeFormFieldComponent, ScrollableTableDirective, FormsModule]
 })
 export class TabListPane implements OnInit {
    @Input() model: TabListPaneModel;

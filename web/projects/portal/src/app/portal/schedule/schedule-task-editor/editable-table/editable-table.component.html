@@ -15,7 +15,8 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<table class="table table-hover table-sm w-100 mh-100 editable-table-shell" wScrollableTable>
+<table class="table table-hover table-sm w-100 mh-100 editable-table-shell" wScrollableTable
+  role="grid" [attr.aria-label]="title" selectableRows aria-multiselectable="true">
   <thead class="editable-table-shell__head">
     <tr>
       <th>&nbsp;{{ title }}</th>
@@ -24,7 +25,8 @@
   <tbody>
     @for (item of items; track $index; let i = $index) {
       <tr (click)="selectItem($event, i)"
-        [class.selected]="selectedItems.indexOf(i) > -1">
+        [class.selected]="selectedItems.indexOf(i) > -1"
+        [attr.aria-selected]="selectedItems.indexOf(i) > -1">
         <td>{{ item }}</td>
       </tr>
     }

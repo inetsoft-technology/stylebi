@@ -33,12 +33,13 @@ import { ModalHeaderComponent } from "../../../../widget/modal-header/modal-head
 import { BlockMouseDirective } from "../../../../widget/mouse-event/block-mouse.directive";
 import { CustomSelectOption, CustomSelectComponent } from "../../../../widget/custom-select/custom-select.component";
 import { GuiTool } from "../../../../common/util/gui-tool";
+import { SelectableRowsDirective } from "../../../../widget/selectable-rows/selectable-rows.directive";
 
 @Component({
     selector: "geo-mapping-dialog",
     templateUrl: "geo-mapping-dialog.component.html",
     styleUrls: ["geo-mapping-dialog.component.scss"],
-    imports: [BlockMouseDirective, ModalHeaderComponent, FormsModule, LargeFormFieldComponent, ScrollableTableDirective, CustomSelectComponent]
+    imports: [SelectableRowsDirective, BlockMouseDirective, ModalHeaderComponent, FormsModule, LargeFormFieldComponent, ScrollableTableDirective, CustomSelectComponent]
 })
 export class GeoMappingDialog implements OnInit {
    get vizShell(): boolean {

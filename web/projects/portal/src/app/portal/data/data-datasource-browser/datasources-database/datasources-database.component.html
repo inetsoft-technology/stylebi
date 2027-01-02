@@ -465,9 +465,11 @@
           </div>
           <div class="editor-side-layout">
             <div class="additional-datasource">
-              <div class="bordered-box additional-datasource__list">
+              <div class="bordered-box additional-datasource__list" role="listbox"
+                aria-label="_#(Additional Connections)" aria-multiselectable="true" selectableRows="[role=option]">
                 @for (additional of additionalList; track additional.name; let i = $index) {
-                  <div class="unhighlightable additional-datasource__list-item"
+                  <div class="unhighlightable additional-datasource__list-item" role="option"
+                       [attr.aria-selected]="additionalSelected(i)"
                        [class.selected]="additionalSelected(i)"
                        (click)="selectAdditional($event, i)">
                     <div class="additional-datasource__list-text" [title]="additional.tooltip || ''"
@@ -508,7 +510,9 @@
             <div class="pool-property-content">
               <div class="pool-property-table">
                 <table class="table table-bordered table-hover table-sm pool-property-table__grid table-selected-cue"
-                       wScrollableFlexTable [wScrollableSetBodyWidths]="true">
+                       wScrollableFlexTable [wScrollableSetBodyWidths]="true"
+                       role="grid" aria-label="_#(Connection Pool Properties)" selectableRows aria-multiselectable="true"
+                       selectableRowsEvent="mousedown">
                   <thead class="pool-property-table__head">
                     <tr class="pool-property-row">
                       <th class="pool-property-container">_#(Property)</th>
@@ -519,6 +523,7 @@
                     @for (properties of database.info.poolProperties | keyvalue; track properties.key) {
                       <tr class="pool-property-row"
                           (mousedown)="selectProperty($event, properties)"
+                          [attr.aria-selected]="isSelectedProperty(properties)"
                           [class.selected]="isSelectedProperty(properties)">
                         <td class="pool-property-container">{{ properties.key }}</td>
                         <td class="pool-property-container">{{ properties.value }}</td>

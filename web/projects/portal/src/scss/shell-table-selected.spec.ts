@@ -210,7 +210,7 @@ describe("selected table rows carry an accent bar (#86386)", () => {
    it("keeps the alias table's sticky header above the selected cell", () => {
       const found = declsOf(`${GATE} .alias-pane-table-container .table.table-selected-cue thead`);
 
-      expect(found[0].get("z-index")).toBe("1");
+      expect(found[0].get("z-index")).toBe("2");
    });
 
    // criteria 6a, 12, D17, T7: these component rules outrank the global one

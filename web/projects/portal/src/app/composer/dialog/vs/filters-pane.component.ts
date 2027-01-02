@@ -25,12 +25,14 @@ import { ElidedCellComponent } from "../../../widget/elided-cell/elided-cell.com
 import { ScrollableTableDirective } from "../../../widget/scrollable-table/scrollable-table.directive";
 import { ShuffleListComponent } from "../../../widget/shuffle-list/shuffle-list.component";
 import { FormsModule } from "@angular/forms";
+import { SelectableRowsDirective } from "../../../widget/selectable-rows/selectable-rows.directive";
 
 @Component({
     selector: "filters-pane",
     templateUrl: "filters-pane.component.html",
     styleUrls: ["filters-pane.component.scss"],
     imports: [
+    SelectableRowsDirective,
     FormsModule,
     ShuffleListComponent,
     ScrollableTableDirective,
