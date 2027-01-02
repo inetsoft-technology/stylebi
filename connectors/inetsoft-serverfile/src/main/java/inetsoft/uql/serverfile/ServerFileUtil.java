@@ -300,7 +300,9 @@ public class ServerFileUtil {
       }
       finally {
          try {
-            input.close();
+            if(input != null) {
+               input.close();
+            }
          }
          catch(IOException ex) {
             LOG.warn("Failed to close file", ex);
@@ -355,7 +357,9 @@ public class ServerFileUtil {
       }
       finally {
          try {
-            input.close();
+            if(input != null) {
+               input.close();
+            }
          }
          catch(IOException ex) {
             LOG.warn("Failed to close file", ex);
