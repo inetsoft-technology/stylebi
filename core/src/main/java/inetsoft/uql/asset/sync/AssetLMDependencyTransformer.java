@@ -203,6 +203,16 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
          elem.setAttribute("attribute", oattr.replace(oname, nname));
       }
 
+      String oname0 = oname + ":";
+      String nname0 = nname + ":";
+      // the child attribute of AliasDataRef, DateRangeRef and NumericRangeRef
+      Element attrRef = Tool.getChildNodeByTagName(elem, "attribute");
+      String attrVal = Tool.getValue(attrRef);
+
+      if(attrVal != null && attrVal.startsWith(oname0)) {
+         replaceCDATANode(attrRef, nname0 + attrVal.substring(oname0.length()));
+      }
+
       Element view = Tool.getChildNodeByTagName(elem, "view");
       String val = Tool.getValue(view);
 
@@ -210,8 +220,6 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
          replaceCDATANode(view, val.replace(oname, nname));
       }
 
-      String oname0 = oname + ":";
-      String nname0 = nname + ":";
       Element refVal = Tool.getChildNodeByTagName(elem, "refValue");
 
       if(refVal != null) {
@@ -264,6 +272,44 @@ public class AssetLMDependencyTransformer extends AssetDependencyTransformer {
             replaceChildValue(elem, "rankingColValue", oname0, nname0, false);
             replaceChildValue(elem, "rankingColRValue", oname0, nname0, false);
          }
+      }
+
+      // fix sort by value, either Entity:attr or wrapped in an aggregate such as
+      // Sum(Entity:attr). The attribute renames of a split save are written against the new
+      // entity, so they only find this value if the entity rename moved it first.
+      renameEntityInValue(elem, "sortByColValue", oname0, nname0);
+      renameEntityInValue(elem, "sortByColRValue", oname0, nname0);
+   }
+
+   /**
+    * Replaces the entity prefix of every Entity:attr in a child value, where the prefix starts
+    * the value or follows an opening parenthesis or an argument separator, so that another
+    * entity whose name ends with the old one is left alone.
+    */
+   private void renameEntityInValue(Element elem, String key, String oname0, String nname0) {
+      Element child = Tool.getChildNodeByTagName(elem, key);
+      String val = Tool.getValue(child);
+
+      if(val == null || !val.contains(oname0)) {
+         return;
+      }
+
+      StringBuilder buf = new StringBuilder();
+      int start = 0;
+      int idx;
+
+      while((idx = val.indexOf(oname0, start)) >= 0) {
+         char prev = idx == 0 ? 0 : val.charAt(idx - 1);
+         buf.append(val, start, idx);
+         buf.append(idx == 0 || prev == '(' || prev == ',' || prev == ' ' ? nname0 : oname0);
+         start = idx + oname0.length();
+      }
+
+      buf.append(val.substring(start));
+      String nval = buf.toString();
+
+      if(!nval.equals(val)) {
+         replaceCDATANode(child, nval);
       }
    }
 

@@ -21,6 +21,8 @@ import inetsoft.test.*;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.*;
+import inetsoft.uql.viewsheet.CrosstabVSAssembly;
+import inetsoft.uql.viewsheet.VSDimensionRef;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.web.portal.controller.database.LogicalModelService;
 import inetsoft.web.portal.model.database.*;
@@ -160,6 +162,55 @@ class ModelRenameChainTest extends RenameTestSupport {
                           "Chart2", "Model Max(" + qty1 + ")",
                           "Crosstab1", "Model Max(" + amount1 + ")",
                           "Crosstab2", "Model Max(" + qty1 + ")"), vsModel, ALICE);
+   }
+
+   /**
+    * A crosstab bound to the model whose row header sorts by the value of its aggregate. A
+    * split save renames the entity first, so the entity rename must move the sort by value as
+    * well, or the attribute rename written against the new entity no longer finds it.
+    */
+   @ParameterizedTest(name = "{0}")
+   @CsvSource({
+      "entity and chain amount listed first, Cust>Cust2:amount>qty/qty>qty_old,         Sum(Cust:amount),   Cust2:qty,    Sum(Cust2:qty)",
+      "entity and chain qty listed first,    Cust>Cust2:qty>qty_old/amount>qty,         Sum(Cust:amount),   Cust2:qty,    Sum(Cust2:qty)",
+      "entity and attribute swap,            Cust>Cust2:amount>amt/amt>amount,          Sum(Cust:amount),   Cust2:amt,    Sum(Cust2:amt)",
+      "c4 chain Client listed first,         Client>Client_old;Cust>Client:amount>amt,  Sum(Cust:amount),   Client:amt,   Sum(Client:amt)",
+      "c4 chain Cust listed first,           Cust>Client:amount>amt;Client>Client_old,  Sum(Cust:amount),   Client:amt,   Sum(Client:amt)",
+      "unwrapped sort by value,              Cust>Cust2:amount>qty/qty>qty_old,         Cust:amount,        Cust2:qty,    Cust2:qty",
+      "entity only,                          Cust>Cust2,                                Sum(Cust:amount),   Cust2:amount, Sum(Cust2:amount)",
+      "entity whose name ends with the old,  Cust>Cust2,                                Sum(MyCust:amount), Cust2:amount, Sum(MyCust:amount)"
+   })
+   void sortByValue(String label, String specs, String sortBy, String aggregate,
+                    String expected) throws Exception
+   {
+      Viewsheet vs = new Viewsheet(model(PREFIX, MODEL));
+      addCrosstab(vs, "Crosstab1", new SourceInfo(SourceInfo.MODEL, PREFIX, MODEL),
+                  "Cust:amount");
+      ((VSDimensionRef) ((CrosstabVSAssembly) vs.getAssembly("Crosstab1"))
+         .getVSCrosstabInfo().getDesignRowHeaders()[0]).setSortByColValue(sortBy);
+      AssetEntry vsModel = viewsheet("vsm", vs);
+      addBookmark(vsModel, ALICE);
+      List<String[]> entities = new ArrayList<>();
+
+      for(String spec : specs.split(";")) {
+         String[] parts = spec.split(":");
+         String[] names = parts[0].split(">");
+         entities.add(entity(parts.length > 1 ? parts[1].replace('/', ';') : "",
+                             names[0], names[1]));
+      }
+
+      RenameDependencyInfo dinfo = modelSave(List.of(vsModel), entities.toArray(String[][]::new));
+
+      assertTrue(DependencyTransformer.renameDep(dinfo, false));
+
+      assertStates(Map.of("Crosstab1", "Model Max(" + aggregate + ")"), vsModel, ALICE);
+      assertEquals(expected, sortBy(load(vsModel)), "dashboard");
+      assertEquals(expected, sortBy(restore(vsModel, ALICE)), "bookmark");
+   }
+
+   private static String sortBy(Viewsheet vs) {
+      return ((VSDimensionRef) ((CrosstabVSAssembly) vs.getAssembly("Crosstab1"))
+         .getVSCrosstabInfo().getDesignRowHeaders()[0]).getSortByColValue();
    }
 
    // e1: a schedule task gets what the worksheet passes on
