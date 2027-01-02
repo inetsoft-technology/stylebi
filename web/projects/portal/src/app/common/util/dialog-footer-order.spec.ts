@@ -182,7 +182,8 @@ const FOOTERS: string[] = [
 
 type Kind = "ok" | "cancel" | "apply";
 
-// the text of the footer div, and of its modern branch when it forks on vizShell
+// the text of the footer div, and of its modern branch when it forks on vizShell. A vizShell block
+// without the primary button only forks part of the footer, so the whole footer is checked then.
 function footerParts(html: string): { whole: string, modern: string | null } {
    const footer = html.indexOf("modal-footer");
    expect(footer).toBeGreaterThan(-1);
@@ -206,7 +207,8 @@ function footerParts(html: string): { whole: string, modern: string | null } {
    }
 
    const els = whole.indexOf("} @else {", start);
-   return { whole, modern: whole.substring(start, els) };
+   const modern = whole.substring(start, els);
+   return { whole, modern: order(modern).includes("ok") ? modern : null };
 }
 
 function order(branch: string): Kind[] {
