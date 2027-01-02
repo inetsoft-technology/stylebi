@@ -146,6 +146,12 @@ public class OfflineExcelTableHelper extends ExcelTableHelper {
       colCount = Math.max(colCount, 1);
       String baseName = exporter.getTableBaseName(info.getAbsoluteName());
       SparseMatrix isWritten = new SparseMatrix();
+
+      if(!sheet.getSheetName().endsWith("_Backup")) {
+         // the row names below are on the rows, an import of an older file reads them differently
+         PoiExcelVSUtil.setRowNamesOnRows(sheet);
+      }
+
       VSCompositeFormat parentformat = info.getFormat();
       Rectangle rec = new Rectangle(0, 0, tableRange.width, tableRange.height);
       int lastColStarts =

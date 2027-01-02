@@ -22,6 +22,7 @@ import inetsoft.report.composition.*;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.io.viewsheet.excel.ExcelExporter;
 import inetsoft.report.io.viewsheet.excel.OfflineExcelVSExporter;
+import inetsoft.report.io.viewsheet.excel.PoiExcelVSUtil;
 import inetsoft.sree.security.Organization;
 import inetsoft.test.*;
 import inetsoft.uql.ColumnSelection;
@@ -273,8 +274,9 @@ class OfflineExcelImportTest {
          assertEquals(letters, CellReference.convertNumToColString(title.getCol()));
          assertEquals(letters, CellReference.convertNumToColString(header.getCol()));
          assertEquals("Name", text(sheet, header, 0));
-         assertEquals("Apple1", text(sheet, header, 1));
-         assertEquals("Cola1", text(sheet, header, 3));
+         // a row can take more than one grid row, the name of a row is on it
+         assertEquals("Apple1", cellText(sheet, reference(book, "Right_1_TR")));
+         assertEquals("Cola1", cellText(sheet, reference(book, "Right_3_TR")));
          assertNotNull(book.getSheet(CURRENT_VIEW + ".Left"), "the data tab of the left table");
          assertNotNull(book.getSheet(CURRENT_VIEW + ".Right"), "the data tab of the right table");
       }
@@ -623,6 +625,29 @@ class OfflineExcelImportTest {
                       form("Table1").withList(1).withRowHeights(headerHeight, rowHeight));
    }
 
+   // an older export put the row names one grid row apart and has no marker, the import reads the
+   // states of such a file as it did before (a file with rows of 20 px is the same in both)
+   @ParameterizedTest
+   @CsvSource({ "20, 40, false", "20, 40, true", "40, 20, false", "40, 20, true" })
+   void anOlderFileWithTallRowsIsStillImported(int headerHeight, int rowHeight, boolean edited)
+      throws Exception
+   {
+      ViewsheetSandbox box = open(viewsheet(form("My Table").withRowHeights(headerHeight, rowHeight)));
+
+      if(edited) {
+         box.getFormTableLens("My Table").setObject(2, 0, "Bread0-EDIT");
+      }
+
+      Path file = change(export(box), OfflineExcelImportTest::toOlderLayout);
+      assertFalse(names(file).contains(PoiExcelVSUtil.ROW_NAMES_ON_ROWS), "premise");
+
+      assertEquals(new TableResult("My Table", Outcome.IMPORTED, 0, edited ? 1 : 0, edited ? 2 : 3,
+                                   0, 3),
+                   table(importFile(file, box), "My Table"));
+      assertEquals(List.of("Apple0", edited ? "Bread0-EDIT" : "Bread0", "Cola0"),
+                   rows(box, "My Table"));
+   }
+
    // --- checks -----------------------------------------------------------------------------
 
    private void assertRoundTrip(FormTable... tables) throws Exception {
@@ -707,6 +732,47 @@ class OfflineExcelImportTest {
       }
    }
 
+   /**
+    * Move the row names of My Table to where an export before Bug #86471 put them: one grid row
+    * apart from the header, with the names of empty rows down to the last grid row of the table,
+    * and no marker.
+    */
+   private static void toOlderLayout(Workbook book) {
+      book.getAllNames().stream()
+         .filter(name -> name.getNameName().equals(PoiExcelVSUtil.ROW_NAMES_ON_ROWS)).toList()
+         .forEach(book::removeName);
+      Pattern rowName = Pattern.compile("My____Table_(\\d+)_\\d_TR(_1)?");
+
+      for(String suffix : List.of("", "_1")) {
+         String sheetName = suffix.isEmpty() ? CURRENT_VIEW : CURRENT_VIEW + "_Backup";
+         CellReference header = reference(book, "My____Table_Header" + suffix);
+         int lastRow = header.getRow();
+         int lastIrow = 0;
+
+         for(Name name : book.getAllNames()) {
+            Matcher matcher = rowName.matcher(name.getNameName());
+
+            if(matcher.matches() && suffix.equals(Objects.toString(matcher.group(2), ""))) {
+               int irow = Integer.parseInt(matcher.group(1));
+               lastRow = Math.max(lastRow, new CellReference(name.getRefersToFormula()).getRow());
+               lastIrow = Math.max(lastIrow, irow);
+               name.setRefersToFormula(new CellReference(sheetName, header.getRow() + irow,
+                                                         header.getCol(), true, true)
+                                          .formatAsString());
+            }
+         }
+
+         for(int irow = lastIrow + 1; header.getRow() + irow <= lastRow; irow++) {
+            Name name = book.createName();
+            name.setSheetIndex(book.getSheetIndex(sheetName));
+            name.setNameName("My____Table_" + irow + "_3_TR" + suffix);
+            name.setRefersToFormula(new CellReference(sheetName, header.getRow() + irow,
+                                                      header.getCol(), true, true)
+                                       .formatAsString());
+         }
+      }
+   }
+
    private static CellReference reference(Workbook book, String name) {
       return book.getAllNames().stream().filter(n -> n.getNameName().equals(name)).findFirst()
          .map(n -> new CellReference(n.getRefersToFormula()))
@@ -724,7 +790,8 @@ class OfflineExcelImportTest {
    }
 
    private static boolean isValidName(String name) {
-      if(!name.matches("[\\p{L}_][\\p{L}\\p{N}_]*") ||
+      // Excel also accepts a period after the first character
+      if(!name.matches("[\\p{L}_][\\p{L}\\p{N}_.]*") ||
          name.matches("(?i)R|C|RC|TRUE|FALSE|R\\d+C\\d+") ||
          CellReference.classifyCellReference(name, SpreadsheetVersion.EXCEL2007) ==
             CellReference.NameType.CELL)
