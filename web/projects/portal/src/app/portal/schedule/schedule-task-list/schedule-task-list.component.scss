@@ -716,22 +716,27 @@
       width: 9% !important;
     }
 
+    // !important beats the inline cell width of wScrollableFlexTable and the % rules of the main block
     .description-container {
       width: 14% !important;
     }
 
+    // !important beats the inline cell width of wScrollableFlexTable and the % rules of the main block
     .status-container {
       width: 9% !important;
     }
 
+    // !important beats the inline cell width of wScrollableFlexTable and the % rules of the main block
     .run-time-container {
       width: 10% !important;
     }
 
+    // !important beats the inline cell width of wScrollableFlexTable and the % rules of the main block
     .schedule-container {
       width: 22% !important;
     }
 
+    // !important beats the inline cell width of wScrollableFlexTable and the % rules of the main block
     .actiones-container {
       width: 20% !important;
     }
