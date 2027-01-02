@@ -97,9 +97,21 @@ class ScriptTableRenamerTest {
       Sales == null                        | Revenue == null
       Sales /* Sales */ .length // Sales   | Revenue /* Sales */ .length // Sales
       'Sales' + Sales.length + "Sales"     | 'Sales' + Revenue.length + "Sales"
-      `Sales ${Sales.length} Sales`        | `Sales ${Sales.length} Sales`
-      `${`${Sales.length}`} ${Sales}`      | `${`${Sales.length}`} ${Sales}`
-      `${/* c */ Sales}` + Sales.length    | `${/* c */ Sales}` + Revenue.length
+      `Sales ${Sales.length} Sales`        | `Sales ${Revenue.length} Sales`
+      `${`${Sales.length}`} ${Sales}`      | `${`${Revenue.length}`} ${Revenue}`
+      `${/* c */ Sales}` + Sales.length    | `${/* c */ Revenue}` + Revenue.length
+      `${Sales.length}`                    | `${Revenue.length}`
+      `a ${Sales['amount']} b`             | `a ${Revenue['amount']} b`
+      `${worksheet['Sales'].length}`       | `${worksheet['Revenue'].length}`
+      `${viewsheet.Sales.length}`          | `${viewsheet.Revenue.length}`
+      `${`a ${`b ${Sales}`}`}`             | `${`a ${`b ${Revenue}`}`}`
+      `\\${Sales} ${Sales.length}`         | `\\${Sales} ${Revenue.length}`
+      `$${Sales.length}`                   | `$${Revenue.length}`
+      String.raw`\\${Sales} ${Sales}`      | String.raw`\\${Sales} ${Revenue}`
+      tag`x ${Sales} Sales`                | tag`x ${Revenue} Sales`
+      `${ {a: 1}.a } Sales ${Sales.length}` | `${ {a: 1}.a } Sales ${Revenue.length}`
+      `${ '}' + Sales.length } Sales`      | `${ '}' + Revenue.length } Sales`
+      `${ "}`" + Sales.length } Sales`     | `${ "}`" + Revenue.length } Sales`
       `a` + `${b}` + Sales.length          | `a` + `${b}` + Revenue.length
       /Sales/g.test(a) + Sales.length      | /Sales/g.test(a) + Revenue.length
       Sales.length / 2 + b.Sales / 2       | Revenue.length / 2 + b.Sales / 2
@@ -181,6 +193,18 @@ class ScriptTableRenamerTest {
          "parameter.Sales", "parameter['Sales']", "data['Sales']", "field['Sales']", "a.Sales.length",
          "a?.Sales", "this.Sales", "'Sales'", "// Sales\n", "/* Sales */", "Sales2.length",
          "`Sales`", "/[/]Sales/.test(a)", "S\\u0061les2",
+         // template text, and names bound inside an expression of a template string
+         "`Sales ${x}`", "`${x} Sales ${y}`", "`\\${Sales[1]['amount']}`", "`${'Sales'}`",
+         "`${a.Sales}`", "`${a?.Sales}`",
+         "`${(Sales => Sales[1]['amount'])(x)}`",
+         "`${function(Sales) { return Sales[1]['amount']; }}`",
+         "`${(({Sales}) => Sales[1]['amount'])(x)}`",
+         "`${(() => { var Sales = f(); return Sales[1]['amount']; })()}`",
+         "`${(() => { let Sales = f(); return Sales[1]['amount']; })()}` + Sales.length",
+         "`${(() => { try { f(); } catch(Sales) { return Sales[1]['amount']; } })()}`",
+         "`${ {Sales: 1}.Sales }` + Sales[1]['amount']", "`${ {Sales}.Sales }` + Sales[1]['amount']",
+         "`${Sales = 1}` + Sales[1]['amount']", "var Sales = 1; `${Sales[1]['amount']}`",
+         "`${class Sales { }}` + Sales[1]['amount']",
       };
    }
 
@@ -346,13 +370,151 @@ class ScriptTableRenamerTest {
       const a = 1, q = runQuery('W:Sales'); q[i]['amount']        | const a = 1, q = runQuery('W:Sales'); q[i]['money']
       var q = XUtil.runQuery('W:Sales'); q[1]['amount']           | var q = XUtil.runQuery('W:Sales'); q[1]['money']
       var q = runQuery('W:Sales'); q[1]['amount'] + {amount: 4}   | var q = runQuery('W:Sales'); q[1]['money'] + {amount: 4}
-      `${Sales[1]['amount']} ['amount']`                          | `${Sales[1]['amount']} ['amount']`
+      `${Sales[1]['amount']} ['amount']`                          | `${Sales[1]['money']} ['amount']`
+      `amount ${Sales[1].amount}`                                 | `amount ${Sales[1].money}`
+      `${Sales[1][`amount`]}`                                     | `${Sales[1][`money`]}`
+      var q = Sales; `${q[1]['amount']}`                          | var q = Sales; `${q[1]['money']}`
       Sales[1]['amount'] + data[1]['amount']                      | Sales[1]['money'] + data[1]['amount']
       Sales[1]['amount'] + 'Sales.amount'                         | Sales[1]['money'] + 'Sales.amount'
       var Sales = runQuery('W:Sales'); Sales[1]['amount']         | var Sales = runQuery('W:Sales'); Sales[1]['money']
       """)
    void columnReference(String script, String expected) {
       assertEquals(expected, renameColumn(script, "Sales", "amount", "money"));
+   }
+
+   @Test
+   void templateWithALineComment() {
+      assertEquals("`${// }\nRevenue.length} Sales`",
+                   renameTable("`${// }\nSales.length} Sales`", "Sales", "Revenue"));
+   }
+
+   /**
+    * A column read from the table with groups or a condition (<code>T['col@group:value?cond']</code>),
+    * or from a sub-table of its rows (<code>T['*']['col']</code>).
+    */
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', quoteCharacter = '~', textBlock = """
+      Sales['amount@region:E']                           | Sales['money@region:E']
+      Sales["amount@region:E"]                           | Sales["money@region:E"]
+      Sales[`amount@region:E`]                           | Sales[`money@region:E`]
+      Sales['amount@region:E;qty:1']                     | Sales['money@region:E;qty:1']
+      Sales['amount?qty > 1']                            | Sales['money?qty > 1']
+      Sales['amount@region:E?qty > 1']                   | Sales['money@region:E?qty > 1']
+      Sales['amount@region:*']                           | Sales['money@region:*']
+      Sales['amount @ region : E']                       | Sales['money @ region : E']
+      Sales['amount@region:amount']                      | Sales['money@region:amount']
+      Sales['amount?amount > 1']                         | Sales['money?amount > 1']
+      Sales['amount@$cell1:1']                           | Sales['money@$cell1:1']
+      Sales['qty@amount:10']                             | Sales['qty@money:10']
+      Sales['qty@region:E;amount:10']                    | Sales['qty@region:E;money:10']
+      Sales['qty@ amount :10']                           | Sales['qty@ money :10']
+      Sales['amount@amount:10']                          | Sales['money@money:10']
+      Sales['am\\\\ount@region:E']                       | Sales['money@region:E']
+      Sales['*']['amount']                               | Sales['*']['money']
+      Sales['*'].amount                                  | Sales['*'].money
+      Sales['*@region:E']['amount']                      | Sales['*@region:E']['money']
+      Sales['*?qty > 1']['amount@region:E']              | Sales['*?qty > 1']['money@region:E']
+      Sales['*@amount:10'].length                        | Sales['*@money:10'].length
+      Sales['*'][1]['amount']                            | Sales['*'][1]['money']
+      Sales['*'][1].amount                               | Sales['*'][1].money
+      Sales['*']['*']['amount']                          | Sales['*']['*']['money']
+      worksheet['Sales']['amount@region:E']              | worksheet['Sales']['money@region:E']
+      viewsheet['Sales']['*']['amount']                  | viewsheet['Sales']['*']['money']
+      runQuery('W:Sales')['amount@region:E']             | runQuery('W:Sales')['money@region:E']
+      var q = Sales; q['amount@region:E']                | var q = Sales; q['money@region:E']
+      var q = runQuery('W:Sales'); q['*']['amount']      | var q = runQuery('W:Sales'); q['*']['money']
+      `${Sales['amount@region:E']}`                      | `${Sales['money@region:E']}`
+      """)
+   void columnInACellRange(String script, String expected) {
+      assertEquals(expected, renameColumn(script, "Sales", "amount", "money"));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = {
+      "Sales['amount2@region:E']", "Sales['amount\\\\@x']", "Sales['am\\\\:ount@region:E']",
+      "Sales['=amount * 2']", "Sales['{Sum(amount)}']", "Sales['amount2?amount > 1']",
+      "Sales['qty@region:amount']", "Sales['qty@$cell1:amount']", "Sales['qty@amount2:1']",
+      // the column ends at the first @, even after a ?
+      "Sales['amount?qty > 1@region:E']",
+      // not a sub-table: the name must start with the *
+      "Sales[' *']['amount']",
+      // a row reads the column by its name
+      "Sales[1]['amount@region:E']", "Sales['*'][1]['amount@region:E']",
+      // a group without a value is no cell range
+      "Sales['amount@region']",
+      // written with other escapes than the ones that are written back
+      "Sales['amount@region:\\u0045']",
+      "data['amount@region:E']", "Other['amount@region:E']", "Other['*']['amount']",
+      "f(Sales)['*']['amount']",
+   })
+   void otherCellRangeIsKept(String script) {
+      assertEquals(script, renameColumn(script, "Sales", "amount", "money"));
+   }
+
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', quoteCharacter = '~', textBlock = """
+      Sales['amount@region:E']                  | Sales['amount@area:E']
+      Sales['amount@qty:1;region:E']            | Sales['amount@qty:1;area:E']
+      Sales['amount@ region :E?region == 1']    | Sales['amount@ area :E?region == 1']
+      Sales['*@region:E']['amount']             | Sales['*@area:E']['amount']
+      Sales['amount@regional:E']                | Sales['amount@regional:E']
+      Sales['amount@qty:region']                | Sales['amount@qty:region']
+      Sales['amount?region == 1']               | Sales['amount?region == 1']
+      Sales[1]['amount@region:E']               | Sales[1]['amount@region:E']
+      """)
+   void groupColumnInACellRange(String script, String expected) {
+      assertEquals(expected, renameColumn(script, "Sales", "region", "area"));
+   }
+
+   /**
+    * A character that is a part of a cell range is escaped in the new name of a column that is
+    * read from the table. A row reads the column by its name.
+    */
+   @ParameterizedTest
+   @ValueSource(strings = { "a@b", "a?b", "a:b", "a;b", "a\\b", "a^_^b", "a b", "it's", "a.b" })
+   void newNameIsEscapedInACellRange(String nname) {
+      String spec = nname.replaceAll("([@?:;\\\\^])", "\\\\$1");
+      String single = spec.replace("\\", "\\\\").replace("'", "\\'");
+      String name = nname.replace("\\", "\\\\").replace("'", "\\'");
+      String script = "Sales['amount@region:E'] + Sales['amount'] + Sales.amount + " +
+         "Sales['qty@amount:1'] + Sales[1]['amount']";
+      String renamed = renameColumn(script, "Sales", "amount", nname);
+      assertEquals("Sales['" + single + "@region:E'] + Sales['" + single + "'] + Sales['" + single +
+                      "'] + Sales['qty@" + single + ":1'] + Sales[1]['" + name + "']", renamed);
+      // and back
+      assertEquals(script.replace("Sales.amount", "Sales['amount']"),
+                   renameColumn(renamed, "Sales", nname, "amount"));
+   }
+
+   /**
+    * A new name that a cell range reads as something else keeps the old name there.
+    */
+   @ParameterizedTest
+   @ValueSource(strings = { "*", "*a", "=a", "{a}", "[a]", " a", "a ", "" })
+   void newNameThatIsNoColumnInACellRange(String nname) {
+      String script = "Sales['amount@region:E'] + Sales['amount'] + Sales.amount + Sales['*'].amount";
+      assertEquals(script, renameColumn(script, "Sales", "amount", nname));
+   }
+
+   /**
+    * An old name that a cell range writes with <code>^_^</code> or an escape, a group value with
+    * an escaped <code>;</code>, comments around a sub-table and a function called in a template
+    * string after the query is assigned.
+    */
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', quoteCharacter = '~', textBlock = """
+      Sales['a^_^b@region:E']                          | a:b    | c     | Sales['c@region:E']
+      Sales['a\\\\:b@region:E']                        | a:b    | c     | Sales['c@region:E']
+      Sales['a\\\\@b@region:E']                        | a@b    | c     | Sales['c@region:E']
+      Sales['amount@region:E\\\\;F;qty:1']             | amount | money | Sales['money@region:E\\\\;F;qty:1']
+      Sales['amount@region:E\\\\;F;qty:1']             | qty    | q2    | Sales['amount@region:E\\\\;F;q2:1']
+      Sales['amount@region:E\\\\;F;qty:1']             | F;qty  | zz    | Sales['amount@region:E\\\\;F;qty:1']
+      Sales /* x */ ['*'] /* y */ ['amount']           | amount | money | Sales /* x */ ['*'] /* y */ ['money']
+      `${Sales['*@region:E'][0]['amount']}`            | amount | money | `${Sales['*@region:E'][0]['money']}`
+      q = runQuery('W:Sales'); `${f()}`; function f() { return q[1]['amount']; } | amount | money | q = runQuery('W:Sales'); `${f()}`; function f() { return q[1]['money']; }
+      """)
+   void escapedNameInACellRange(String script, String oname, String nname, String expected) {
+      assertEquals(expected, renameColumn(script, "Sales", oname, nname));
    }
 
    @Test
@@ -418,6 +580,12 @@ class ScriptTableRenamerTest {
       "for(;a;) { q[1]['amount']; q = runQuery('W:Sales'); }",
       "f(); q = runQuery('W:Sales'); function f() { return q[1]['amount']; }",
       "a.map(f); q = runQuery('W:Sales'); function f() { if(b) { return q[1]['amount']; } }",
+      "`${f()}`; q = runQuery('W:Sales'); function f() { return q[1]['amount']; }",
+      "var x = `${f()}`; q = runQuery('W:Sales'); function f() { return q[1]['amount']; }",
+      "tag`${f()}`; q = runQuery('W:Sales'); function f() { return q[1]['amount']; }",
+      // a parameter or an assignment inside an expression of a template string
+      "`${(q => q[1]['amount'])(Sales)}`",
+      "`${q = Sales}`; q[1]['amount']",
       // a line break doesn't end these statements
       "var q = runQuery('W:Sales')\n.x; q[1]['amount']",
       "var q = runQuery('W:Sales')\nin a; q[1]['amount']",
