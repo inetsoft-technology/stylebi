@@ -167,6 +167,24 @@ class ServerFileRuntimeUnpivotHeaderTest {
       }
    }
 
+   @ParameterizedTest
+   @ValueSource(strings = { ".csv", ".txt" })
+   void unopenableTextFileAfterFileWithoutSheetThrowsMessage(String ext) throws Exception {
+      workbook(root, "a1.xlsx", "A", HEADER, "a1-R1,1,2");
+      text(root, "b2" + ext, HEADER + "\nb2-R1,10,100\n");
+      text(root, "c3" + ext, HEADER + "\nc3-R1,10,100\n");
+      // the listing order is the read order and is file system dependent, so lock the text
+      // file that is read first
+      File locked = ServerFileUtil.getFileList(root, null).stream()
+         .filter(file -> file.getName().endsWith(ext))
+         .findFirst()
+         .orElseThrow();
+
+      try(Closeable ignore = lock(locked)) {
+         assertMessage(query(root, 1), locked.getName(), "could not be opened");
+      }
+   }
+
    private void assertMessage(ServerFileQuery query, String name, String text) {
       MessageException ex = assertThrows(MessageException.class,
          () -> new ServerFileRuntime().runQuery(query, new VariableTable()));

@@ -131,8 +131,13 @@ public class ServerFileRuntime extends TabularRuntime implements TabularCatalogP
                if(canOpen(file)) {
                   header = readHeader(file, sfQuery, sheet);
                }
-               else {
+               else if(ServerFileUtil.isExcel(file.getAbsolutePath())) {
                   unopened = file;
+               }
+               else {
+                  // the data read stops at an unopenable text file, and no file before it
+                  // has a header, so the query would give no row and no error
+                  throw notReadable(file);
                }
             }
          }
