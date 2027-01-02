@@ -17,6 +17,8 @@
  */
 .table-container {
   overflow-y: auto;
+  // a row focused from the keyboard scrolls clear of the sticky header (#86447)
+  scroll-padding-top: 2.5rem;
   height: 300px;
   border: 1px solid var(--inet-table-border-color);
   border-radius: var(--inet-radius-md);
@@ -31,7 +33,8 @@
       top: 0;
       background-color: var(--inet-table-heading-bg-color, var(--inet-dialog-bg-color));
       color: var(--inet-table-heading-text-color);
-      z-index: 1;
+      // over a keyboard-focused row, which is raised to z-index 1 (#86447)
+      z-index: 2;
     }
 
     th {
